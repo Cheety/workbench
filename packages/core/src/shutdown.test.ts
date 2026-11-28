@@ -1,9 +1,85 @@
 import { describe, expect, test } from "bun:test";
-import { reportFailedStart, shutDown, shutDownInstance } from "./shutdown.ts";
+import { definePlugin, type PluginDefinition } from "@workbench/sdk";
+import { type RunningPlugins, startPlugins } from "./kernel.ts";
+import type { Logger } from "./logger.ts";
+import { type PollLoop, startPollLoop } from "./poll-loop.ts";
+import {
+	type RunningInstance,
+	reportFailedStart,
+	shutDown,
+	shutDownInstance,
+} from "./shutdown.ts";
+import { manualTimer } from "./testing/manual-timer.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
 function laterTurn(): Promise<void> {
 	return new Promise((resolve) => setImmediate(resolve));
+}
+
+type Loops = Pick<RunningInstance, "eventDelivery" | "jobQueue">;
+
+const STOPPED_LOOP: Pick<PollLoop, "stop"> = { stop: async () => {} };
+
+const LOOPS: readonly [
+	string,
+	string,
+	(loop: Pick<PollLoop, "stop">) => Loops,
+][] = [
+	[
+		"event delivery",
+		"event delivery failed",
+		(loop) => ({ eventDelivery: loop, jobQueue: STOPPED_LOOP }),
+	],
+	[
+		"job queue",
+		"job queue failed",
+		(loop) => ({ eventDelivery: STOPPED_LOOP, jobQueue: loop }),
+	],
+];
+
+function loopWithPassRunning(
+	pass: Promise<void>,
+	failureMessage: string,
+	journal: string[],
+	logger: Logger,
+): PollLoop {
+	const loop = startPollLoop({
+		run: (stopSignal) => {
+			journal.push("pass began");
+			stopSignal.addEventListener("abort", () => {
+				journal.push("pass told to stop");
+			});
+			return pass;
+		},
+		failureMessage,
+		pollIntervalMs: 1_000,
+		setTimer: manualTimer().setTimer,
+		logger,
+	});
+	loop.wake();
+	return loop;
+}
+
+function startedPlugins(
+	definitions: readonly PluginDefinition[],
+	logger: Logger,
+): Promise<RunningPlugins> {
+	return startPlugins({
+		discover: async () => ({
+			packages: definitions.map((definition) => ({
+				packageName: `@workbench/plugin-${definition.manifest.name}`,
+				pluginName: definition.manifest.name,
+				version: "1.0.0",
+				loadDefinition: async () => definition,
+			})),
+			unreadable: [],
+		}),
+		enabledPlugins: definitions.map((definition) => definition.manifest.name),
+		capabilityProviders: {},
+		migrateSchemas: async () => ({ stopped: false, outcomes: [] }),
+		hookTimeout: { ms: 10_000, setTimer: manualTimer().setTimer },
+		logger,
+	});
 }
 
 describe("shutdown", () => {
@@ -129,94 +205,188 @@ describe("instance shutdown", () => {
 		]);
 	});
 
-	test("reports it, exits with 1 and still deactivates the plugins when the event delivery fails to stop", async () => {
+	test.each(LOOPS)(
+		"waits for a pass of the %s that is still running, tells it to stop, then deactivates the plugins and closes the database",
+		async (_loop, failureMessage, placed) => {
+			const { logger } = recordingLogger();
+			const journal: string[] = [];
+			const pass = Promise.withResolvers<void>();
+			const loop = loopWithPassRunning(
+				pass.promise,
+				failureMessage,
+				journal,
+				logger,
+			);
+
+			const shuttingDown = shutDownInstance(
+				{
+					stopStartingPlugins: () => {},
+					...placed(loop),
+					database: {
+						close: async () => {
+							journal.push("database closed");
+						},
+					},
+					server: { stop: async () => {} },
+					plugins: {
+						deactivate: async () => {
+							journal.push("plugins deactivated");
+							return "clean";
+						},
+					},
+				},
+				logger,
+			);
+			await laterTurn();
+			journal.push("pass finished");
+			pass.resolve();
+			const exitCode = await shuttingDown;
+
+			expect(exitCode).toBe(0);
+			expect(journal).toEqual([
+				"pass began",
+				"pass told to stop",
+				"pass finished",
+				"plugins deactivated",
+				"database closed",
+			]);
+		},
+	);
+
+	test.each(LOOPS)(
+		"logs a pass of the %s that fails while stopping as a failed pass, and still deactivates the plugins and closes the database",
+		async (_loop, failureMessage, placed) => {
+			const { logger, entries } = recordingLogger();
+			const journal: string[] = [];
+			const pass = Promise.withResolvers<void>();
+			const loop = loopWithPassRunning(
+				pass.promise,
+				failureMessage,
+				journal,
+				logger,
+			);
+
+			const shuttingDown = shutDownInstance(
+				{
+					stopStartingPlugins: () => {},
+					...placed(loop),
+					database: {
+						close: async () => {
+							journal.push("database closed");
+						},
+					},
+					server: { stop: async () => {} },
+					plugins: {
+						deactivate: async () => {
+							journal.push("plugins deactivated");
+							return "clean";
+						},
+					},
+				},
+				logger,
+			);
+			await laterTurn();
+			pass.reject(new Error("connection refused"));
+			const exitCode = await shuttingDown;
+
+			expect(exitCode).toBe(0);
+			expect(journal).toEqual([
+				"pass began",
+				"pass told to stop",
+				"plugins deactivated",
+				"database closed",
+			]);
+			expect(entries).toEqual([
+				expect.objectContaining({
+					level: "error",
+					message: failureMessage,
+					error: expect.objectContaining({ message: "connection refused" }),
+				}),
+			]);
+		},
+	);
+
+	test.each(LOOPS)(
+		"reports a defect that makes stopping the %s fail, exits with 1 and still deactivates the plugins and closes the database",
+		async (loopName, _failureMessage, placed) => {
+			const { logger, entries } = recordingLogger();
+			const journal: string[] = [];
+
+			const exitCode = await shutDownInstance(
+				{
+					stopStartingPlugins: () => {},
+					...placed({
+						stop: () => Promise.reject(new TypeError("poll loop defect")),
+					}),
+					database: {
+						close: async () => {
+							journal.push("database closed");
+						},
+					},
+					server: { stop: async () => {} },
+					plugins: {
+						deactivate: async () => {
+							journal.push("plugins deactivated");
+							return "clean";
+						},
+					},
+				},
+				logger,
+			);
+
+			expect(exitCode).toBe(1);
+			expect(journal).toEqual(["plugins deactivated", "database closed"]);
+			expect(entries).toEqual([
+				expect.objectContaining({
+					level: "error",
+					message: `${loopName} failed to stop`,
+					error: expect.objectContaining({ message: "poll loop defect" }),
+				}),
+			]);
+		},
+	);
+
+	test("exits with 1 and still closes the database when a plugin fails to deactivate", async () => {
 		const { logger, entries } = recordingLogger();
 		const journal: string[] = [];
+		const plugins = await startedPlugins(
+			[
+				definePlugin({
+					manifest: { name: "notes" },
+					deactivate: async () => {
+						throw new Error("file handle leaked");
+					},
+				}),
+			],
+			logger,
+		);
 
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
-				eventDelivery: { stop: () => Promise.reject(new Error("stuck")) },
-				jobQueue: { stop: async () => {} },
+				eventDelivery: STOPPED_LOOP,
+				jobQueue: STOPPED_LOOP,
 				database: {
 					close: async () => {
 						journal.push("database closed");
 					},
 				},
 				server: { stop: async () => {} },
-				plugins: {
-					deactivate: async () => {
-						journal.push("plugins deactivated");
-						return "clean";
-					},
-				},
+				plugins,
 			},
 			logger,
 		);
 
 		expect(exitCode).toBe(1);
-		expect(journal).toEqual(["plugins deactivated", "database closed"]);
-		expect(entries).toEqual([
+		expect(journal).toEqual(["database closed"]);
+		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
-				message: "event delivery failed to stop",
-				error: expect.objectContaining({ message: "stuck" }),
+				message: "plugin failed to deactivate",
+				plugin: "notes",
+				error: expect.objectContaining({ message: "file handle leaked" }),
 			}),
-		]);
-	});
-
-	test("reports it, exits with 1 and still deactivates the plugins when the job queue fails to stop", async () => {
-		const { logger, entries } = recordingLogger();
-		const journal: string[] = [];
-
-		const exitCode = await shutDownInstance(
-			{
-				stopStartingPlugins: () => {},
-				eventDelivery: { stop: async () => {} },
-				jobQueue: { stop: () => Promise.reject(new Error("stuck")) },
-				database: {
-					close: async () => {
-						journal.push("database closed");
-					},
-				},
-				server: { stop: async () => {} },
-				plugins: {
-					deactivate: async () => {
-						journal.push("plugins deactivated");
-						return "clean";
-					},
-				},
-			},
-			logger,
 		);
-
-		expect(exitCode).toBe(1);
-		expect(journal).toEqual(["plugins deactivated", "database closed"]);
-		expect(entries).toEqual([
-			expect.objectContaining({
-				level: "error",
-				message: "job queue failed to stop",
-				error: expect.objectContaining({ message: "stuck" }),
-			}),
-		]);
-	});
-
-	test("exits with 1 when a plugin could not be deactivated", async () => {
-		const { logger } = recordingLogger();
-
-		const exitCode = await shutDownInstance(
-			{
-				stopStartingPlugins: () => {},
-				eventDelivery: { stop: async () => {} },
-				jobQueue: { stop: async () => {} },
-				database: { close: async () => {} },
-				server: { stop: async () => {} },
-				plugins: { deactivate: async () => "incomplete" },
-			},
-			logger,
-		);
-
-		expect(exitCode).toBe(1);
 	});
 
 	test("deactivates the plugins even when the server fails to stop", async () => {
@@ -308,7 +478,7 @@ describe("instance shutdown", () => {
 		expect(journal).toEqual(["server stopped"]);
 	});
 
-	test("reports it and exits with 1 when deactivating the plugins fails as a whole", async () => {
+	test("reports a defect in the kernel that makes deactivating the plugins fail as a whole and exits with 1", async () => {
 		const { logger, entries } = recordingLogger();
 
 		const exitCode = await shutDownInstance(
