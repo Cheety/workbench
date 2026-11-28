@@ -1,27 +1,22 @@
+import { join } from "node:path";
+
+export type JobRef = { readonly file: string; readonly job: string };
+
 export type WorkflowViolation =
-	| {
-			readonly file: string;
-			readonly job: string;
-			readonly reason: "unpinned_action";
-			readonly uses: string;
-	  }
+	| (JobRef & { readonly reason: "unpinned_action"; readonly uses: string })
 	| { readonly file: string; readonly reason: "workflow_permissions_granted" }
-	| {
-			readonly file: string;
-			readonly job: string;
+	| (JobRef & {
 			readonly reason:
 				| "package_write_outside_release"
 				| "publication_without_ci";
-	  };
-
-export type PublishingJob = { readonly file: string; readonly job: string };
+	  });
 
 type Job = {
 	readonly name: string;
 	readonly permissions: unknown;
 	readonly needs: readonly string[];
-	readonly uses: readonly string[];
-	readonly callsWorkflow: string | undefined;
+	readonly calledWorkflow: string | undefined;
+	readonly stepActions: readonly string[];
 };
 
 type Workflow = {
@@ -32,7 +27,7 @@ type Workflow = {
 
 const WORKFLOW_FILES = new Bun.Glob("*.{yml,yaml}");
 const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
-const RELEASE = { file: "release.yml", job: "release" };
+const PUBLISHING_JOB: JobRef = { file: "release.yml", job: "release" };
 const CI_WORKFLOW = "./.github/workflows/ci.yml";
 
 export async function findWorkflowViolations(
@@ -44,7 +39,7 @@ export async function findWorkflowViolations(
 		if (!isEmptyObject(workflow.permissions))
 			violations.push({ file, reason: "workflow_permissions_granted" });
 		for (const job of workflow.jobs) {
-			for (const uses of job.uses)
+			for (const uses of referencesOf(job))
 				if (!uses.startsWith("./") && !PINNED_ACTION.test(uses))
 					violations.push({
 						file,
@@ -53,7 +48,7 @@ export async function findWorkflowViolations(
 						uses,
 					});
 			if (!writesPackages(job.permissions)) continue;
-			if (file !== RELEASE.file || job.name !== RELEASE.job)
+			if (file !== PUBLISHING_JOB.file || job.name !== PUBLISHING_JOB.job)
 				violations.push({
 					file,
 					job: job.name,
@@ -72,7 +67,7 @@ export async function findWorkflowViolations(
 
 export async function findPublishingJobs(
 	workflowsDirectory: string,
-): Promise<PublishingJob[]> {
+): Promise<JobRef[]> {
 	return (await readWorkflows(workflowsDirectory)).flatMap((workflow) =>
 		workflow.jobs
 			.filter((job) => writesPackages(job.permissions))
@@ -84,7 +79,7 @@ async function readWorkflows(workflowsDirectory: string): Promise<Workflow[]> {
 	const workflows: Workflow[] = [];
 	for (const file of [...WORKFLOW_FILES.scanSync(workflowsDirectory)].sort()) {
 		const parsed: unknown = Bun.YAML.parse(
-			await Bun.file(`${workflowsDirectory}/${file}`).text(),
+			await Bun.file(join(workflowsDirectory, file)).text(),
 		);
 		if (!isRecord(parsed)) continue;
 		const jobs = isRecord(parsed.jobs) ? parsed.jobs : {};
@@ -103,21 +98,25 @@ function jobOf(name: string, job: unknown): Job {
 			name,
 			permissions: undefined,
 			needs: [],
-			uses: [],
-			callsWorkflow: undefined,
+			calledWorkflow: undefined,
+			stepActions: [],
 		};
 	const steps = Array.isArray(job.steps) ? job.steps : [];
-	const stepUses = steps.flatMap((step) =>
-		isRecord(step) && typeof step.uses === "string" ? [step.uses] : [],
-	);
-	const callsWorkflow = typeof job.uses === "string" ? job.uses : undefined;
 	return {
 		name,
 		permissions: job.permissions,
 		needs: stringsOf(job.needs),
-		uses: callsWorkflow === undefined ? stepUses : [callsWorkflow, ...stepUses],
-		callsWorkflow,
+		calledWorkflow: typeof job.uses === "string" ? job.uses : undefined,
+		stepActions: steps.flatMap((step) =>
+			isRecord(step) && typeof step.uses === "string" ? [step.uses] : [],
+		),
 	};
+}
+
+function referencesOf(job: Job): readonly string[] {
+	return job.calledWorkflow === undefined
+		? job.stepActions
+		: [job.calledWorkflow, ...job.stepActions];
 }
 
 function needsCiWorkflow(job: Job, jobs: readonly Job[]): boolean {
@@ -129,7 +128,7 @@ function needsCiWorkflow(job: Job, jobs: readonly Job[]): boolean {
 		visited.add(name);
 		const needed = byName.get(name);
 		if (needed === undefined) continue;
-		if (needed.callsWorkflow === CI_WORKFLOW) return true;
+		if (needed.calledWorkflow === CI_WORKFLOW) return true;
 		pending.push(...needed.needs);
 	}
 	return false;
