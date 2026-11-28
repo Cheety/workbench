@@ -89,7 +89,9 @@ Seine ID (`serviceAccount`) in `INSTANCE_ADMIN_SERVICE_ACCOUNTS` der `.env` mach
 
 ### Veröffentlichte Images
 
-Der Workflow `release` veröffentlicht das Image als `ghcr.io/cheety/workbench` für `linux/amd64` und `linux/arm64` (ADR-0024), erst nachdem `bun run check` und `scripts/smoke-test.sh` im selben Lauf grün sind; scheitert einer davon, wird nichts veröffentlicht.
+Der Workflow `release` veröffentlicht das Image als `ghcr.io/cheety/workbench` für `linux/amd64` und `linux/arm64` (ADR-0024), erst nachdem `bun run check` und `scripts/smoke-test.sh` im selben Lauf grün sind; scheitert einer davon, wird nichts veröffentlicht. Er baut das Image einmal für beide Plattformen und pusht es nur unter seinem Digest, ohne Tag. `scripts/smoke-test.sh` prüft genau diesen Digest auf einem amd64- und einem arm64-Runner (`SMOKE_TEST_PULL_IMAGE`); erst danach bekommt derselbe Digest seine Tags, ein neu gebautes Image wird nie veröffentlicht. Ein Digest, dessen Prüfung scheitert, bleibt ohne Tag in der Registry liegen.
+
+Der erste Lauf legt das Paket in GHCR privat an. Damit Betreiber es ohne Anmeldung laden können, stellt der Besitzer des Repositorys es danach einmal von Hand auf öffentlich (GitHub, Paket `workbench`, _Package settings_, _Change visibility_).
 
 | Auslöser          | Tags                     |
 | ----------------- | ------------------------ |
@@ -97,7 +99,7 @@ Der Workflow `release` veröffentlicht das Image als `ghcr.io/cheety/workbench` 
 | Tag `v1.2.3`      | `1.2.3`, `1.2`, `latest` |
 | Tag `v1.2.3-rc.1` | `1.2.3-rc.1`             |
 
-`edge` folgt jedem Commit auf `main`, `latest` dem zuletzt gepushten Tag ohne Vorabkennung, `1.2` dem zuletzt gepushten Tag `v1.2.*`; ein später gepushter Patch einer älteren Linie, etwa `v1.1.9` nach `v1.2.0`, setzt `latest` also auf `1.1.9`. Wer reproduzierbar betreiben will, nennt in `WORKBENCH_IMAGE` die volle Version oder den Digest, etwa `WORKBENCH_IMAGE=ghcr.io/cheety/workbench:1.2.3`. Am Image hängen eine SBOM (SPDX) und eine Build-Provenance (SLSA), je Plattform:
+`edge` folgt dem jüngsten Commit auf `main`: Ist ein Commit nicht mehr der Kopf von `main`, wenn seine Prüfung fertig ist, bekommt sein Image keinen Tag, damit ein langsamer älterer Lauf `edge` nicht hinter einen neueren zurücksetzt. `latest` folgt dem zuletzt gepushten Tag ohne Vorabkennung, `1.2` dem zuletzt gepushten Tag `v1.2.*`; ein später gepushter Patch einer älteren Linie, etwa `v1.1.9` nach `v1.2.0`, setzt `latest` also auf `1.1.9`. Wer reproduzierbar betreiben will, nennt in `WORKBENCH_IMAGE` die volle Version oder den Digest, etwa `WORKBENCH_IMAGE=ghcr.io/cheety/workbench:1.2.3`. Am Image hängen eine SBOM (SPDX) und eine Build-Provenance (SLSA), je Plattform:
 
 ```sh
 docker buildx imagetools inspect ghcr.io/cheety/workbench:1.2.3 --format '{{json .SBOM}}'
