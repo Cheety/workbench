@@ -1,61 +1,69 @@
 import { join } from "node:path";
 
-export type JobRef = { readonly file: string; readonly job: string };
+export type WorkflowJobRef = { readonly file: string; readonly job: string };
 
 export type WorkflowViolation =
-	| (JobRef & { readonly reason: "unpinned_action"; readonly uses: string })
+	| (WorkflowJobRef & {
+			readonly reason: "unpinned_action";
+			readonly uses: string;
+	  })
 	| { readonly file: string; readonly reason: "workflow_permissions_granted" }
-	| (JobRef & {
+	| (WorkflowJobRef & {
 			readonly reason:
 				| "package_write_outside_release"
 				| "publication_without_ci";
 	  });
 
 export class MalformedWorkflowError extends Error {
+	readonly file: string;
+
 	constructor(file: string, problem: string) {
 		super(`workflow ${file} is malformed: ${problem}`);
 		this.name = "MalformedWorkflowError";
+		this.file = file;
 	}
 }
 
 type AccessLevel = "read" | "write" | "none";
 
-type Permissions =
+type TokenPermissions =
 	| { readonly grant: "default" | "read-all" | "write-all" }
 	| {
 			readonly grant: "scopes";
 			readonly scopes: ReadonlyMap<string, AccessLevel>;
 	  };
 
-type Job = {
+type WorkflowJob = {
 	readonly name: string;
-	readonly permissions: Permissions;
+	readonly permissions: TokenPermissions;
 	readonly needs: readonly string[];
 	readonly calledWorkflow: string | undefined;
-	readonly stepActions: readonly string[];
+	readonly uses: readonly string[];
 };
 
 type Workflow = {
 	readonly file: string;
-	readonly permissions: Permissions;
-	readonly jobs: readonly Job[];
+	readonly permissions: TokenPermissions;
+	readonly jobs: readonly WorkflowJob[];
 };
+
+type Place = { readonly file: string; readonly within: string };
 
 const WORKFLOW_FILES = new Bun.Glob("*.{yml,yaml}");
 const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
-const PUBLISHING_JOB: JobRef = { file: "release.yml", job: "release" };
+const PUBLISHING_JOB: WorkflowJobRef = { file: "release.yml", job: "release" };
 const CI_WORKFLOW = "./.github/workflows/ci.yml";
 
 export async function findWorkflowViolations(
 	workflowsDirectory: string,
-): Promise<WorkflowViolation[]> {
+): Promise<readonly WorkflowViolation[]> {
 	const violations: WorkflowViolation[] = [];
 	for (const workflow of await readWorkflows(workflowsDirectory)) {
 		const { file } = workflow;
 		if (!grantsNothing(workflow.permissions))
 			violations.push({ file, reason: "workflow_permissions_granted" });
 		for (const job of workflow.jobs) {
-			for (const uses of referencesOf(job))
+			for (const uses of job.uses)
 				if (!uses.startsWith("./") && !PINNED_ACTION.test(uses))
 					violations.push({
 						file,
@@ -83,7 +91,7 @@ export async function findWorkflowViolations(
 
 export async function findPublishingJobs(
 	workflowsDirectory: string,
-): Promise<JobRef[]> {
+): Promise<readonly WorkflowJobRef[]> {
 	return (await readWorkflows(workflowsDirectory)).flatMap((workflow) =>
 		workflow.jobs
 			.filter((job) => writesPackages(job.permissions))
@@ -91,7 +99,9 @@ export async function findPublishingJobs(
 	);
 }
 
-async function readWorkflows(workflowsDirectory: string): Promise<Workflow[]> {
+async function readWorkflows(
+	workflowsDirectory: string,
+): Promise<readonly Workflow[]> {
 	const workflows: Workflow[] = [];
 	for (const file of [...WORKFLOW_FILES.scanSync(workflowsDirectory)].sort()) {
 		const parsed: unknown = Bun.YAML.parse(
@@ -110,95 +120,106 @@ function workflowOf(file: string, workflow: unknown): Workflow {
 		throw new MalformedWorkflowError(file, "jobs is not a mapping");
 	return {
 		file,
-		permissions: permissionsOf(file, "the workflow", workflow.permissions),
+		permissions: permissionsOf(
+			{ file, within: "the workflow" },
+			workflow.permissions,
+		),
 		jobs: Object.entries(jobs).map(([name, job]) => jobOf(file, name, job)),
 	};
 }
 
-function jobOf(file: string, name: string, job: unknown): Job {
+function jobOf(file: string, name: string, job: unknown): WorkflowJob {
 	if (!isRecord(job))
 		throw new MalformedWorkflowError(file, `job ${name} is not a mapping`);
+	const place = { file, within: `job ${name}` };
+	const calledWorkflow = optionalStringOf(place, "uses", job.uses);
+	const stepActions = stepActionsOf(place, job.steps);
 	return {
 		name,
-		permissions: permissionsOf(file, `job ${name}`, job.permissions),
-		needs: needsOf(file, name, job.needs),
-		calledWorkflow: optionalStringOf(file, `uses of job ${name}`, job.uses),
-		stepActions: stepActionsOf(file, name, job.steps),
+		permissions: permissionsOf(place, job.permissions),
+		needs: needsOf(place, job.needs),
+		calledWorkflow,
+		uses:
+			calledWorkflow === undefined
+				? stepActions
+				: [calledWorkflow, ...stepActions],
 	};
 }
 
-function needsOf(file: string, job: string, needs: unknown): string[] {
+function needsOf(place: Place, needs: unknown): readonly string[] {
 	if (needs === undefined) return [];
 	if (typeof needs === "string") return [needs];
-	const names = Array.isArray(needs)
-		? needs.filter((need): need is string => typeof need === "string")
-		: [];
-	if (Array.isArray(needs) && names.length === needs.length) return names;
-	throw new MalformedWorkflowError(
-		file,
-		`needs of job ${job} are neither a job name nor a list of job names`,
+	if (Array.isArray(needs) && needs.every(isString)) return needs;
+	throw malformed(
+		place,
+		"needs",
+		"are neither a job name nor a list of job names",
 	);
 }
 
-function stepActionsOf(file: string, job: string, steps: unknown): string[] {
+function stepActionsOf(place: Place, steps: unknown): readonly string[] {
 	if (steps === undefined) return [];
-	if (!Array.isArray(steps))
-		throw new MalformedWorkflowError(
-			file,
-			`steps of job ${job} are not a list`,
-		);
+	if (!Array.isArray(steps)) throw malformed(place, "steps", "are not a list");
 	return steps.flatMap((step: unknown, index) => {
-		const position = `step ${index + 1} of job ${job}`;
+		const stepPlace = {
+			file: place.file,
+			within: `step ${index + 1} of ${place.within}`,
+		};
 		if (!isRecord(step))
-			throw new MalformedWorkflowError(file, `${position} is not a mapping`);
-		const action = optionalStringOf(file, `uses of ${position}`, step.uses);
+			throw new MalformedWorkflowError(
+				place.file,
+				`${stepPlace.within} is not a mapping`,
+			);
+		const action = optionalStringOf(stepPlace, "uses", step.uses);
 		return action === undefined ? [] : [action];
 	});
 }
 
 function optionalStringOf(
-	file: string,
+	place: Place,
 	field: string,
 	value: unknown,
 ): string | undefined {
 	if (value === undefined || typeof value === "string") return value;
-	throw new MalformedWorkflowError(file, `${field} is not a string`);
+	throw malformed(place, field, "is not a string");
 }
 
-function permissionsOf(
-	file: string,
-	owner: string,
-	permissions: unknown,
-): Permissions {
+function permissionsOf(place: Place, permissions: unknown): TokenPermissions {
 	if (permissions === undefined) return { grant: "default" };
 	if (permissions === "read-all" || permissions === "write-all")
 		return { grant: permissions };
-	if (!isRecord(permissions)) throw unknownGrantError(file, owner);
+	if (!isRecord(permissions)) throw unknownGrantError(place);
 	const scopes = new Map<string, AccessLevel>();
 	for (const [scope, level] of Object.entries(permissions)) {
-		if (!isAccessLevel(level)) throw unknownGrantError(file, owner);
+		if (!isAccessLevel(level)) throw unknownGrantError(place);
 		scopes.set(scope, level);
 	}
 	return { grant: "scopes", scopes };
 }
 
-function unknownGrantError(
-	file: string,
-	owner: string,
-): MalformedWorkflowError {
-	return new MalformedWorkflowError(
-		file,
-		`permissions of ${owner} are not read-all, write-all or a mapping of scopes to read, write or none`,
+function unknownGrantError(place: Place): MalformedWorkflowError {
+	return malformed(
+		place,
+		"permissions",
+		"are not read-all, write-all or a mapping of scopes to read, write or none",
 	);
 }
 
-function referencesOf(job: Job): readonly string[] {
-	return job.calledWorkflow === undefined
-		? job.stepActions
-		: [job.calledWorkflow, ...job.stepActions];
+function malformed(
+	place: Place,
+	field: string,
+	problem: string,
+): MalformedWorkflowError {
+	return new MalformedWorkflowError(
+		place.file,
+		`${field} of ${place.within} ${problem}`,
+	);
 }
 
-function needsCiWorkflow(job: Job, jobs: readonly Job[]): boolean {
+function needsCiWorkflow(
+	job: WorkflowJob,
+	jobs: readonly WorkflowJob[],
+): boolean {
 	const byName = new Map(jobs.map((other) => [other.name, other]));
 	const visited = new Set<string>();
 	const pending = [...job.needs];
@@ -213,7 +234,7 @@ function needsCiWorkflow(job: Job, jobs: readonly Job[]): boolean {
 	return false;
 }
 
-function writesPackages(permissions: Permissions): boolean {
+function writesPackages(permissions: TokenPermissions): boolean {
 	switch (permissions.grant) {
 		case "default":
 		case "read-all":
@@ -225,7 +246,7 @@ function writesPackages(permissions: Permissions): boolean {
 	}
 }
 
-function grantsNothing(permissions: Permissions): boolean {
+function grantsNothing(permissions: TokenPermissions): boolean {
 	switch (permissions.grant) {
 		case "default":
 		case "read-all":
@@ -238,6 +259,10 @@ function grantsNothing(permissions: Permissions): boolean {
 
 function isAccessLevel(level: unknown): level is AccessLevel {
 	return level === "read" || level === "write" || level === "none";
+}
+
+function isString(value: unknown): value is string {
+	return typeof value === "string";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
