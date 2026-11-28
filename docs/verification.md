@@ -126,7 +126,7 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 
 Die Ausgabe nennt neben dem Primärschlüssel und `jobs_name_due_at_key` beide Indizes; `jobs_settled_idx` liegt auf `(state, settled_at)` und umfasst nur Zeilen mit `settled_at`.
 
-Dort steht immer der Cron-Job des Cores `core.removeExpiredIdempotencyKeys` mit seiner nächsten Fälligkeit in `due_at`, alle zehn Minuten; das Referenz-Plugin reiht keine Jobs ein und deklariert keinen Cron-Job. Mit einem Plugin, das es tut, steht dort je Job eine Zeile (`pending`, `completed` oder `dead`), für einen Cron-Job die nächste Fälligkeit in `due_at`, und mit `LOG_LEVEL=debug` meldet das Log `job completed`, sonst nur `job failed` und `job dead-lettered` mit `reason`. Wie ein Job nach dem Festschreiben läuft, wiederholt wird, seine Frist überschreitet und im Dead-Letter landet, zeigen die Tests in `packages/core/src/jobs.test.ts` und `packages/core/src/job-queue.test.ts`, mit einer Uhr, die der Test stellt.
+Dort stehen immer die Cron-Jobs des Cores mit ihrer nächsten Fälligkeit in `due_at`: `core.removeExpiredIdempotencyKeys` alle zehn Minuten, `core.removeElapsedLoginThrottles` alle fünf, `core.removeExpiredSessions` und `core.removeRevokedAndExpiredApiTokens` stündlich; das Referenz-Plugin reiht keine Jobs ein und deklariert keinen Cron-Job. Mit einem Plugin, das es tut, steht dort je Job eine Zeile (`pending`, `completed` oder `dead`), für einen Cron-Job die nächste Fälligkeit in `due_at`, und mit `LOG_LEVEL=debug` meldet das Log `job completed`, sonst nur `job failed` und `job dead-lettered` mit `reason`. Wie ein Job nach dem Festschreiben läuft, wiederholt wird, seine Frist überschreitet und im Dead-Letter landet, zeigen die Tests in `packages/core/src/jobs.test.ts` und `packages/core/src/job-queue.test.ts`, mit einer Uhr, die der Test stellt.
 
 ## Einen Idempotency-Key ansehen
 
@@ -200,6 +200,45 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 ```
 
 `core.roles` nennt `owner`, `editor`, `viewer` und `reader`, `core.role_rights` nur `reader | reference.note.read`. Ohne `INSTANCE_ADMIN_SERVICE_ACCOUNTS` antwortet auch der Admin mit `403 not_instance_admin`.
+
+## Mit lokalem Passwort anmelden
+
+Einen Nutzer anlegen, das Passwort aus einer Datei, und den Server wie unter [Server starten](#server-starten) starten, aber mit dem Nutzer in `INSTANCE_ADMIN_USERS`:
+
+```sh
+printf 'correct horse battery staple\n' > /tmp/workbench-verify.password
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun run --silent create-user --name admin < /tmp/workbench-verify.password > /tmp/workbench-verify-user.json
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=reference INSTANCE_ADMIN_USERS="$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+```
+
+Anmelden; Cookie und CSRF-Token liegen danach in Dateien, weil `curl` ein `Secure`-Cookie nicht über `http://127.0.0.1` zurückschickt:
+
+```sh
+curl -si -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"admin\",\"password\":\"$(cat /tmp/workbench-verify.password)\"}" > /tmp/workbench-verify-login.txt
+grep -i '^set-cookie' /tmp/workbench-verify-login.txt | sed -E 's/.*(__Host-workbench-session=[^;]+).*/\1/' > /tmp/workbench-verify.cookie
+tail -1 /tmp/workbench-verify-login.txt | sed -E 's/.*"csrfToken":"([^"]+)".*/\1/' > /tmp/workbench-verify.csrf
+grep -i '^set-cookie' /tmp/workbench-verify-login.txt
+```
+
+Die Zeile nennt `__Host-workbench-session=wbs_…; Path=/; Max-Age=43200; Secure; HttpOnly; SameSite=Strict`. Als Nutzer einen Workspace anlegen, einmal mit und einmal ohne CSRF-Token, dann fünf falsche Passwörter und das richtige:
+
+```sh
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.createWorkspace -H "Cookie: $(cat /tmp/workbench-verify.cookie)" -H "X-CSRF-Token: $(cat /tmp/workbench-verify.csrf)" -d '{"name":"Verify"}'; echo
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/operations/core.createWorkspace -H "Cookie: $(cat /tmp/workbench-verify.cookie)" -d '{"name":"Other"}'
+for i in 1 2 3 4 5; do curl -s -o /dev/null -w "%{http_code} " -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d '{"name":"admin","password":"wrong"}'; done; echo
+curl -si -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"admin\",\"password\":\"$(cat /tmp/workbench-verify.password)\"}" | grep -i '^HTTP\|^retry-after'
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Cookie: $(cat /tmp/workbench-verify.cookie)" -H "X-CSRF-Token: $(cat /tmp/workbench-verify.csrf)" -d '{"limit":10,"cursor":null}'; echo
+```
+
+Der erste Aufruf antwortet mit dem Workspace `Verify`, der zweite mit `403` (`invalid_csrf_token`, im Log `request refused`). Die Anmeldungen antworten `401 401 401 401 401`, dann `429` mit `Retry-After: 900`, obwohl das Passwort stimmt. Das Audit nennt, die neuesten zuerst, `login_failed` mit `throttled`, `login_failed` mit `wrong_password` (einmal je Minute), `core.createWorkspace` mit `"actor":{"kind":"user",…}` und `"apiTokenId":null` und `logged_in`; das Log nennt `login failed` mit `reason` und `user logged in`, aber nie das Passwort: `grep -c "$(cat /tmp/workbench-verify.password)" /tmp/workbench-verify.log` zählt `0`. Abmelden, danach gilt das Cookie nicht mehr:
+
+```sh
+curl -si -X DELETE http://127.0.0.1:3123/api/session -H "Cookie: $(cat /tmp/workbench-verify.cookie)" -H "X-CSRF-Token: $(cat /tmp/workbench-verify.csrf)" | grep -i '^HTTP\|^set-cookie'
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3123/api/session -H "Cookie: $(cat /tmp/workbench-verify.cookie)"
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, left(password_hash, 10) FROM core.users' -c 'TABLE core.login_throttles'
+```
+
+Die Abmeldung antwortet `204` und setzt das Cookie mit `Max-Age=0`, die Session danach `401`. `core.users` zeigt nur einen Hash, der mit `$argon2id$` beginnt; `core.login_throttles` hält `admin` mit `attempts` `6`, bis `core.removeElapsedLoginThrottles` die Zeile nach dem Fenster von 15 Minuten löscht.
 
 ## Image und Compose prüfen
 

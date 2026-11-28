@@ -10,6 +10,7 @@ import { createJobQueue } from "./job-queue.ts";
 import type { Logger } from "./logger.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
+import { createSessions, newSessionToken } from "./sessions.ts";
 
 const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
 
@@ -81,6 +82,12 @@ export function composeInstance(
 	});
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, now()),
+		sessions: createSessions({
+			sql,
+			now,
+			newId,
+			newSessionToken: () => newSessionToken(options.randomBytes),
+		}),
 		pipeline: createOperationPipeline({
 			sql,
 			registry: instance.operations,

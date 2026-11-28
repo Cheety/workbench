@@ -20,6 +20,8 @@ import {
 } from "../schema-migrations.ts";
 import { startServer } from "../server.ts";
 import { createServiceAccount } from "../service-accounts.ts";
+import { createSessions } from "../sessions.ts";
+import { createUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
 import {
 	createFreshDatabase,
@@ -58,6 +60,8 @@ export type ApiInstance = {
 	issueToken(role: string): Promise<string>;
 	issueIdentifiedToken(role: string): Promise<IdentifiedToken>;
 	issueInstanceAdminToken(): Promise<IdentifiedToken>;
+	createUser(name: string, password: string): Promise<string>;
+	createInstanceAdminUser(name: string, password: string): Promise<string>;
 	setClock(now: Date): void;
 	post(
 		path: string,
@@ -136,9 +140,19 @@ async function startedApiInstance(
 	const isInstanceAdmin = isInstanceAdminOf(instanceAdmins);
 	let issuedTokens = 0;
 	let createdTokens = 0;
+	let issuedSessions = 0;
 	let issuedCorrelationIds = 0;
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(authenticationSql, token, clock),
+		sessions: createSessions({
+			sql: database.sql,
+			now: () => clock,
+			newId,
+			newSessionToken: () => {
+				issuedSessions += 1;
+				return new Secret(`wbs_test-session-${issuedSessions}`);
+			},
+		}),
 		pipeline: createOperationPipeline({
 			sql: database.sql,
 			registry: running.operations,
@@ -208,6 +222,12 @@ async function startedApiInstance(
 		});
 		return issued;
 	};
+	const createTestUser = (name: string, password: string): Promise<string> =>
+		createUser(
+			database.sql,
+			{ name, password: new Secret(password) },
+			{ now: () => clock, newId },
+		);
 	return {
 		url,
 		database,
@@ -223,6 +243,12 @@ async function startedApiInstance(
 				id: issued.serviceAccountId,
 			});
 			return issued;
+		},
+		createUser: createTestUser,
+		createInstanceAdminUser: async (name, password) => {
+			const id = await createTestUser(name, password);
+			instanceAdmins.push({ kind: "user", id });
+			return id;
 		},
 		setClock: (now) => {
 			clock = now;

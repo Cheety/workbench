@@ -101,7 +101,7 @@ const pluginNames = z
 	.transform((value) => value.split(",").map((name) => name.trim()))
 	.pipe(z.array(z.string().refine(isPluginName)));
 
-const serviceAccountIds = z
+const actorIds = z
 	.string()
 	.transform((value) =>
 		value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
@@ -119,7 +119,8 @@ const schema = z.object({
 		DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
 	),
 	PLUGINS: pluginNames.default([]),
-	INSTANCE_ADMIN_SERVICE_ACCOUNTS: serviceAccountIds.default([]),
+	INSTANCE_ADMIN_SERVICE_ACCOUNTS: actorIds.default([]),
+	INSTANCE_ADMIN_USERS: actorIds.default([]),
 });
 
 type Variable = keyof z.input<typeof schema>;
@@ -134,6 +135,7 @@ const EXPECTATIONS: Record<Variable, string> = {
 		"must be a comma-separated list of plugin names (lowercase letters, digits and hyphens, starting with a letter)",
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 		"must be a comma-separated list of service account IDs (UUIDs)",
+	INSTANCE_ADMIN_USERS: "must be a comma-separated list of user IDs (UUIDs)",
 };
 
 type ValueOrigin = "variable" | "secretFile";
@@ -210,6 +212,7 @@ function resolveVariables(
 			source,
 			"INSTANCE_ADMIN_SERVICE_ACCOUNTS",
 		),
+		INSTANCE_ADMIN_USERS: resolvePlain(source, "INSTANCE_ADMIN_USERS"),
 	};
 }
 
@@ -255,10 +258,14 @@ export function loadConfig(source: ConfigSource): Config {
 		readinessTimeoutMs: parsed.data.READINESS_TIMEOUT_MS,
 		pluginHookTimeoutMs: parsed.data.PLUGIN_HOOK_TIMEOUT_MS,
 		enabledPlugins: parsed.data.PLUGINS,
-		instanceAdmins: parsed.data.INSTANCE_ADMIN_SERVICE_ACCOUNTS.map((id) => ({
-			kind: "service_account",
-			id,
-		})),
+		instanceAdmins: [
+			...parsed.data.INSTANCE_ADMIN_SERVICE_ACCOUNTS.map(
+				(id): Actor => ({ kind: "service_account", id }),
+			),
+			...parsed.data.INSTANCE_ADMIN_USERS.map(
+				(id): Actor => ({ kind: "user", id }),
+			),
+		],
 	};
 }
 

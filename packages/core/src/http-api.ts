@@ -1,4 +1,9 @@
-import type { AuthenticatedToken, Authentication } from "./api-tokens.ts";
+import type { Actor } from "@workbench/sdk";
+import type {
+	AuthenticatedToken,
+	Authentication,
+	CallingToken,
+} from "./api-tokens.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
 import type { OperationPipeline } from "./operation-pipeline.ts";
@@ -9,6 +14,13 @@ import {
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
 import { limitedText } from "./request-body.ts";
+import {
+	answerSessionRequest,
+	authenticateSession,
+	SESSION_PATH,
+	sessionTokenOf,
+} from "./session-api.ts";
+import type { Sessions } from "./sessions.ts";
 import { isWorkspaceId } from "./workspaces.ts";
 
 export const API_PATH_PREFIX = "/api/";
@@ -46,6 +58,7 @@ const STRUCTURED_FIELD_ESCAPE = /\\(["\\])/g;
 
 export type HttpApi = {
 	readonly authenticate: (token: string) => Promise<Authentication>;
+	readonly sessions: Sessions;
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
 };
@@ -86,10 +99,44 @@ export async function authenticateRequest(
 	return { authenticated: false, response };
 }
 
+type CallerAuthentication =
+	| {
+			readonly authenticated: true;
+			readonly actor: Actor;
+			readonly apiToken: CallingToken | null;
+	  }
+	| { readonly authenticated: false; readonly response: Response };
+
+async function authenticateCaller(
+	api: Pick<HttpApi, "authenticate" | "sessions">,
+	incoming: Omit<ApiRequest, "path">,
+): Promise<CallerAuthentication> {
+	const sessionToken = sessionTokenOf(incoming.request);
+	if (
+		sessionToken === undefined ||
+		incoming.request.headers.has("Authorization")
+	)
+		return authenticateRequest(api, incoming);
+	const caller = await authenticateSession(
+		api.sessions,
+		sessionToken,
+		incoming,
+	);
+	return caller.authenticated
+		? { authenticated: true, actor: caller.actor, apiToken: null }
+		: caller;
+}
+
 export async function answerApiRequest(
 	api: HttpApi,
 	{ request, path, correlationId, logger }: ApiRequest,
 ): Promise<Response> {
+	if (path === SESSION_PATH)
+		return answerSessionRequest(api.sessions, {
+			request,
+			correlationId,
+			logger,
+		});
 	if (path === OPERATION_LIST_PATH)
 		return listOperations(api, { request, correlationId, logger });
 	const route = routeOf(path);
@@ -101,7 +148,7 @@ export async function answerApiRequest(
 		response.headers.set("Allow", OPERATION_METHOD);
 		return response;
 	}
-	const authentication = await authenticateRequest(api, {
+	const authentication = await authenticateCaller(api, {
 		request,
 		correlationId,
 		logger,
@@ -168,7 +215,7 @@ async function listOperations(
 		response.headers.set("Allow", OPERATION_LIST_METHOD);
 		return response;
 	}
-	const authentication = await authenticateRequest(api, incoming);
+	const authentication = await authenticateCaller(api, incoming);
 	if (!authentication.authenticated) return authentication.response;
 	return Response.json({
 		operations: api.operations

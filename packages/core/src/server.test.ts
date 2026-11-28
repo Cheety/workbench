@@ -12,6 +12,7 @@ import {
 	type StartupStatus,
 	startServer,
 } from "./server.ts";
+import { createSessions } from "./sessions.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -46,6 +47,12 @@ async function startTestServer(startupStatus: StartupStatus = "started") {
 	const operations = registerOperations([]);
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, NOW),
+		sessions: createSessions({
+			sql,
+			now: () => NOW,
+			newId: () => crypto.randomUUID(),
+			newSessionToken: () => new Secret("wbs_test-session"),
+		}),
 		pipeline: createOperationPipeline({
 			sql,
 			registry: operations,

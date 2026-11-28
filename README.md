@@ -69,7 +69,7 @@ chmod 644 secrets/*
 docker compose up --detach --wait
 ```
 
-- `.env` nennt jede Variable mit Pflicht und Bedeutung; Pflicht sind `COMPOSE_PROJECT_NAME`, `WORKBENCH_IMAGE` und `WORKBENCH_PORT`. Fehlt eine davon, bricht Compose mit `COMPOSE_PROJECT_NAME is required`, `WORKBENCH_IMAGE is required` oder `WORKBENCH_PORT is required` ab; `COMPOSE_PROJECT_NAME` ist zugleich der Name des Projekts (`name` in `compose.yaml`), ein `--project-name` geht ihm vor. `LOG_LEVEL`, `PLUGINS`, `INSTANCE_ADMIN_SERVICE_ACCOUNTS`, `READINESS_TIMEOUT_MS` und `PLUGIN_HOOK_TIMEOUT_MS` gehen unverändert an die Instanz (siehe [Umgebungsvariablen](#umgebungsvariablen)); leer gelten sie als nicht gesetzt.
+- `.env` nennt jede Variable mit Pflicht und Bedeutung; Pflicht sind `COMPOSE_PROJECT_NAME`, `WORKBENCH_IMAGE` und `WORKBENCH_PORT`. Fehlt eine davon, bricht Compose mit `COMPOSE_PROJECT_NAME is required`, `WORKBENCH_IMAGE is required` oder `WORKBENCH_PORT is required` ab; `COMPOSE_PROJECT_NAME` ist zugleich der Name des Projekts (`name` in `compose.yaml`), ein `--project-name` geht ihm vor. `LOG_LEVEL`, `PLUGINS`, `INSTANCE_ADMIN_SERVICE_ACCOUNTS`, `INSTANCE_ADMIN_USERS`, `READINESS_TIMEOUT_MS` und `PLUGIN_HOOK_TIMEOUT_MS` gehen unverändert an die Instanz (siehe [Umgebungsvariablen](#umgebungsvariablen)); leer gelten sie als nicht gesetzt.
 - Secrets kommen als Docker-Secrets aus `SECRETS_DIRECTORY` (Standard `./secrets`): `database_url` liest die Instanz über `DATABASE_URL_FILE`, `postgres_password` Postgres über `POSTGRES_PASSWORD_FILE`. Beide müssen dasselbe Passwort tragen. Compose bindet die Dateien mit den Rechten des Hosts ein, deshalb ist jede für den Nutzer `1000` im Container lesbar (`644`) und das Verzeichnis nur für den Betreiber (`700`). Einen Schlüssel für Secrets kennt die Instanz noch nicht; er kommt mit den Secrets (#38) als weiteres Docker-Secret in dasselbe Verzeichnis.
 - Die Instanz lauscht auf `127.0.0.1:WORKBENCH_PORT` des Hosts, für einen Reverse Proxy wie Caddy oder Traefik. Postgres hängt nur am internen Netz `database` ohne Verbindung nach außen und veröffentlicht keinen Port; seine Daten liegen im Volume `postgres-data`.
 - Der Healthcheck der Instanz fragt `GET /health/ready` ab, der von Postgres `pg_isready` über TCP auf `127.0.0.1`, damit der Server, den das Postgres-Image beim ersten Start nur über den Unix-Socket für die Initialisierung startet, nicht als `healthy` gilt. `docker compose up --wait` kehrt zurück, wenn beide `healthy` sind, die Instanz also migriert hat und `instance started` meldete; die Instanz startet erst, wenn Postgres `healthy` ist. `GET /health/live` bleibt für externe Überwachung; endet der Prozess, startet Compose ihn neu (`restart: unless-stopped`).
@@ -84,6 +84,14 @@ docker compose exec workbench bun run --silent create-service-account --name "de
 ```
 
 Seine ID (`serviceAccount`) in `INSTANCE_ADMIN_SERVICE_ACCOUNTS` der `.env` macht ihn nach einem Neustart (`docker compose up --detach --wait`) zum Instanz-Admin, der Workspaces anlegt und Mitgliedschaften vergibt (siehe [Workspaces, Mitgliedschaften und Rollen verwalten](#workspaces-mitgliedschaften-und-rollen-verwalten)).
+
+Einen Menschen als ersten Instanz-Admin legt der Betreiber als Nutzer mit lokalem Passwort an (siehe [Nutzer anlegen](#nutzer-anlegen)); das Passwort kommt aus einer Datei auf der Standardeingabe, deshalb `exec -T`:
+
+```sh
+docker compose exec -T workbench bun run --silent create-user --name admin < admin-password
+```
+
+Seine ID (`user`) in `INSTANCE_ADMIN_USERS` der `.env` macht ihn nach einem Neustart zum Instanz-Admin, der sich über `POST /api/session` anmeldet (siehe [Anmelden mit lokalem Passwort](#anmelden-mit-lokalem-passwort)).
 
 `scripts/smoke-test.sh` baut das Image, prüft Nutzer, Umgebung und Dateien des Images, startet zwei Compose-Projekte nebeneinander auf frischen Volumes mit allen Plugins, die die Plugin-Pakete unter `packages/` nennen, wartet auf ihre Readiness, prüft, dass jede Migration des Cores und dieser Plugin-Pakete genau einmal angewandt ist, gibt dem Service-Account eines Tokens die Rolle `owner` in einem Workspace, ruft in beiden `reference.createNote` per HTTP auf, prüft, dass das Token des einen Projekts im anderen mit 401 abgelehnt wird und dass die Container jedes Projekts nur dessen eigenes Volume `postgres-data` und eigene Netze `default` und `database` nutzen, und räumt beide Projekte samt Volumes, den Container der Dateiprüfung und das Image ab. Es prüft vorher, dass das `Dockerfile` auf der Bun-Version aus `.bun-version` baut, und bricht ab, wenn das Image schon existiert, statt ein fremdes Image zu überschreiben und zu löschen. Scheitert eine Prüfung, endet es mit `smoke test failed: …` und den Logs beider Projekte. Mit `SMOKE_TEST_PULL_IMAGE=<Referenz>`, etwa `ghcr.io/cheety/workbench@sha256:…`, baut es nicht, sondern lädt dieses Image per `docker pull` und prüft es; abgeräumt wird es danach nur, wenn es vorher nicht lokal vorhanden war.
 
@@ -299,7 +307,7 @@ Ein verweigerter Zugriff hinterlässt einen Audit-Eintrag mit dem Ergebnis `deni
 
 #### Workspaces, Mitgliedschaften und Rollen verwalten
 
-Instanz-Admin ist jeder Service-Account, dessen ID `INSTANCE_ADMIN_SERVICE_ACCOUNTS` nennt (siehe [Umgebungsvariablen](#umgebungsvariablen)); ohne Angabe gibt es keinen, und niemand kann Workspaces anlegen oder Rollen definieren. Eine Änderung wirkt nach einem Neustart (ADR-0022). Der Instanz-Admin braucht für die folgenden Operationen keine Mitgliedschaft, sieht aber die Inhalte eines Workspace nur mit einer.
+Instanz-Admin ist jeder Service-Account, dessen ID `INSTANCE_ADMIN_SERVICE_ACCOUNTS` nennt, und jeder Nutzer, dessen ID `INSTANCE_ADMIN_USERS` nennt (siehe [Umgebungsvariablen](#umgebungsvariablen)); ohne Angabe gibt es keinen, und niemand kann Workspaces anlegen oder Rollen definieren. Eine Änderung wirkt nach einem Neustart (ADR-0022). Der Instanz-Admin braucht für die folgenden Operationen keine Mitgliedschaft, sieht aber die Inhalte eines Workspace nur mit einer.
 
 Diese Operationen des Cores laufen auf der Instanz, ohne Workspace: per HTTP als `POST /api/operations/<operation>`, als MCP-Tool ohne Argument `workspace`, im CLI ohne `--workspace`.
 
@@ -389,6 +397,24 @@ Die Query `core.listAuditEntries` liefert die Einträge des Workspaces im Pfad, 
 - Nur ein Eintrag mit `result` `denied` hat `reason`, den Code, mit dem der Aufruf scheiterte: `workspace_not_found` (der Akteur hat keine Mitgliedschaft), `missing_right`, `object_not_found` (ein Objekt eines anderen Workspace), `not_object_holder`, `not_instance_admin`, `operation_outside_token_scope` oder `instance_outside_token_scope`. Nur `workspace_outside_token_scope` ist kein Code: Der Aufrufer erhielt `workspace_not_found`, der Eintrag nennt, dass der Scope des Tokens den Workspace ausschloss (siehe [API-Tokens verwalten](#api-tokens-verwalten)).
 - `nextCursor` ist `null`, wenn keine älteren Einträge folgen. Ein Cursor ist undurchsichtig und gilt nur als Ganzes, Zeichen für Zeichen so, wie eine Seite ihn nennt; einen, der keine Position im Audit nennt, lehnt die Operation mit `core.invalid_cursor` ab (Art `rejected`, per HTTP 422). Einträge desselben Zeitpunkts ordnet ihre ID, sodass keine Seite einen Eintrag wiederholt oder auslässt, auch wenn inzwischen neue entstehen.
 - Die Operation verweist auf das Recht `core.audit.read`, das nur die Startrolle `owner` hat: Nur ein Owner des Workspace liest dessen Audit (ADR-0021). Der Instanz-Admin liest das ganze Audit unabhängig von Mitgliedschaften über `core.listInstanceAuditEntries`, mit derselben Eingabe und Ausgabe, auch die Einträge mit `workspace` `null` (ADR-0022).
+
+Jede Anmeldung mit lokalem Passwort und jede gescheiterte hinterlässt ebenfalls einen Eintrag (ADR-0025), den nur `core.listInstanceAuditEntries` nennt, weil er keinen Workspace hat. Er hat kein `operation`; `apiTokenId` und `workspace` sind `null`:
+
+```json
+{
+	"id": "5e1a…",
+	"occurredAt": "2026-11-27T08:30:00.000Z",
+	"actor": { "kind": "user", "id": "51c2…" },
+	"apiTokenId": null,
+	"workspace": null,
+	"result": "login_failed",
+	"reason": "wrong_password"
+}
+```
+
+- `result` ist `logged_in` für eine gelungene Anmeldung, die eine Session öffnete, und `login_failed` für eine gescheiterte. `actor` ist der Nutzer des Namens, bei `login_failed` mit einem Namen, den kein Nutzer hat, `null`; den versuchten Namen und das Passwort nennt kein Eintrag.
+- Nur `login_failed` hat `reason`: `unknown_user` (kein Nutzer hat den Namen), `wrong_password` oder `throttled` (das Rate Limit lehnte den Versuch ab, ohne das Passwort zu prüfen).
+- Gescheiterte Anmeldungen desselben Nutzers (oder ohne Nutzer) aus demselben Grund in derselben Minute (UTC) hinterlassen nur den ersten Eintrag, damit Raten das Audit nicht wachsen lässt.
 
 ### Events
 
@@ -555,7 +581,7 @@ Die Job-Queue `core.jobs` zeigt den Stand jedes Jobs: `state` ist `pending`, `co
 UPDATE core.jobs SET state = 'pending', settled_at = NULL, attempts = 0, next_attempt_at = now() WHERE id = '…';
 ```
 
-Abgeschlossene Jobs bleiben nicht für immer in `core.jobs`: Der Core löscht einen erledigten Job (`completed`) 7 Tage und einen Job im Dead-Letter (`dead`) 30 Tage nach `settled_at`. Von Hand wieder einreihen lässt sich ein Job im Dead-Letter also nur innerhalb dieser 30 Tage; danach ist er samt Payload fort. Ein offener Job (`pending`) wird nie gelöscht, wie lange er auch liegt, und je Cron-Job bleibt die Zeile mit der jüngsten Fälligkeit stehen, weil der Core an sie anschließt. Die Fristen sind fest und rechnen mit der Uhr der Instanz. Jeder Prozess sieht dafür einmal je Stunde am Ende eines Durchgangs nach und löscht höchstens 1000 Zeilen auf einmal; waren es 1000, macht er im nächsten Durchgang weiter, bis nichts mehr übrig ist. Hat er etwas gelöscht, steht mit `LOG_LEVEL=debug` der Eintrag `settled jobs removed` mit der Zahl `removed` im Log. Gelöscht wird auch in einer Instanz, in der kein aktives Plugin einen Job deklariert, sobald das Core-Schema migriert ist. Außerdem stehen dort immer die Cron-Jobs des Cores `core.removeExpiredIdempotencyKeys` (siehe [Idempotency-Keys](#idempotency-keys)) und `core.removeRevokedAndExpiredApiTokens` (siehe [API-Tokens verwalten](#api-tokens-verwalten)); Namen `core.<name>` gehören dem Core.
+Abgeschlossene Jobs bleiben nicht für immer in `core.jobs`: Der Core löscht einen erledigten Job (`completed`) 7 Tage und einen Job im Dead-Letter (`dead`) 30 Tage nach `settled_at`. Von Hand wieder einreihen lässt sich ein Job im Dead-Letter also nur innerhalb dieser 30 Tage; danach ist er samt Payload fort. Ein offener Job (`pending`) wird nie gelöscht, wie lange er auch liegt, und je Cron-Job bleibt die Zeile mit der jüngsten Fälligkeit stehen, weil der Core an sie anschließt. Die Fristen sind fest und rechnen mit der Uhr der Instanz. Jeder Prozess sieht dafür einmal je Stunde am Ende eines Durchgangs nach und löscht höchstens 1000 Zeilen auf einmal; waren es 1000, macht er im nächsten Durchgang weiter, bis nichts mehr übrig ist. Hat er etwas gelöscht, steht mit `LOG_LEVEL=debug` der Eintrag `settled jobs removed` mit der Zahl `removed` im Log. Gelöscht wird auch in einer Instanz, in der kein aktives Plugin einen Job deklariert, sobald das Core-Schema migriert ist. Außerdem stehen dort immer die Cron-Jobs des Cores `core.removeExpiredIdempotencyKeys` (siehe [Idempotency-Keys](#idempotency-keys)), `core.removeRevokedAndExpiredApiTokens` (siehe [API-Tokens verwalten](#api-tokens-verwalten)), `core.removeExpiredSessions` und `core.removeElapsedLoginThrottles` (siehe [Anmelden mit lokalem Passwort](#anmelden-mit-lokalem-passwort)); Namen `core.<name>` gehören dem Core.
 
 - Beginnt ein Versuch, zählt der Core ihn sofort und stellt den Job für die Wiederzustellungsfrist zurück: die Frist eines Versuchs (`PLUGIN_HOOK_TIMEOUT_MS`) plus 60 s. Endet der Prozess mitten im Versuch, läuft der Job nach dieser Frist erneut, auch in einem anderen Prozess; der abgebrochene Versuch zählt mit, und war es der letzte, landet der Job mit `attempt_lost` im Dead-Letter. Weil die Frist länger ist als die eines Versuchs, laufen nie zwei Versuche desselben Jobs zugleich, solange `run` seine Frist einhält.
 - Die Reihenfolge ist nicht zugesichert: Ein Job, der scheitert, hält die übrigen nicht auf.
@@ -642,13 +668,18 @@ curl -X POST "http://127.0.0.1:3000/api/workspaces/$WORKSPACE/operations/referen
 - Der Pfad ist `POST /api/workspaces/{workspace}/operations/{operation}`, auch für eine Query, für eine Operation auf der Instanz `POST /api/operations/{operation}` (siehe [Workspaces, Mitgliedschaften und Rollen verwalten](#workspaces-mitgliedschaften-und-rollen-verwalten)). Der Body ist die Eingabe als JSON, höchstens 1 MiB (1048576 Bytes); die Antwort 200 enthält die Ausgabe der Operation. Eine andere Methode auf diesem Pfad beantwortet die API vor der Prüfung des Tokens mit 405 und `Allow: POST`, als Problem Details mit `code` `method_not_allowed`.
 - `GET /api/operations` listet die Operationen des Cores und der aktiven Plugins, nach Namen sortiert, je mit Namen und Art: `{"operations":[{"name":"reference.createNote","kind":"mutation"}, …]}`. Er braucht wie jeder Aufruf ein API-Token; eine andere Methode beantwortet die API vor der Prüfung des Tokens mit 405 und `Allow: GET` (`method_not_allowed`).
 - Jeder Aufruf braucht ein API-Token als `Authorization: Bearer <token>`; das Schema `Bearer` gilt in beliebiger Groß- und Kleinschreibung (RFC 9110). Fehlt es, steht es in einem anderen Schema, ist es unbekannt, abgelaufen oder widerrufen, antwortet die API mit 401 und `WWW-Authenticate: Bearer`, als Problem Details mit `code` `unauthenticated`. Die Antwort sagt nicht, welcher Fall vorlag; das Log nennt ihn im Eintrag `request not authenticated` mit `reason` (`missing_token`, `unknown_token`, `expired_token`, `revoked_token`). Der Akteur des Aufrufs ist der Service-Account des Tokens.
+- Statt eines Tokens trägt der Aufruf eines Nutzers das Session-Cookie seiner Anmeldung und, außer bei `GET`, deren CSRF-Token im Header `X-CSRF-Token` (siehe [Anmelden mit lokalem Passwort](#anmelden-mit-lokalem-passwort)); trägt er beides, gilt das Token. Der Akteur ist der Nutzer der Session, ein Audit-Eintrag nennt `apiTokenId` `null`. Ist die Session unbekannt oder abgelaufen, antwortet die API mit 401 (`unauthenticated`, im Log `reason` `unknown_session` oder `expired_session`); fehlt das CSRF-Token oder ist es falsch, mit 403 (`invalid_csrf_token`) und dem Log-Eintrag `request refused` mit `reason` `invalid_csrf_token`, und die Operation läuft nicht. Der MCP-Endpunkt nimmt nur API-Tokens an.
 - Den Idempotency-Key einer Mutation nennt der Header `Idempotency-Key` (siehe [Idempotency-Keys](#idempotency-keys)), als Text (`Idempotency-Key: retry-1`) oder als String der Structured Fields nach RFC 9651 in Anführungszeichen (`Idempotency-Key: "retry-1"`), wie im Entwurf der IETF; beide nennen denselben Key. Weil ein Key kein Komma enthält, scheitert eine Mutation mit einem doppelt geschickten Header mit `invalid_idempotency_key`: Der Server sieht zwei Header als einen Wert, durch `, ` getrennt. Eine Wiederholung antwortet mit 200 und demselben Body wie der erste Aufruf. Eine Query beachtet den Header nicht.
 - Jede Datenbankanweisung einer Anfrage darf höchstens 60 s dauern (`statement_timeout`); dauert sie länger, scheitert die Anfrage.
 - Jedes Scheitern kommt als Problem Details mit `Content-Type: application/problem+json` und der Korrelations-ID in `correlationId`, mit dem Status nach der Art (siehe [Aufruf einer Operation](#aufruf-einer-operation)). Ein interner Fehler nennt nur `internal_error` und eine neutrale Meldung, nie Stacktrace, Pfad oder Query; die Details stehen unter derselben Korrelations-ID im Log.
 
 | Code                            | Status | Bedeutung                                                                                                                                 |
 | ------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `unauthenticated`               | 401    | Kein gültiges API-Token.                                                                                                                  |
+| `unauthenticated`               | 401    | Kein gültiges API-Token und keine gültige Session.                                                                                        |
+| `invalid_credentials`           | 401    | Name oder Passwort einer Anmeldung sind falsch; ein unbekannter Name erhält dieselbe Antwort wie ein falsches Passwort.                   |
+| `invalid_csrf_token`            | 403    | Ein Aufruf mit Session-Cookie außer `GET` trägt nicht das CSRF-Token der Session in `X-CSRF-Token`.                                       |
+| `login_throttled`               | 429    | Zu viele gescheiterte Anmeldungen mit diesem Namen; `Retry-After` nennt die Sekunden bis zum nächsten Versuch.                            |
+| `unsupported_media_type`        | 415    | Eine Anmeldung ohne `Content-Type: application/json`.                                                                                     |
 | `invalid_input`                 | 400    | Der Body ist kein JSON, oder die Eingabe passt nicht zum Eingabe-Schema.                                                                  |
 | `route_not_found`               | 404    | Weder Methode noch Pfad passen zu einer Route.                                                                                            |
 | `method_not_allowed`            | 405    | Der Pfad einer Operation oder der MCP-Endpunkt mit anderer Methode als `POST`, die Liste der Operationen mit anderer als `GET`.           |
@@ -694,6 +725,50 @@ Das Kommando liest dieselben Umgebungsvariablen wie die Instanz (mindestens `DAT
 
 Der Service-Account hat zunächst keine Mitgliedschaft und damit Zugriff auf keinen Workspace; eine gibt ihm der Instanz-Admin mit `core.grantMembership`. Den ersten Instanz-Admin legt der Betreiber so an und nennt seine ID danach in `INSTANCE_ADMIN_SERVICE_ACCOUNTS` (siehe [Workspaces, Mitgliedschaften und Rollen verwalten](#workspaces-mitgliedschaften-und-rollen-verwalten)). Das Token des Kommandos hat keinen Scope; weitere Tokens mit Scope legt der Service-Account selbst mit `core.createApiToken` an und widerruft sie mit `core.revokeApiToken` (siehe [API-Tokens verwalten](#api-tokens-verwalten)).
 
+#### Nutzer anlegen
+
+Einen Nutzer mit lokalem Passwort legt der Betreiber im Container an. Das Passwort liest das Kommando von der Standardeingabe bis zu ihrem Ende, ohne einen abschließenden Zeilenumbruch, damit es weder in der Prozessliste noch in der Shell-History steht:
+
+```sh
+bun run --silent create-user --name admin < admin-password
+```
+
+Das Kommando liest dieselben Umgebungsvariablen wie die Instanz, migriert bei Bedarf das Schema `core`, legt den Nutzer an und schreibt eine JSON-Zeile auf die Standardausgabe:
+
+```json
+{ "user": "51c2…" }
+```
+
+- `--name` ist 1 bis 200 Zeichen lang (nach Entfernen von Leerraum am Rand) und eindeutig; angemeldet wird mit genau diesem Namen. Das Passwort hat 15 bis 256 Zeichen (NIST SP 800-63B-4 für ein Passwort als einzigen Faktor).
+- Die Instanz speichert nur den Argon2id-Hash des Passworts (`Bun.password`, 64 MiB, 2 Durchläufe, mit eigenem Salz); `core.users` lehnt per `CHECK` jeden anderen Wert ab.
+- Fehlt `--name` oder ist eine Option unbekannt, endet das Kommando mit Exit-Code 1 und der Zeile `usage: create-user …`, ist das Passwort zu kurz oder zu lang, mit der Zeile `the password must have 15 to 256 characters`, beides auf der Standardfehlerausgabe. Hat schon ein Nutzer den Namen oder scheitert die Datenbank, endet es mit Exit-Code 1 und dem Log-Eintrag `user not created` mit `reason` (`name_taken`, `core_schema_not_migrated` oder `database_failed`).
+
+Der Nutzer hat zunächst keine Mitgliedschaft; eine gibt ihm der Instanz-Admin mit `core.grantMembership` und `"actor":{"kind":"user","id":"…"}`. Den ersten Instanz-Admin nennt der Betreiber danach in `INSTANCE_ADMIN_USERS`. Ändern, deaktivieren oder löschen lässt sich ein Nutzer noch nicht, und API-Tokens hält nur ein Service-Account (`core.createApiToken` antwortet einem Nutzer mit `core.not_a_service_account`).
+
+#### Anmelden mit lokalem Passwort
+
+Ein Nutzer meldet sich mit Namen und Passwort an und erhält eine Session (ADR-0025):
+
+```sh
+curl -si -X POST http://127.0.0.1:3000/api/session -H 'Content-Type: application/json' -d '{"name":"admin","password":"…"}'
+```
+
+```json
+{
+	"user": { "id": "51c2…", "name": "admin" },
+	"csrfToken": "q3Jf…",
+	"expiresAt": "2026-11-27T20:30:00.000Z"
+}
+```
+
+- Die Antwort 200 setzt das Session-Cookie `__Host-workbench-session` mit `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/` und `Max-Age=43200`. Eine Session gilt 12 Stunden ab der Anmeldung, bis `expiresAt` ausschließlich, und verlängert sich nicht. Ein Browser sendet ein `Secure`-Cookie nur über HTTPS oder an `localhost`, deshalb gehört die Instanz hinter einen Reverse Proxy mit TLS.
+- Jeder Aufruf mit dem Cookie außer `GET` braucht `csrfToken` im Header `X-CSRF-Token`. `GET /api/session` nennt Nutzer, CSRF-Token und `expiresAt` der Session erneut, etwa nach dem Neuladen eines Clients; ohne gültige Session antwortet es mit 401 (`unauthenticated`, im Log `reason` `missing_session`, `unknown_session` oder `expired_session`). `DELETE /api/session` mit CSRF-Token beendet die Session, antwortet mit 204, löscht das Cookie (`Max-Age=0`) und loggt `user logged out` mit `user`. Eine andere Methode beantwortet der Pfad mit 405 und `Allow: GET, POST, DELETE`.
+- Die Anmeldung verlangt `Content-Type: application/json` (sonst 415 `unsupported_media_type`), damit kein Formular einer fremden Seite einen Browser in eine Session des Angreifers anmeldet; ein Body, der nicht `name` (1 bis 200 Zeichen) und `password` (1 bis 256 Zeichen) als Strings nennt, scheitert mit 400 `invalid_input`.
+- Ein falsches Passwort und ein Name, den kein Nutzer hat, ergeben dieselbe Antwort 401 `invalid_credentials`, ohne Cookie; auch für einen unbekannten Namen prüft die Instanz ein Passwort gegen einen Argon2id-Hash, damit die Antwortzeit ihn nicht verrät. Das Log nennt den Fall im Eintrag `login failed` (Stufe `warn`) mit `reason` (`unknown_user`, `wrong_password` oder `throttled`) und, wenn es den Nutzer gibt, `user`; eine gelungene Anmeldung loggt `user logged in` mit `user`. Weder Log noch Audit nennen Passwort oder versuchten Namen.
+- Rate Limit: Je Name zählt die Instanz die Versuche in einem Fenster von 15 Minuten ab dem ersten. Nach 5 Versuchen ohne Erfolg lehnt sie jeden weiteren dieses Namens bis zum Ende des Fensters mit 429 `login_throttled` und `Retry-After` (Sekunden) ab, auch mit richtigem Passwort und ohne das Passwort zu prüfen, für einen unbekannten Namen wie für einen bekannten. Gleichzeitige Versuche zählen einzeln, sodass auch dann nie mehr als 5 das Passwort prüfen. Eine gelungene Anmeldung setzt den Zähler ihres Namens zurück. Das Limit gilt je Name, nicht je Client: Wer viele Namen mit einem Passwort probiert, bremst es nicht.
+- Jede Anmeldung und jede gescheiterte hinterlässt einen Audit-Eintrag (siehe [Audit](#audit)).
+- Abgelaufene Sessions löscht der Cron-Job des Cores `core.removeExpiredSessions` stündlich (`0 * * * *`), höchstens 1000 je Lauf; Zähler, deren Fenster vorbei ist, löscht `core.removeElapsedLoginThrottles` alle fünf Minuten (`*/5 * * * *`), höchstens 10 000 je Lauf. Eine abgelaufene Session gilt schon vorher nicht mehr. `core.sessions` speichert nur den SHA-256-Hash des Session-Tokens (`wbs_…`); das CSRF-Token leitet die Instanz aus dem Session-Token ab und speichert es nicht.
+
 #### API-Vertrag
 
 `docs/openapi.json` beschreibt die HTTP-API als OpenAPI 3.1, erzeugt aus den Operationen des Cores und aller Plugin-Pakete im Repository:
@@ -702,7 +777,7 @@ Der Service-Account hat zunächst keine Mitgliedschaft und damit Zugriff auf kei
 bun run openapi
 ```
 
-Die Liste der Operationen erscheint als `listOperations`. Jede Operation erscheint mit ihrem Namen als `operationId`, Ein- und Ausgabe-Schema als JSON Schema und Problem Details für jedes Scheitern. Eine Operation auf der Instanz erscheint unter `/api/operations/{operation}`, ohne Parameter `workspace`. Die Antworten 403 und 404 nennen die Codes einer Verweigerung in `code` als `enum`: jede Operation auf einem Workspace 404 `workspace_not_found` und 403 `missing_right` und `operation_outside_token_scope`, eine des Instanz-Admins statt `missing_right` 403 `not_instance_admin`, eine Operation mit `target` `object` dazu 403 `not_object_holder` und 404 `object_not_found`; eine Operation auf der Instanz nennt 403 `instance_outside_token_scope` und `operation_outside_token_scope`, eine des Instanz-Admins dazu `not_instance_admin`. `core.createApiToken` nennt keinen Header `Idempotency-Key`. Die Schemas kommen aus [Standard JSON Schema](https://standardschema.dev) (`~standard.jsonSchema`, etwa von zod 4); ein Schema ohne diese Erweiterung erscheint als `{}`. `bun run check` scheitert, wenn die Datei nicht zu den Operationen passt; dann `bun run openapi` ausführen und das Ergebnis committen.
+Die Liste der Operationen erscheint als `listOperations`. Jede Operation erscheint mit ihrem Namen als `operationId`, Ein- und Ausgabe-Schema als JSON Schema und Problem Details für jedes Scheitern. Eine Operation auf der Instanz erscheint unter `/api/operations/{operation}`, ohne Parameter `workspace`. Die Antworten 403 und 404 nennen die Codes einer Verweigerung in `code` als `enum`: jede Operation auf einem Workspace 404 `workspace_not_found` und 403 `missing_right` und `operation_outside_token_scope`, eine des Instanz-Admins statt `missing_right` 403 `not_instance_admin`, eine Operation mit `target` `object` dazu 403 `not_object_holder` und 404 `object_not_found`; eine Operation auf der Instanz nennt 403 `instance_outside_token_scope` und `operation_outside_token_scope`, eine des Instanz-Admins dazu `not_instance_admin`. `core.createApiToken` nennt keinen Header `Idempotency-Key`. Anmelden, Session und Abmelden erscheinen unter `/api/session` als `logIn` (ohne Sicherheitsschema), `showSession` und `logOut` (Sicherheitsschema `session`, das Cookie `__Host-workbench-session`). Die Schemas kommen aus [Standard JSON Schema](https://standardschema.dev) (`~standard.jsonSchema`, etwa von zod 4); ein Schema ohne diese Erweiterung erscheint als `{}`. `bun run check` scheitert, wenn die Datei nicht zu den Operationen passt; dann `bun run openapi` ausführen und das Ergebnis committen.
 
 ### MCP
 
@@ -798,5 +873,6 @@ Die Konfiguration kommt ausschließlich aus der Umgebung und wird beim Start gep
 | `PLUGIN_HOOK_TIMEOUT_MS`          | nein    | `10000`  | Frist in Millisekunden, die ein Plugin je für das Laden seines Einstiegs, für `activate`, für `deactivate`, für jeden Aufruf eines Event-Handlers und für jeden Versuch eines Jobs hat, 1 bis 600000. |
 | `PLUGINS`                         | nein    | –        | Namen der Plugins, die die Instanz aktiviert, durch Komma getrennt. Ohne Angabe ist kein Plugin aktiv.                                                                                                |
 | `INSTANCE_ADMIN_SERVICE_ACCOUNTS` | nein    | –        | IDs (UUIDs) der Service-Accounts, die Instanz-Admin sind, durch Komma getrennt. Leer oder ohne Angabe gibt es keinen.                                                                                 |
+| `INSTANCE_ADMIN_USERS`            | nein    | –        | IDs (UUIDs) der Nutzer, die Instanz-Admin sind, durch Komma getrennt (aus `create-user`). Leer oder ohne Angabe gibt es keinen.                                                                       |
 
 Für die Tests gilt zusätzlich `TEST_DATABASE_URL` (Standard: die Datenbank aus `compose.dev.yaml`).

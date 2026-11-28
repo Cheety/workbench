@@ -539,6 +539,46 @@ describe("the OpenAPI document of the HTTP API", () => {
 		]);
 	});
 
+	test("describes logging in without a token, reading the session and logging out with its cookie", async () => {
+		const document = await describeHttpApi([], setSystemTimer);
+
+		const session = document.paths["/api/session"];
+
+		expect(document.components).toMatchObject({
+			securitySchemes: {
+				session: {
+					type: "apiKey",
+					in: "cookie",
+					name: "__Host-workbench-session",
+				},
+			},
+		});
+		expect(session).toMatchObject({
+			post: { operationId: "logIn", security: [] },
+			get: { operationId: "showSession", security: [{ session: [] }] },
+			delete: {
+				operationId: "logOut",
+				security: [{ session: [] }],
+				parameters: [
+					expect.objectContaining({
+						name: "X-CSRF-Token",
+						in: "header",
+						required: true,
+					}),
+				],
+			},
+		});
+		expect(Object.keys(session?.post?.responses ?? {})).toEqual([
+			"200",
+			"401",
+			"429",
+			"default",
+		]);
+		expect(session?.post?.requestBody.content["application/json"]).toEqual({
+			schema: expect.objectContaining({ required: ["name", "password"] }),
+		});
+	});
+
 	test("in the repository matches the operations of all plugin packages", async () => {
 		const { packages } = await discoverPluginPackages(PACKAGES_DIRECTORY)();
 		const expected = await describeHttpApi(packages, setSystemTimer);

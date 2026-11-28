@@ -160,6 +160,14 @@ _Avoid_: Principal, Subjekt, Caller
 Ein Mensch mit Login in einer Instanz; eine Instanz hat mehrere Nutzer.
 _Avoid_: Account, Member
 
+**Anmeldung**:
+Der Vorgang, mit dem ein Nutzer sich mit Namen und lokalem Passwort ausweist und eine Session erhält; eine gescheiterte Anmeldung öffnet keine. Im Code heißt sie `logIn`.
+_Avoid_: Sign-in, Authentifizierung (das ist jede Prüfung eines Aufrufs, auch per API-Token)
+
+**Session**:
+Die befristete Anmeldung eines Nutzers, die der Browser als Session-Cookie mitschickt; ihr Akteur ist der Nutzer, und sie endet mit ihrem Ablauf oder der Abmeldung.
+_Avoid_: Sitzung, Login, Cookie (das trägt die Session nur)
+
 **Service-Account**:
 Ein Akteur ohne Login, z. B. ein Agent, der nur über API-Tokens handelt.
 _Avoid_: Bot, Technischer Nutzer, Agent-User
@@ -201,7 +209,7 @@ Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline l
 _Avoid_: Owner (das ist die Startrolle), Ersteller, Autor
 
 **Instanz-Admin**:
-Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer und Instanz-Einstellungen verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Bis es Nutzer mit Login gibt, ist er ein Service-Account, den die Instanz-Config nennt.
+Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer und Instanz-Einstellungen verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Er ist ein Nutzer oder ein Service-Account, den die Instanz-Config nennt.
 _Avoid_: Superuser, Root
 
 **Einladung**:
