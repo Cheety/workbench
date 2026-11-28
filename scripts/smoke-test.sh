@@ -2,13 +2,14 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-image="${SMOKE_TEST_IMAGE:-workbench:smoke-test}"
+pulled_image="${SMOKE_TEST_PULL_IMAGE:-}"
+image="${pulled_image:-${SMOKE_TEST_IMAGE:-workbench:smoke-test}}"
 projects=(workbench-smoke-a workbench-smoke-b)
 ports=("${SMOKE_TEST_PORT_A:-38081}" "${SMOKE_TEST_PORT_B:-38082}")
 workspace=00000000-0000-4000-8000-00000000aaaa
 work=""
 container=""
-image_built=""
+image_owned=""
 curl_limits=(--show-error --connect-timeout 5 --max-time 30)
 
 fail() {
@@ -33,7 +34,7 @@ cleanup() {
 		rm -rf "$work"
 	fi
 	if [ -n "$container" ]; then docker rm --force "$container" >/dev/null 2>&1 || true; fi
-	if [ -n "$image_built" ]; then docker image rm --force "$image" >/dev/null 2>&1 || true; fi
+	if [ -n "$image_owned" ]; then docker image rm --force "$image" >/dev/null 2>&1 || true; fi
 	exit "$status"
 }
 trap cleanup EXIT
@@ -99,9 +100,14 @@ create_note() {
 
 bun_version="$(tr -d '[:space:]' < "$root/.bun-version")"
 grep -q "oven/bun:$bun_version-slim@" "$root/Dockerfile" || fail "Dockerfile does not build on Bun $bun_version from .bun-version"
-if docker image inspect "$image" >/dev/null 2>&1; then fail "image $image exists already; set SMOKE_TEST_IMAGE to an unused name"; fi
-image_built=yes
-docker build --tag "$image" "$root"
+if [ -n "$pulled_image" ]; then
+	docker image inspect "$image" >/dev/null 2>&1 || image_owned=yes
+	docker pull "$image"
+else
+	if docker image inspect "$image" >/dev/null 2>&1; then fail "image $image exists already; set SMOKE_TEST_IMAGE to an unused name"; fi
+	image_owned=yes
+	docker build --tag "$image" "$root"
+fi
 
 user="$(docker image inspect --format '{{.Config.User}}' "$image")"
 case "${user%%:*}" in
