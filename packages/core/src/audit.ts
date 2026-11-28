@@ -256,7 +256,7 @@ function operationAuditEntryOf(row: AuditEntryRow): OperationAuditEntry {
 }
 
 function instanceAuditEntryOf(row: AuditEntryRow): InstanceAuditEntry {
-	const login = {
+	const occurrence = {
 		id: row.id,
 		occurredAt: row.occurred_at.toISOString(),
 	};
@@ -269,7 +269,7 @@ function instanceAuditEntryOf(row: AuditEntryRow): InstanceAuditEntry {
 			if (user === null)
 				throw new InconsistentAuditEntryError(row.id, "names no user");
 			return {
-				...login,
+				...occurrence,
 				actor: user,
 				apiTokenId: null,
 				workspace: null,
@@ -283,7 +283,7 @@ function instanceAuditEntryOf(row: AuditEntryRow): InstanceAuditEntry {
 					"names a failed login without a reason",
 				);
 			return {
-				...login,
+				...occurrence,
 				actor: userOf(row),
 				apiTokenId: null,
 				workspace: null,
