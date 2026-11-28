@@ -8,6 +8,7 @@ const NUL = "\u0000";
 
 export const userNameSchema = z
 	.string()
+	.trim()
 	.min(1)
 	.max(MAX_USER_NAME_LENGTH)
 	.refine((name) => !name.includes(NUL), {

@@ -106,6 +106,19 @@ describe("logging in with a local password", () => {
 		expect(response.status).toBe(200);
 	});
 
+	test("logs in with a name surrounded by whitespace, as creating the user trims it", async () => {
+		const api = await startInstance();
+		const user = await api.createUser("alice", PASSWORD);
+
+		const response = await logIn(api, " alice\t", PASSWORD);
+
+		expect(response.status).toBe(200);
+		expect(loggedIn.parse(await response.json()).user).toEqual({
+			id: user,
+			name: "alice",
+		});
+	});
+
 	test("refuses a name with a NUL character as invalid input, since Postgres cannot store it", async () => {
 		const api = await startInstance();
 

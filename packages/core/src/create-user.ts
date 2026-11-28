@@ -1,6 +1,5 @@
 import { parseArgs } from "node:util";
 import { SQL } from "bun";
-import { z } from "zod";
 import {
 	type Config,
 	InvalidConfigError,
@@ -38,8 +37,6 @@ const LINE_END = /\r?\n$/;
 
 const now = (): Date => new Date();
 
-const userName = z.string().trim().pipe(userNameSchema);
-
 function readName(args: readonly string[]): string | undefined {
 	try {
 		const { values } = parseArgs({
@@ -48,7 +45,7 @@ function readName(args: readonly string[]): string | undefined {
 			strict: true,
 			allowPositionals: false,
 		});
-		const parsed = userName.safeParse(values.name);
+		const parsed = userNameSchema.safeParse(values.name);
 		return parsed.success ? parsed.data : undefined;
 	} catch (error) {
 		if (error instanceof TypeError) return undefined;
