@@ -65,9 +65,22 @@ async function workflowsDirectoryWith(
 }
 
 describe("the actions of a workflow", () => {
-	test("are accepted when pinned to a full commit SHA, and local workflows need no pin", async () => {
+	test("are accepted when pinned to a full commit SHA", async () => {
+		const workflows = await workflowsDirectoryWith({});
+
+		expect(await findWorkflowViolations(workflows)).toEqual([]);
+	});
+
+	test("are accepted without a pin when a job calls a workflow of this repository", async () => {
 		const workflows = await workflowsDirectoryWith({
-			"release.yml": RELEASE_AFTER_CI,
+			"nightly.yml": `
+name: nightly
+on: schedule
+permissions: {}
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+`,
 		});
 
 		expect(await findWorkflowViolations(workflows)).toEqual([]);
