@@ -89,16 +89,6 @@ export async function findWorkflowViolations(
 	return violations;
 }
 
-export async function findPublishingJobs(
-	workflowsDirectory: string,
-): Promise<readonly WorkflowJobRef[]> {
-	return (await readWorkflows(workflowsDirectory)).flatMap((workflow) =>
-		workflow.jobs
-			.filter((job) => writesPackages(job.permissions))
-			.map((job) => ({ file: workflow.file, job: job.name })),
-	);
-}
-
 async function readWorkflows(
 	workflowsDirectory: string,
 ): Promise<readonly Workflow[]> {

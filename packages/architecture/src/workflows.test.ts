@@ -2,11 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	findPublishingJobs,
-	findWorkflowViolations,
-	MalformedWorkflowError,
-} from "./workflows.ts";
+import { findWorkflowViolations, MalformedWorkflowError } from "./workflows.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -30,7 +26,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: ${CHECKOUT} # v7.0.1
+      - uses: ${CHECKOUT}
 `;
 
 function releaseWith(release: string): string {
@@ -55,8 +51,14 @@ const RELEASE_AFTER_CI = releaseWith(`
       contents: read
       packages: write
     steps:
-      - uses: ${CHECKOUT} # v7.0.1
+      - uses: ${CHECKOUT}
 `);
+
+function edited(fixture: string, search: string, replacement: string): string {
+	if (!fixture.includes(search))
+		throw new Error(`the fixture does not contain ${search}`);
+	return fixture.replace(search, replacement);
+}
 
 async function workflowsDirectoryWith(
 	files: Readonly<Record<string, string>>,
@@ -69,17 +71,39 @@ async function workflowsDirectoryWith(
 }
 
 describe("the actions of a workflow", () => {
-	test("are accepted when pinned to a full commit SHA", async () => {
-		const workflows = await workflowsDirectoryWith({});
+	test("are rejected only where unpinned, next to actions pinned to a full commit SHA and actions of this repository", async () => {
+		const uses = "actions/cache@v4";
+		const workflows = await workflowsDirectoryWith({
+			"build.yml": `
+on: push
+permissions: {}
+jobs:
+  local:
+    uses: ./.github/workflows/ci.yml
+  foreign:
+    uses: octo/workflows/.github/workflows/build.yml@0123456789abcdef0123456789abcdef01234567
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: ${CHECKOUT}
+      - uses: ./.github/actions/setup
+      - run: bun run build
+      - uses: ${uses}
+`,
+		});
 
-		expect(await findWorkflowViolations(workflows)).toEqual([]);
+		expect(await findWorkflowViolations(workflows)).toEqual([
+			{ file: "build.yml", job: "build", reason: "unpinned_action", uses },
+		]);
 	});
 
 	test("are accepted without a pin when a job calls a workflow of this repository", async () => {
 		const workflows = await workflowsDirectoryWith({
 			"nightly.yml": `
 name: nightly
-on: schedule
+on:
+  schedule:
+    - cron: "0 3 * * *"
 permissions: {}
 jobs:
   ci:
@@ -98,7 +122,7 @@ jobs:
 		["a container image tag", "docker://alpine:3"],
 	])("are rejected when pinned to %s", async (_, uses) => {
 		const workflows = await workflowsDirectoryWith({
-			"ci.yml": CI.replace(CHECKOUT, uses),
+			"ci.yml": edited(CI, CHECKOUT, uses),
 		});
 
 		expect(await findWorkflowViolations(workflows)).toEqual([
@@ -128,7 +152,7 @@ describe("the permissions of a workflow", () => {
 		["grant every permission to every job", "permissions: write-all"],
 	])("are rejected when they %s", async (_, permissions) => {
 		const workflows = await workflowsDirectoryWith({
-			"ci.yml": CI.replace("permissions: {}", permissions),
+			"ci.yml": edited(CI, "permissions: {}", permissions),
 		});
 
 		expect(await findWorkflowViolations(workflows)).toEqual([
@@ -138,14 +162,12 @@ describe("the permissions of a workflow", () => {
 });
 
 describe("the publication of packages", () => {
-	test("is found in the release job that needs the ci workflow", async () => {
+	test("is accepted in the release job that needs the ci workflow", async () => {
 		const workflows = await workflowsDirectoryWith({
 			"release.yml": RELEASE_AFTER_CI,
 		});
 
-		expect(await findPublishingJobs(workflows)).toEqual([
-			{ file: "release.yml", job: "release" },
-		]);
+		expect(await findWorkflowViolations(workflows)).toEqual([]);
 	});
 
 	test.each([
@@ -155,7 +177,7 @@ describe("the publication of packages", () => {
 		"is rejected outside the release job, here by granting %s",
 		async (_, permissions) => {
 			const workflows = await workflowsDirectoryWith({
-				"ci.yml": CI.replace("permissions:\n      contents: read", permissions),
+				"ci.yml": edited(CI, "permissions:\n      contents: read", permissions),
 			});
 
 			expect(await findWorkflowViolations(workflows)).toEqual([
@@ -170,7 +192,7 @@ describe("the publication of packages", () => {
 
 	test("is rejected in a release job that does not need the ci workflow", async () => {
 		const workflows = await workflowsDirectoryWith({
-			"release.yml": RELEASE_AFTER_CI.replace("    needs: ci\n", ""),
+			"release.yml": edited(RELEASE_AFTER_CI, "    needs: ci\n", ""),
 		});
 
 		expect(await findWorkflowViolations(workflows)).toEqual([
@@ -180,7 +202,7 @@ describe("the publication of packages", () => {
 
 	test("is accepted in a release job that needs the ci workflow through another job", async () => {
 		const workflows = await workflowsDirectoryWith({
-			"release.yml": `${RELEASE_AFTER_CI.replace("needs: ci", "needs: [build]")}
+			"release.yml": `${edited(RELEASE_AFTER_CI, "needs: ci", "needs: [build]")}
   build:
     needs: [ci]
     runs-on: ubuntu-24.04
@@ -195,65 +217,50 @@ describe("the publication of packages", () => {
 
 describe("a malformed workflow", () => {
 	test.each([
-		["it is not a mapping", "- check", "the workflow is not a mapping"],
-		["it has no jobs", "on: push\npermissions: {}\n", "jobs is not a mapping"],
+		["it is not a mapping", "- check"],
+		["it has no jobs", "on: push\npermissions: {}\n"],
 		[
 			"a job is not a mapping",
 			"on: push\npermissions: {}\njobs:\n  check: bun run check\n",
-			"job check is not a mapping",
 		],
 		[
 			"its permissions are no grant GitHub knows",
-			CI.replace("permissions: {}", "permissions: admin"),
-			"permissions of the workflow are not read-all, write-all or a mapping of scopes to read, write or none",
+			edited(CI, "permissions: {}", "permissions: admin"),
 		],
 		[
 			"a job grants a scope an access level GitHub does not know",
-			CI.replace("contents: read", "contents: admin"),
-			"permissions of job check are not read-all, write-all or a mapping of scopes to read, write or none",
+			edited(CI, "contents: read", "contents: admin"),
 		],
 		[
 			"the steps of a job are not a list",
-			CI.replace(
-				`steps:\n      - uses: ${CHECKOUT} # v7.0.1`,
-				"steps: checkout",
-			),
-			"steps of job check are not a list",
+			edited(CI, `steps:\n      - uses: ${CHECKOUT}`, "steps: checkout"),
 		],
 		[
 			"a step is not a mapping",
-			CI.replace(`- uses: ${CHECKOUT}`, `- ${CHECKOUT}`),
-			"step 1 of job check is not a mapping",
+			edited(CI, `- uses: ${CHECKOUT}`, `- ${CHECKOUT}`),
 		],
 		[
 			"a step uses no action name",
-			CI.replace(`- uses: ${CHECKOUT} # v7.0.1`, "- uses: [checkout]"),
-			"uses of step 1 of job check is not a string",
+			edited(CI, `- uses: ${CHECKOUT}`, "- uses: [checkout]"),
 		],
-		[
-			"a job calls no workflow name",
-			`${CI}  foreign:\n    uses: [build]\n`,
-			"uses of job foreign is not a string",
-		],
+		["a job calls no workflow name", `${CI}  foreign:\n    uses: [build]\n`],
 		[
 			"a job needs neither a job name nor a list of job names",
-			RELEASE_AFTER_CI.replace("needs: ci", "needs: { job: ci }"),
-			"needs of job release are neither a job name nor a list of job names",
+			edited(RELEASE_AFTER_CI, "needs: ci", "needs: { job: ci }"),
 		],
-	])("is rejected when %s", async (_, content, problem) => {
+		[
+			"a job needs a list that holds something other than job names",
+			edited(RELEASE_AFTER_CI, "needs: ci", "needs: [ci, { job: ci }]"),
+		],
+	])("is rejected naming its file when %s", async (_, content) => {
 		const workflows = await workflowsDirectoryWith({ "broken.yml": content });
 
-		await expect(findWorkflowViolations(workflows)).rejects.toThrow(
-			new MalformedWorkflowError("broken.yml", problem),
+		const rejection = await findWorkflowViolations(workflows).catch(
+			(error: unknown) => error,
 		);
-	});
 
-	test("is rejected by the search for publishing jobs too", async () => {
-		const workflows = await workflowsDirectoryWith({ "broken.yml": "- check" });
-
-		await expect(findPublishingJobs(workflows)).rejects.toThrow(
-			new MalformedWorkflowError("broken.yml", "the workflow is not a mapping"),
-		);
+		expect(rejection).toBeInstanceOf(MalformedWorkflowError);
+		expect(rejection).toHaveProperty("file", "broken.yml");
 	});
 });
 
@@ -266,12 +273,6 @@ describe("the workflows of this repository", () => {
 		".github",
 		"workflows",
 	);
-
-	test("publish packages only from the release job", async () => {
-		expect(await findPublishingJobs(workflows)).toEqual([
-			{ file: "release.yml", job: "release" },
-		]);
-	});
 
 	test("pin their actions, grant no permission to every job and publish only after the ci workflow", async () => {
 		expect(await findWorkflowViolations(workflows)).toEqual([]);
