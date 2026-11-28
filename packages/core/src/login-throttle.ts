@@ -12,6 +12,10 @@ export type LoginAttempt =
 	| { readonly allowed: true }
 	| { readonly allowed: false; readonly retryAfterMs: number };
 
+function latestStartOfElapsedWindow(now: Date): Date {
+	return new Date(now.getTime() - LOGIN_THROTTLE_WINDOW_MS);
+}
+
 const reservedRow = z.object({
 	window_started_at: z.date(),
 	attempts: z.number(),
@@ -22,7 +26,7 @@ export async function reserveLoginAttempt(
 	name: string,
 	now: Date,
 ): Promise<LoginAttempt> {
-	const elapsedBy = new Date(now.getTime() - LOGIN_THROTTLE_WINDOW_MS);
+	const elapsedBy = latestStartOfElapsedWindow(now);
 	const [row] = await sql`
 		INSERT INTO core.login_throttles AS throttle (name, window_started_at, attempts)
 		VALUES (${name}, ${now}, 1)
@@ -59,7 +63,7 @@ export const removeElapsedLoginThrottles = defineCronJob({
 	schedule: "*/5 * * * *",
 	maxAttempts: 3,
 	run: async (_job, ctx) => {
-		const elapsedBy = new Date(ctx.now().getTime() - LOGIN_THROTTLE_WINDOW_MS);
+		const elapsedBy = latestStartOfElapsedWindow(ctx.now());
 		await ctx.sql`
 			DELETE FROM core.login_throttles
 			WHERE name IN (
