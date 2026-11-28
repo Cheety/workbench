@@ -81,19 +81,39 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       packages: write
     concurrency:
       group: release-promote-${{ github.ref }}
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: versions
+        run: |
+          latest=false
+          minor=false
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            released="$(git tag --list 'v*' --sort=-v:refname)"
+            highest="$(grep --max-count=1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$released")"
+            highest_in_line="$(grep --max-count=1 -E "^${line//./\\.}\.[0-9]+$" <<<"$released")"
+            if [ "$highest" = "$GITHUB_REF_NAME" ]; then latest=true; fi
+            if [ "$highest_in_line" = "$GITHUB_REF_NAME" ]; then minor=true; fi
+          fi
+          echo "latest=$latest" >>"$GITHUB_OUTPUT"
+          echo "minor=$minor" >>"$GITHUB_OUTPUT"
       - id: metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302
         with:
           images: ${{ env.IMAGE }}
+          flavor: latest=${{ steps.versions.outputs.latest }}
           tags: |
             type=edge,branch=main
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.versions.outputs.minor }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
