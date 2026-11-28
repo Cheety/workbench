@@ -1,23 +1,17 @@
 import { fileURLToPath } from "node:url";
 import { SQL } from "bun";
-import { authenticateToken, newApiToken } from "./api-tokens.ts";
 import {
 	type Config,
 	InvalidConfigError,
 	loadConfigFromEnvironment,
 } from "./config.ts";
 import { fullJitterBackoff, untilDatabaseReachable } from "./database-wait.ts";
-import { createEventDelivery } from "./event-outbox.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
-import type { HttpApi } from "./http-api.ts";
-import { isInstanceAdminOf } from "./instance-admins.ts";
+import { composeInstance } from "./instance-composition.ts";
 import { createInstanceStart } from "./instance-start.ts";
-import { createJobQueue } from "./job-queue.ts";
 import { startPlugins } from "./kernel.ts";
 import { createLogger } from "./logger.ts";
-import { createOperationPipeline } from "./operation-pipeline.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
-import { startPollLoop } from "./poll-loop.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -51,10 +45,6 @@ const OPERATION_STATEMENT_TIMEOUT_MS = 60_000;
 const DATABASE_CLOSE_TIMEOUT_S = 5;
 
 const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
-
-const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
-
-const JOB_QUEUE_POLL_INTERVAL_MS = 1_000;
 
 const now = (): Date => new Date();
 
@@ -152,71 +142,18 @@ const cancellation = openStatementCancellation(
 	config.databaseUrl.reveal(),
 	OPERATION_STATEMENT_TIMEOUT_MS,
 );
-const dueDeliveries = createEventDelivery({
+const { api, eventDelivery, jobQueue } = composeInstance({
 	sql,
 	cancellation,
-	events: instance.events,
-	hasCoreSchema: instance.hasCoreSchema,
+	instance,
+	config,
 	now,
 	newId: () => crypto.randomUUID(),
 	random: Math.random,
-	handlerTimeout: {
-		ms: config.pluginHookTimeoutMs,
-		setTimer: setSystemTimer,
-	},
-	logger,
-});
-const eventDelivery = startPollLoop({
-	run: (stopSignal) => dueDeliveries.deliverDue(stopSignal),
-	failureMessage: "event delivery failed",
-	pollIntervalMs: EVENT_DELIVERY_POLL_INTERVAL_MS,
+	randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
 	setTimer: setSystemTimer,
 	logger,
 });
-const dueJobs = createJobQueue({
-	sql,
-	cancellation,
-	jobs: instance.jobs,
-	hasCoreSchema: instance.hasCoreSchema,
-	now,
-	newId: () => crypto.randomUUID(),
-	newJobId: () => crypto.randomUUID(),
-	random: Math.random,
-	runTimeout: {
-		ms: config.pluginHookTimeoutMs,
-		setTimer: setSystemTimer,
-	},
-	logger,
-});
-const jobQueue = startPollLoop({
-	run: (stopSignal) => dueJobs.runDue(stopSignal),
-	failureMessage: "job queue failed",
-	pollIntervalMs: JOB_QUEUE_POLL_INTERVAL_MS,
-	setTimer: setSystemTimer,
-	logger,
-});
-const api: HttpApi = {
-	authenticate: (token) => authenticateToken(sql, token, now()),
-	pipeline: createOperationPipeline({
-		sql,
-		registry: instance.operations,
-		events: instance.events,
-		now,
-		newId: () => crypto.randomUUID(),
-		newAuditEntryId: () => crypto.randomUUID(),
-		newEventId: () => crypto.randomUUID(),
-		eventsCommitted: eventDelivery.wake,
-		jobs: instance.jobs,
-		newJobId: () => crypto.randomUUID(),
-		jobsCommitted: jobQueue.wake,
-		random: Math.random,
-		newApiToken: () =>
-			newApiToken((length) => crypto.getRandomValues(new Uint8Array(length))),
-		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
-		logger,
-	}),
-	operations: instance.operations,
-};
 const server = startServerOrExit({
 	port: config.port,
 	logger,
