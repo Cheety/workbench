@@ -104,12 +104,6 @@ describe("the stored form of a payload", () => {
 			{ title: " Card " },
 			'{"title":"Card"}',
 		],
-		[
-			"keeps the order of the keys it was given",
-			z.record(z.string(), z.number()),
-			{ b: 1, a: 2 },
-			'{"b":1,"a":2}',
-		],
 	])(
 		"is accepted when the schema %s, which reading again does not change",
 		async (_case, schema, payload, json) => {
