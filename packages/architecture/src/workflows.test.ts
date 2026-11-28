@@ -71,7 +71,7 @@ async function workflowsDirectoryWith(
 }
 
 describe("the actions of a workflow", () => {
-	test("are rejected only where unpinned, next to actions pinned to a full commit SHA and actions of this repository", async () => {
+	test("are rejected only where unpinned, next to actions pinned to a full commit SHA or an image digest and actions of this repository", async () => {
 		const uses = "actions/cache@v4";
 		const workflows = await workflowsDirectoryWith({
 			"build.yml": `
@@ -87,6 +87,7 @@ jobs:
     steps:
       - uses: ${CHECKOUT}
       - uses: ./.github/actions/setup
+      - uses: docker://alpine@sha256:4bcff63911fcb4448bd4fdacec207030997caf25e9bea4045fa6c8c44de311d1
       - run: bun run build
       - uses: ${uses}
 `,
@@ -120,6 +121,10 @@ jobs:
 		["a shortened SHA", "actions/checkout@3d3c42e"],
 		["no ref", "actions/checkout"],
 		["a container image tag", "docker://alpine:3"],
+		[
+			"a container image tag and a shortened digest",
+			"docker://alpine:3@sha256:4bcff639",
+		],
 	])("are rejected when pinned to %s", async (_, uses) => {
 		const workflows = await workflowsDirectoryWith({
 			"ci.yml": edited(CI, CHECKOUT, uses),

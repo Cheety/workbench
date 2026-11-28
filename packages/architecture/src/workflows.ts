@@ -51,6 +51,7 @@ type Place = { readonly file: string; readonly within: string };
 
 const WORKFLOW_FILES = new Bun.Glob("*.{yml,yaml}");
 const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
+const PINNED_IMAGE = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
 const PUBLISHING_JOB: WorkflowJobRef = { file: "release.yml", job: "release" };
 const CI_WORKFLOW = "./.github/workflows/ci.yml";
 
@@ -64,7 +65,7 @@ export async function findWorkflowViolations(
 			violations.push({ file, reason: "workflow_permissions_granted" });
 		for (const job of workflow.jobs) {
 			for (const uses of job.uses)
-				if (!uses.startsWith("./") && !PINNED_ACTION.test(uses))
+				if (!isPinned(uses))
 					violations.push({
 						file,
 						job: job.name,
@@ -222,6 +223,12 @@ function needsCiWorkflow(
 		pending.push(...needed.needs);
 	}
 	return false;
+}
+
+function isPinned(uses: string): boolean {
+	return (
+		uses.startsWith("./") || PINNED_ACTION.test(uses) || PINNED_IMAGE.test(uses)
+	);
 }
 
 function writesPackages(permissions: TokenPermissions): boolean {
