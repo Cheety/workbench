@@ -38,9 +38,9 @@ export type ComposedInstance = {
 	readonly jobQueue: PollLoop;
 };
 
-export function composeInstance(
+export async function composeInstance(
 	options: InstanceCompositionOptions,
-): ComposedInstance {
+): Promise<ComposedInstance> {
 	const { sql, cancellation, instance, config, now, newId, random } = options;
 	const { setTimer, logger } = options;
 	const dueDeliveries = createEventDelivery({
@@ -82,7 +82,7 @@ export function composeInstance(
 	});
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, now()),
-		sessions: createSessions({
+		sessions: await createSessions({
 			sql,
 			now,
 			newId,

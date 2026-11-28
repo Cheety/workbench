@@ -47,7 +47,7 @@ async function startTestServer(startupStatus: StartupStatus = "started") {
 	const operations = registerOperations([]);
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, NOW),
-		sessions: createSessions({
+		sessions: await createSessions({
 			sql,
 			now: () => NOW,
 			newId: () => crypto.randomUUID(),

@@ -41,7 +41,7 @@ Die Anmeldung selbst hat noch keine Session und kein CSRF-Token. Damit ein Formu
 
 ## Gleiche Antwort für falsches Passwort und unbekannten Nutzer
 
-Beide antworten mit 401 `invalid_credentials`, ohne Cookie. Damit die Antwortzeit einen unbekannten Namen nicht verrät, prüft die Instanz dessen Passwort gegen einen Argon2id-Hash, den sie beim ersten Bedarf einmal je Prozess erzeugt. Das Log und das Audit, die nur der Betreiber und der Instanz-Admin sehen, unterscheiden die Fälle.
+Beide antworten mit 401 `invalid_credentials`, ohne Cookie. Damit die Antwortzeit einen unbekannten Namen nicht verrät, prüft die Instanz dessen Passwort gegen einen Argon2id-Hash, den sie einmal je Prozess beim Zusammensetzen der Instanz erzeugt, bevor der Server Anmeldungen annimmt; so dauert schon die erste Anmeldung mit unbekanntem Namen so lange wie eine mit falschem Passwort. Das Log und das Audit, die nur der Betreiber und der Instanz-Admin sehen, unterscheiden die Fälle.
 
 ## Rate Limit
 

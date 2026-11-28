@@ -144,7 +144,7 @@ async function startedApiInstance(
 	let issuedCorrelationIds = 0;
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(authenticationSql, token, clock),
-		sessions: createSessions({
+		sessions: await createSessions({
 			sql: database.sql,
 			now: () => clock,
 			newId,

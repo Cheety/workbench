@@ -354,7 +354,7 @@ async function startBillingComposedAsInstance() {
 		role: roleName("owner"),
 		createdAt: now,
 	});
-	const composed = composeInstance({
+	const composed = await composeInstance({
 		sql: database.sql,
 		cancellation: database.cancellation,
 		instance: {

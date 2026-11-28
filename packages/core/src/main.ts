@@ -142,7 +142,7 @@ const cancellation = openStatementCancellation(
 	config.databaseUrl.reveal(),
 	OPERATION_STATEMENT_TIMEOUT_MS,
 );
-const { api, eventDelivery, jobQueue } = composeInstance({
+const { api, eventDelivery, jobQueue } = await composeInstance({
 	sql,
 	cancellation,
 	instance,

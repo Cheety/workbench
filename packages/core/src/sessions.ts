@@ -5,7 +5,7 @@ import { type LoginOutcome, recordLoginAuditEntry } from "./audit.ts";
 import { Secret } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
-import { findUserByName } from "./users.ts";
+import { findUserByName, PASSWORD_ALGORITHM } from "./users.ts";
 
 export const SESSION_TOKEN_PREFIX = "wbs_";
 
@@ -87,16 +87,14 @@ function csrfTokenOf(sessionToken: string): string {
 		.digest("base64url");
 }
 
-export function createSessions(options: SessionsOptions): Sessions {
-	let hashOfNoUser: Promise<string> | undefined;
-	const verifyAgainstNoUser = (password: Secret): Promise<boolean> => {
-		hashOfNoUser ??= Bun.password.hash(PASSWORD_OF_NO_USER, {
-			algorithm: "argon2id",
-		});
-		return hashOfNoUser.then((hash) =>
-			Bun.password.verify(password.reveal(), hash),
-		);
-	};
+export async function createSessions(
+	options: SessionsOptions,
+): Promise<Sessions> {
+	const hashOfNoUser = await Bun.password.hash(PASSWORD_OF_NO_USER, {
+		algorithm: PASSWORD_ALGORITHM,
+	});
+	const verifyAgainstNoUser = (password: Secret): Promise<boolean> =>
+		Bun.password.verify(password.reveal(), hashOfNoUser);
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
 	const recordFailure = async (
