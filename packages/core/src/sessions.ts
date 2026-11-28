@@ -5,7 +5,11 @@ import { type LoginOutcome, recordLoginAuditEntry } from "./audit.ts";
 import { Secret } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
-import { findUserByName, PASSWORD_ALGORITHM } from "./users.ts";
+import {
+	findUserByName,
+	PASSWORD_ALGORITHM,
+	type StoredUser,
+} from "./users.ts";
 
 export const SESSION_TOKEN_PREFIX = "wbs_";
 
@@ -114,6 +118,34 @@ export async function createSessions(
 		await recordFailure(outcome, logger);
 		return { loggedIn: false, reason: "invalid_credentials" };
 	};
+	const openSession = async (
+		user: StoredUser,
+		attemptedName: string,
+		logger: Logger,
+	): Promise<LogInResult> => {
+		const createdAt = options.now();
+		const expiresAt = new Date(createdAt.getTime() + SESSION_LIFETIME_MS);
+		const sessionToken = options.newSessionToken();
+		await options.sql.begin(async (transaction) => {
+			await transaction`
+				INSERT INTO core.sessions (id, user_id, token_hash, created_at, expires_at)
+				VALUES (${options.newId()}, ${user.id}, ${sessionTokenHash(sessionToken.reveal())}, ${createdAt}, ${expiresAt})`;
+			await forgetFailedLogins(transaction, attemptedName);
+			await audit(
+				transaction,
+				{ result: "logged_in", user: user.id },
+				createdAt,
+			);
+		});
+		logger.info("user logged in", { user: user.id });
+		return {
+			loggedIn: true,
+			sessionToken,
+			user: { id: user.id, name: user.name },
+			csrfToken: csrfTokenOf(sessionToken.reveal()),
+			expiresAt,
+		};
+	};
 	return {
 		logIn: async (credentials, logger) => {
 			const user = await findUserByName(options.sql, credentials.name);
@@ -154,28 +186,7 @@ export async function createSessions(
 					{ result: "login_failed", user: user.id, reason: "wrong_password" },
 					logger,
 				);
-			const createdAt = options.now();
-			const expiresAt = new Date(createdAt.getTime() + SESSION_LIFETIME_MS);
-			const sessionToken = options.newSessionToken();
-			await options.sql.begin(async (transaction) => {
-				await transaction`
-					INSERT INTO core.sessions (id, user_id, token_hash, created_at, expires_at)
-					VALUES (${options.newId()}, ${user.id}, ${sessionTokenHash(sessionToken.reveal())}, ${createdAt}, ${expiresAt})`;
-				await forgetFailedLogins(transaction, credentials.name);
-				await audit(
-					transaction,
-					{ result: "logged_in", user: user.id },
-					createdAt,
-				);
-			});
-			logger.info("user logged in", { user: user.id });
-			return {
-				loggedIn: true,
-				sessionToken,
-				user: { id: user.id, name: user.name },
-				csrfToken: csrfTokenOf(sessionToken.reveal()),
-				expiresAt,
-			};
+			return openSession(user, credentials.name, logger);
 		},
 		authenticate: async (sessionToken) => {
 			const [row] = await options.sql`
