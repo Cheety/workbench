@@ -106,6 +106,16 @@ docker buildx imagetools inspect ghcr.io/cheety/workbench:1.2.3 --format '{{json
 docker buildx imagetools inspect ghcr.io/cheety/workbench:1.2.3 --format '{{json .Provenance}}'
 ```
 
+Vor den Tags signiert der Workflow den Digest schlüssellos mit Sigstore cosign; das Zertifikat nennt den Workflow `release.yml` und die Ref, aus der er lief. Prüfen lässt sich die Signatur mit [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```sh
+cosign verify ghcr.io/cheety/workbench:1.2.3 \
+  --certificate-identity-regexp '^https://github\.com/Cheety/workbench/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+(-.+)?)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`cosign verify` endet mit Exit-Code 0 und gibt die geprüften Signaturen als JSON aus, wenn eine passt; sonst endet es mit einem Fehler. Wer nur Releases annimmt, lässt im Ausdruck `heads/main|` weg.
+
 ## Plugins
 
 Ein Plugin-Paket ist ein Paket unter `packages/`, dessen `package.json` unter `workbench.plugin` den Namen des Plugins und den Pfad seines Einstiegs nennt:
