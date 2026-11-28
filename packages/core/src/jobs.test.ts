@@ -13,13 +13,11 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
+import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
+import { composeInstance } from "./instance-composition.ts";
 import { startPlugins } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
-import {
-	createOperationPipeline,
-	type OperationResult,
-} from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-pipeline.ts";
 import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -289,7 +287,37 @@ const NOT_STOPPED = new AbortController().signal;
 
 const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
-async function startBillingPipeline(jobsCommitted: () => void) {
+const NEVER_FIRING_TIMER: SetTimer = () => () => {};
+
+function ascendingIds(): () => string {
+	let issued = 0;
+	return () => {
+		issued += 1;
+		return `00000000-0000-4000-8000-${issued.toString(16).padStart(12, "0")}`;
+	};
+}
+
+function recordingAwaitableDeliveries() {
+	const run: DeliverInvoiceJob[] = [];
+	const awaited = new Map<string, () => void>();
+	const plugin = billing(
+		deliveringInvoices(async (job) => {
+			run.push(job);
+			awaited.get(job.payload.invoiceId)?.();
+		}),
+	);
+	const ranFor = (invoiceId: string): Promise<void> => {
+		if (run.some((job) => job.payload.invoiceId === invoiceId)) {
+			return Promise.resolve();
+		}
+		const arrival = Promise.withResolvers<void>();
+		awaited.set(invoiceId, arrival.resolve);
+		return arrival.promise;
+	};
+	return { plugin, run, ranFor };
+}
+
+async function startBillingComposedAsInstance() {
 	const { logger } = recordingLogger();
 	const database = await createFreshDatabase();
 	cleanups.push(() => database.drop());
@@ -302,11 +330,9 @@ async function startBillingPipeline(jobsCommitted: () => void) {
 		logger,
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
+	const deliveries = recordingAwaitableDeliveries();
 	const plugins = await startPlugins({
-		discover: async () => ({
-			packages: [recordingDeliveries().plugin],
-			unreadable: [],
-		}),
+		discover: async () => ({ packages: [deliveries.plugin], unreadable: [] }),
 		enabledPlugins: ["billing"],
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
@@ -326,25 +352,43 @@ async function startBillingPipeline(jobsCommitted: () => void) {
 		workspace: WORKSPACE,
 		actor: ALICE,
 		role: roleName("owner"),
-		createdAt: new Date("2026-11-27T09:00:00.000Z"),
+		createdAt: now,
 	});
-	return createOperationPipeline({
+	const composed = composeInstance({
 		sql: database.sql,
-		registry: plugins.operations,
-		events: plugins.events,
-		jobs: plugins.jobs,
+		cancellation: database.cancellation,
+		instance: {
+			operations: plugins.operations,
+			events: plugins.events,
+			jobs: plugins.jobs,
+			hasCoreSchema: () => true,
+		},
+		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [] },
 		now: () => now,
-		newId: () => crypto.randomUUID(),
-		newAuditEntryId: () => crypto.randomUUID(),
-		newEventId: () => crypto.randomUUID(),
-		newJobId: () => crypto.randomUUID(),
-		eventsCommitted: () => {},
-		jobsCommitted,
+		newId: ascendingIds(),
 		random: () => 0.5,
-		newApiToken: () => new Secret("wbt_unused-token"),
-		isInstanceAdmin: () => false,
+		randomBytes: (length) => new Uint8Array(length),
+		setTimer: NEVER_FIRING_TIMER,
 		logger,
 	});
+	cleanups.push(async () => {
+		await composed.eventDelivery.stop();
+		await composed.jobQueue.stop();
+	});
+	return {
+		call: (operation: string, amount: number) =>
+			composed.api.pipeline.invoke({
+				operation,
+				actor: ALICE,
+				apiToken: null,
+				idempotencyKey: null,
+				workspace: WORKSPACE,
+				input: { amount },
+				correlationId: "request-1",
+			}),
+		run: deliveries.run,
+		ranFor: deliveries.ranFor,
+	};
 }
 
 describe("a job a mutation enqueues", () => {
@@ -758,36 +802,36 @@ describe("a query", () => {
 	});
 });
 
-describe("the pipeline", () => {
+describe("an instance", () => {
+	test("runs a job a committed mutation enqueued without its poll interval elapsing", async () => {
+		const billingInstance = await startBillingComposedAsInstance();
+
+		const sent = await billingInstance.call("billing.sendInvoice", 5);
+		const invoiceId = invoiceIdOf(sent);
+		await billingInstance.ranFor(invoiceId);
+
+		expect(billingInstance.run.map((job) => job.payload)).toEqual([
+			{ invoiceId },
+		]);
+	});
+
 	test.each([
-		["once after a mutation that enqueued a job", "billing.sendInvoice", 5, 1],
-		["not after a mutation that was rolled back", "billing.sendInvoice", -5, 0],
-		[
-			"not after a committed mutation that enqueued nothing",
-			"billing.draftInvoice",
-			5,
-			0,
-		],
-		["not after a query", "billing.countInvoices", 5, 0],
-	])(
-		"tells the job queue that jobs were committed %s",
-		async (_case, operation, amount, expected) => {
-			let told = 0;
-			const pipeline = await startBillingPipeline(() => {
-				told += 1;
-			});
+		["a mutation that was rolled back", "billing.sendInvoice", -5],
+		["a query that enqueued a job", "billing.countInvoicesAndRemind", 5],
+	])("runs nothing of %s", async (_case, operation, amount) => {
+		const billingInstance = await startBillingComposedAsInstance();
 
-			await pipeline.invoke({
-				operation,
-				actor: ALICE,
-				apiToken: null,
-				idempotencyKey: null,
-				workspace: WORKSPACE,
-				input: { amount },
-				correlationId: "request-1",
-			});
+		const called = await billingInstance.call(operation, amount);
+		const sent = await billingInstance.call("billing.sendInvoice", 5);
+		const invoiceId = invoiceIdOf(sent);
+		await billingInstance.ranFor(invoiceId);
 
-			expect(told).toBe(expected);
-		},
-	);
+		expect(called).toEqual({
+			ok: false,
+			failure: expect.objectContaining({ code: "internal_error" }),
+		});
+		expect(billingInstance.run.map((job) => job.payload)).toEqual([
+			{ invoiceId },
+		]);
+	});
 });
