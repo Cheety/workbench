@@ -16,7 +16,7 @@ import {
 	SESSION_LIFETIME_MS,
 	type Sessions,
 } from "./sessions.ts";
-import { PASSWORD_LENGTH, userNameSchema } from "./users.ts";
+import { loginPasswordSchema, userNameSchema } from "./users.ts";
 
 export const SESSION_PATH = "/api/session";
 
@@ -37,7 +37,7 @@ const SESSION_METHOD_NOT_ALLOWED: Problem = {
 
 export const credentialsSchema = z.object({
 	name: userNameSchema,
-	password: z.string().min(1).max(PASSWORD_LENGTH.max),
+	password: loginPasswordSchema,
 });
 
 export const openedSessionSchema = z.object({

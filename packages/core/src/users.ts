@@ -15,7 +15,13 @@ export const userNameSchema = z
 		message: "must not contain a NUL character",
 	});
 
-export const PASSWORD_LENGTH = { min: 15, max: 256 } as const;
+const PASSWORD_LENGTH = { min: 15, max: 256 } as const;
+
+const passwordText = z.string().max(PASSWORD_LENGTH.max);
+
+export const loginPasswordSchema = passwordText.min(1);
+
+const newPasswordSchema = passwordText.min(PASSWORD_LENGTH.min);
 
 export const PASSWORD_RULE = `the password must have ${PASSWORD_LENGTH.min} to ${PASSWORD_LENGTH.max} characters`;
 
@@ -48,8 +54,7 @@ export type UserSources = {
 const createdRow = z.object({ id: z.string() });
 
 export function checkPassword(password: Secret): void {
-	const length = [...password.reveal()].length;
-	if (length < PASSWORD_LENGTH.min || length > PASSWORD_LENGTH.max)
+	if (!newPasswordSchema.safeParse(password.reveal()).success)
 		throw new InvalidPasswordError();
 }
 
