@@ -4,11 +4,11 @@ import type { Logger } from "./logger.ts";
 import type { OperationPipeline } from "./operation-pipeline.ts";
 import type { OperationRegistry } from "./operation-registry.ts";
 import {
-	MAX_BODY_BYTES,
 	type Problem,
 	problemResponse,
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
+import { limitedText } from "./request-body.ts";
 import { isWorkspaceId } from "./workspaces.ts";
 
 export const API_PATH_PREFIX = "/api/";
@@ -200,16 +200,4 @@ function idempotencyKeyOf(request: Request): string | null {
 	if (quoted === null) return header;
 	const [, inside = ""] = quoted;
 	return inside.replace(STRUCTURED_FIELD_ESCAPE, "$1");
-}
-
-async function limitedText(request: Request): Promise<string | undefined> {
-	if (request.body === null) return "";
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for await (const chunk of request.body) {
-		size += chunk.byteLength;
-		if (size > MAX_BODY_BYTES) return undefined;
-		chunks.push(chunk);
-	}
-	return new TextDecoder().decode(Buffer.concat(chunks));
 }
