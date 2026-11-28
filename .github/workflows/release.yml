@@ -151,7 +151,7 @@ jobs:
           mapfile -t tags <<<"$TAGS"
           docker buildx imagetools create "${tags[@]/#/--tag=}" "$IMAGE@$DIGEST"
           for tag in "${tags[@]}"; do
-            published="$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')"
+            published="$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' | jq --raw-output .digest)"
             if [ "$published" != "$DIGEST" ]; then
               echo "::error::$tag points to $published instead of $DIGEST"
               exit 1
