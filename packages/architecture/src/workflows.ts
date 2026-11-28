@@ -96,14 +96,14 @@ function publicationViolationsOf(
 			});
 			continue;
 		}
-		const chain = [job, ...neededJobsOf(job, jobs)];
-		if (!chain.some((needed) => needed.calledWorkflow === CI_WORKFLOW))
+		const needed = neededJobsOf(job, jobs);
+		if (!needed.some((each) => each.calledWorkflow === CI_WORKFLOW))
 			violations.push({
 				file,
 				job: job.name,
 				reason: "publication_without_ci",
 			});
-		for (const member of chain)
+		for (const member of [job, ...needed])
 			if (STATUS_IGNORING_FAILED_NEEDS.test(member.condition ?? ""))
 				runningDespiteFailedNeed.add(member.name);
 	}

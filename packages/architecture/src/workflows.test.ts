@@ -220,6 +220,22 @@ describe("the publication of packages", () => {
 		},
 	);
 
+	test("is rejected in a job of release.yml that calls the ci workflow itself instead of needing it", async () => {
+		const workflows = await workflowsDirectoryWith({
+			"release.yml": releaseWith(`
+  publish:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/ci.yml
+`),
+		});
+
+		expect(await findWorkflowViolations(workflows)).toEqual([
+			{ file: "release.yml", job: "publish", reason: "publication_without_ci" },
+		]);
+	});
+
 	test("is accepted in a job of release.yml that needs the ci workflow through another job", async () => {
 		const workflows = await workflowsDirectoryWith({
 			"release.yml": `${edited(RELEASE_AFTER_CI, "needs: ci", "needs: [build]")}
