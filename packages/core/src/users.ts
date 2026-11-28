@@ -2,7 +2,17 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import type { Secret } from "./config.ts";
 
-export const MAX_USER_NAME_LENGTH = 200;
+const MAX_USER_NAME_LENGTH = 200;
+
+const NUL = "\u0000";
+
+export const userNameSchema = z
+	.string()
+	.min(1)
+	.max(MAX_USER_NAME_LENGTH)
+	.refine((name) => !name.includes(NUL), {
+		message: "must not contain a NUL character",
+	});
 
 export const PASSWORD_LENGTH = { min: 15, max: 256 } as const;
 

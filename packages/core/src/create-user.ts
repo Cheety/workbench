@@ -18,9 +18,9 @@ import {
 	checkPassword,
 	createUser,
 	InvalidPasswordError,
-	MAX_USER_NAME_LENGTH,
 	PASSWORD_RULE,
 	UserNameTakenError,
+	userNameSchema,
 } from "./users.ts";
 
 const USAGE =
@@ -38,7 +38,7 @@ const LINE_END = /\r?\n$/;
 
 const now = (): Date => new Date();
 
-const userName = z.string().trim().min(1).max(MAX_USER_NAME_LENGTH);
+const userName = z.string().trim().pipe(userNameSchema);
 
 function readName(args: readonly string[]): string | undefined {
 	try {

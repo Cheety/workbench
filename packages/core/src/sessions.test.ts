@@ -106,6 +106,15 @@ describe("logging in with a local password", () => {
 		expect(response.status).toBe(200);
 	});
 
+	test("refuses a name with a NUL character as invalid input, since Postgres cannot store it", async () => {
+		const api = await startInstance();
+
+		const response = await logIn(api, "ali\u0000ce", PASSWORD);
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ code: "invalid_input" });
+	});
+
 	test("answers a wrong password and an unknown name alike, without a session cookie", async () => {
 		const api = await startInstance();
 		await api.createUser("alice", PASSWORD);
