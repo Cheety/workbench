@@ -1056,6 +1056,30 @@ describe("the payload of an event", () => {
 		});
 	});
 
+	test.each([
+		["a NUL character", "label\u0000"],
+		["half a surrogate pair", "label\ud83d"],
+	])(
+		"is rejected when it is published with %s, which Postgres cannot store, and leaves nothing in the outbox",
+		async (_case, labelId) => {
+			const database = await migratedDatabase();
+			const events = registryOf(subscription("search", async () => {}));
+
+			const publishing = publish({ sql: database.sql, events }, labelRenamed, {
+				labelId,
+			});
+
+			expect(await publishing.catch((error: unknown) => error)).toMatchObject({
+				name: "InvalidEventPayloadError",
+				issues: [{ path: ["labelId"] }],
+			});
+			expect(await countRows(database.sql)).toEqual({
+				events: 0,
+				deliveries: 0,
+			});
+		},
+	);
+
 	test("reaches the handler as its schema reads what the outbox stored of it", async () => {
 		const database = await migratedDatabase();
 

@@ -641,6 +641,28 @@ describe("the payload of a job", () => {
 		});
 	});
 
+	test.each([
+		["a NUL character", "card\u0000"],
+		["half a surrogate pair", "card\ud83d"],
+	])(
+		"is rejected when it is enqueued with %s, which Postgres cannot store, and leaves nothing in the queue",
+		async (_case, cardId) => {
+			const database = await migratedDatabase();
+
+			const enqueueing = enqueue(
+				database.sql,
+				sendingReminders(async () => {}),
+				{ cardId },
+			);
+
+			expect(await enqueueing.catch((error: unknown) => error)).toMatchObject({
+				name: "InvalidJobPayloadError",
+				issues: [{ path: ["cardId"] }],
+			});
+			expect(await countJobs(database.sql)).toEqual({ jobs: 0 });
+		},
+	);
+
 	test("reaches the run as its schema reads what the queue stored of it", async () => {
 		const database = await migratedDatabase();
 

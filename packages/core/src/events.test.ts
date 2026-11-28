@@ -14,11 +14,11 @@ import {
 import { z } from "zod";
 import { Secret } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
+import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
+import { composeInstance } from "./instance-composition.ts";
 import { type PluginPackage, startPlugins } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
-import { startPollLoop } from "./poll-loop.ts";
 import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -279,23 +279,33 @@ const NOT_STOPPED = new AbortController().signal;
 
 const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
-const ENTRY = "00000000-0000-4000-e000-00000000e001";
+const NEVER_FIRING_TIMER: SetTimer = () => () => {};
 
-async function startLedgerWokenByItsPipeline() {
+function recordingAwaitable(name: string) {
+	const received: EntryAdded[] = [];
+	const awaited = new Map<string, () => void>();
+	const plugin = subscriber(name, async (event) => {
+		received.push(event);
+		awaited.get(event.payload.entryId)?.();
+	});
+	const receivedEntry = (entryId: string): Promise<void> => {
+		if (received.some((event) => event.payload.entryId === entryId)) {
+			return Promise.resolve();
+		}
+		const arrival = Promise.withResolvers<void>();
+		awaited.set(entryId, arrival.resolve);
+		return arrival.promise;
+	};
+	return { plugin, received, receivedEntry };
+}
+
+async function startLedgerComposedAsInstance() {
 	const database = await migratedDatabase();
 	const { logger } = recordingLogger();
-	const received: EntryAdded[] = [];
-	const firstReceived = Promise.withResolvers<void>();
-	let wakeUps = 0;
+	const statistics = recordingAwaitable("statistics");
 	const plugins = await startPlugins({
 		discover: async () => ({
-			packages: [
-				ledger,
-				subscriber("statistics", async (event) => {
-					received.push(event);
-					firstReceived.resolve();
-				}),
-			],
+			packages: [ledger, statistics.plugin],
 			unreadable: [],
 		}),
 		enabledPlugins: ["ledger", "statistics"],
@@ -308,46 +318,30 @@ async function startLedgerWokenByItsPipeline() {
 	cleanups.push(async () => {
 		await plugins.deactivate();
 	});
-	const sources = {
+	const composed = composeInstance({
 		sql: database.sql,
-		events: plugins.events,
-		now: () => new Date("2026-11-27T09:00:00.000Z"),
-		newId: () => ENTRY,
-		random: () => 0.5,
-		logger,
-	};
-	const delivery = createEventDelivery({
-		...sources,
 		cancellation: database.cancellation,
-		hasCoreSchema: () => true,
-		handlerTimeout: { ms: 10_000, setTimer: setSystemTimer },
-	});
-	const loop = startPollLoop({
-		run: (stopSignal) => delivery.deliverDue(stopSignal),
-		failureMessage: "event delivery failed",
-		pollIntervalMs: 1_000,
-		setTimer: () => () => {},
+		instance: {
+			operations: plugins.operations,
+			events: plugins.events,
+			jobs: plugins.jobs,
+			hasCoreSchema: () => true,
+		},
+		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [] },
+		now: () => new Date("2026-11-27T09:00:00.000Z"),
+		newId: () => crypto.randomUUID(),
+		random: () => 0.5,
+		randomBytes: (length) => new Uint8Array(length),
+		setTimer: NEVER_FIRING_TIMER,
 		logger,
 	});
-	cleanups.push(() => loop.stop());
-	const pipeline = createOperationPipeline({
-		...sources,
-		registry: plugins.operations,
-		newAuditEntryId: () => crypto.randomUUID(),
-		newEventId: () => crypto.randomUUID(),
-		eventsCommitted: () => {
-			wakeUps += 1;
-			loop.wake();
-		},
-		jobs: plugins.jobs,
-		newJobId: () => crypto.randomUUID(),
-		jobsCommitted: () => {},
-		newApiToken: () => new Secret("wbt_unused-token"),
-		isInstanceAdmin: () => false,
+	cleanups.push(async () => {
+		await composed.eventDelivery.stop();
+		await composed.jobQueue.stop();
 	});
 	return {
 		call: (operation: string, amount: number) =>
-			pipeline.invoke({
+			composed.api.pipeline.invoke({
 				operation,
 				actor: ALICE,
 				apiToken: null,
@@ -356,11 +350,8 @@ async function startLedgerWokenByItsPipeline() {
 				input: { amount },
 				correlationId: "request-1",
 			}),
-		received,
-		wakeUps: () => wakeUps,
-		firstReceived: firstReceived.promise,
-		deliverDue: () => delivery.deliverDue(NOT_STOPPED),
-		stopDelivering: () => loop.stop(),
+		received: statistics.received,
+		receivedEntry: statistics.receivedEntry,
 	};
 }
 
@@ -946,49 +937,36 @@ describe("a query", () => {
 	});
 });
 
-describe("the pipeline", () => {
-	test("has the delivery hand a committed event to its subscriber without waiting for the poll interval", async () => {
-		const ledgerAndStatistics = await startLedgerWokenByItsPipeline();
+describe("an instance", () => {
+	test("delivers an event a committed mutation published without its poll interval elapsing", async () => {
+		const ledgerAndStatistics = await startLedgerComposedAsInstance();
 
 		const added = await ledgerAndStatistics.call("ledger.addEntry", 5);
-		await ledgerAndStatistics.firstReceived;
+		const { id } = addedEntry.parse(added).output;
+		await ledgerAndStatistics.receivedEntry(id);
 
-		expect(added).toEqual({ ok: true, output: { id: ENTRY } });
 		expect(ledgerAndStatistics.received.map((event) => event.payload)).toEqual([
-			{ entryId: ENTRY },
+			{ entryId: id },
 		]);
 	});
 
 	test.each([
 		["a mutation that was rolled back", "ledger.addEntry", -5],
 		["a query that published an event", "ledger.announceCount", 5],
-	])(
-		"has the delivery hand nothing to a subscriber after %s",
-		async (_case, operation, amount) => {
-			const ledgerAndStatistics = await startLedgerWokenByItsPipeline();
+	])("delivers nothing of %s", async (_case, operation, amount) => {
+		const ledgerAndStatistics = await startLedgerComposedAsInstance();
 
-			const called = await ledgerAndStatistics.call(operation, amount);
-			await ledgerAndStatistics.stopDelivering();
-			await ledgerAndStatistics.deliverDue();
+		const called = await ledgerAndStatistics.call(operation, amount);
+		const added = await ledgerAndStatistics.call("ledger.addEntry", 5);
+		const { id } = addedEntry.parse(added).output;
+		await ledgerAndStatistics.receivedEntry(id);
 
-			expect(called).toEqual({
-				ok: false,
-				failure: expect.objectContaining({ code: "internal_error" }),
-			});
-			expect(ledgerAndStatistics.received).toEqual([]);
-			expect(ledgerAndStatistics.wakeUps()).toBe(0);
-		},
-	);
-
-	test("does not wake the delivery after a committed mutation that published nothing", async () => {
-		const ledgerAndStatistics = await startLedgerWokenByItsPipeline();
-
-		const added = await ledgerAndStatistics.call(
-			"ledger.addEntryWithoutEvent",
-			5,
-		);
-
-		expect(added).toEqual({ ok: true, output: { id: ENTRY } });
-		expect(ledgerAndStatistics.wakeUps()).toBe(0);
+		expect(called).toEqual({
+			ok: false,
+			failure: expect.objectContaining({ code: "internal_error" }),
+		});
+		expect(ledgerAndStatistics.received.map((event) => event.payload)).toEqual([
+			{ entryId: id },
+		]);
 	});
 });

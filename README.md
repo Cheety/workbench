@@ -29,7 +29,7 @@ Die Datenbank lauscht auf `127.0.0.1:54329`, hält ihre Daten nur im Arbeitsspei
 bun run check
 ```
 
-Der Befehl prüft Format und Lint (Biome), Typen (`tsc`) und führt die Tests aus, darunter die Architekturtests (siehe [Contract](#contract) und ADR-0009). Der Workflow `ci` ruft genau diesen Befehl für jede Pull-Request und jeden Push auf `main` auf, im Job `smoke-test` daneben `scripts/smoke-test.sh` (siehe [Betrieb mit Docker Compose](#betrieb-mit-docker-compose)). `bun run format` behebt Format- und Lint-Befunde, soweit das automatisch geht.
+Der Befehl prüft Format und Lint (Biome), Typen (`tsc`) und führt die Tests aus, darunter die Architekturtests (siehe [Contract](#contract) und ADR-0009). Der Workflow `ci` ruft genau diesen Befehl für jede Pull-Request auf, im Job `smoke-test` daneben `scripts/smoke-test.sh` (siehe [Betrieb mit Docker Compose](#betrieb-mit-docker-compose)); für jeden Push auf `main` und jeden Tag `v[0-9]+.[0-9]+.[0-9]+` oder `v[0-9]+.[0-9]+.[0-9]+-*` (etwa `v1.2.3` oder `v1.2.3-rc.1`, nicht `v1.x.y`) ruft ihn der Workflow `release` auf, bevor er das Image veröffentlicht (siehe [Veröffentlichte Images](#veröffentlichte-images)). Architekturtests prüfen auch die Workflows: Jede Action ist auf einen vollständigen Commit-SHA gepinnt, eine Container-Action (`docker://…`) auf einen Digest, kein Workflow gibt allen Jobs Rechte, und `packages: write` oder `id-token: write` haben nur Jobs in `release.yml`, die den Workflow `ci` direkt oder über andere Jobs brauchen; weder sie noch ein Job, den sie brauchen, trägt eine Bedingung, die trotz gescheitertem Vorgänger läuft (`always()`, `!cancelled()`, `failure()`, `cancelled()`). `bun run format` behebt Format- und Lint-Befunde, soweit das automatisch geht.
 
 ## Server starten
 
@@ -52,7 +52,7 @@ Logs sind JSON-Zeilen auf der Standardausgabe. Jede Anfrage trägt eine Korrelat
 
 Unterstützt ist ein Weg (ADR-0006): das Image aus dem `Dockerfile` und `compose.yaml` mit Workbench und Postgres 17, je Mandant ein eigenes Compose-Projekt. Geprüft ist sie mit Docker Compose (`scripts/smoke-test.sh`); mit Podman ist sie nicht geprüft. Image und Compose-Datei begründet ADR-0020.
 
-Das Image enthält Core, SDK und alle Plugin-Pakete unter `packages/` mit ihren Abhängigkeiten ohne Entwicklungsabhängigkeiten, Tests und Architekturtests. Es läuft als Nutzer `1000:1000`, enthält keine Secrets und liest seine Konfiguration nur aus der Umgebung. Bis der Workflow `release` Images veröffentlicht, baut der Betreiber es selbst. Fehlt das Image `WORKBENCH_IMAGE`, baut `docker compose up` es aus dem `Dockerfile` des Repositorys; ein vorhandenes Image nimmt es unverändert, auch wenn die Quellen neuer sind. Nach einem Update baut `docker compose up --build` es neu, ausdrücklich geht das mit:
+Das Image enthält Core, SDK und alle Plugin-Pakete unter `packages/` mit ihren Abhängigkeiten ohne Entwicklungsabhängigkeiten, Tests und Architekturtests. Es läuft als Nutzer `1000:1000`, enthält keine Secrets und liest seine Konfiguration nur aus der Umgebung. Der Betreiber nimmt ein veröffentlichtes Image (siehe [Veröffentlichte Images](#veröffentlichte-images)) oder baut es selbst. Fehlt das Image `WORKBENCH_IMAGE`, baut `docker compose up` es aus dem `Dockerfile` des Repositorys; ein vorhandenes Image nimmt es unverändert, auch wenn die Quellen neuer sind. Nach einem Update baut `docker compose up --build` es neu, ausdrücklich geht das mit:
 
 ```sh
 docker build --tag workbench:local .
@@ -85,7 +85,36 @@ docker compose exec workbench bun run --silent create-service-account --name "de
 
 Seine ID (`serviceAccount`) in `INSTANCE_ADMIN_SERVICE_ACCOUNTS` der `.env` macht ihn nach einem Neustart (`docker compose up --detach --wait`) zum Instanz-Admin, der Workspaces anlegt und Mitgliedschaften vergibt (siehe [Workspaces, Mitgliedschaften und Rollen verwalten](#workspaces-mitgliedschaften-und-rollen-verwalten)).
 
-`scripts/smoke-test.sh` baut das Image, prüft Nutzer, Umgebung und Dateien des Images, startet zwei Compose-Projekte nebeneinander auf frischen Volumes mit allen Plugins, die die Plugin-Pakete unter `packages/` nennen, wartet auf ihre Readiness, prüft, dass jede Migration des Cores und dieser Plugin-Pakete genau einmal angewandt ist, gibt dem Service-Account eines Tokens die Rolle `owner` in einem Workspace, ruft in beiden `reference.createNote` per HTTP auf, prüft, dass das Token des einen Projekts im anderen mit 401 abgelehnt wird und dass die Container jedes Projekts nur dessen eigenes Volume `postgres-data` und eigene Netze `default` und `database` nutzen, und räumt beide Projekte samt Volumes, den Container der Dateiprüfung und das Image ab. Es prüft vorher, dass das `Dockerfile` auf der Bun-Version aus `.bun-version` baut, und bricht ab, wenn das Image schon existiert, statt ein fremdes Image zu überschreiben und zu löschen. Scheitert eine Prüfung, endet es mit `smoke test failed: …` und den Logs beider Projekte.
+`scripts/smoke-test.sh` baut das Image, prüft Nutzer, Umgebung und Dateien des Images, startet zwei Compose-Projekte nebeneinander auf frischen Volumes mit allen Plugins, die die Plugin-Pakete unter `packages/` nennen, wartet auf ihre Readiness, prüft, dass jede Migration des Cores und dieser Plugin-Pakete genau einmal angewandt ist, gibt dem Service-Account eines Tokens die Rolle `owner` in einem Workspace, ruft in beiden `reference.createNote` per HTTP auf, prüft, dass das Token des einen Projekts im anderen mit 401 abgelehnt wird und dass die Container jedes Projekts nur dessen eigenes Volume `postgres-data` und eigene Netze `default` und `database` nutzen, und räumt beide Projekte samt Volumes, den Container der Dateiprüfung und das Image ab. Es prüft vorher, dass das `Dockerfile` auf der Bun-Version aus `.bun-version` baut, und bricht ab, wenn das Image schon existiert, statt ein fremdes Image zu überschreiben und zu löschen. Scheitert eine Prüfung, endet es mit `smoke test failed: …` und den Logs beider Projekte. Mit `SMOKE_TEST_PULL_IMAGE=<Referenz>`, etwa `ghcr.io/cheety/workbench@sha256:…`, baut es nicht, sondern lädt dieses Image per `docker pull` und prüft es; abgeräumt wird es danach nur, wenn es vorher nicht lokal vorhanden war.
+
+### Veröffentlichte Images
+
+Der Workflow `release` veröffentlicht das Image als `ghcr.io/cheety/workbench` für `linux/amd64` und `linux/arm64` (ADR-0024), erst nachdem `bun run check` und `scripts/smoke-test.sh` im selben Lauf grün sind; scheitert einer davon, wird nichts veröffentlicht. Er baut das Image einmal für beide Plattformen und pusht es nur unter seinem Digest, ohne Tag. `scripts/smoke-test.sh` prüft genau diesen Digest auf einem amd64- und einem arm64-Runner (`SMOKE_TEST_PULL_IMAGE`); erst danach bekommt derselbe Digest seine Tags, ein neu gebautes Image wird nie veröffentlicht. Ein Digest, dessen Prüfung scheitert, bleibt ohne Tag in der Registry liegen.
+
+Der erste Lauf legt das Paket in GHCR privat an. Damit Betreiber es ohne Anmeldung laden können, stellt der Besitzer des Repositorys es danach einmal von Hand auf öffentlich (GitHub, Paket `workbench`, _Package settings_, _Change visibility_).
+
+| Auslöser          | Tags                     |
+| ----------------- | ------------------------ |
+| Push auf `main`   | `edge`                   |
+| Tag `v1.2.3`      | `1.2.3`, `1.2`, `latest` |
+| Tag `v1.2.3-rc.1` | `1.2.3-rc.1`             |
+
+`edge` folgt dem jüngsten Commit auf `main`: Ist ein Commit nicht mehr der Kopf von `main`, wenn seine Prüfung fertig ist, bekommt sein Image keinen Tag, damit ein langsamer älterer Lauf `edge` nicht hinter einen neueren zurücksetzt. `latest` bekommt nur die höchste veröffentlichte Version ohne Vorabkennung und `1.2` nur der höchste Patch der Linie `v1.2.*`, verglichen nach `git tag --sort=-v:refname` mit allen Tags des Repositorys zur Zeit der Veröffentlichung; ein später gepushter Patch einer älteren Linie, etwa `v1.1.9` nach `v1.2.0`, bekommt `1.1.9` und `1.1`, aber nicht `latest`. Ein Tag mit Vorabkennung bekommt nur seinen eigenen Tag. Wer reproduzierbar betreiben will, nennt in `WORKBENCH_IMAGE` die volle Version oder den Digest, etwa `WORKBENCH_IMAGE=ghcr.io/cheety/workbench:1.2.3`. Am Image hängen eine SBOM (SPDX) und eine Build-Provenance (SLSA), je Plattform:
+
+```sh
+docker buildx imagetools inspect ghcr.io/cheety/workbench:1.2.3 --format '{{json .SBOM}}'
+docker buildx imagetools inspect ghcr.io/cheety/workbench:1.2.3 --format '{{json .Provenance}}'
+```
+
+Vor den Tags signiert der Workflow den Digest schlüssellos mit Sigstore cosign; das Zertifikat nennt den Workflow `release.yml` und die Ref, aus der er lief. Prüfen lässt sich die Signatur mit [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```sh
+cosign verify ghcr.io/cheety/workbench:1.2.3 \
+  --certificate-identity-regexp '^https://github\.com/Cheety/workbench/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+(-.+)?)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`cosign verify` endet mit Exit-Code 0 und gibt die geprüften Signaturen als JSON aus, wenn eine passt; sonst endet es mit einem Fehler. Wer nur Releases annimmt, lässt im Ausdruck `heads/main|` weg.
 
 ## Plugins
 

@@ -1,0 +1,104 @@
+import type { SQL } from "bun";
+import { authenticateToken, newApiToken } from "./api-tokens.ts";
+import type { Config } from "./config.ts";
+import { createEventDelivery } from "./event-outbox.ts";
+import type { SetTimer } from "./hook-timeout.ts";
+import type { HttpApi } from "./http-api.ts";
+import { isInstanceAdminOf } from "./instance-admins.ts";
+import type { InstanceStart } from "./instance-start.ts";
+import { createJobQueue } from "./job-queue.ts";
+import type { Logger } from "./logger.ts";
+import { createOperationPipeline } from "./operation-pipeline.ts";
+import { type PollLoop, startPollLoop } from "./poll-loop.ts";
+
+const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
+
+const JOB_QUEUE_POLL_INTERVAL_MS = 1_000;
+
+export type InstanceCompositionOptions = {
+	readonly sql: SQL;
+	readonly cancellation: SQL;
+	readonly instance: Pick<
+		InstanceStart,
+		"operations" | "events" | "jobs" | "hasCoreSchema"
+	>;
+	readonly config: Pick<Config, "pluginHookTimeoutMs" | "instanceAdmins">;
+	readonly now: () => Date;
+	readonly newId: () => string;
+	readonly random: () => number;
+	readonly randomBytes: (length: number) => Uint8Array;
+	readonly setTimer: SetTimer;
+	readonly logger: Logger;
+};
+
+export type ComposedInstance = {
+	readonly api: HttpApi;
+	readonly eventDelivery: PollLoop;
+	readonly jobQueue: PollLoop;
+};
+
+export function composeInstance(
+	options: InstanceCompositionOptions,
+): ComposedInstance {
+	const { sql, cancellation, instance, config, now, newId, random } = options;
+	const { setTimer, logger } = options;
+	const dueDeliveries = createEventDelivery({
+		sql,
+		cancellation,
+		events: instance.events,
+		hasCoreSchema: instance.hasCoreSchema,
+		now,
+		newId,
+		random,
+		handlerTimeout: { ms: config.pluginHookTimeoutMs, setTimer },
+		logger,
+	});
+	const eventDelivery = startPollLoop({
+		run: (stopSignal) => dueDeliveries.deliverDue(stopSignal),
+		failureMessage: "event delivery failed",
+		pollIntervalMs: EVENT_DELIVERY_POLL_INTERVAL_MS,
+		setTimer,
+		logger,
+	});
+	const dueJobs = createJobQueue({
+		sql,
+		cancellation,
+		jobs: instance.jobs,
+		hasCoreSchema: instance.hasCoreSchema,
+		now,
+		newId,
+		newJobId: newId,
+		random,
+		runTimeout: { ms: config.pluginHookTimeoutMs, setTimer },
+		logger,
+	});
+	const jobQueue = startPollLoop({
+		run: (stopSignal) => dueJobs.runDue(stopSignal),
+		failureMessage: "job queue failed",
+		pollIntervalMs: JOB_QUEUE_POLL_INTERVAL_MS,
+		setTimer,
+		logger,
+	});
+	const api: HttpApi = {
+		authenticate: (token) => authenticateToken(sql, token, now()),
+		pipeline: createOperationPipeline({
+			sql,
+			registry: instance.operations,
+			events: instance.events,
+			now,
+			newId,
+			newAuditEntryId: newId,
+			newEventId: newId,
+			eventsCommitted: eventDelivery.wake,
+			jobs: instance.jobs,
+			newJobId: newId,
+			jobsCommitted: jobQueue.wake,
+			random,
+			newApiToken: () => newApiToken(options.randomBytes),
+			isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
+			logger,
+		}),
+		operations: instance.operations,
+	};
+	return { api, eventDelivery, jobQueue };
+}

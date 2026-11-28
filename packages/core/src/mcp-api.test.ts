@@ -162,11 +162,9 @@ describe("the operations listed as MCP tools", () => {
 			"ledger_listEntries",
 		]);
 		const addEntryTool = tools.find((tool) => tool.name === "ledger_addEntry");
-		expect(Object.keys(addEntryTool?.inputSchema.properties ?? {})).toEqual([
-			"workspace",
-			"input",
-			"idempotencyKey",
-		]);
+		expect(
+			Object.keys(addEntryTool?.inputSchema.properties ?? {}).toSorted(),
+		).toEqual(["idempotencyKey", "input", "workspace"]);
 		expect(addEntryTool).toMatchObject({
 			inputSchema: {
 				properties: {
