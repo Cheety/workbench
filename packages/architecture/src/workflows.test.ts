@@ -2,7 +2,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findPublishingJobs, findWorkflowViolations } from "./workflows.ts";
+import {
+	findPublishingJobs,
+	findWorkflowViolations,
+	MalformedWorkflowError,
+} from "./workflows.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -186,6 +190,70 @@ describe("the publication of packages", () => {
 		});
 
 		expect(await findWorkflowViolations(workflows)).toEqual([]);
+	});
+});
+
+describe("a malformed workflow", () => {
+	test.each([
+		["it is not a mapping", "- check", "the workflow is not a mapping"],
+		["it has no jobs", "on: push\npermissions: {}\n", "jobs is not a mapping"],
+		[
+			"a job is not a mapping",
+			"on: push\npermissions: {}\njobs:\n  check: bun run check\n",
+			"job check is not a mapping",
+		],
+		[
+			"its permissions are no grant GitHub knows",
+			CI.replace("permissions: {}", "permissions: admin"),
+			"permissions of the workflow are not read-all, write-all or a mapping of scopes to read, write or none",
+		],
+		[
+			"a job grants a scope an access level GitHub does not know",
+			CI.replace("contents: read", "contents: admin"),
+			"permissions of job check are not read-all, write-all or a mapping of scopes to read, write or none",
+		],
+		[
+			"the steps of a job are not a list",
+			CI.replace(
+				`steps:\n      - uses: ${CHECKOUT} # v7.0.1`,
+				"steps: checkout",
+			),
+			"steps of job check are not a list",
+		],
+		[
+			"a step is not a mapping",
+			CI.replace(`- uses: ${CHECKOUT}`, `- ${CHECKOUT}`),
+			"step 1 of job check is not a mapping",
+		],
+		[
+			"a step uses no action name",
+			CI.replace(`- uses: ${CHECKOUT} # v7.0.1`, "- uses: [checkout]"),
+			"uses of step 1 of job check is not a string",
+		],
+		[
+			"a job calls no workflow name",
+			`${CI}  foreign:\n    uses: [build]\n`,
+			"uses of job foreign is not a string",
+		],
+		[
+			"a job needs neither a job name nor a list of job names",
+			RELEASE_AFTER_CI.replace("needs: ci", "needs: { job: ci }"),
+			"needs of job release are neither a job name nor a list of job names",
+		],
+	])("is rejected when %s", async (_, content, problem) => {
+		const workflows = await workflowsDirectoryWith({ "broken.yml": content });
+
+		await expect(findWorkflowViolations(workflows)).rejects.toThrow(
+			new MalformedWorkflowError("broken.yml", problem),
+		);
+	});
+
+	test("is rejected by the search for publishing jobs too", async () => {
+		const workflows = await workflowsDirectoryWith({ "broken.yml": "- check" });
+
+		await expect(findPublishingJobs(workflows)).rejects.toThrow(
+			new MalformedWorkflowError("broken.yml", "the workflow is not a mapping"),
+		);
 	});
 });
 
