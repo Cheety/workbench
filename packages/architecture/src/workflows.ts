@@ -9,7 +9,10 @@ export type WorkflowViolation =
 	  })
 	| { readonly file: string; readonly reason: "workflow_permissions_granted" }
 	| (WorkflowJobRef & {
-			readonly reason: "publication_outside_release" | "publication_without_ci";
+			readonly reason:
+				| "publication_outside_release"
+				| "publication_without_ci"
+				| "publication_despite_failed_need";
 	  });
 
 export class MalformedWorkflowError extends Error {
@@ -35,6 +38,7 @@ type WorkflowJob = {
 	readonly name: string;
 	readonly permissions: TokenPermissions;
 	readonly needs: readonly string[];
+	readonly condition: string | undefined;
 	readonly calledWorkflow: string | undefined;
 	readonly uses: readonly string[];
 };
@@ -52,6 +56,7 @@ const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
 const PINNED_IMAGE = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
 const RELEASE_WORKFLOW = "release.yml";
 const CI_WORKFLOW = "./.github/workflows/ci.yml";
+const STATUS_IGNORING_FAILED_NEEDS = /\b(?:always|failure|cancelled)\s*\(/;
 
 export async function findWorkflowViolations(
 	workflowsDirectory: string,
@@ -70,21 +75,40 @@ export async function findWorkflowViolations(
 						reason: "unpinned_action",
 						uses,
 					});
-			if (!publishes(job.permissions)) continue;
-			if (file !== RELEASE_WORKFLOW)
-				violations.push({
-					file,
-					job: job.name,
-					reason: "publication_outside_release",
-				});
-			else if (!needsCiWorkflow(job, workflow.jobs))
-				violations.push({
-					file,
-					job: job.name,
-					reason: "publication_without_ci",
-				});
 		}
+		violations.push(...publicationViolationsOf(workflow));
 	}
+	return violations;
+}
+
+function publicationViolationsOf(
+	workflow: Workflow,
+): readonly WorkflowViolation[] {
+	const { file, jobs } = workflow;
+	const violations: WorkflowViolation[] = [];
+	const runningDespiteFailedNeed = new Set<string>();
+	for (const job of jobs.filter((each) => publishes(each.permissions))) {
+		if (file !== RELEASE_WORKFLOW) {
+			violations.push({
+				file,
+				job: job.name,
+				reason: "publication_outside_release",
+			});
+			continue;
+		}
+		const chain = [job, ...neededJobsOf(job, jobs)];
+		if (!chain.some((needed) => needed.calledWorkflow === CI_WORKFLOW))
+			violations.push({
+				file,
+				job: job.name,
+				reason: "publication_without_ci",
+			});
+		for (const member of chain)
+			if (STATUS_IGNORING_FAILED_NEEDS.test(member.condition ?? ""))
+				runningDespiteFailedNeed.add(member.name);
+	}
+	for (const job of runningDespiteFailedNeed)
+		violations.push({ file, job, reason: "publication_despite_failed_need" });
 	return violations;
 }
 
@@ -127,6 +151,7 @@ function jobOf(file: string, name: string, job: unknown): WorkflowJob {
 		name,
 		permissions: permissionsOf(place, job.permissions),
 		needs: needsOf(place, job.needs),
+		condition: conditionOf(place, job.if),
 		calledWorkflow,
 		uses:
 			calledWorkflow === undefined
@@ -144,6 +169,11 @@ function needsOf(place: Place, needs: unknown): readonly string[] {
 		"needs",
 		"are neither a job name nor a list of job names",
 	);
+}
+
+function conditionOf(place: Place, condition: unknown): string | undefined {
+	if (typeof condition === "boolean") return String(condition);
+	return optionalStringOf(place, "if", condition);
 }
 
 function stepActionsOf(place: Place, steps: unknown): readonly string[] {
@@ -205,22 +235,20 @@ function malformed(
 	);
 }
 
-function needsCiWorkflow(
+function neededJobsOf(
 	job: WorkflowJob,
 	jobs: readonly WorkflowJob[],
-): boolean {
+): readonly WorkflowJob[] {
 	const byName = new Map(jobs.map((other) => [other.name, other]));
-	const visited = new Set<string>();
+	const needed = new Map<string, WorkflowJob>();
 	const pending = [...job.needs];
 	for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
-		if (visited.has(name)) continue;
-		visited.add(name);
-		const needed = byName.get(name);
-		if (needed === undefined) continue;
-		if (needed.calledWorkflow === CI_WORKFLOW) return true;
-		pending.push(...needed.needs);
+		const neededJob = byName.get(name);
+		if (neededJob === undefined || needed.has(name)) continue;
+		needed.set(name, neededJob);
+		pending.push(...neededJob.needs);
 	}
-	return false;
+	return [...needed.values()];
 }
 
 function isPinned(uses: string): boolean {

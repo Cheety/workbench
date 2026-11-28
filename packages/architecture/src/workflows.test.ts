@@ -235,6 +235,79 @@ describe("the publication of packages", () => {
 	});
 });
 
+describe("the condition of a publishing job", () => {
+	test.each([
+		["always()"],
+		[`\${{ always() }}`],
+		["!cancelled()"],
+		["failure()"],
+		["cancelled()"],
+		["success() || failure()"],
+	])(
+		"is rejected when it runs despite a failed need, here %s",
+		async (condition) => {
+			const workflows = await workflowsDirectoryWith({
+				"release.yml": edited(
+					RELEASE_AFTER_CI,
+					"    needs: ci\n",
+					`    needs: ci\n    if: "${condition}"\n`,
+				),
+			});
+
+			expect(await findWorkflowViolations(workflows)).toEqual([
+				{
+					file: "release.yml",
+					job: "publish",
+					reason: "publication_despite_failed_need",
+				},
+			]);
+		},
+	);
+
+	test("is rejected on a job that the publishing job needs on its way to the ci workflow", async () => {
+		const workflows = await workflowsDirectoryWith({
+			"release.yml": `${edited(RELEASE_AFTER_CI, "needs: ci", "needs: [build]")}
+  build:
+    needs: [ci]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo build
+`,
+		});
+
+		expect(await findWorkflowViolations(workflows)).toEqual([
+			{
+				file: "release.yml",
+				job: "build",
+				reason: "publication_despite_failed_need",
+			},
+		]);
+	});
+
+	test.each([["success()"], ["github.ref == 'refs/heads/main'"], ["true"]])(
+		"is accepted when it runs only after its needs succeeded, here %s",
+		async (condition) => {
+			const workflows = await workflowsDirectoryWith({
+				"release.yml": `${edited(
+					RELEASE_AFTER_CI,
+					"    needs: ci\n",
+					`    needs: ci\n    if: ${condition}\n`,
+				)}
+  report:
+    needs: [publish]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo report
+`,
+			});
+
+			expect(await findWorkflowViolations(workflows)).toEqual([]);
+		},
+	);
+});
+
 describe("a malformed workflow", () => {
 	test.each([
 		["it is not a mapping", "- check"],
@@ -267,6 +340,14 @@ describe("a malformed workflow", () => {
 		[
 			"a job needs neither a job name nor a list of job names",
 			edited(RELEASE_AFTER_CI, "needs: ci", "needs: { job: ci }"),
+		],
+		[
+			"the condition of a job is neither an expression nor a boolean",
+			edited(
+				RELEASE_AFTER_CI,
+				"    needs: ci\n",
+				"    needs: ci\n    if: [always]\n",
+			),
 		],
 		[
 			"a job needs a list that holds something other than job names",
