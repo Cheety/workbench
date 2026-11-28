@@ -9,9 +9,7 @@ export type WorkflowViolation =
 	  })
 	| { readonly file: string; readonly reason: "workflow_permissions_granted" }
 	| (WorkflowJobRef & {
-			readonly reason:
-				| "package_write_outside_release"
-				| "publication_without_ci";
+			readonly reason: "publication_outside_release" | "publication_without_ci";
 	  });
 
 export class MalformedWorkflowError extends Error {
@@ -52,7 +50,7 @@ type Place = { readonly file: string; readonly within: string };
 const WORKFLOW_FILES = new Bun.Glob("*.{yml,yaml}");
 const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
 const PINNED_IMAGE = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
-const PUBLISHING_JOB: WorkflowJobRef = { file: "release.yml", job: "release" };
+const RELEASE_WORKFLOW = "release.yml";
 const CI_WORKFLOW = "./.github/workflows/ci.yml";
 
 export async function findWorkflowViolations(
@@ -72,12 +70,12 @@ export async function findWorkflowViolations(
 						reason: "unpinned_action",
 						uses,
 					});
-			if (!writesPackages(job.permissions)) continue;
-			if (file !== PUBLISHING_JOB.file || job.name !== PUBLISHING_JOB.job)
+			if (!publishes(job.permissions)) continue;
+			if (file !== RELEASE_WORKFLOW)
 				violations.push({
 					file,
 					job: job.name,
-					reason: "package_write_outside_release",
+					reason: "publication_outside_release",
 				});
 			else if (!needsCiWorkflow(job, workflow.jobs))
 				violations.push({
@@ -231,7 +229,7 @@ function isPinned(uses: string): boolean {
 	);
 }
 
-function writesPackages(permissions: TokenPermissions): boolean {
+function publishes(permissions: TokenPermissions): boolean {
 	switch (permissions.grant) {
 		case "default":
 		case "read-all":
@@ -239,7 +237,10 @@ function writesPackages(permissions: TokenPermissions): boolean {
 		case "write-all":
 			return true;
 		case "scopes":
-			return permissions.scopes.get("packages") === "write";
+			return (
+				permissions.scopes.get("packages") === "write" ||
+				permissions.scopes.get("id-token") === "write"
+			);
 	}
 }
 

@@ -44,7 +44,7 @@ ${release}
 }
 
 const RELEASE_AFTER_CI = releaseWith(`
-  release:
+  publish:
     needs: ci
     runs-on: ubuntu-24.04
     permissions:
@@ -167,7 +167,7 @@ describe("the permissions of a workflow", () => {
 });
 
 describe("the publication of packages", () => {
-	test("is accepted in the release job that needs the ci workflow", async () => {
+	test("is accepted in any job of release.yml that needs the ci workflow", async () => {
 		const workflows = await workflowsDirectoryWith({
 			"release.yml": RELEASE_AFTER_CI,
 		});
@@ -177,9 +177,10 @@ describe("the publication of packages", () => {
 
 	test.each([
 		["packages: write", "permissions:\n      packages: write"],
+		["id-token: write", "permissions:\n      id-token: write"],
 		["every permission", "permissions: write-all"],
 	])(
-		"is rejected outside the release job, here by granting %s",
+		"is rejected outside release.yml, here by granting %s",
 		async (_, permissions) => {
 			const workflows = await workflowsDirectoryWith({
 				"ci.yml": edited(CI, "permissions:\n      contents: read", permissions),
@@ -189,23 +190,37 @@ describe("the publication of packages", () => {
 				{
 					file: "ci.yml",
 					job: "check",
-					reason: "package_write_outside_release",
+					reason: "publication_outside_release",
 				},
 			]);
 		},
 	);
 
-	test("is rejected in a release job that does not need the ci workflow", async () => {
-		const workflows = await workflowsDirectoryWith({
-			"release.yml": edited(RELEASE_AFTER_CI, "    needs: ci\n", ""),
-		});
+	test.each([
+		["packages: write", "packages: write"],
+		["id-token: write", "id-token: write"],
+	])(
+		"is rejected in a job of release.yml granting %s that does not need the ci workflow",
+		async (_, permission) => {
+			const workflows = await workflowsDirectoryWith({
+				"release.yml": edited(
+					edited(RELEASE_AFTER_CI, "    needs: ci\n", ""),
+					"packages: write",
+					permission,
+				),
+			});
 
-		expect(await findWorkflowViolations(workflows)).toEqual([
-			{ file: "release.yml", job: "release", reason: "publication_without_ci" },
-		]);
-	});
+			expect(await findWorkflowViolations(workflows)).toEqual([
+				{
+					file: "release.yml",
+					job: "publish",
+					reason: "publication_without_ci",
+				},
+			]);
+		},
+	);
 
-	test("is accepted in a release job that needs the ci workflow through another job", async () => {
+	test("is accepted in a job of release.yml that needs the ci workflow through another job", async () => {
 		const workflows = await workflowsDirectoryWith({
 			"release.yml": `${edited(RELEASE_AFTER_CI, "needs: ci", "needs: [build]")}
   build:
