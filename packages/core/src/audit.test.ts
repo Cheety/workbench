@@ -657,6 +657,58 @@ describe("a page of the audit", () => {
 	});
 });
 
+const INSTANCE_ADMIN: Actor = { kind: "user", id: "admin" };
+
+function listInstanceAuditEntries(
+	harness: OperationHarness,
+	page: AuditPage,
+): Promise<OperationResult> {
+	return harness.call({
+		actor: INSTANCE_ADMIN,
+		workspace: null,
+		operation: "core.listInstanceAuditEntries",
+		input: page,
+	});
+}
+
+describe("a page of the instance audit", () => {
+	test("holds at most the limit and continues after the cursor of the page before, whatever order the ids have", async () => {
+		const clock = clockAt("2026-11-27T08:00:00.000Z");
+		const harness = await startLedger({
+			now: clock.now,
+			instanceAdmins: [INSTANCE_ADMIN],
+			newAuditEntryId: issuing(HIGHEST_ID, LOWEST_ID, MIDDLE_ID),
+		});
+		const workspace = await harness.createWorkspace("Accounts", MEMBERS);
+		clock.set("2026-11-27T08:01:00.000Z");
+		await addEntries(harness, workspace, 1);
+		clock.set("2026-11-27T08:02:00.000Z");
+		await addEntries(harness, workspace, 1);
+		clock.set("2026-11-27T08:03:00.000Z");
+		await addEntries(harness, workspace, 1);
+
+		const first = pageOf(
+			await listInstanceAuditEntries(harness, { limit: 2, cursor: null }),
+		);
+		const second = pageOf(
+			await listInstanceAuditEntries(harness, {
+				limit: 2,
+				cursor: first.nextCursor,
+			}),
+		);
+
+		expect(first.entries.map((listed) => listed.id)).toEqual([
+			MIDDLE_ID,
+			LOWEST_ID,
+		]);
+		expect(first.nextCursor).toEqual(expect.any(String));
+		expect(second).toEqual({
+			entries: [expect.objectContaining({ id: HIGHEST_ID })],
+			nextCursor: null,
+		});
+	});
+});
+
 const auditRefusal: PluginPackage = {
 	packageName: "@workbench/plugin-refusal",
 	pluginName: "refusal",
