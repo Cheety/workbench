@@ -15,7 +15,11 @@ import {
 	type InstanceContext,
 } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
-import { MAX_VALID_DAYS, serviceAccountManage } from "./service-accounts.ts";
+import {
+	getServiceAccount,
+	MAX_VALID_DAYS,
+	serviceAccountManage,
+} from "./service-accounts.ts";
 import { expiryAfter } from "./valid-days.ts";
 
 const MAX_SCOPE_ENTRIES = 100;
@@ -97,7 +101,7 @@ const requestedToken = {
 	workspaces: nullableUniqueList(z.uuid()),
 };
 
-const issuedToken = {
+const createdTokenOutput = {
 	id: z.string(),
 	token: z.string(),
 	expiresAt: z.iso.datetime(),
@@ -133,18 +137,18 @@ function scopeOf(ctx: InstanceContext, requested: RequestedScope): TokenScope {
 	};
 }
 
-async function issueApiToken(ctx: InstanceContext, issued: NewApiToken) {
+async function issueApiToken(ctx: InstanceContext, newToken: NewApiToken) {
 	const id = ctx.newId();
 	const token = ctx.newApiToken();
 	await ctx.sql`
 		INSERT INTO core.api_tokens (id, service_account_id, token_hash, created_at, expires_at, operations, workspaces, created_by_api_token_id)
-		VALUES (${id}, ${issued.holder}, ${apiTokenHash(token.reveal())}, ${issued.createdAt}, ${issued.expiresAt}, ${issued.scope.operations.toJson()}::text::jsonb, ${issued.scope.workspaces.toJson()}::text::jsonb, ${issued.createdByApiToken})`;
+		VALUES (${id}, ${newToken.holder}, ${apiTokenHash(token.reveal())}, ${newToken.createdAt}, ${newToken.expiresAt}, ${newToken.scope.operations.toJson()}::text::jsonb, ${newToken.scope.workspaces.toJson()}::text::jsonb, ${newToken.createdByApiToken})`;
 	return {
 		id,
 		token: token.reveal(),
-		expiresAt: issued.expiresAt.toISOString(),
-		operations: issued.scope.operations.toList(),
-		workspaces: issued.scope.workspaces.toList(),
+		expiresAt: newToken.expiresAt.toISOString(),
+		operations: newToken.scope.operations.toList(),
+		workspaces: newToken.scope.workspaces.toList(),
 	};
 }
 
@@ -153,12 +157,12 @@ export const createApiTokenOperation = defineInstanceOperation({
 	kind: "mutation",
 	right: apiTokenManage.name,
 	input: z.object(requestedToken),
-	output: z.object(issuedToken),
-	execute: async ({ validDays, operations, workspaces }, ctx) => {
+	output: z.object(createdTokenOutput),
+	execute: async (requested, ctx) => {
 		const holder = holderOf(ctx);
-		const scope = scopeOf(ctx, { operations, workspaces });
+		const scope = scopeOf(ctx, requested);
 		const createdAt = ctx.now();
-		const expiresAt = expiryAfter(createdAt, validDays);
+		const expiresAt = expiryAfter(createdAt, requested.validDays);
 		const calling = ctx.apiToken;
 		if (calling !== null) {
 			checkWithinCallingToken(calling, { scope, expiresAt });
@@ -180,35 +184,25 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 	kind: "mutation",
 	right: serviceAccountManage.name,
 	input: z.object({ serviceAccount: z.uuid(), ...requestedToken }),
-	output: z.object({ serviceAccount: z.string(), ...issuedToken }),
-	execute: async (
-		{ serviceAccount, validDays, operations, workspaces },
-		ctx,
-	) => {
+	output: z.object({ serviceAccount: z.string(), ...createdTokenOutput }),
+	execute: async ({ serviceAccount, ...requested }, ctx) => {
 		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
 			throw new OperationError(
 				"rejected",
 				"instance_admin_service_account",
 				"a service account that is an instance admin creates its own tokens with core.createApiToken, within the scope of the token of the call",
 			);
-		const found = await ctx.sql`
-			SELECT id FROM core.service_accounts WHERE id = ${serviceAccount}`;
-		if (found.length === 0)
-			throw new OperationError(
-				"not_found",
-				"service_account_not_found",
-				"no service account has this id",
-			);
-		const scope = scopeOf(ctx, { operations, workspaces });
+		const holder = await getServiceAccount(ctx.sql, serviceAccount);
+		const scope = scopeOf(ctx, requested);
 		const createdAt = ctx.now();
 		const issued = await issueApiToken(ctx, {
-			holder: serviceAccount,
+			holder: holder.id,
 			scope,
 			createdAt,
-			expiresAt: expiryAfter(createdAt, validDays),
+			expiresAt: expiryAfter(createdAt, requested.validDays),
 			createdByApiToken: null,
 		});
-		return { serviceAccount, ...issued };
+		return { serviceAccount: holder.id, ...issued };
 	},
 	auditSubject: (_input, { serviceAccount, id }) => ({
 		...NO_AUDIT_SUBJECT,

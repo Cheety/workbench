@@ -1,4 +1,4 @@
-import { defineRight } from "@workbench/sdk";
+import { defineRight, OperationError, type Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { apiTokenHash } from "./api-tokens.ts";
@@ -27,7 +27,7 @@ export type IssuedToken = {
 
 export const MAX_VALID_DAYS = 3650;
 
-export const MAX_SERVICE_ACCOUNT_NAME_LENGTH = 200;
+const MAX_SERVICE_ACCOUNT_NAME_LENGTH = 200;
 
 const MAX_CURSOR_LENGTH = 200;
 
@@ -78,16 +78,37 @@ export const serviceAccountManage = defineRight({
 	defaultRoles: [],
 });
 
+const describedServiceAccount = z.object({
+	id: z.string(),
+	name: z.string(),
+	createdAt: z.iso.datetime(),
+});
+
+const storedServiceAccount = z.object({ id: z.string() });
+
+export async function getServiceAccount(
+	sql: Sql,
+	id: string,
+): Promise<z.infer<typeof storedServiceAccount>> {
+	const [found] = z
+		.array(storedServiceAccount)
+		.max(1)
+		.parse(await sql`SELECT id FROM core.service_accounts WHERE id = ${id}`);
+	if (found === undefined)
+		throw new OperationError(
+			"not_found",
+			"service_account_not_found",
+			"no service account has this id",
+		);
+	return found;
+}
+
 export const createServiceAccountOperation = defineInstanceOperation({
 	name: "createServiceAccount",
 	kind: "mutation",
 	right: serviceAccountManage.name,
 	input: z.object({ name: serviceAccountNameSchema }),
-	output: z.object({
-		id: z.string(),
-		name: z.string(),
-		createdAt: z.iso.datetime(),
-	}),
+	output: describedServiceAccount,
 	execute: async ({ name }, ctx) => {
 		const id = ctx.newId();
 		const createdAt = ctx.now();
@@ -137,13 +158,7 @@ export const listServiceAccountsOperation = defineInstanceOperation({
 	right: serviceAccountManage.name,
 	input: pageRequestSchema(MAX_CURSOR_LENGTH),
 	output: z.object({
-		serviceAccounts: z.array(
-			z.object({
-				id: z.string(),
-				name: z.string(),
-				createdAt: z.iso.datetime(),
-			}),
-		),
+		serviceAccounts: z.array(describedServiceAccount),
 		nextCursor: z.string().nullable(),
 	}),
 	execute: async (request, ctx) => {
