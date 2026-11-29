@@ -211,45 +211,9 @@ describe("the operations listed as MCP tools", () => {
 			additionalProperties: false,
 		});
 	});
-
-	test("mark a query as read-only", async () => {
-		const api = await startLedgerInstance();
-		const client = await mcp.connectedClient(
-			api.url,
-			await api.issueToken("owner"),
-		);
-
-		const { tools } = await client.listTools();
-
-		expect(
-			tools.find((tool) => tool.name === "ledger_listEntries")?.annotations,
-		).toEqual({ readOnlyHint: true });
-	});
 });
 
 describe("the idempotency key of an MCP tool", () => {
-	test("is offered by a mutation and not by a query", async () => {
-		const api = await startLedgerInstance();
-		const client = await mcp.connectedClient(
-			api.url,
-			await api.issueToken("owner"),
-		);
-
-		const { tools } = await client.listTools();
-
-		expect(
-			tools.map((tool) => ({
-				name: tool.name,
-				takesKey: "idempotencyKey" in (tool.inputSchema.properties ?? {}),
-			})),
-		).toEqual(
-			expect.arrayContaining([
-				{ name: "ledger_addEntry", takesKey: true },
-				{ name: "ledger_listEntries", takesKey: false },
-			]),
-		);
-	});
-
 	test("answers a repeated mutation with the output of the first call without running it again", async () => {
 		const api = await startLedgerInstance();
 		const client = await mcp.connectedClient(

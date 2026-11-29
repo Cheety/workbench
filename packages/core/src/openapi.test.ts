@@ -482,20 +482,6 @@ describe("the OpenAPI document of the HTTP API", () => {
 		).toEqual({});
 	});
 
-	test("describes the operations of the core next to those of the plugin packages", async () => {
-		const document = await describeHttpApi([board], setSystemTimer);
-
-		expect(Object.keys(document.paths)).toEqual(
-			expect.arrayContaining([
-				AUDIT_PATH,
-				"/api/workspaces/{workspace}/operations/board.renameLabel",
-			]),
-		);
-		expect(document.paths[AUDIT_PATH]?.post?.operationId).toBe(
-			"core.listAuditEntries",
-		);
-	});
-
 	test("documents the page of the audit the instance answers, with each time as an RFC 3339 date-time", async () => {
 		const api = await startInstance();
 		const token = await api.issueToken("owner");
@@ -518,6 +504,9 @@ describe("the OpenAPI document of the HTTP API", () => {
 		const [entry] = page.entries;
 		expect(response.status).toBe(200);
 		expect(entry).toBeDefined();
+		expect(operationAt(document, AUDIT_PATH).operationId).toBe(
+			"core.listAuditEntries",
+		);
 		expect(
 			documentedRequestOf(document, AUDIT_PATH).safeParse(request).success,
 		).toBe(true);

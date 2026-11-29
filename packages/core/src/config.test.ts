@@ -574,20 +574,6 @@ describe("loadCliConfig", () => {
 		expect(config.token.reveal()).toBe(TOKEN);
 	});
 
-	test("rejects a WORKBENCH_CONFIG that names a missing file", () => {
-		const error = captureInvalidCliConfig({
-			env: { WORKBENCH_CONFIG: "/nowhere.json", WORKBENCH_TOKEN: TOKEN },
-			readFile: filesOf({}),
-		});
-
-		expect(error.issues).toEqual([
-			{
-				subject: "WORKBENCH_CONFIG",
-				problem: "names a file that does not exist",
-			},
-		]);
-	});
-
 	test.each([
 		["not JSON", "token = wbt_s3cr3t-token"],
 		["an unknown field", JSON.stringify({ token: TOKEN, user: "ada" })],

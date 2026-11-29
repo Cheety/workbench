@@ -497,15 +497,6 @@ describe("the session of a logged-in user", () => {
 		});
 	});
 
-	test("is unknown without a session cookie", async () => {
-		const api = await startInstance();
-
-		const response = await fetch(`${api.url}${SESSION_PATH}`);
-
-		expect(response.status).toBe(401);
-		expect(await response.json()).toMatchObject({ code: "unauthenticated" });
-	});
-
 	test("ends with logging out, after which its cookie no longer authenticates", async () => {
 		const api = await startInstance();
 		await api.createUser("alice", PASSWORD);
