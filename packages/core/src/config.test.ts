@@ -17,6 +17,16 @@ function noSecretFiles(): string {
 	throw new Error("no secret file expected");
 }
 
+function secretFilesOf(
+	files: Readonly<Record<string, string>>,
+): (path: string) => string {
+	return (path) => {
+		const text = files[path];
+		if (text === undefined) throw new Error(`no secret file at ${path}`);
+		return text;
+	};
+}
+
 function captureInvalidConfig(
 	env: Record<string, string | undefined>,
 	readSecretFile: (path: string) => string = noSecretFiles,
@@ -147,10 +157,9 @@ describe("loadConfig", () => {
 	test("reads a secret from the file named by its _FILE variable", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL_FILE: "/run/secrets/database_url" },
-			readSecretFile: (path) => {
-				expect(path).toBe("/run/secrets/database_url");
-				return `${DATABASE_URL}\n`;
-			},
+			readSecretFile: secretFilesOf({
+				"/run/secrets/database_url": `${DATABASE_URL}\n`,
+			}),
 		});
 
 		expect(config.databaseUrl.reveal()).toBe(DATABASE_URL);
