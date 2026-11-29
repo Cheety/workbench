@@ -170,6 +170,7 @@ _Avoid_: IdP, SSO-Server
 
 **OIDC-Identität**:
 Das Paar aus Aussteller und Subject, unter dem der OIDC-Provider einen Menschen kennt; es gehört genau einem Nutzer, den die erste Anmeldung mit ihr anlegt oder dem der Betreiber sie zuordnet.
+Subject (`sub`, im Code `subject`) ist die Kennung des Menschen beim Aussteller im Sinn von OpenID Connect, nicht das unter Akteur vermiedene Subjekt.
 _Avoid_: Account-Link, externes Konto, E-Mail (die ist nur ein Claim)
 
 **Session**:
