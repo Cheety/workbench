@@ -495,7 +495,7 @@ async function authorizeAgain(
 	const scoped = scopedCallOf(operation, workspace);
 	if (!scoped.ok) return scoped;
 	try {
-		if (await isDeactivatedServiceAccount(transaction, actor))
+		if (await isDeactivatedOrMissingServiceAccount(transaction, actor))
 			throw deniedCall("deactivated_service_account");
 		await authorize(
 			transaction,
@@ -521,7 +521,7 @@ async function authorizeAgain(
 
 const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
 
-async function isDeactivatedServiceAccount(
+async function isDeactivatedOrMissingServiceAccount(
 	transaction: TransactionSQL,
 	actor: Actor,
 ): Promise<boolean> {
