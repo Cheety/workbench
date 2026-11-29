@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { DATABASE_CAPABILITY, OPERATION_KINDS } from "@workbench/sdk";
-import { OIDC_CALLBACK_PATH } from "./config.ts";
+import { OIDC_CALLBACK_PATH, OIDC_LOGIN_PATH } from "./config.ts";
 import { CORE_OPERATIONS } from "./core-operations.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
@@ -13,7 +13,7 @@ import {
 import { IDEMPOTENCY_KEY_PATTERN } from "./idempotency-keys.ts";
 import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
 import type { PluginPackage } from "./kernel.ts";
-import { OIDC_LOGIN_COOKIE, OIDC_LOGIN_PATH } from "./oidc-api.ts";
+import { OIDC_LOGIN_COOKIE } from "./oidc-api.ts";
 import { denialsOf } from "./operation-pipeline.ts";
 import type {
 	OperationScope,

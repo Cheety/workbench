@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { OIDC_CALLBACK_PATH } from "./config.ts";
+import { OIDC_CALLBACK_PATH, OIDC_LOGIN_PATH } from "./config.ts";
 import type { ApiRequest } from "./http-api.ts";
 import type {
 	OidcLoginChecks,
@@ -13,8 +13,6 @@ import {
 } from "./problem-details.ts";
 import { openedSessionCookie } from "./session-api.ts";
 import type { OidcUserRefusal, Sessions } from "./sessions.ts";
-
-export const OIDC_LOGIN_PATH = "/api/session/oidc";
 
 export const OIDC_LOGIN_COOKIE = "__Host-workbench-oidc-login";
 

@@ -37,7 +37,9 @@ export type OidcConfig = {
 	readonly redirectUrl: URL;
 };
 
-export const OIDC_CALLBACK_PATH = "/api/session/oidc/callback";
+export const OIDC_LOGIN_PATH = "/api/session/oidc";
+
+export const OIDC_CALLBACK_PATH = `${OIDC_LOGIN_PATH}/callback`;
 
 export type Config = {
 	readonly databaseUrl: Secret;
