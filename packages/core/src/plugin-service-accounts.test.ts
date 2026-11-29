@@ -870,6 +870,74 @@ describe("the check before an attempt of a job from an operation", () => {
 		});
 	});
 
+	test("audits a further refusal once the minute of the last one has passed", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		await harness.createUser({ id: EDITOR_ID, name: "editor" });
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: EDITOR, role: "editor" },
+		]);
+		await harness.call({
+			actor: EDITOR,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "monthly" },
+		});
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: EDITOR, role: "viewer" },
+		});
+		await harness.runJobs();
+		clocks.get(harness)?.advanceBy(ONE_MINUTE_MS);
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: EDITOR, role: "editor" },
+		});
+		await harness.call({
+			actor: EDITOR,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "yearly" },
+		});
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: EDITOR, role: "viewer" },
+		});
+
+		await harness.runJobs();
+
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: EDITOR,
+						operation: "digests.scheduleDigest",
+						result: "denied",
+						reason: "missing_right",
+					},
+					{ actor: ADMIN, operation: "core.grantMembership" },
+					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+					{ actor: ADMIN, operation: "core.grantMembership" },
+					{
+						actor: EDITOR,
+						operation: "digests.scheduleDigest",
+						result: "denied",
+						reason: "missing_right",
+					},
+					{ actor: ADMIN, operation: "core.grantMembership" },
+					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+				],
+			},
+		});
+	});
+
 	test("audits a deactivated service account that triggered the job as denied", async () => {
 		const harness = await start([digests({ workspaces: [] })]);
 		const created = z
