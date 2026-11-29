@@ -490,6 +490,7 @@ async function executeScoped(
 				sql: statementsIn(transaction),
 				grantableRights: options.registry.grantableRights(),
 				operationNames: options.registry.operationNames(),
+				isInstanceAdmin: options.isInstanceAdmin,
 				now: options.now,
 				newId: options.newId,
 				newApiToken: options.newApiToken,

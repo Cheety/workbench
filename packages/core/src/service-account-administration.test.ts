@@ -270,7 +270,7 @@ describe("creating an API token of a service account", () => {
 			serviceAccount: (admin: string) => admin,
 			operations: null,
 			status: 422,
-			code: "core.own_service_account",
+			code: "core.instance_admin_service_account",
 		},
 		{
 			case: "a scope with an operation that does not exist",
@@ -302,6 +302,27 @@ describe("creating an API token of a service account", () => {
 			await api.database
 				.sql`SELECT count(*)::int AS count FROM core.api_tokens WHERE id <> ${admin.apiTokenId}`,
 		).toEqual([{ count: 0 }]);
+	});
+
+	test("rejects another service account that is an instance admin, so that no instance admin widens its token through a second one", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const secondAdmin = await api.issueInstanceAdminToken();
+
+		const response = await createApiTokenOf(
+			api,
+			admin.token,
+			secondAdmin.serviceAccountId,
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.instance_admin_service_account",
+		});
+		expect(
+			await api.database
+				.sql`SELECT id FROM core.api_tokens WHERE service_account_id = ${secondAdmin.serviceAccountId}`,
+		).toEqual([{ id: secondAdmin.apiTokenId }]);
 	});
 });
 

@@ -37,6 +37,7 @@ export type InstanceContext = {
 	readonly apiToken: CallingToken | null;
 	readonly grantableRights: ReadonlySet<string>;
 	readonly operationNames: ReadonlySet<string>;
+	isInstanceAdmin(actor: Actor): boolean;
 	now(): Date;
 	newId(): string;
 	newApiToken(): Secret;

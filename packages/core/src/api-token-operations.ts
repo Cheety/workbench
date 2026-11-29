@@ -1,6 +1,5 @@
 import { defineRight, OperationError } from "@workbench/sdk";
 import { z } from "zod";
-import { isSameActor } from "./actor.ts";
 import {
 	apiTokenHash,
 	type CallingToken,
@@ -186,11 +185,11 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 		{ serviceAccount, validDays, operations, workspaces },
 		ctx,
 	) => {
-		if (isSameActor(ctx.actor, { kind: "service_account", id: serviceAccount }))
+		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
 			throw new OperationError(
 				"rejected",
-				"own_service_account",
-				"a service account creates its own tokens with core.createApiToken, within the scope of the token of the call",
+				"instance_admin_service_account",
+				"a service account that is an instance admin creates its own tokens with core.createApiToken, within the scope of the token of the call",
 			);
 		const found = await ctx.sql`
 			SELECT id FROM core.service_accounts WHERE id = ${serviceAccount}`;
