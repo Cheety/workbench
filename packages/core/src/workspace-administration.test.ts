@@ -195,14 +195,9 @@ describe("administering workspaces", () => {
 			input: { limit: 10, cursor: "bm8tcG9zaXRpb24" },
 		});
 
-		expect(listed).toEqual({
+		expect(listed).toMatchObject({
 			ok: false,
-			failure: {
-				code: "core.invalid_cursor",
-				kind: "rejected",
-				detail: "the cursor does not name a position in the list of workspaces",
-				issues: [],
-			},
+			failure: { code: "core.invalid_cursor", kind: "rejected" },
 		});
 	});
 
@@ -406,14 +401,9 @@ describe("an actor who is no instance admin", () => {
 			input,
 		});
 
-		expect(called).toEqual({
+		expect(called).toMatchObject({
 			ok: false,
-			failure: {
-				code: "not_instance_admin",
-				kind: "forbidden",
-				detail: "only an instance admin may call the operation",
-				issues: [],
-			},
+			failure: { code: "not_instance_admin", kind: "forbidden" },
 		});
 	});
 

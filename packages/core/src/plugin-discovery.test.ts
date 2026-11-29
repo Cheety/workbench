@@ -274,12 +274,20 @@ describe("plugin discovery", () => {
 	});
 
 	test("finds no migrations for a package whose package.json names none", async () => {
-		const { packages } = await discoverPluginPackages(packagesDirectory)();
+		const directory = await temporaryDirectory();
+		await writeMigratingNotesPlugin(
+			join(directory, "plugin-notes"),
+			undefined,
+			{
+				"0001_create_notes.sql": "CREATE TABLE notes (id bigint);",
+			},
+		);
+		const { packages } = await discoverPluginPackages(directory)();
 
-		const notes = packages.find(({ pluginName }) => pluginName === "notes");
+		const migrations = await (packages[0]?.loadMigrations?.() ?? []);
 
-		expect(notes).toBeDefined();
-		expect(await (notes?.loadMigrations?.() ?? [])).toEqual([]);
+		expect(packages.map(({ pluginName }) => pluginName)).toEqual(["notes"]);
+		expect(migrations).toEqual([]);
 	});
 
 	test("refuses to read a migration whose file name does not start with a four-digit number", async () => {
