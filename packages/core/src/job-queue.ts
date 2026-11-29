@@ -23,7 +23,7 @@ import {
 	invokerWithin,
 	type NestedPipeline,
 } from "./operation-invoker.ts";
-import type { NestedCalls } from "./operation-pipeline.ts";
+import type { NestedCalls, Reauthorization } from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
@@ -448,7 +448,11 @@ async function run(
 	const outcome = await runInTransactionWithin(
 		transaction,
 		async ({ sql, expired }) => {
-			const actor = await actorOf({ transaction, calls }, claimed, job);
+			const actor = await reauthorizedActorOf(
+				{ transaction, calls },
+				claimed,
+				job,
+			);
 			const call = await callOf(job, claimed);
 			if (expired.aborted) return;
 			const invoke = invokerWithin(calls, {
@@ -472,31 +476,48 @@ async function run(
 		});
 }
 
-async function actorOf(
+async function reauthorizedActorOf(
 	{ transaction, calls }: AttemptTransaction,
 	claimed: ClaimedJob,
 	job: RegisteredJob,
 ): Promise<() => Promise<Actor>> {
+	const trigger = triggerOf(claimed);
+	if (trigger === null)
+		return () => getPluginServiceAccount(transaction, job.owner);
+	const authorized = await calls.authorizeWithin(transaction, trigger);
+	if (!authorized.ok)
+		throw new JobFailedError({
+			reason: "access_denied",
+			code: authorized.failure.code,
+		});
+	return async () => trigger.actor;
+}
+
+class IncompleteJobTriggerError extends Error {
+	constructor(job: string) {
+		super(
+			`the job ${quote(job)} names a triggering actor without its operation or workspace`,
+		);
+		this.name = "IncompleteJobTriggerError";
+	}
+}
+
+function triggerOf(claimed: ClaimedJob): Reauthorization | null {
 	const { actor_kind, actor_id, operation, workspace_id } = claimed;
+	if (actor_kind === null && actor_id === null && operation === null)
+		return null;
 	if (
 		actor_kind === null ||
 		actor_id === null ||
 		operation === null ||
 		workspace_id === null
 	)
-		return () => getPluginServiceAccount(transaction, job.owner);
-	const actor: Actor = { kind: actor_kind, id: actor_id };
-	const authorized = await calls.authorizeWithin(transaction, {
+		throw new IncompleteJobTriggerError(claimed.id);
+	return {
+		actor: { kind: actor_kind, id: actor_id },
 		operation,
-		actor,
 		workspace: workspace_id,
-	});
-	if (!authorized.ok)
-		throw new JobFailedError({
-			reason: "access_denied",
-			code: authorized.failure.code,
-		});
-	return async () => actor;
+	};
 }
 
 type RunCall = (ctx: JobContext) => Promise<void>;
