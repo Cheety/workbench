@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type ApiInstance, startApiInstance } from "./testing/api-instance.ts";
 import {
 	type FakeOidcProvider,
+	type OidcResponseForgery,
 	type OidcSignIn,
 	startFakeOidcProvider,
 } from "./testing/fake-oidc-provider.ts";
@@ -80,6 +81,19 @@ async function logInThroughProvider(
 ): Promise<Response> {
 	const login = await startLogin(api);
 	const callbackUrl = await provider.signIn(login.authorizationUrl, signIn);
+	return callBack(api, callbackUrl, login.loginCookie);
+}
+
+async function logInWithForgedResponse(
+	{ api, provider }: OidcInstance,
+	forgery: OidcResponseForgery,
+): Promise<Response> {
+	const login = await startLogin(api);
+	const callbackUrl = await provider.signInForged(
+		login.authorizationUrl,
+		{ subject: SUBJECT },
+		forgery,
+	);
 	return callBack(api, callbackUrl, login.loginCookie);
 }
 
@@ -464,28 +478,56 @@ describe("a callback of the OIDC provider that does not belong to the login of t
 	});
 });
 
-describe("an ID token the instance cannot trust", () => {
-	test.each([
-		{ case: "a nonce of another login", forgery: { nonce: "other-nonce" } },
+describe("a response of the OIDC provider the instance cannot trust", () => {
+	test.each<{ case: string; forgery: OidcResponseForgery }>([
 		{
-			case: "a signature by a key the provider does not publish",
-			forgery: { signingKey: "unpublished" },
+			case: "an ID token with a nonce of another login",
+			forgery: { kind: "nonce", nonce: "other-nonce" },
 		},
-	] as const)("is rejected with $case", async ({ forgery }) => {
+		{
+			case: "an ID token signed by a key the provider does not publish",
+			forgery: { kind: "unpublished_signing_key" },
+		},
+		{
+			case: "an ID token naming a key ID the provider does not publish",
+			forgery: { kind: "key_id", keyId: "unknown" },
+		},
+		{
+			case: "an ID token of another issuer",
+			forgery: { kind: "issuer", issuer: "https://idp.example/realms/other" },
+		},
+		{
+			case: "an ID token for another client",
+			forgery: { kind: "audience", audience: "another-client" },
+		},
+		{
+			case: "an ID token that expired longer ago than the clock tolerance",
+			forgery: {
+				kind: "lifetime",
+				issuedAtOffsetS: -360,
+				expiresAtOffsetS: -60,
+			},
+		},
+		{
+			case: "a callback naming another issuer",
+			forgery: {
+				kind: "callback_issuer",
+				issuer: "https://idp.example/realms/other",
+			},
+		},
+	])("is rejected with $case", async ({ forgery }) => {
 		const instance = await startOidcInstance();
 		const alice = await instance.api.createUser("alice", PASSWORD);
 		await instance.api.linkOidcIdentity(alice, SUBJECT);
 
-		const response = await logInThroughProvider(instance, {
-			subject: SUBJECT,
-			...forgery,
-		});
+		const response = await logInWithForgedResponse(instance, forgery);
 
 		expect(response.status).toBe(400);
 		expect(await response.json()).toMatchObject({
 			code: "invalid_oidc_response",
 		});
 		expect(cookieOf(response, SESSION_COOKIE)).toBeUndefined();
+		expect(cookieOf(response, LOGIN_COOKIE)?.maxAge).toBe(0);
 		expect(await auditedLogins(instance.api)).toEqual([
 			{
 				result: "login_failed",

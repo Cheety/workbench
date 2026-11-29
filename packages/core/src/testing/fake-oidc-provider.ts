@@ -29,14 +29,30 @@ export type OidcSignIn = {
 	readonly subject: string;
 	readonly preferredUsername?: string;
 	readonly email?: string;
-	readonly nonce?: string;
-	readonly signingKey?: "published" | "unpublished";
 };
+
+export type OidcResponseForgery =
+	| { readonly kind: "nonce"; readonly nonce: string }
+	| { readonly kind: "unpublished_signing_key" }
+	| { readonly kind: "key_id"; readonly keyId: string }
+	| { readonly kind: "issuer"; readonly issuer: string }
+	| { readonly kind: "audience"; readonly audience: string }
+	| {
+			readonly kind: "lifetime";
+			readonly issuedAtOffsetS: number;
+			readonly expiresAtOffsetS: number;
+	  }
+	| { readonly kind: "callback_issuer"; readonly issuer: string };
 
 export type FakeOidcProvider = {
 	readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
 	readonly tokenRequests: () => number;
 	signIn(authorizationUrl: string, signIn: OidcSignIn): Promise<string>;
+	signInForged(
+		authorizationUrl: string,
+		signIn: OidcSignIn,
+		forgery: OidcResponseForgery,
+	): Promise<string>;
 	refuse(authorizationUrl: string, error: string): string;
 };
 
@@ -46,6 +62,17 @@ export class UnexpectedOidcRequestError extends Error {
 		this.name = "UnexpectedOidcRequestError";
 	}
 }
+
+type SignedResponse = {
+	readonly keyId: string;
+	readonly signingKey: CryptoKey;
+	readonly issuer: string;
+	readonly audience: string;
+	readonly nonce: string;
+	readonly issuedAtS: number;
+	readonly expiresAtS: number;
+	readonly callbackIssuer: string;
+};
 
 type IssuedCode = {
 	readonly redirectUri: string;
@@ -83,9 +110,10 @@ function jsonPart(value: unknown): string {
 
 async function signedJwt(
 	key: CryptoKey,
+	keyId: string,
 	claims: Record<string, unknown>,
 ): Promise<string> {
-	const input = `${jsonPart({ alg: "RS256", typ: "JWT", kid: PUBLISHED_KEY_ID })}.${jsonPart(claims)}`;
+	const input = `${jsonPart({ alg: "RS256", typ: "JWT", kid: keyId })}.${jsonPart(claims)}`;
 	const signature = await crypto.subtle.sign(
 		SIGNING.name,
 		key,
@@ -101,6 +129,33 @@ async function challengeOf(codeVerifier: string): Promise<string> {
 			new TextEncoder().encode(codeVerifier),
 		),
 	);
+}
+
+function forged(
+	response: SignedResponse,
+	forgery: OidcResponseForgery,
+	unpublishedKey: CryptoKey,
+): SignedResponse {
+	switch (forgery.kind) {
+		case "nonce":
+			return { ...response, nonce: forgery.nonce };
+		case "unpublished_signing_key":
+			return { ...response, signingKey: unpublishedKey };
+		case "key_id":
+			return { ...response, keyId: forgery.keyId };
+		case "issuer":
+			return { ...response, issuer: forgery.issuer };
+		case "audience":
+			return { ...response, audience: forgery.audience };
+		case "lifetime":
+			return {
+				...response,
+				issuedAtS: response.issuedAtS + forgery.issuedAtOffsetS,
+				expiresAtS: response.issuedAtS + forgery.expiresAtOffsetS,
+			};
+		case "callback_issuer":
+			return { ...response, callbackIssuer: forgery.issuer };
+	}
 }
 
 const BASIC = /^Basic ([A-Za-z0-9+/=]+)$/;
@@ -135,26 +190,26 @@ export async function startFakeOidcProvider(
 	let issuedCodes = 0;
 	let tokenRequests = 0;
 
-	const redirectTo = (
+	const authorizationRequestOf = (
 		authorizationUrl: string,
-		parameters: Record<string, string>,
-	): {
-		readonly request: z.infer<typeof authorizationRequest>;
-		readonly location: string;
-	} => {
+	): z.infer<typeof authorizationRequest> => {
 		const url = new URL(authorizationUrl);
 		if (`${url.origin}${url.pathname}` !== AUTHORIZATION_ENDPOINT)
 			throw new UnexpectedOidcRequestError(authorizationUrl);
-		const request = authorizationRequest.parse(
-			Object.fromEntries(url.searchParams),
-		);
+		return authorizationRequest.parse(Object.fromEntries(url.searchParams));
+	};
+
+	const redirectTo = (
+		request: z.infer<typeof authorizationRequest>,
+		parameters: Record<string, string>,
+	): string => {
 		const location = new URL(request.redirect_uri);
 		for (const [name, value] of Object.entries({
 			...parameters,
 			state: request.state,
 		}))
 			location.searchParams.set(name, value);
-		return { request, location: location.href };
+		return location.href;
 	};
 
 	const tokenResponse = async (init: RequestInit): Promise<Response> => {
@@ -183,6 +238,45 @@ export async function startFakeOidcProvider(
 		});
 	};
 
+	const issueCode = async (
+		authorizationUrl: string,
+		signIn: OidcSignIn,
+		respond: (genuine: SignedResponse) => SignedResponse,
+	): Promise<string> => {
+		const request = authorizationRequestOf(authorizationUrl);
+		const issuedAtS = Math.floor(now().getTime() / 1000);
+		const response = respond({
+			keyId: PUBLISHED_KEY_ID,
+			signingKey: published.privateKey,
+			issuer: FAKE_OIDC_ISSUER,
+			audience: FAKE_OIDC_CLIENT_ID,
+			nonce: request.nonce,
+			issuedAtS,
+			expiresAtS: issuedAtS + ID_TOKEN_LIFETIME_S,
+			callbackIssuer: FAKE_OIDC_ISSUER,
+		});
+		issuedCodes += 1;
+		const code = `code-${issuedCodes}`;
+		const idToken = await signedJwt(response.signingKey, response.keyId, {
+			iss: response.issuer,
+			sub: signIn.subject,
+			aud: response.audience,
+			iat: response.issuedAtS,
+			exp: response.expiresAtS,
+			nonce: response.nonce,
+			...(signIn.preferredUsername === undefined
+				? {}
+				: { preferred_username: signIn.preferredUsername }),
+			...(signIn.email === undefined ? {} : { email: signIn.email }),
+		});
+		codes.set(code, {
+			redirectUri: request.redirect_uri,
+			codeChallenge: request.code_challenge,
+			idToken,
+		});
+		return redirectTo(request, { code, iss: response.callbackIssuer });
+	};
+
 	return {
 		fetch: async (url, init) => {
 			if (url === DISCOVERY_URL)
@@ -194,6 +288,7 @@ export async function startFakeOidcProvider(
 					response_types_supported: ["code"],
 					subject_types_supported: ["public"],
 					id_token_signing_alg_values_supported: ["RS256"],
+					authorization_response_iss_parameter_supported: true,
 					code_challenge_methods_supported: ["S256"],
 					token_endpoint_auth_methods_supported: ["client_secret_basic"],
 				});
@@ -208,36 +303,16 @@ export async function startFakeOidcProvider(
 			throw new UnexpectedOidcRequestError(url);
 		},
 		tokenRequests: () => tokenRequests,
-		signIn: async (authorizationUrl, signIn) => {
-			issuedCodes += 1;
-			const code = `code-${issuedCodes}`;
-			const { request, location } = redirectTo(authorizationUrl, { code });
-			const issuedAt = Math.floor(now().getTime() / 1000);
-			const idToken = await signedJwt(
-				signIn.signingKey === "unpublished"
-					? unpublished.privateKey
-					: published.privateKey,
-				{
-					iss: FAKE_OIDC_ISSUER,
-					sub: signIn.subject,
-					aud: FAKE_OIDC_CLIENT_ID,
-					iat: issuedAt,
-					exp: issuedAt + ID_TOKEN_LIFETIME_S,
-					nonce: signIn.nonce ?? request.nonce,
-					...(signIn.preferredUsername === undefined
-						? {}
-						: { preferred_username: signIn.preferredUsername }),
-					...(signIn.email === undefined ? {} : { email: signIn.email }),
-				},
-			);
-			codes.set(code, {
-				redirectUri: request.redirect_uri,
-				codeChallenge: request.code_challenge,
-				idToken,
-			});
-			return location;
-		},
+		signIn: (authorizationUrl, signIn) =>
+			issueCode(authorizationUrl, signIn, (response) => response),
+		signInForged: (authorizationUrl, signIn, forgery) =>
+			issueCode(authorizationUrl, signIn, (response) =>
+				forged(response, forgery, unpublished.privateKey),
+			),
 		refuse: (authorizationUrl, error) =>
-			redirectTo(authorizationUrl, { error }).location,
+			redirectTo(authorizationRequestOf(authorizationUrl), {
+				error,
+				iss: FAKE_OIDC_ISSUER,
+			}),
 	};
 }
