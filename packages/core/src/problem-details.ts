@@ -40,6 +40,7 @@ type RequestProblemCode =
 	| "invalid_credentials"
 	| "invalid_csrf_token"
 	| "login_throttled"
+	| "too_many_password_checks"
 	| "unsupported_media_type"
 	| "malformed_path"
 	| "invalid_workspace_id"
@@ -101,6 +102,11 @@ export const REQUEST_PROBLEMS = {
 		"login_throttled",
 		"too_many_requests",
 		"too many failed logins with this name, try again after the time in Retry-After",
+	),
+	too_many_password_checks: requestProblem(
+		"too_many_password_checks",
+		"not_ready",
+		"the instance is checking too many passwords at once, try again after the time in Retry-After",
 	),
 	unsupported_media_type: requestProblem(
 		"unsupported_media_type",

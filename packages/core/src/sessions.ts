@@ -27,6 +27,23 @@ const CSRF_TOKEN_CONTEXT = "workbench-csrf:";
 
 const PASSWORD_OF_NO_USER = "workbench: no user has this name";
 
+const PASSWORD_CHECKS_RETRY_AFTER_MS = 1000;
+
+export type PasswordCheckLimits = {
+	readonly running: number;
+	readonly waiting: number;
+};
+
+export type PasswordChecks = {
+	readonly verify: (password: string, hash: string) => Promise<boolean>;
+	readonly limits: PasswordCheckLimits;
+};
+
+const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
+	verify: (password, hash) => Bun.password.verify(password, hash),
+	limits: { running: 4, waiting: 64 },
+};
+
 export type Credentials = {
 	readonly name: string;
 	readonly password: Secret;
@@ -48,7 +65,7 @@ export type LogInResult =
 	| { readonly loggedIn: false; readonly reason: "invalid_credentials" }
 	| {
 			readonly loggedIn: false;
-			readonly reason: "throttled";
+			readonly reason: "throttled" | "too_many_password_checks";
 			readonly retryAfterMs: number;
 	  };
 
@@ -95,14 +112,46 @@ function csrfTokenOf(sessionToken: string): string {
 		.digest("base64url");
 }
 
-export async function createSessions(
+type PasswordCheck =
+	| { readonly checked: true; readonly matches: boolean }
+	| { readonly checked: false };
+
+function boundedPasswordChecks({
+	verify,
+	limits,
+}: PasswordChecks): (password: Secret, hash: string) => Promise<PasswordCheck> {
+	let running = 0;
+	const waiting: (() => void)[] = [];
+	const release = () => {
+		const next = waiting.shift();
+		if (next === undefined) running -= 1;
+		else next();
+	};
+	return async (password, hash) => {
+		if (running < limits.running) running += 1;
+		else if (waiting.length < limits.waiting)
+			await new Promise<void>((resolve) => waiting.push(resolve));
+		else return { checked: false };
+		try {
+			return { checked: true, matches: await verify(password.reveal(), hash) };
+		} finally {
+			release();
+		}
+	};
+}
+
+export function createSessions(options: SessionsOptions): Promise<Sessions> {
+	return createSessionsWithPasswordChecks(options, ARGON2ID_PASSWORD_CHECKS);
+}
+
+export async function createSessionsWithPasswordChecks(
 	options: SessionsOptions,
+	passwordChecks: PasswordChecks,
 ): Promise<Sessions> {
 	const hashOfNoUser = await Bun.password.hash(PASSWORD_OF_NO_USER, {
 		algorithm: PASSWORD_ALGORITHM,
 	});
-	const verifyAgainstNoUser = (password: Secret): Promise<boolean> =>
-		Bun.password.verify(password.reveal(), hashOfNoUser);
+	const checkPassword = boundedPasswordChecks(passwordChecks);
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
 	const recordFailedLogin = async (
@@ -173,19 +222,27 @@ export async function createSessions(
 					retryAfterMs: attempt.retryAfterMs,
 				};
 			}
-			if (user === undefined) {
-				await verifyAgainstNoUser(credentials.password);
+			const check = await checkPassword(
+				credentials.password,
+				user === undefined ? hashOfNoUser : user.passwordHash,
+			);
+			if (!check.checked) {
+				logger.warn("login failed", {
+					reason: "too_many_password_checks",
+					...(user === undefined ? {} : { user: user.id }),
+				});
+				return {
+					loggedIn: false,
+					reason: "too_many_password_checks",
+					retryAfterMs: PASSWORD_CHECKS_RETRY_AFTER_MS,
+				};
+			}
+			if (user === undefined)
 				return refuseCredentials(
 					{ result: "login_failed", user: null, reason: "unknown_user" },
 					logger,
 				);
-			}
-			if (
-				!(await Bun.password.verify(
-					credentials.password.reveal(),
-					user.passwordHash,
-				))
-			)
+			if (!check.matches)
 				return refuseCredentials(
 					{ result: "login_failed", user: user.id, reason: "wrong_password" },
 					logger,

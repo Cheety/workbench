@@ -217,6 +217,24 @@
 							}
 						}
 					},
+					"503": {
+						"description": "the instance is checking too many passwords at once: too_many_password_checks",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							},
+							"Retry-After": {
+								"description": "the seconds until the login may be tried again",
+								"required": true,
+								"schema": { "type": "integer", "minimum": 1 }
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
 					"default": {
 						"description": "the login failed",
 						"headers": {

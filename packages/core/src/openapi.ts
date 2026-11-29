@@ -294,6 +294,19 @@ const SESSION_ITEM: OpenApiSessionItem = {
 				},
 				content: PROBLEM_CONTENT,
 			},
+			"503": {
+				description:
+					"the instance is checking too many passwords at once: too_many_password_checks",
+				headers: {
+					...RESPONSE_HEADERS,
+					"Retry-After": {
+						description: "the seconds until the login may be tried again",
+						required: true,
+						schema: { type: "integer", minimum: 1 },
+					},
+				},
+				content: PROBLEM_CONTENT,
+			},
 			default: {
 				description: "the login failed",
 				headers: RESPONSE_HEADERS,

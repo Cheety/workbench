@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { Secret } from "./config.ts";
+import { createSessionsWithPasswordChecks } from "./sessions.ts";
 import { type ApiInstance, startApiInstance } from "./testing/api-instance.ts";
+import { recordingLogger } from "./testing/recording-logger.ts";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -541,5 +544,58 @@ describe("the session of a logged-in user", () => {
 			headers: { Cookie: session.cookie },
 		});
 		expect(afterwards.status).toBe(200);
+	});
+});
+
+describe("the password checks of logins", () => {
+	test("refuses a login without checking its password while one check runs and another waits", async () => {
+		const api = await startInstance();
+		const held = Promise.withResolvers<boolean>();
+		let checks = 0;
+		const sessions = await createSessionsWithPasswordChecks(
+			{
+				sql: api.database.sql,
+				now: () => new Date("2026-11-26T08:00:00.000Z"),
+				newId: () => crypto.randomUUID(),
+				newSessionToken: () => new Secret("wbs_password-checks"),
+			},
+			{
+				verify: () => {
+					checks += 1;
+					return held.promise;
+				},
+				limits: { running: 1, waiting: 1 },
+			},
+		);
+		const { logger, entries } = recordingLogger();
+		const logins = ["mallory", "trudy", "eve"].map((name) =>
+			sessions.logIn({ name, password: new Secret(PASSWORD) }, logger),
+		);
+
+		const refused = await Promise.race(logins);
+
+		expect({ refused, checks }).toEqual({
+			refused: {
+				loggedIn: false,
+				reason: "too_many_password_checks",
+				retryAfterMs: 1000,
+			},
+			checks: 1,
+		});
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "login failed",
+				reason: "too_many_password_checks",
+			}),
+		);
+		held.resolve(false);
+		expect(await Promise.all(logins)).toEqual(
+			expect.arrayContaining([
+				{ loggedIn: false, reason: "invalid_credentials" },
+				{ loggedIn: false, reason: "invalid_credentials" },
+			]),
+		);
+		expect(checks).toBe(2);
 	});
 });

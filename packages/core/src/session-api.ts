@@ -228,9 +228,14 @@ function refusedLogin(
 				REQUEST_PROBLEMS.invalid_credentials,
 				correlationId,
 			);
-		case "throttled": {
+		case "throttled":
+		case "too_many_password_checks": {
 			const response = problemResponse(
-				REQUEST_PROBLEMS.login_throttled,
+				REQUEST_PROBLEMS[
+					result.reason === "throttled"
+						? "login_throttled"
+						: "too_many_password_checks"
+				],
 				correlationId,
 			);
 			response.headers.set(

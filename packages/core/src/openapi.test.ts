@@ -601,6 +601,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 			"200",
 			"401",
 			"429",
+			"503",
 			"default",
 		]);
 		expect(session?.post?.requestBody.content["application/json"]).toEqual({
