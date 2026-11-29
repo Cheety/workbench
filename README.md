@@ -355,15 +355,17 @@ Jede dieser Mutationen hinterlässt einen Audit-Eintrag: `core.createWorkspace` 
 
 Der Instanz-Admin holt einen neuen Nutzer per Einladung in die Instanz: ein einmaliges, befristetes Token mit festgelegtem Workspace und festgelegter Rolle, das er dem Menschen selbst übergibt, denn der Core verschickt keine Mails (ADR-0027). Diese Operationen des Cores laufen auf der Instanz:
 
-| Operation               | Art        | Wer           | Eingabe                                            | Ausgabe                                                                               |
-| ----------------------- | ---------- | ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `core.createInvitation` | `mutation` | Instanz-Admin | `workspace` (UUID), `role`, `validDays` (1 bis 30) | `id`, `token` (der Klartext, nur in dieser Antwort), `workspace`, `role`, `expiresAt` |
-| `core.revokeInvitation` | `mutation` | Instanz-Admin | `id`                                               | `id`, `workspace`, `role`, `revokedAt`                                                |
+| Operation               | Art        | Wer           | Eingabe                                            | Ausgabe                                                                                                         |
+| ----------------------- | ---------- | ------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `core.createInvitation` | `mutation` | Instanz-Admin | `workspace` (UUID), `role`, `validDays` (1 bis 30) | `id`, `token` (der Klartext, nur in dieser Antwort), `workspace`, `role`, `expiresAt`                           |
+| `core.listInvitations`  | `query`    | Instanz-Admin | `limit` (1 bis 100), `cursor`                      | `invitations` (je `id`, `workspace`, `role`, `createdAt`, `expiresAt`, `redeemedAt`, `revokedAt`), `nextCursor` |
+| `core.revokeInvitation` | `mutation` | Instanz-Admin | `id`                                               | `id`, `workspace`, `role`, `revokedAt`                                                                          |
 
 - `core.createInvitation` scheitert für einen Workspace, den es nicht gibt, mit `core.workspace_not_found`, für eine Rolle, die es nicht gibt, mit `core.unknown_role` (beide 404). Die Einladung gilt `validDays` mal 24 Stunden ab ihrer Anlage, bis `expiresAt` ausschließlich, nach der Uhr der Instanz. `core.invitations` speichert nur den SHA-256-Hash des Tokens (`wbi_…`), nie das Token selbst. Die Operation beachtet keinen [Idempotency-Key](#idempotency-keys), weil die festgehaltene Antwort das Token im Klartext enthielte.
+- `core.listInvitations` nennt jede gespeicherte Einladung, auch eingelöste, widerrufene und abgelaufene, die neuesten zuerst, nach `createdAt` und bei gleicher Zeit nach `id`; `redeemedAt` und `revokedAt` sind `null`, solange die Einladung nicht eingelöst oder widerrufen ist, abgelaufen ist sie ab `expiresAt`. Sie nennt nie das Token oder seinen Hash. `nextCursor` ist `null`, wenn nichts mehr folgt; ein ungültiger Cursor scheitert mit `core.invalid_cursor` (422).
 - `core.revokeInvitation` widerruft eine Einladung, die noch nicht eingelöst ist; danach lehnt die Einlösung sie ab. Eine eingelöste scheitert mit `core.invitation_redeemed` (422), eine, die es nicht gibt, mit `core.invitation_not_found` (404). Ein zweiter Widerruf gelingt und nennt den Zeitpunkt des ersten.
-- Ein Akteur, der kein Instanz-Admin ist, erhält von beiden `not_instance_admin` (403), auch als Owner des Workspace; ein Token mit `workspaces` erhält `instance_outside_token_scope` (403).
-- Beide hinterlassen einen Audit-Eintrag mit dem Workspace und der Rolle der Einladung in `workspace` und `role`, sodass auch der Owner des Workspace sie in `core.listAuditEntries` sieht; das Token nennt kein Eintrag.
+- Ein Akteur, der kein Instanz-Admin ist, erhält von allen dreien `not_instance_admin` (403), auch als Owner des Workspace; ein Token mit `workspaces` erhält `instance_outside_token_scope` (403).
+- Anlegen und Widerruf hinterlassen einen Audit-Eintrag mit dem Workspace und der Rolle der Einladung in `workspace` und `role`, sodass auch der Owner des Workspace sie in `core.listAuditEntries` sieht; das Token nennt kein Eintrag.
 
 Wie der Mensch die Einladung einlöst, steht unter [Über eine Einladung beitreten](#über-eine-einladung-beitreten).
 

@@ -567,6 +567,10 @@ describe("creating an invitation", () => {
 			operation: "core.revokeInvitation",
 			input: { id: "00000000-0000-4000-8000-000000000001" },
 		},
+		{
+			operation: "core.listInvitations",
+			input: { limit: 10, cursor: null },
+		},
 	])(
 		"denies $operation to an owner of the workspace who is no instance admin",
 		async ({ operation, input }) => {
@@ -713,6 +717,122 @@ describe("revoking an invitation", () => {
 			workspace: API_INSTANCE_WORKSPACE,
 			role: "editor",
 			revokedAt: "2026-11-26T08:00:00.000Z",
+		});
+	});
+});
+
+const listedInvitations = z.object({
+	invitations: z.array(z.object({ id: z.string() })),
+	nextCursor: z.string().nullable(),
+});
+
+type ListedInvitations = z.infer<typeof listedInvitations>;
+
+async function listInvitations(
+	api: ApiInstance,
+	adminToken: string,
+	cursor: string | null,
+): Promise<ListedInvitations> {
+	const response = await callAsInstanceOperation(
+		api,
+		adminToken,
+		"core.listInvitations",
+		{ limit: 1, cursor },
+	);
+	return listedInvitations.parse(await response.json());
+}
+
+describe("listing invitations", () => {
+	test("names each invitation with its membership, validity and end, the newest first, and never its token", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const redeemed = await createInvitation(api, admin.token, "editor");
+		await redeem(api, redeemed.token, "carol");
+		api.setClock(new Date("2026-11-26T09:00:00.000Z"));
+		const revoked = await createInvitation(api, admin.token, "viewer");
+		await callAsInstanceOperation(api, admin.token, "core.revokeInvitation", {
+			id: revoked.id,
+		});
+		api.setClock(new Date("2026-11-26T10:00:00.000Z"));
+		const open = await createInvitation(api, admin.token, "owner");
+
+		const response = await callAsInstanceOperation(
+			api,
+			admin.token,
+			"core.listInvitations",
+			{ limit: 10, cursor: null },
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			invitations: [
+				{
+					id: open.id,
+					workspace: API_INSTANCE_WORKSPACE,
+					role: "owner",
+					createdAt: "2026-11-26T10:00:00.000Z",
+					expiresAt: "2026-12-03T10:00:00.000Z",
+					redeemedAt: null,
+					revokedAt: null,
+				},
+				{
+					id: revoked.id,
+					workspace: API_INSTANCE_WORKSPACE,
+					role: "viewer",
+					createdAt: "2026-11-26T09:00:00.000Z",
+					expiresAt: "2026-12-03T09:00:00.000Z",
+					redeemedAt: null,
+					revokedAt: "2026-11-26T09:00:00.000Z",
+				},
+				{
+					id: redeemed.id,
+					workspace: API_INSTANCE_WORKSPACE,
+					role: "editor",
+					createdAt: "2026-11-26T08:00:00.000Z",
+					expiresAt: "2026-12-03T08:00:00.000Z",
+					redeemedAt: "2026-11-26T08:00:00.000Z",
+					revokedAt: null,
+				},
+			],
+			nextCursor: null,
+		});
+	});
+
+	test("continues after the cursor of the page before through invitations created at the same time, so that none is repeated or skipped", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const created = [
+			await createInvitation(api, admin.token, "viewer"),
+			await createInvitation(api, admin.token, "viewer"),
+			await createInvitation(api, admin.token, "viewer"),
+		];
+		const first = await listInvitations(api, admin.token, null);
+		const second = await listInvitations(api, admin.token, first.nextCursor);
+
+		const third = await listInvitations(api, admin.token, second.nextCursor);
+
+		expect(
+			[first, second, third].flatMap((page) =>
+				page.invitations.map((listed) => listed.id),
+			),
+		).toEqual(created.map((invitation) => invitation.id).toReversed());
+		expect(third.nextCursor).toBeNull();
+	});
+
+	test("refuses a cursor it did not give out", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+
+		const response = await callAsInstanceOperation(
+			api,
+			admin.token,
+			"core.listInvitations",
+			{ limit: 10, cursor: "not a cursor" },
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.invalid_cursor",
 		});
 	});
 });

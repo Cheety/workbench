@@ -2,6 +2,7 @@ import { defineRight, OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { Secret } from "./config.ts";
+import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
@@ -17,6 +18,8 @@ export const MAX_INVITATION_VALID_DAYS = 30;
 export const MOST_REDEMPTION_ATTEMPTS = 5;
 
 export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
+
+const MAX_CURSOR_LENGTH = 200;
 
 export type RedemptionAttempt =
 	| { readonly allowed: true }
@@ -176,6 +179,83 @@ export const revokeInvitationOperation = defineInstanceOperation({
 		workspace,
 		role,
 	}),
+});
+
+const listedInvitationRow = z.object({
+	id: z.string(),
+	workspace_id: z.string(),
+	role: roleNameSchema,
+	created_at: z.date(),
+	expires_at: z.date(),
+	redeemed_at: z.date().nullable(),
+	revoked_at: z.date().nullable(),
+});
+
+type InvitationPosition = {
+	readonly createdAt: Date;
+	readonly id: string;
+};
+
+const listedInvitations: Keyset<
+	z.infer<typeof listedInvitationRow>,
+	InvitationPosition
+> = {
+	list: "the list of invitations",
+	row: listedInvitationRow,
+	position: z
+		.tuple([z.iso.datetime(), z.guid()])
+		.transform(([createdAt, id]) => ({ createdAt: new Date(createdAt), id })),
+	positionOf: (row) => ({ createdAt: row.created_at, id: row.id }),
+	encode: ({ createdAt, id }) => [createdAt.toISOString(), id],
+};
+
+const PAST_THE_NEWEST_INVITATION: InvitationPosition = {
+	createdAt: new Date(8_640_000_000_000_000),
+	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+};
+
+export const listInvitationsOperation = defineInstanceOperation({
+	name: "listInvitations",
+	kind: "query",
+	right: invitationManage.name,
+	input: pageRequestSchema(MAX_CURSOR_LENGTH),
+	output: z.object({
+		invitations: z.array(
+			z.object({
+				id: z.string(),
+				workspace: z.string(),
+				role: roleNameSchema,
+				createdAt: z.iso.datetime(),
+				expiresAt: z.iso.datetime(),
+				redeemedAt: z.iso.datetime().nullable(),
+				revokedAt: z.iso.datetime().nullable(),
+			}),
+		),
+		nextCursor: z.string().nullable(),
+	}),
+	execute: async (request, ctx) => {
+		const page = await pageOf(listedInvitations, request, (after, upTo) => {
+			const { createdAt, id } = after ?? PAST_THE_NEWEST_INVITATION;
+			return ctx.sql`
+				SELECT id, workspace_id, role, created_at, expires_at, redeemed_at, revoked_at
+				FROM core.invitations
+				WHERE (created_at, id) < (${createdAt}, ${id})
+				ORDER BY created_at DESC, id DESC
+				LIMIT ${upTo}`;
+		});
+		return {
+			invitations: page.rows.map((row) => ({
+				id: row.id,
+				workspace: row.workspace_id,
+				role: row.role,
+				createdAt: row.created_at.toISOString(),
+				expiresAt: row.expires_at.toISOString(),
+				redeemedAt: row.redeemed_at?.toISOString() ?? null,
+				revokedAt: row.revoked_at?.toISOString() ?? null,
+			})),
+			nextCursor: page.nextCursor,
+		};
+	},
 });
 
 async function findStoredInvitation(

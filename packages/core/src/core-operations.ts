@@ -13,6 +13,7 @@ import {
 import {
 	createInvitationOperation,
 	invitationManage,
+	listInvitationsOperation,
 	revokeInvitationOperation,
 } from "./invitations.ts";
 import {
@@ -81,6 +82,7 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 			),
 		),
 		instanceOperationOf(CORE_OWNER, revokeInvitationOperation, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, listInvitationsOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),
