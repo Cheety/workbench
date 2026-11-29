@@ -15,11 +15,7 @@ import {
 	sessionResponse,
 	withRetryAfter,
 } from "./session-api.ts";
-import type {
-	InvitationRedemptionRefusal,
-	InvitationRedemptionResult,
-	Sessions,
-} from "./sessions.ts";
+import type { InvitationRedemptionResult, Sessions } from "./sessions.ts";
 import { newPasswordSchema, userNameSchema } from "./users.ts";
 
 export const INVITATION_PATH = `${SESSION_PATH}/invitation`;
@@ -33,9 +29,16 @@ const INVITATION_METHOD_NOT_ALLOWED: Problem = {
 	detail: "the redemption of an invitation only accepts POST",
 };
 
-const REFUSED_REDEMPTIONS: Record<InvitationRedemptionRefusal, Problem> = {
+type RefusedRedemption = Extract<
+	InvitationRedemptionResult,
+	{ readonly loggedIn: false }
+>;
+
+const REFUSED_REDEMPTIONS: Record<RefusedRedemption["reason"], Problem> = {
 	invalid_invitation: REQUEST_PROBLEMS.invalid_invitation,
 	user_name_taken: REQUEST_PROBLEMS.user_name_taken,
+	redemption_throttled: REQUEST_PROBLEMS.redemption_throttled,
+	too_many_password_checks: REQUEST_PROBLEMS.too_many_password_checks,
 };
 
 export const invitedUserSchema = z.object({
@@ -85,25 +88,14 @@ export async function answerInvitationRequest(
 }
 
 function refusedRedemption(
-	result: Extract<InvitationRedemptionResult, { readonly loggedIn: false }>,
+	result: RefusedRedemption,
 	correlationId: string,
 ): Response {
-	switch (result.reason) {
-		case "invalid_invitation":
-		case "user_name_taken":
-			return problemResponse(REFUSED_REDEMPTIONS[result.reason], correlationId);
-		case "redemption_throttled":
-		case "too_many_password_checks":
-			return withRetryAfter(
-				problemResponse(
-					REQUEST_PROBLEMS[
-						result.reason === "redemption_throttled"
-							? "redemption_throttled"
-							: "too_many_password_checks"
-					],
-					correlationId,
-				),
-				result.retryAfterMs,
-			);
-	}
+	const response = problemResponse(
+		REFUSED_REDEMPTIONS[result.reason],
+		correlationId,
+	);
+	return "retryAfterMs" in result
+		? withRetryAfter(response, result.retryAfterMs)
+		: response;
 }

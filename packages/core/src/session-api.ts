@@ -40,6 +40,14 @@ const NO_VALID_SESSION: Problem = {
 	detail: "the request needs a valid session cookie",
 };
 
+type RefusedLogin = Extract<LogInResult, { readonly loggedIn: false }>;
+
+const REFUSED_LOGINS: Record<RefusedLogin["reason"], Problem> = {
+	invalid_credentials: REQUEST_PROBLEMS.invalid_credentials,
+	throttled: REQUEST_PROBLEMS.login_throttled,
+	too_many_password_checks: REQUEST_PROBLEMS.too_many_password_checks,
+};
+
 export const credentialsSchema = z.object({
 	name: userNameSchema,
 	password: loginPasswordSchema,
@@ -219,30 +227,14 @@ async function logIn(
 	return response;
 }
 
-function refusedLogin(
-	result: Extract<LogInResult, { readonly loggedIn: false }>,
-	correlationId: string,
-): Response {
-	switch (result.reason) {
-		case "invalid_credentials":
-			return problemResponse(
-				REQUEST_PROBLEMS.invalid_credentials,
-				correlationId,
-			);
-		case "throttled":
-		case "too_many_password_checks":
-			return withRetryAfter(
-				problemResponse(
-					REQUEST_PROBLEMS[
-						result.reason === "throttled"
-							? "login_throttled"
-							: "too_many_password_checks"
-					],
-					correlationId,
-				),
-				result.retryAfterMs,
-			);
-	}
+function refusedLogin(result: RefusedLogin, correlationId: string): Response {
+	const response = problemResponse(
+		REFUSED_LOGINS[result.reason],
+		correlationId,
+	);
+	return "retryAfterMs" in result
+		? withRetryAfter(response, result.retryAfterMs)
+		: response;
 }
 
 export function sessionResponse(session: OpenedSession): Response {
