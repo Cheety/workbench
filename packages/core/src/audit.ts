@@ -8,11 +8,16 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { AuditSubject } from "./audit-subject.ts";
-import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import {
+	newestFirstKeyset,
+	newestFirstPageRequest,
+	PAST_THE_NEWEST,
+	pageOf,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 
-export const DENIAL_REASONS = [
+const ACCESS_DENIAL_REASONS = [
 	"workspace_not_found",
 	"missing_right",
 	"object_not_found",
@@ -22,6 +27,18 @@ export const DENIAL_REASONS = [
 	"workspace_outside_token_scope",
 	"instance_outside_token_scope",
 ] as const;
+
+const EXECUTION_DENIAL_REASONS = [
+	"instance_admin_service_account",
+	"token_scope_exceeded",
+] as const;
+
+export const DENIAL_REASONS = [
+	...ACCESS_DENIAL_REASONS,
+	...EXECUTION_DENIAL_REASONS,
+] as const;
+
+export type AccessDenialReason = (typeof ACCESS_DENIAL_REASONS)[number];
 
 export type DenialReason = (typeof DENIAL_REASONS)[number];
 
@@ -58,7 +75,11 @@ export type NewLoginAuditEntry = {
 
 export type AuditOutcome =
 	| { readonly result: "succeeded"; readonly subject: AuditSubject }
-	| { readonly result: "denied"; readonly reason: DenialReason };
+	| {
+			readonly result: "denied";
+			readonly reason: DenialReason;
+			readonly member: Actor | null;
+	  };
 
 export type NewAuditEntry = {
 	readonly id: string;
@@ -70,9 +91,13 @@ export type NewAuditEntry = {
 	readonly outcome: AuditOutcome;
 };
 
-const MAX_CURSOR_LENGTH = 200;
-
 const auditedActor = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
+
+const auditedApiTokenLimits = z.object({
+	expiresAt: z.iso.datetime(),
+	operations: z.array(z.string()).nullable(),
+	workspaces: z.array(z.string()).nullable(),
+});
 
 function auditEntryOn<Workspace extends z.ZodType<string | null>>(
 	workspace: Workspace,
@@ -93,11 +118,13 @@ function auditEntryOn<Workspace extends z.ZodType<string | null>>(
 			role: roleNameSchema.nullable(),
 			rights: z.array(z.string()).optional(),
 			subjectApiTokenId: z.string().optional(),
+			subjectApiTokenLimits: auditedApiTokenLimits.optional(),
 		}),
 		z.object({
 			...fields,
 			result: z.literal("denied"),
 			reason: z.enum(DENIAL_REASONS),
+			member: auditedActor.optional(),
 		}),
 	]);
 }
@@ -157,6 +184,9 @@ const auditEntryRow = z.object({
 	role_name: roleNameSchema.nullable(),
 	rights: z.array(z.string()).nullable(),
 	subject_api_token_id: z.string().nullable(),
+	subject_api_token_expires_at: z.date().nullable(),
+	subject_api_token_operations: z.array(z.string()).nullable(),
+	subject_api_token_workspaces: z.array(z.string()).nullable(),
 });
 
 type AuditEntryRow = z.infer<typeof auditEntryRow>;
@@ -182,8 +212,13 @@ type ListedOutcome =
 			readonly role: RoleName | null;
 			readonly rights?: string[];
 			readonly subjectApiTokenId?: string;
+			readonly subjectApiTokenLimits?: z.infer<typeof auditedApiTokenLimits>;
 	  }
-	| { readonly result: "denied"; readonly reason: DenialReason };
+	| {
+			readonly result: "denied";
+			readonly reason: DenialReason;
+			readonly member?: Actor;
+	  };
 
 function outcomeOf(row: AuditEntryRow): ListedOutcome {
 	const member = memberOf(row);
@@ -202,6 +237,15 @@ function outcomeOf(row: AuditEntryRow): ListedOutcome {
 				...(row.subject_api_token_id === null
 					? {}
 					: { subjectApiTokenId: row.subject_api_token_id }),
+				...(row.subject_api_token_expires_at === null
+					? {}
+					: {
+							subjectApiTokenLimits: {
+								expiresAt: row.subject_api_token_expires_at.toISOString(),
+								operations: row.subject_api_token_operations,
+								workspaces: row.subject_api_token_workspaces,
+							},
+						}),
 			};
 		case "logged_in":
 		case "login_failed":
@@ -217,16 +261,20 @@ function outcomeOf(row: AuditEntryRow): ListedOutcome {
 					"was denied without a reason",
 				);
 			if (
-				member !== null ||
 				row.role_name !== null ||
 				row.rights !== null ||
-				row.subject_api_token_id !== null
+				row.subject_api_token_id !== null ||
+				row.subject_api_token_expires_at !== null
 			)
 				throw new InconsistentAuditEntryError(
 					row.id,
 					"was denied with a subject",
 				);
-			return { result: "denied", reason: row.reason };
+			return {
+				result: "denied",
+				reason: row.reason,
+				...(member === null ? {} : { member }),
+			};
 	}
 }
 
@@ -364,54 +412,51 @@ export const removeElapsedLoginFailureAudits = defineCronJob({
 	},
 });
 
+const NO_API_TOKEN_LIMITS = {
+	expiresAt: null,
+	operations: null,
+	workspaces: null,
+} as const;
+
+function jsonListOf(listed: readonly string[] | null): string | null {
+	return listed === null ? null : JSON.stringify(listed);
+}
+
 export async function recordAuditEntry(
 	transaction: SQL,
 	entry: NewAuditEntry,
 ): Promise<void> {
 	switch (entry.outcome.result) {
 		case "succeeded": {
-			const { member, role, rights, apiToken } = entry.outcome.subject;
-			const rightsJson = rights === null ? null : JSON.stringify(rights);
+			const { member, role, rights, apiToken, apiTokenLimits } =
+				entry.outcome.subject;
+			const rightsJson = jsonListOf(rights);
+			const limits = apiTokenLimits ?? NO_API_TOKEN_LIMITS;
 			const memberKind = member === null ? null : member.kind;
 			const memberId = member === null ? null : member.id;
 			await transaction`
-				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, member_kind, member_id, role_name, rights, subject_api_token_id)
-				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'succeeded', NULL, ${memberKind}, ${memberId}, ${role}, ${rightsJson}::text::jsonb, ${apiToken})`;
+				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces)
+				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'succeeded', NULL, ${memberKind}, ${memberId}, ${role}, ${rightsJson}::text::jsonb, ${apiToken}, ${limits.expiresAt}, ${jsonListOf(limits.operations)}::text::jsonb, ${jsonListOf(limits.workspaces)}::text::jsonb)`;
 			return;
 		}
-		case "denied":
+		case "denied": {
+			const { reason, member } = entry.outcome;
 			await transaction`
-				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason)
-				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'denied', ${entry.outcome.reason})
+				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, member_kind, member_id)
+				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'denied', ${reason}, ${member?.kind ?? null}, ${member?.id ?? null})
 				ON CONFLICT (workspace_id, actor_kind, actor_id, operation, reason, (date_trunc('minute', occurred_at AT TIME ZONE 'UTC')))
 					WHERE result = 'denied'
 					DO NOTHING`;
 			return;
+		}
 	}
 }
 
-type AuditPosition = {
-	readonly occurredAt: Date;
-	readonly id: string;
-};
-
-const auditEntries: Keyset<z.infer<typeof auditEntryRow>, AuditPosition> = {
-	list: "the audit",
-	row: auditEntryRow,
-	position: z
-		.tuple([z.iso.datetime(), z.guid()])
-		.transform(([occurredAt, id]) => ({
-			occurredAt: new Date(occurredAt),
-			id,
-		})),
-	positionOf: (row) => ({ occurredAt: row.occurred_at, id: row.id }),
-	encode: ({ occurredAt, id }) => [occurredAt.toISOString(), id],
-};
-
-const PAST_THE_NEWEST_ENTRY: AuditPosition = {
-	occurredAt: new Date(8_640_000_000_000_000),
-	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
-};
+const auditEntries = newestFirstKeyset(
+	"the audit",
+	auditEntryRow,
+	(row) => row.occurred_at,
+);
 
 export const auditRead = defineRight({
 	name: "core.audit.read",
@@ -423,14 +468,12 @@ export const instanceAuditRead = defineRight({
 	defaultRoles: [],
 });
 
-const auditPageRequest = pageRequestSchema(MAX_CURSOR_LENGTH);
-
 export const listAuditEntries = defineOperation({
 	name: "listAuditEntries",
 	kind: "query",
 	target: "workspace",
 	right: auditRead.name,
-	input: auditPageRequest,
+	input: newestFirstPageRequest,
 	output: z.object({
 		entries: z.array(workspaceAuditEntry),
 		nextCursor: z.string().nullable(),
@@ -439,16 +482,16 @@ export const listAuditEntries = defineOperation({
 		const page = await pageOf(auditEntries, request, (after, upTo) =>
 			after === null
 				? ctx.sql`
-					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
+					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces
 					FROM core.audit_entries
 					WHERE workspace_id = ${ctx.workspace}
 					ORDER BY occurred_at DESC, id DESC
 					LIMIT ${upTo}`
 				: ctx.sql`
-					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
+					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces
 					FROM core.audit_entries
 					WHERE workspace_id = ${ctx.workspace}
-						AND (occurred_at, id) < (${after.occurredAt}, ${after.id})
+						AND (occurred_at, id) < (${after.at}, ${after.id})
 					ORDER BY occurred_at DESC, id DESC
 					LIMIT ${upTo}`,
 		);
@@ -466,18 +509,18 @@ export const listInstanceAuditEntries = defineInstanceOperation({
 	name: "listInstanceAuditEntries",
 	kind: "query",
 	right: instanceAuditRead.name,
-	input: auditPageRequest,
+	input: newestFirstPageRequest,
 	output: z.object({
 		entries: z.array(instanceAuditEntry),
 		nextCursor: z.string().nullable(),
 	}),
 	execute: async (request, ctx) => {
 		const page = await pageOf(auditEntries, request, (after, upTo) => {
-			const { occurredAt, id } = after ?? PAST_THE_NEWEST_ENTRY;
+			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
-				SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
+				SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces
 				FROM core.audit_entries
-				WHERE (occurred_at, id) < (${occurredAt}, ${id})
+				WHERE (occurred_at, id) < (${at}, ${id})
 				ORDER BY occurred_at DESC, id DESC
 				LIMIT ${upTo}`;
 		});

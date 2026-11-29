@@ -126,7 +126,7 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 
 Die Ausgabe nennt neben dem Primärschlüssel und `jobs_name_due_at_key` beide Indizes; `jobs_settled_idx` liegt auf `(state, settled_at)` und umfasst nur Zeilen mit `settled_at`.
 
-Dort stehen immer die Cron-Jobs des Cores mit ihrer nächsten Fälligkeit in `due_at`: `core.removeExpiredIdempotencyKeys` alle zehn Minuten, `core.removeExpiredSessions`, `core.removeElapsedLoginThrottles` und `core.removeElapsedLoginFailureAudits` alle fünf, `core.removeRevokedAndExpiredApiTokens` stündlich; das Referenz-Plugin reiht keine Jobs ein und deklariert keinen Cron-Job. Mit einem Plugin, das es tut, steht dort je Job eine Zeile (`pending`, `completed` oder `dead`), für einen Cron-Job die nächste Fälligkeit in `due_at`, und mit `LOG_LEVEL=debug` meldet das Log `job completed`, sonst nur `job failed` und `job dead-lettered` mit `reason`. Wie ein Job nach dem Festschreiben läuft, wiederholt wird, seine Frist überschreitet und im Dead-Letter landet, zeigen die Tests in `packages/core/src/jobs.test.ts` und `packages/core/src/job-queue.test.ts`, mit einer Uhr, die der Test stellt.
+Dort stehen immer die Cron-Jobs des Cores mit ihrer nächsten Fälligkeit in `due_at`: `core.removeExpiredIdempotencyKeys` alle zehn Minuten, `core.removeExpiredSessions`, `core.removeElapsedLoginThrottles` und `core.removeElapsedLoginFailureAudits` alle fünf, `core.removeRevokedAndExpiredApiTokens` und `core.removeRedeemedRevokedAndExpiredInvitations` stündlich; das Referenz-Plugin reiht keine Jobs ein und deklariert keinen Cron-Job. Mit einem Plugin, das es tut, steht dort je Job eine Zeile (`pending`, `completed` oder `dead`), für einen Cron-Job die nächste Fälligkeit in `due_at`, und mit `LOG_LEVEL=debug` meldet das Log `job completed`, sonst nur `job failed` und `job dead-lettered` mit `reason`. Wie ein Job nach dem Festschreiben läuft, wiederholt wird, seine Frist überschreitet und im Dead-Letter landet, zeigen die Tests in `packages/core/src/jobs.test.ts` und `packages/core/src/job-queue.test.ts`, mit einer Uhr, die der Test stellt.
 
 ## Einen Idempotency-Key ansehen
 
@@ -148,7 +148,7 @@ for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","
 curl -si http://127.0.0.1:3123/api/mcp -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' | head -1
 ```
 
-`tools/list` nennt die Tools des Cores (`core_createWorkspace`, `core_defineRole`, `core_grantMembership`, `core_listAuditEntries`, `core_listInstanceAuditEntries`, `core_listWorkspaces`, `core_revokeMembership`) und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`, alle außer `core_createWorkspace`, `core_defineRole`, `core_listInstanceAuditEntries` und `core_listWorkspaces` auch mit `workspace`. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
+`tools/list` nennt die zwanzig Tools des Cores, von `core_createApiToken` bis `core_revokeServiceAccountApiToken`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_grantMembership`, `core_listAuditEntries`, `core_revokeMembership` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
 
 ## Eine Operation per CLI aufrufen
 
@@ -163,7 +163,7 @@ bun run --silent workbench reference create-note --workspace 00000000-0000-4000-
 curl -s http://127.0.0.1:3123/api/operations -H "Authorization: Bearer $WORKBENCH_TOKEN"
 ```
 
-Die Liste nennt die sieben Kommandos des Cores von `core create-workspace` bis `core revoke-membership`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
+Die Liste nennt die zwanzig Kommandos des Cores von `core create-api-token` bis `core revoke-service-account-api-token`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
 
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten
 
@@ -193,7 +193,7 @@ curl -s -X POST http://127.0.0.1:3123/api/operations/core.createWorkspace -H "Au
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
 ```
 
-`core.listWorkspaces` nennt genau den Workspace `Verify` mit `"role":"reader"`. `reference.listNotes` antwortet `200`; `reference.createNote` mit `403`, weil `reader` nur `reference.note.read` hat. Das Anlegen durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`. Das Audit der Instanz nennt, die neuesten zuerst, den verweigerten `core.createWorkspace` des Mitglieds (`denied`, `not_instance_admin`), sein verweigertes `reference.createNote` (`missing_right`), `core.grantMembership` mit dem Workspace, `core.defineRole` und `core.createWorkspace` mit `"workspace":null`. In der Datenbank zeigt sich dasselbe:
+`core.listWorkspaces` nennt genau den Workspace `Verify` mit `"role":"reader"`. `reference.listNotes` antwortet `200`; `reference.createNote` mit `403`, weil `reader` nur `reference.note.read` hat. Das Anlegen durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`. Das Audit der Instanz nennt, die neuesten zuerst, den verweigerten `core.createWorkspace` des Mitglieds (`denied`, `not_instance_admin`), sein verweigertes `reference.createNote` (`missing_right`), `core.grantMembership` mit dem Workspace und dem Mitglied in `member`, `core.defineRole` mit `"workspace":null` und `core.createWorkspace` mit dem angelegten Workspace. In der Datenbank zeigt sich dasselbe:
 
 ```sh
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.roles' -c 'TABLE core.role_rights' -c 'SELECT workspace_id, actor_kind, role FROM core.memberships'
@@ -260,6 +260,47 @@ grep -c "$(cat /tmp/workbench-verify-invitation.token)" /tmp/workbench-verify.lo
 ```
 
 Die Einlösungen antworten `200` und `401`; das Log nennt für die zweite `login failed` mit `reason` `invitation_redeemed`. `core.invitations` zeigt nur den Hash, die Einladung als eingelöst und die ID von `carol`, `core.memberships` eine Mitgliedschaft `user | editor`, das Audit `user_created`, `logged_in` und `login_failed | invalid_invitation`, und `grep -c` zählt `0`. Widerruf, Ablauf und gleichzeitige Einlösungen zeigen die Tests in `packages/core/src/invitations.test.ts`.
+
+## Einen Service-Account für einen Agent einrichten
+
+Den Server und den Admin wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) starten und den Workspace dort anlegen. Der Admin legt einen Service-Account an, gibt ihm die Rolle `editor` und ein Token für sieben Tage; ID und Token liegen danach in Dateien:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)"
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.createServiceAccount -H "Authorization: Bearer $ADMIN" -d '{"name":"agent"}' | sed -E 's/.*"id":"([^"]+)".*/\1/' > /tmp/workbench-verify-agent.id
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"service_account\",\"id\":\"$(cat /tmp/workbench-verify-agent.id)\"},\"role\":\"editor\"}"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.createServiceAccountApiToken -H "Authorization: Bearer $ADMIN" -d "{\"serviceAccount\":\"$(cat /tmp/workbench-verify-agent.id)\",\"validDays\":7,\"operations\":null,\"workspaces\":null}" | sed -E 's/.*"token":"([^"]+)".*/\1/' > /tmp/workbench-verify-agent.token
+```
+
+Dann als Agent eine Notiz anlegen, sich mit dem Namen und dem Token als Passwort anmelden und als Admin das Audit lesen:
+
+```sh
+curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/reference.createNote" -H "Authorization: Bearer $(cat /tmp/workbench-verify-agent.token)" -d '{"title":"Plan"}'
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"agent\",\"password\":\"$(cat /tmp/workbench-verify-agent.token)\"}"
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
+grep -c "$(cat /tmp/workbench-verify-agent.token)" /tmp/workbench-verify.log
+```
+
+Die Notiz antwortet `200`, die Anmeldung `401`. Das Audit nennt, die neuesten zuerst, `login_failed` mit `unknown_user`, `reference.createNote` mit dem Agent als `actor` (`"kind":"service_account"`), `core.createServiceAccountApiToken` mit dem Agent in `member`, dem Token in `subjectApiTokenId` und dessen Ablauf und Scope in `subjectApiTokenLimits` (`"operations":null,"workspaces":null`), `core.grantMembership` und `core.createServiceAccount`, je mit dem Admin als `actor`; `grep -c` zählt `0`. Mit dem Token des Mitglieds statt `$ADMIN` antwortet jede Operation dieses Abschnitts, deren Name `ServiceAccount` enthält, mit `403 not_instance_admin`. Die Liste der Service-Accounts nennt `agent`, `member` und `admin`, die neuesten zuerst und je mit `"deactivatedAt":null`, über den Index `service_accounts_created_at_id_idx` aus der Migration `0037_index_service_accounts_by_creation.sql`:
+
+```sh
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listServiceAccounts -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
+```
+
+Der Admin sieht die Tokens des Agents, widerruft das Token, benennt den Agent um und deaktiviert ihn; dazwischen ruft der Agent mit seinem Token auf, zuletzt versucht der Admin, ihm ein neues Token und eine Mitgliedschaft zu geben:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)"
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listServiceAccountApiTokens -H "Authorization: Bearer $ADMIN" -d "{\"serviceAccount\":\"$(cat /tmp/workbench-verify-agent.id)\",\"limit\":10,\"cursor\":null}" | tee /tmp/workbench-verify-agent-tokens.json; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.revokeServiceAccountApiToken -H "Authorization: Bearer $ADMIN" -d "{\"serviceAccount\":\"$(cat /tmp/workbench-verify-agent.id)\",\"id\":\"$(sed -E 's/.*"apiTokens":\[\{"id":"([^"]+)".*/\1/' /tmp/workbench-verify-agent-tokens.json)\"}"; echo
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/operations/core.listWorkspaces -H "Authorization: Bearer $(cat /tmp/workbench-verify-agent.token)" -d '{"limit":10,"cursor":null}'
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.renameServiceAccount -H "Authorization: Bearer $ADMIN" -d "{\"serviceAccount\":\"$(cat /tmp/workbench-verify-agent.id)\",\"name\":\"retired agent\"}"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.deactivateServiceAccount -H "Authorization: Bearer $ADMIN" -d "{\"serviceAccount\":\"$(cat /tmp/workbench-verify-agent.id)\"}"; echo
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/operations/core.createServiceAccountApiToken -H "Authorization: Bearer $ADMIN" -d "{\"serviceAccount\":\"$(cat /tmp/workbench-verify-agent.id)\",\"validDays\":7,\"operations\":null,\"workspaces\":null}"
+curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"service_account\",\"id\":\"$(cat /tmp/workbench-verify-agent.id)\"},\"role\":\"owner\"}"
+```
+
+Die Liste nennt das eine Token des Agents mit `"revokedAt":null`, nie den Klartext; der Widerruf antwortet mit `serviceAccount`, `id` und `revokedAt`, und der Aufruf des Agents danach mit `401` (im Log `request not authenticated` mit `reason` `revoked_token`). Das Umbenennen antwortet mit `"name":"retired agent"` und `"deactivatedAt":null`, das Deaktivieren mit dem Zeitpunkt in `deactivatedAt`; die beiden letzten Aufrufe antworten `422` (`core.service_account_deactivated`). Ein Token, das beim Deaktivieren noch gilt, scheitert danach ebenfalls mit `401`, im Log mit `reason` `deactivated_service_account`. `core.listServiceAccounts` nennt den Agent weiter, jetzt mit `deactivatedAt`. Mit der ID des Admins statt der des Agents antworten `core.createServiceAccountApiToken`, `core.revokeServiceAccountApiToken` und `core.deactivateServiceAccount` mit `422` (`core.instance_admin_service_account`), und das Audit nennt den Versuch als `denied` mit `reason` `instance_admin_service_account`; eine Mitgliedschaft für einen Akteur, den es nicht gibt, etwa `{"kind":"user","id":"00000000-0000-4000-8000-000000000000"}`, scheitert mit `404` (`core.user_not_found`).
 
 ## Über den OIDC-Provider anmelden
 

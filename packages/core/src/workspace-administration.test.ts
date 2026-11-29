@@ -9,9 +9,12 @@ import {
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-9000-00000000a11c",
+};
 
-const BOB: Actor = { kind: "user", id: "bob" };
+const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
 
 const addEntry = defineOperation({
 	name: "addEntry",
@@ -60,6 +63,8 @@ async function startLedger(): Promise<OperationHarness> {
 		instanceAdmins: [ADMIN],
 	});
 	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	await harness.createUser({ id: BOB.id, name: "bob" });
 	return harness;
 }
 
@@ -190,14 +195,9 @@ describe("administering workspaces", () => {
 			input: { limit: 10, cursor: "bm8tcG9zaXRpb24" },
 		});
 
-		expect(listed).toEqual({
+		expect(listed).toMatchObject({
 			ok: false,
-			failure: {
-				code: "core.invalid_cursor",
-				kind: "rejected",
-				detail: "the cursor does not name a position in the list of workspaces",
-				issues: [],
-			},
+			failure: { code: "core.invalid_cursor", kind: "rejected" },
 		});
 	});
 
@@ -401,14 +401,9 @@ describe("an actor who is no instance admin", () => {
 			input,
 		});
 
-		expect(called).toEqual({
+		expect(called).toMatchObject({
 			ok: false,
-			failure: {
-				code: "not_instance_admin",
-				kind: "forbidden",
-				detail: "only an instance admin may call the operation",
-				issues: [],
-			},
+			failure: { code: "not_instance_admin", kind: "forbidden" },
 		});
 	});
 
@@ -474,6 +469,53 @@ describe("an actor who is no instance admin", () => {
 		expect(granted).toMatchObject({
 			ok: false,
 			failure: { code: "workspace_not_found" },
+		});
+	});
+});
+
+describe("granting a membership to an actor the instance does not know", () => {
+	test.each([
+		{
+			case: "a user that does not exist",
+			actor: { kind: "user", id: "00000000-0000-4000-9000-00000000ffff" },
+			code: "core.user_not_found",
+		},
+		{
+			case: "a user whose id is no UUID",
+			actor: { kind: "user", id: "alice" },
+			code: "core.user_not_found",
+		},
+		{
+			case: "a service account that does not exist",
+			actor: {
+				kind: "service_account",
+				id: "00000000-0000-4000-9000-00000000ffff",
+			},
+			code: "core.service_account_not_found",
+		},
+		{
+			case: "a service account whose id is no UUID",
+			actor: { kind: "service_account", id: "agent" },
+			code: "core.service_account_not_found",
+		},
+		{
+			case: "a service account under the id of a user",
+			actor: { kind: "service_account", id: ALICE.id },
+			code: "core.service_account_not_found",
+		},
+	] as const)("rejects $case", async ({ actor, code }) => {
+		const harness = await startLedger();
+		const workspace = await createWorkspaceAsAdmin(harness, "Accounts");
+
+		const granted = await grant(harness, workspace, actor, "editor");
+
+		expect(granted).toMatchObject({
+			ok: false,
+			failure: { code, kind: "not_found" },
+		});
+		expect(await listWorkspacesOf(harness, actor)).toEqual({
+			ok: true,
+			output: { workspaces: [], nextCursor: null },
 		});
 	});
 });

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { Actor } from "@workbench/sdk";
 import { Secret } from "./config.ts";
 import { CORE_JOBS } from "./core-jobs.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
@@ -8,6 +9,7 @@ import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
+import { startOperationHarness } from "./testing/operation-harness.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
@@ -114,6 +116,10 @@ async function storedInvitationIds(database: FreshDatabase): Promise<string[]> {
 
 const INVITATION = "00000000-0000-4000-8000-000000000001";
 
+const ADMIN: Actor = { kind: "service_account", id: "admin" };
+
+const FIRST_TEN = { limit: 10, cursor: null };
+
 describe("the cron job removing redeemed, revoked and expired invitations", () => {
 	test.each([
 		[
@@ -172,34 +178,51 @@ describe("the cron job removing redeemed, revoked and expired invitations", () =
 	});
 
 	test("removes an invitation and keeps the audit entry of its creation", async () => {
-		const core = await startCoreJobs();
-		await storeInvitation(core.database, {
-			id: INVITATION,
-			createdAt: daysBefore(32),
-			expiresAt: daysBefore(31),
-			redeemedAt: null,
-			revokedAt: null,
+		let now = STARTED_AT;
+		const harness = await startOperationHarness({
+			plugins: [],
+			now: () => now,
+			instanceAdmins: [ADMIN],
 		});
-		await core.database.sql`
-			INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, operation, workspace_id, result, role_name)
-			VALUES ('00000000-0000-4000-a000-000000000001', ${daysBefore(32)}, 'service_account', 'admin',
-				'core.createInvitation', ${WORKSPACE}, 'succeeded', 'editor')`;
+		cleanups.push(() => harness.stop());
+		const workspace = await harness.createWorkspace("Accounts", []);
+		const callAsAdmin = (operation: string, input: unknown) =>
+			harness.call({ actor: ADMIN, workspace: null, operation, input });
+		await callAsAdmin("core.createInvitation", {
+			workspace,
+			role: "editor",
+			validDays: 1,
+		});
+		await harness.runJobs();
+		const listedBefore = await callAsAdmin("core.listInvitations", FIRST_TEN);
+		now = new Date(STARTED_AT.getTime() + 32 * ONE_DAY_MS);
 
-		await runTheNextHour(core);
+		await harness.runJobs();
 
-		expect({
-			stored: await storedInvitationIds(core.database),
-			audited: await core.database
-				.sql`SELECT operation, workspace_id, role_name FROM core.audit_entries`,
-		}).toEqual({
-			stored: [],
-			audited: [
-				{
-					operation: "core.createInvitation",
-					workspace_id: WORKSPACE,
-					role_name: "editor",
-				},
-			],
+		expect(listedBefore).toMatchObject({
+			ok: true,
+			output: { invitations: [{ workspace, role: "editor" }] },
+		});
+		expect(await callAsAdmin("core.listInvitations", FIRST_TEN)).toEqual({
+			ok: true,
+			output: { invitations: [], nextCursor: null },
+		});
+		expect(
+			await callAsAdmin("core.listInstanceAuditEntries", FIRST_TEN),
+		).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: ADMIN,
+						operation: "core.createInvitation",
+						workspace,
+						result: "succeeded",
+						role: "editor",
+					},
+				],
+				nextCursor: null,
+			},
 		});
 	});
 

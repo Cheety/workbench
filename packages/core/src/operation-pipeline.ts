@@ -15,6 +15,7 @@ import {
 	UNLIMITED_TOKEN_SCOPE,
 } from "./api-tokens.ts";
 import {
+	type AccessDenialReason,
 	type AuditOutcome,
 	type DenialReason,
 	type NewAuditEntry,
@@ -36,6 +37,7 @@ import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
 import type {
+	ExecutionDenial,
 	InstanceContext,
 	InstanceOperation,
 	OperationRegistry,
@@ -186,7 +188,48 @@ const INSTANCE_OUTSIDE_TOKEN_SCOPE: OperationFailure = {
 	issues: [],
 };
 
-const DENIALS: Record<DenialReason, OperationFailure> = {
+const INSTANCE_ADMIN_SERVICE_ACCOUNT: OperationFailure = {
+	code: "core.instance_admin_service_account",
+	kind: "rejected",
+	detail:
+		"a service account that is an instance admin is not managed through this operation; it creates and revokes its own tokens with core.createApiToken and core.revokeApiToken",
+	issues: [],
+};
+
+const TOKEN_SCOPE_EXCEEDED = "core.token_scope_exceeded";
+
+type DeniedExecution = {
+	readonly reason: DenialReason;
+	readonly failure: OperationFailure;
+};
+
+const EXECUTION_DENIALS: Record<ExecutionDenial, DeniedExecution> = {
+	instance_admin_service_account: {
+		reason: "instance_admin_service_account",
+		failure: INSTANCE_ADMIN_SERVICE_ACCOUNT,
+	},
+	operations_outside_calling_token: {
+		reason: "token_scope_exceeded",
+		failure: {
+			code: TOKEN_SCOPE_EXCEEDED,
+			kind: "rejected",
+			detail:
+				"a token cannot create a token for operations outside its own scope",
+			issues: [],
+		},
+	},
+	expiry_after_calling_token: {
+		reason: "token_scope_exceeded",
+		failure: {
+			code: TOKEN_SCOPE_EXCEEDED,
+			kind: "rejected",
+			detail: "a token cannot create a token that expires after itself",
+			issues: [],
+		},
+	},
+};
+
+const DENIALS: Record<AccessDenialReason, OperationFailure> = {
 	workspace_not_found: WORKSPACE_NOT_FOUND,
 	missing_right: MISSING_RIGHT,
 	object_not_found: OBJECT_NOT_FOUND,
@@ -199,7 +242,7 @@ const DENIALS: Record<DenialReason, OperationFailure> = {
 
 const INSTANCE_DENIALS: Record<
 	InstanceOperation["grant"]["by"],
-	readonly DenialReason[]
+	readonly AccessDenialReason[]
 > = {
 	instance_admin: ["not_instance_admin"],
 	every_actor: [],
@@ -207,20 +250,20 @@ const INSTANCE_DENIALS: Record<
 
 const WORKSPACE_DENIALS: Record<
 	WorkspaceOperation["grant"]["by"],
-	readonly DenialReason[]
+	readonly AccessDenialReason[]
 > = {
 	role: ["workspace_not_found", "missing_right"],
 	instance_admin: ["workspace_not_found", "not_instance_admin"],
 };
 
-const OBJECT_DENIALS: Record<OperationTarget, readonly DenialReason[]> = {
+const OBJECT_DENIALS: Record<OperationTarget, readonly AccessDenialReason[]> = {
 	workspace: [],
 	object: ["object_not_found", "not_object_holder"],
 };
 
 function accessDenialReasonsOf(
 	operation: RegisteredOperation,
-): readonly DenialReason[] {
+): readonly AccessDenialReason[] {
 	switch (operation.scope) {
 		case "instance":
 			return [
@@ -237,7 +280,7 @@ function accessDenialReasonsOf(
 
 function objectDenialReasonsOf(
 	operation: RegisteredOperation,
-): readonly DenialReason[] {
+): readonly AccessDenialReason[] {
 	switch (operation.scope) {
 		case "instance":
 			return [];
@@ -248,7 +291,7 @@ function objectDenialReasonsOf(
 
 function denialReasonsOf(
 	operation: RegisteredOperation,
-): readonly DenialReason[] {
+): readonly AccessDenialReason[] {
 	return [
 		...accessDenialReasonsOf(operation),
 		"operation_outside_token_scope",
@@ -268,11 +311,16 @@ export function denialsOf(
 	return [...byCode.values()];
 }
 
+type AuditedDenial = {
+	readonly reason: DenialReason;
+	readonly member: Actor | null;
+};
+
 class CallFailedError extends Error {
 	readonly failure: OperationFailure;
-	readonly denial: DenialReason | null;
+	readonly denial: AuditedDenial | null;
 
-	constructor(failure: OperationFailure, denial: DenialReason | null) {
+	constructor(failure: OperationFailure, denial: AuditedDenial | null) {
 		super(failure.detail);
 		this.name = "CallFailedError";
 		this.failure = failure;
@@ -284,8 +332,16 @@ function failedCall(failure: OperationFailure): CallFailedError {
 	return new CallFailedError(failure, null);
 }
 
-function deniedCall(reason: DenialReason): CallFailedError {
-	return new CallFailedError(DENIALS[reason], reason);
+function deniedCall(reason: AccessDenialReason): CallFailedError {
+	return new CallFailedError(DENIALS[reason], { reason, member: null });
+}
+
+function deniedExecution(
+	denial: ExecutionDenial,
+	member: Actor | null,
+): CallFailedError {
+	const { failure, reason } = EXECUTION_DENIALS[denial];
+	return new CallFailedError(failure, { reason, member });
 }
 
 function invalidInput(issues: readonly ValidationIssue[]): OperationFailure {
@@ -444,7 +500,10 @@ async function invoke(
 		return { ok: true, output };
 	} catch (error) {
 		if (error instanceof CallFailedError && error.denial !== null)
-			return deny(call, operation, options, error.denial);
+			return deny(call, operation, options, {
+				denial: error.denial,
+				failure: error.failure,
+			});
 		return failed(logAndMapFailure(error, logger, operation.owner));
 	}
 }
@@ -490,6 +549,10 @@ async function executeScoped(
 				sql: statementsIn(transaction),
 				grantableRights: options.registry.grantableRights(),
 				operationNames: options.registry.operationNames(),
+				isInstanceAdmin: options.isInstanceAdmin,
+				deny: (denial, member) => {
+					throw deniedExecution(denial, member);
+				},
 				now: options.now,
 				newId: options.newId,
 				newApiToken: options.newApiToken,
@@ -502,13 +565,20 @@ async function deny(
 	call: OperationCall,
 	operation: RegisteredOperation,
 	options: OperationPipelineOptions,
-	reason: DenialReason,
+	{
+		denial: { reason, member },
+		failure,
+	}: { readonly denial: AuditedDenial; readonly failure: OperationFailure },
 ): Promise<OperationResult> {
 	try {
 		await options.sql.begin((transaction) =>
 			recordAuditEntry(
 				transaction,
-				newAuditEntryOf(call, operation, options, { result: "denied", reason }),
+				newAuditEntryOf(call, operation, options, {
+					result: "denied",
+					reason,
+					member,
+				}),
 			),
 		);
 	} catch (error) {
@@ -520,7 +590,7 @@ async function deny(
 			),
 		);
 	}
-	return failed(DENIALS[reason]);
+	return failed(failure);
 }
 
 function loggerOf(
@@ -703,7 +773,7 @@ const REQUIRES_ACCESS_CHECK: Record<OperationTarget, boolean> = {
 function accessOf(workspace: string, actor: Actor): CallAccess {
 	let recordedDenial: CallFailedError | undefined;
 	let hasBeenChecked = false;
-	const recordDenial = (reason: DenialReason): CallFailedError => {
+	const recordDenial = (reason: AccessDenialReason): CallFailedError => {
 		recordedDenial ??= deniedCall(reason);
 		return recordedDenial;
 	};

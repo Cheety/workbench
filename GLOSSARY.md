@@ -181,6 +181,10 @@ _Avoid_: Sitzung, Login, Cookie (das trägt die Session nur)
 Ein Akteur ohne Login, z. B. ein Agent, der nur über API-Tokens handelt.
 _Avoid_: Bot, Technischer Nutzer, Agent-User
 
+**Deaktivierung**:
+Das endgültige Stilllegen eines Service-Accounts durch den Instanz-Admin: Seine API-Tokens sind widerrufen und gelten nicht mehr, und er erhält weder ein neues API-Token noch eine neue Mitgliedschaft; er selbst, seine Mitgliedschaften und seine Audit-Einträge bleiben stehen.
+_Avoid_: Löschen, Sperren, Widerruf (das ist der eines einzelnen API-Tokens)
+
 **Plugin-Service-Account**:
 Der Service-Account, den jedes Plugin automatisch erhält und unter dem seine Jobs und Event-Handler ohne auslösenden Akteur laufen.
 _Avoid_: System, System-User
@@ -218,7 +222,7 @@ Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline l
 _Avoid_: Owner (das ist die Startrolle), Ersteller, Autor
 
 **Instanz-Admin**:
-Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer und Instanz-Einstellungen verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Er ist ein Nutzer oder ein Service-Account, den die Instanz-Config nennt.
+Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer, Service-Accounts und Instanz-Einstellungen verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Er ist ein Nutzer oder ein Service-Account, den die Instanz-Config nennt.
 _Avoid_: Superuser, Root
 
 **Einladung**:
@@ -236,6 +240,10 @@ _Avoid_: Audit-Log, Protokoll, History
 **Audit-Eintrag**:
 Der Nachweis genau eines Vorgangs im Audit, z. B. einer gelungenen Mutation: Akteur, API-Token, Operation, Ziel, Zeitpunkt und Ergebnis.
 _Avoid_: Log-Eintrag (das ist eine Zeile im Log für den Betreiber), Audit-Event, Audit-Record
+
+**Betroffener Akteur**:
+Der Akteur, den eine gelungene Mutation des Cores betrifft oder den eine abgelehnte treffen sollte, und den ihr Audit-Eintrag neben dem handelnden Akteur nennt: das Mitglied einer vergebenen oder entzogenen Mitgliedschaft, dann mit Rolle, oder der Service-Account, den der Instanz-Admin verwaltet, dann ohne. Im Code und in der Ausgabe heißt er `member`.
+_Avoid_: Subjekt, Ziel (das ist der Workspace eines Eintrags), Mitglied (das ist er nur bei einer Mitgliedschaft)
 
 ## Zusammenarbeit
 

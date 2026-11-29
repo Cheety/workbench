@@ -1,8 +1,11 @@
 import {
 	apiTokenManage,
 	createApiTokenOperation,
+	createServiceAccountApiTokenOperation,
 	listApiTokensOperation,
+	listServiceAccountApiTokensOperation,
 	revokeApiTokenOperation,
+	revokeServiceAccountApiTokenOperation,
 } from "./api-token-operations.ts";
 import {
 	auditRead,
@@ -32,6 +35,13 @@ import { CORE_OWNER } from "./owner.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
+	createServiceAccountOperation,
+	deactivateServiceAccountOperation,
+	listServiceAccountsOperation,
+	renameServiceAccountOperation,
+	serviceAccountManage,
+} from "./service-accounts.ts";
+import {
 	createWorkspaceOperation,
 	listWorkspacesOperation,
 	workspaceCreate,
@@ -57,6 +67,7 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		invitationManage,
 		membershipManage,
 		roleDefine,
+		serviceAccountManage,
 		workspaceCreate,
 		workspaceList,
 	]);
@@ -83,6 +94,43 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		),
 		instanceOperationOf(CORE_OWNER, revokeInvitationOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, listInvitationsOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			createServiceAccountOperation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			renameServiceAccountOperation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			deactivateServiceAccountOperation,
+			INSTANCE_ADMIN,
+		),
+		withoutIdempotencyKey(
+			instanceOperationOf(
+				CORE_OWNER,
+				createServiceAccountApiTokenOperation,
+				INSTANCE_ADMIN,
+			),
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			listServiceAccountApiTokensOperation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			revokeServiceAccountApiTokenOperation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			listServiceAccountsOperation,
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),

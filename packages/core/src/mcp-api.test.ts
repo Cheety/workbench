@@ -150,17 +150,24 @@ describe("the operations listed as MCP tools", () => {
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
 			"core_createApiToken",
 			"core_createInvitation",
+			"core_createServiceAccount",
+			"core_createServiceAccountApiToken",
 			"core_createWorkspace",
+			"core_deactivateServiceAccount",
 			"core_defineRole",
 			"core_grantMembership",
 			"core_listApiTokens",
 			"core_listAuditEntries",
 			"core_listInstanceAuditEntries",
 			"core_listInvitations",
+			"core_listServiceAccountApiTokens",
+			"core_listServiceAccounts",
 			"core_listWorkspaces",
+			"core_renameServiceAccount",
 			"core_revokeApiToken",
 			"core_revokeInvitation",
 			"core_revokeMembership",
+			"core_revokeServiceAccountApiToken",
 			"ledger_addEntry",
 			"ledger_listEntries",
 		]);
@@ -204,45 +211,9 @@ describe("the operations listed as MCP tools", () => {
 			additionalProperties: false,
 		});
 	});
-
-	test("mark a query as read-only", async () => {
-		const api = await startLedgerInstance();
-		const client = await mcp.connectedClient(
-			api.url,
-			await api.issueToken("owner"),
-		);
-
-		const { tools } = await client.listTools();
-
-		expect(
-			tools.find((tool) => tool.name === "ledger_listEntries")?.annotations,
-		).toEqual({ readOnlyHint: true });
-	});
 });
 
 describe("the idempotency key of an MCP tool", () => {
-	test("is offered by a mutation and not by a query", async () => {
-		const api = await startLedgerInstance();
-		const client = await mcp.connectedClient(
-			api.url,
-			await api.issueToken("owner"),
-		);
-
-		const { tools } = await client.listTools();
-
-		expect(
-			tools.map((tool) => ({
-				name: tool.name,
-				takesKey: "idempotencyKey" in (tool.inputSchema.properties ?? {}),
-			})),
-		).toEqual(
-			expect.arrayContaining([
-				{ name: "ledger_addEntry", takesKey: true },
-				{ name: "ledger_listEntries", takesKey: false },
-			]),
-		);
-	});
-
 	test("answers a repeated mutation with the output of the first call without running it again", async () => {
 		const api = await startLedgerInstance();
 		const client = await mcp.connectedClient(

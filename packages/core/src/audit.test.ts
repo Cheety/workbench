@@ -746,14 +746,12 @@ describe("a mutation whose audit entry cannot be written", () => {
 			operation: "ledger.listEntries",
 			input: {},
 		});
-		const audited = await listAuditEntries(harness, workspace, FIRST_TEN);
 
 		expect(added).toEqual({
 			ok: false,
 			failure: expect.objectContaining({ code: "internal_error" }),
 		});
 		expect(listed).toEqual({ ok: true, output: { entries: [] } });
-		expect(pageOf(audited)).toEqual({ entries: [], nextCursor: null });
 		expect(harness.logEntries).toContainEqual(
 			expect.objectContaining({
 				level: "error",

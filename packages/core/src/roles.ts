@@ -90,5 +90,6 @@ export const defineRoleOperation = defineInstanceOperation({
 		role: name,
 		rights,
 		apiToken: null,
+		apiTokenLimits: null,
 	}),
 });

@@ -3,6 +3,7 @@ import {
 	type Actor,
 	defineRight,
 	OperationError,
+	type Sql,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -10,6 +11,8 @@ import { defineInstanceAdminWorkspaceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
+import { holdActiveServiceAccount } from "./service-accounts.ts";
+import { isUser } from "./users.ts";
 import { isWorkspaceId } from "./workspaces.ts";
 
 export type NewMembership = {
@@ -105,6 +108,21 @@ const memberActor = z.object({
 	id: z.string().min(1).max(MAX_ACTOR_ID_LENGTH),
 });
 
+async function requireGrantee(sql: Sql, actor: Actor): Promise<void> {
+	switch (actor.kind) {
+		case "service_account":
+			await holdActiveServiceAccount(sql, actor.id);
+			return;
+		case "user":
+			if (!(await isUser(sql, actor.id)))
+				throw new OperationError(
+					"not_found",
+					"user_not_found",
+					"no user has this id",
+				);
+	}
+}
+
 export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 	name: "grantMembership",
 	kind: "mutation",
@@ -123,6 +141,7 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 				"unknown_role",
 				`no role is named ${quote(role)}`,
 			);
+		await requireGrantee(ctx.sql, actor);
 		await ctx.sql`
 			INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at)
 			VALUES (${ctx.workspace}, ${actor.kind}, ${actor.id}, ${role}, ${ctx.now()})
@@ -135,6 +154,7 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 		role,
 		rights: null,
 		apiToken: null,
+		apiTokenLimits: null,
 	}),
 });
 
@@ -162,5 +182,6 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 		role,
 		rights: null,
 		apiToken: null,
+		apiTokenLimits: null,
 	}),
 });

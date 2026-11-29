@@ -9,7 +9,8 @@ const API_TOKEN_BYTES = 32;
 export type RejectedTokenReason =
 	| "unknown_token"
 	| "expired_token"
-	| "revoked_token";
+	| "revoked_token"
+	| "deactivated_service_account";
 
 export class ScopeList {
 	static readonly UNLIMITED = new ScopeList(null);
@@ -92,6 +93,7 @@ const tokenRow = z.object({
 	created_by_api_token_id: z.string().nullable(),
 	operations: storedScopeList,
 	workspaces: storedScopeList,
+	holder_deactivated_at: z.date().nullable(),
 });
 
 const lineageRow = z.object({ revoked: z.boolean() });
@@ -114,12 +116,15 @@ export async function authenticateToken(
 	now: Date,
 ): Promise<Authentication> {
 	const [row] = await sql`
-		SELECT id, service_account_id, expires_at, revoked_at, created_by_api_token_id, operations, workspaces
-		FROM core.api_tokens
-		WHERE token_hash = ${apiTokenHash(token)}`;
+		SELECT token.id, token.service_account_id, token.expires_at, token.revoked_at, token.created_by_api_token_id, token.operations, token.workspaces, holder.deactivated_at AS holder_deactivated_at
+		FROM core.api_tokens token
+		JOIN core.service_accounts holder ON holder.id = token.service_account_id
+		WHERE token.token_hash = ${apiTokenHash(token)}`;
 	if (row === undefined)
 		return { authenticated: false, reason: "unknown_token" };
 	const found = tokenRow.parse(row);
+	if (found.holder_deactivated_at !== null)
+		return { authenticated: false, reason: "deactivated_service_account" };
 	if (
 		found.revoked_at !== null ||
 		(found.created_by_api_token_id !== null &&

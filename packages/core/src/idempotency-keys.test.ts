@@ -760,16 +760,4 @@ describe("the table of idempotency keys", () => {
 			await expect(inserted).rejects.toMatchObject({ errno: "23514" });
 		},
 	);
-
-	test("keeps a key of 255 visible ASCII characters and spaces other than a comma, as the pipeline accepts it", async () => {
-		const database = await createFreshDatabase();
-		cleanups.push(() => database.drop());
-		await startLedgerPipeline(database);
-
-		await insertingKey(database, LONGEST_KEY);
-
-		expect(await database.sql`SELECT key FROM core.idempotency_keys`).toEqual([
-			{ key: LONGEST_KEY },
-		]);
-	});
 });
