@@ -34,7 +34,10 @@ import { createFreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
 
 type DeliverInvoice = JobDefinition<{ invoiceId: string }>;
 
@@ -256,6 +259,7 @@ async function start(
 ): Promise<OperationHarness> {
 	const harness = await startOperationHarness({ ...options, plugins });
 	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
 	return harness;
 }
 
@@ -347,6 +351,9 @@ async function startBillingComposedAsInstance() {
 		name: "Alpha",
 		createdAt: now,
 	});
+	await database.sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${ALICE.id}, 'alice', NULL, ${now})`;
 	await grantMembership(database.sql, {
 		workspace: WORKSPACE,
 		actor: ALICE,

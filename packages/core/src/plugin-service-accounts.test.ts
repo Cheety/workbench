@@ -266,7 +266,10 @@ afterEach(async () => {
 
 const NOT_STOPPED = new AbortController().signal;
 
-const OWNER: Actor = { kind: "user", id: "owner" };
+const OWNER: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-0000000000e1",
+};
 
 const ONE_MINUTE_MS = 60_000;
 
@@ -294,6 +297,7 @@ async function start(plugins: readonly PluginPackage[]) {
 	});
 	clocks.set(harness, clock);
 	harnesses.push(harness);
+	await harness.createUser({ id: OWNER.id, name: "owner" });
 	return harness;
 }
 

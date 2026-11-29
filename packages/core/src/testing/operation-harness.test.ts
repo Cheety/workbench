@@ -18,7 +18,10 @@ import {
 } from "./operation-harness.ts";
 import { TEST_DATABASE_URL } from "./postgres.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
 
 const AGENT: Actor = { kind: "service_account", id: "agent" };
 
@@ -246,7 +249,7 @@ describe("the operation harness", () => {
 		expect(described).toEqual({
 			ok: true,
 			output: {
-				actor: { kind: "user", id: "alice" },
+				actor: { kind: "user", id: "00000000-0000-4000-f000-00000000a11c" },
 				workspace: "00000000-0000-4000-8000-000000000001",
 				now: "2026-11-26T08:00:00.000Z",
 				ids: [
@@ -350,6 +353,7 @@ describe("the operation harness", () => {
 				plugins: [ledger, ...followingUpOnDrawnIds(drawn)],
 			});
 			harnesses.push(harness);
+			await harness.createUser({ id: ALICE.id, name: "alice" });
 			const workspace = await harness.createWorkspace("Accounts", [
 				{ actor: ALICE, role: "owner" },
 			]);
