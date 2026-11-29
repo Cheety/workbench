@@ -25,7 +25,11 @@ import {
 	invokerWithin,
 	type NestedPipeline,
 } from "./operation-invoker.ts";
-import type { NestedCalls, Reauthorization } from "./operation-pipeline.ts";
+import {
+	type NestedCalls,
+	type Reauthorization,
+	WORKSPACE_NOT_FOUND,
+} from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
@@ -184,13 +188,11 @@ const IS_INVOKED_OPERATION_RETRIED: Record<OperationFailureKind, boolean> = {
 	rejected: false,
 };
 
-const MISSING_MEMBERSHIP = "workspace_not_found";
-
 function isRetried(failure: JobFailure): boolean {
 	if (failure.reason !== "invoked_operation_failed")
 		return IS_RETRIED[failure.reason];
 	return (
-		failure.code === MISSING_MEMBERSHIP ||
+		failure.code === WORKSPACE_NOT_FOUND.code ||
 		IS_INVOKED_OPERATION_RETRIED[failure.kind]
 	);
 }

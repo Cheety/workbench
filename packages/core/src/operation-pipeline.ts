@@ -152,7 +152,7 @@ const IDEMPOTENCY_KEY_REUSED: OperationFailure = {
 	issues: [],
 };
 
-const WORKSPACE_NOT_FOUND: OperationFailure = {
+export const WORKSPACE_NOT_FOUND: OperationFailure = {
 	code: "workspace_not_found",
 	kind: "not_found",
 	detail: "the workspace does not exist",
