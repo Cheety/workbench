@@ -5,6 +5,7 @@ import {
 	defineCronJob,
 	defineEvent,
 	defineEventSubscription,
+	defineJob,
 	defineOperation,
 	definePlugin,
 	eventSubscriptionCapability,
@@ -79,6 +80,31 @@ const requestDigest = defineOperation({
 	},
 });
 
+const compileDigest = defineJob({
+	name: "compileDigest",
+	payload: z.object({ title: z.string() }),
+	maxAttempts: 3,
+	run: async (job, ctx) => {
+		await ctx.invoke("digests.createDigest", {
+			workspace: job.workspace,
+			input: { title: job.payload.title },
+		});
+	},
+});
+
+const scheduleDigest = defineOperation({
+	name: "scheduleDigest",
+	kind: "mutation",
+	target: "workspace",
+	right: "digests.digest.write",
+	input: z.object({ title: z.string() }),
+	output: z.object({}),
+	execute: async ({ title }, ctx) => {
+		await ctx.enqueue(compileDigest, { title });
+		return {};
+	},
+});
+
 type DigestTargets = { workspaces: string[] };
 
 function digests(targets: DigestTargets): PluginPackage {
@@ -93,8 +119,9 @@ function digests(targets: DigestTargets): PluginPackage {
 					{ name: "digests.digest.read", defaultRoles: ["owner", "viewer"] },
 					{ name: "digests.digest.write", defaultRoles: ["owner", "editor"] },
 				],
-				operations: [createDigest, countDigests, requestDigest],
+				operations: [createDigest, countDigests, requestDigest, scheduleDigest],
 				events: [digestRequested],
+				jobs: [compileDigest],
 				cronJobs: [
 					defineCronJob({
 						name: "compileDigests",
@@ -466,6 +493,148 @@ describe("plugin service accounts", () => {
 			});
 		},
 	);
+});
+
+const EDITOR_ID = "00000000-0000-4000-9000-00000000e001";
+
+const EDITOR: Actor = { kind: "user", id: EDITOR_ID };
+
+describe("jobs from an operation", () => {
+	test("run as the actor who triggered them, whom the audit names", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "monthly" },
+		});
+
+		await harness.runJobs();
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 1 },
+		});
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: OWNER,
+						apiTokenId: null,
+						operation: "digests.createDigest",
+						workspace,
+						result: "succeeded",
+					},
+					{ actor: OWNER, operation: "digests.scheduleDigest" },
+				],
+			},
+		});
+	});
+
+	test("fail without retry once the right of the operation was taken from the actor who triggered them", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		await harness.createUser({ id: EDITOR_ID, name: "editor" });
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: EDITOR, role: "editor" },
+		]);
+		await harness.call({
+			actor: EDITOR,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "monthly" },
+		});
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.revokeMembership",
+			input: { actor: EDITOR },
+		});
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: EDITOR, role: "viewer" },
+		});
+
+		await harness.runJobs();
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
+		expect(
+			harness.logEntries.filter(
+				(entry) =>
+					entry.message === "job failed" ||
+					entry.message === "job dead-lettered",
+			),
+		).toEqual([
+			expect.objectContaining({
+				level: "error",
+				message: "job dead-lettered",
+				job: "digests.compileDigest",
+				attempt: 1,
+				reason: "access_denied",
+				code: "missing_right",
+			}),
+		]);
+	});
+
+	test("fail without retry once the service account that triggered them is deactivated", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const created = z
+			.object({ ok: z.literal(true), output: z.object({ id: z.string() }) })
+			.parse(
+				await harness.call({
+					actor: ADMIN,
+					workspace: null,
+					operation: "core.createServiceAccount",
+					input: { name: "agent" },
+				}),
+			);
+		const agent: Actor = { kind: "service_account", id: created.output.id };
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: agent, role: "editor" },
+		]);
+		await harness.call({
+			actor: agent,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "monthly" },
+		});
+		await harness.call({
+			actor: ADMIN,
+			workspace: null,
+			operation: "core.deactivateServiceAccount",
+			input: { serviceAccount: agent.id },
+		});
+
+		await harness.runJobs();
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
+		expect(
+			harness.logEntries.filter(
+				(entry) =>
+					entry.message === "job failed" ||
+					entry.message === "job dead-lettered",
+			),
+		).toEqual([
+			expect.objectContaining({
+				message: "job dead-lettered",
+				reason: "access_denied",
+				code: "deactivated_service_account",
+			}),
+		]);
+	});
 });
 
 describe("providing plugin service accounts", () => {

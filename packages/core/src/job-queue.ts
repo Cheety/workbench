@@ -1,4 +1,6 @@
 import {
+	ACTOR_KINDS,
+	type Actor,
 	type JobContext,
 	type JobDefinition,
 	jobName,
@@ -46,6 +48,11 @@ export class InvalidJobPayloadError extends Error {
 	}
 }
 
+export type JobTrigger = {
+	readonly actor: Actor;
+	readonly operation: string;
+};
+
 export type JobEnqueueing = {
 	readonly id: string;
 	readonly owner: Owner;
@@ -53,6 +60,7 @@ export type JobEnqueueing = {
 	readonly payload: unknown;
 	readonly enqueuedAt: Date;
 	readonly workspace: string;
+	readonly trigger: JobTrigger | null;
 };
 
 export async function enqueueJob(
@@ -70,9 +78,10 @@ export async function enqueueJob(
 		job.validatePayload,
 	);
 	if (!payload.valid) throw new InvalidJobPayloadError(name, payload.issues);
+	const { trigger } = enqueueing;
 	await transaction`
-		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at)
-		VALUES (${enqueueing.id}, ${name}, ${payload.json}::text::jsonb, ${enqueueing.workspace}, ${enqueueing.enqueuedAt}, ${enqueueing.enqueuedAt})`;
+		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
+		VALUES (${enqueueing.id}, ${name}, ${payload.json}::text::jsonb, ${enqueueing.workspace}, ${enqueueing.enqueuedAt}, ${enqueueing.enqueuedAt}, ${trigger?.actor.kind ?? null}, ${trigger?.actor.id ?? null}, ${trigger?.operation ?? null})`;
 }
 
 export type JobQueueOptions = {
@@ -120,6 +129,9 @@ const claimedJob = z.object({
 	due_at: z.date().nullable(),
 	enqueued_at: z.date(),
 	attempts: z.number(),
+	actor_kind: z.enum(ACTOR_KINDS).nullable(),
+	actor_id: z.string().nullable(),
+	operation: z.string().nullable(),
 });
 
 type ClaimedJob = z.infer<typeof claimedJob>;
@@ -136,7 +148,8 @@ type JobFailure =
 			readonly issues: readonly ValidationIssue[];
 	  }
 	| { readonly reason: "attempt_failed"; readonly error: ThrownError }
-	| { readonly reason: "attempt_lost" };
+	| { readonly reason: "attempt_lost" }
+	| { readonly reason: "access_denied"; readonly code: string };
 
 const IS_RETRIED: Record<JobFailure["reason"], boolean> = {
 	run_threw: true,
@@ -144,6 +157,7 @@ const IS_RETRIED: Record<JobFailure["reason"], boolean> = {
 	invalid_payload: false,
 	attempt_failed: true,
 	attempt_lost: false,
+	access_denied: false,
 };
 
 type AttemptOutcome =
@@ -352,7 +366,7 @@ async function claimNext(
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED
 		)
-		RETURNING id, name, payload, workspace_id, due_at, enqueued_at, attempts`;
+		RETURNING id, name, payload, workspace_id, due_at, enqueued_at, attempts, actor_kind, actor_id, operation`;
 	return row === undefined ? undefined : claimedJob.parse(row);
 }
 
@@ -429,11 +443,12 @@ async function run(
 	const outcome = await runInTransactionWithin(
 		transaction,
 		async ({ sql, expired }) => {
+			const actor = await actorOf({ transaction, calls }, claimed, job);
 			const call = await callOf(job, claimed);
 			if (expired.aborted) return;
 			const invoke = invokerWithin(calls, {
 				transaction,
-				actor: () => getPluginServiceAccount(transaction, job.owner),
+				actor,
 				correlationId: claimed.id,
 				expired,
 			});
@@ -450,6 +465,33 @@ async function run(
 			reason: "run_timed_out",
 			timeoutMs: options.runTimeout.ms,
 		});
+}
+
+async function actorOf(
+	{ transaction, calls }: AttemptTransaction,
+	claimed: ClaimedJob,
+	job: RegisteredJob,
+): Promise<() => Promise<Actor>> {
+	const { actor_kind, actor_id, operation, workspace_id } = claimed;
+	if (
+		actor_kind === null ||
+		actor_id === null ||
+		operation === null ||
+		workspace_id === null
+	)
+		return () => getPluginServiceAccount(transaction, job.owner);
+	const actor: Actor = { kind: actor_kind, id: actor_id };
+	const authorized = await calls.authorizeWithin(transaction, {
+		operation,
+		actor,
+		workspace: workspace_id,
+	});
+	if (!authorized.ok)
+		throw new JobFailedError({
+			reason: "access_denied",
+			code: authorized.failure.code,
+		});
+	return async () => actor;
 }
 
 type RunCall = (ctx: JobContext) => Promise<void>;

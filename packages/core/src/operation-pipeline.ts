@@ -98,11 +98,25 @@ export type OperationPipelineOptions = {
 	readonly logger: Logger;
 };
 
+export type Reauthorization = {
+	readonly operation: string;
+	readonly actor: Actor;
+	readonly workspace: string;
+};
+
+export type ReauthorizationResult =
+	| { readonly ok: true }
+	| { readonly ok: false; readonly failure: OperationFailure };
+
 export type NestedCalls = {
 	invokeWithin(
 		transaction: TransactionSQL,
 		call: OperationCall,
 	): Promise<OperationResult>;
+	authorizeWithin(
+		transaction: TransactionSQL,
+		reauthorization: Reauthorization,
+	): Promise<ReauthorizationResult>;
 	recordDenials(): Promise<void>;
 };
 
@@ -440,6 +454,8 @@ export function createOperationPipeline(
 							denials.push(entry);
 						},
 					}),
+				authorizeWithin: (transaction, reauthorization) =>
+					authorizeAgain(transaction, reauthorization, options),
 				recordDenials: async () => {
 					const pending = denials.splice(0);
 					if (pending.length === 0) return;
@@ -451,6 +467,64 @@ export function createOperationPipeline(
 			};
 		},
 	};
+}
+
+async function authorizeAgain(
+	transaction: TransactionSQL,
+	{ operation: name, actor, workspace }: Reauthorization,
+	options: Pick<OperationPipelineOptions, "registry" | "isInstanceAdmin">,
+): Promise<ReauthorizationResult> {
+	const operation = options.registry.find(name);
+	if (operation === undefined)
+		return { ok: false, failure: unknownOperation(name) };
+	const scoped = scopedCallOf(operation, workspace);
+	if (!scoped.ok) return scoped;
+	if (await isDeactivatedServiceAccount(transaction, actor))
+		return { ok: false, failure: DEACTIVATED_SERVICE_ACCOUNT };
+	try {
+		await authorize(
+			transaction,
+			{ actor, scope: UNLIMITED_TOKEN_SCOPE },
+			scoped.call,
+			options.isInstanceAdmin,
+		);
+		return { ok: true };
+	} catch (error) {
+		if (error instanceof CallFailedError)
+			return { ok: false, failure: error.failure };
+		throw error;
+	}
+}
+
+const DEACTIVATED_SERVICE_ACCOUNT: OperationFailure = {
+	code: "deactivated_service_account",
+	kind: "forbidden",
+	detail: "the service account is deactivated and no longer acts",
+	issues: [],
+};
+
+const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
+
+async function isDeactivatedServiceAccount(
+	transaction: TransactionSQL,
+	actor: Actor,
+): Promise<boolean> {
+	switch (actor.kind) {
+		case "user":
+			return false;
+		case "service_account": {
+			const [row] = z
+				.array(deactivationRow)
+				.max(1)
+				.parse(
+					await transaction`
+						SELECT deactivated_at FROM core.service_accounts
+						WHERE id = ${actor.id}
+						FOR SHARE`,
+				);
+			return row === undefined || row.deactivated_at !== null;
+		}
+	}
 }
 
 type CallMode = {
@@ -583,7 +657,10 @@ async function executeScoped(
 					{
 						auth: access.auth,
 						publish: publisher.publishIn(transaction, scoped.workspace),
-						enqueue: enqueuer.enqueueIn(transaction, scoped.workspace),
+						enqueue: enqueuer.enqueueIn(transaction, {
+							workspace: scoped.workspace,
+							actor,
+						}),
 					},
 				),
 				access,
@@ -921,7 +998,10 @@ function publisherOf(
 }
 
 type Enqueuer = {
-	enqueueIn(transaction: SQL, workspace: string): OperationContext["enqueue"];
+	enqueueIn(
+		transaction: SQL,
+		on: { readonly workspace: string; readonly actor: Actor },
+	): OperationContext["enqueue"];
 	hasEnqueued(): boolean;
 };
 
@@ -931,19 +1011,22 @@ function enqueuerOf(
 ): Enqueuer {
 	let hasEnqueued = false;
 	return {
-		enqueueIn: (transaction, workspace) => async (definition, payload) => {
-			if (!CAN_ENQUEUE[operation.kind])
-				throw new JobEnqueuedByQueryError(operation.name);
-			await enqueueJob(transaction, sources.jobs, {
-				id: sources.newJobId(),
-				owner: operation.owner,
-				definition,
-				payload,
-				enqueuedAt: sources.now(),
-				workspace,
-			});
-			hasEnqueued = true;
-		},
+		enqueueIn:
+			(transaction, { workspace, actor }) =>
+			async (definition, payload) => {
+				if (!CAN_ENQUEUE[operation.kind])
+					throw new JobEnqueuedByQueryError(operation.name);
+				await enqueueJob(transaction, sources.jobs, {
+					id: sources.newJobId(),
+					owner: operation.owner,
+					definition,
+					payload,
+					enqueuedAt: sources.now(),
+					workspace,
+					trigger: { actor, operation: operation.name },
+				});
+				hasEnqueued = true;
+			},
 		hasEnqueued: () => hasEnqueued,
 	};
 }

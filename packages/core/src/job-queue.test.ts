@@ -115,6 +115,7 @@ async function enqueueReminder(
 			payload: { cardId: "card-1" },
 			enqueuedAt: NOW,
 			workspace: WORKSPACE,
+			trigger: null,
 		}),
 	);
 }
@@ -184,6 +185,7 @@ async function enqueue<Payload>(
 			payload,
 			enqueuedAt: NOW,
 			workspace: WORKSPACE,
+			trigger: null,
 		}),
 	);
 }
