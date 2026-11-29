@@ -29,6 +29,7 @@ import {
 	getServiceAccount,
 	holdActiveServiceAccount,
 	MAX_VALID_DAYS,
+	refusePluginServiceAccount,
 	serviceAccountManage,
 } from "./service-accounts.ts";
 import { expiryAfter } from "./valid-days.ts";
@@ -219,6 +220,7 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 		if (ctx.isInstanceAdmin(member))
 			ctx.deny("instance_admin_service_account", member);
 		const holder = await holdActiveServiceAccount(ctx.sql, serviceAccount);
+		refusePluginServiceAccount(holder);
 		const scope = scopeOf(ctx, requested);
 		const createdAt = ctx.now();
 		const expiresAt = expiryAfter(createdAt, requested.validDays);

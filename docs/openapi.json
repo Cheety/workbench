@@ -1082,6 +1082,7 @@
 									"properties": {
 										"id": { "type": "string" },
 										"name": { "type": "string" },
+										"plugin": { "type": ["string", "null"] },
 										"createdAt": {
 											"type": "string",
 											"format": "date-time",
@@ -1098,7 +1099,13 @@
 											]
 										}
 									},
-									"required": ["id", "name", "createdAt", "deactivatedAt"],
+									"required": [
+										"id",
+										"name",
+										"plugin",
+										"createdAt",
+										"deactivatedAt"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -1502,6 +1509,7 @@
 									"properties": {
 										"id": { "type": "string" },
 										"name": { "type": "string" },
+										"plugin": { "type": ["string", "null"] },
 										"createdAt": {
 											"type": "string",
 											"format": "date-time",
@@ -1518,7 +1526,13 @@
 											]
 										}
 									},
-									"required": ["id", "name", "createdAt", "deactivatedAt"],
+									"required": [
+										"id",
+										"name",
+										"plugin",
+										"createdAt",
+										"deactivatedAt"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -2251,6 +2265,7 @@
 																	"operation_outside_token_scope",
 																	"workspace_outside_token_scope",
 																	"instance_outside_token_scope",
+																	"deactivated_service_account",
 																	"instance_admin_service_account",
 																	"token_scope_exceeded"
 																]
@@ -2567,6 +2582,7 @@
 																			"operation_outside_token_scope",
 																			"workspace_outside_token_scope",
 																			"instance_outside_token_scope",
+																			"deactivated_service_account",
 																			"instance_admin_service_account",
 																			"token_scope_exceeded"
 																		]
@@ -3154,6 +3170,7 @@
 												"properties": {
 													"id": { "type": "string" },
 													"name": { "type": "string" },
+													"plugin": { "type": ["string", "null"] },
 													"createdAt": {
 														"type": "string",
 														"format": "date-time",
@@ -3173,6 +3190,7 @@
 												"required": [
 													"id",
 													"name",
+													"plugin",
 													"createdAt",
 													"deactivatedAt"
 												],
@@ -3424,6 +3442,7 @@
 									"properties": {
 										"id": { "type": "string" },
 										"name": { "type": "string" },
+										"plugin": { "type": ["string", "null"] },
 										"createdAt": {
 											"type": "string",
 											"format": "date-time",
@@ -3440,7 +3459,13 @@
 											]
 										}
 									},
-									"required": ["id", "name", "createdAt", "deactivatedAt"],
+									"required": [
+										"id",
+										"name",
+										"plugin",
+										"createdAt",
+										"deactivatedAt"
+									],
 									"additionalProperties": false
 								}
 							}

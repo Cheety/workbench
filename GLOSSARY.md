@@ -186,8 +186,12 @@ Das endgültige Stilllegen eines Service-Accounts durch den Instanz-Admin: Seine
 _Avoid_: Löschen, Sperren, Widerruf (das ist der eines einzelnen API-Tokens)
 
 **Plugin-Service-Account**:
-Der Service-Account, den jedes Plugin automatisch erhält und unter dem seine Jobs und Event-Handler ohne auslösenden Akteur laufen.
+Der Service-Account, den jedes Plugin automatisch erhält und unter dem seine Cron-Jobs und Event-Handler laufen, ebenso ein Job ohne auslösenden Akteur; er handelt nur über Operationen, die sie aufrufen, nie über ein API-Token, und in einem Workspace nur mit einer Mitgliedschaft, die ihm der Instanz-Admin gibt. Er wird nicht deaktiviert.
 _Avoid_: System, System-User
+
+**Auslösender Akteur**:
+Der Akteur, der die Operation aufrief, die einen Job eingereiht hat; der Job läuft in seinem Namen, und der Core prüft vor jedem Versuch, ob er das Recht dieser Operation noch hat. Ein Cron-Job und ein Event-Handler haben keinen.
+_Avoid_: Auftraggeber, Initiator, Owner
 
 **API-Token**:
 Ein Zugangsschlüssel, der genau einem Akteur gehört und dessen Rechte auf bestimmte Operationen und Workspaces einschränkt, nie erweitert, mit Ablaufdatum; sein Akteur kann es widerrufen.

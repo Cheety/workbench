@@ -1,0 +1,43 @@
+import type { SQL } from "bun";
+import { Secret } from "../config.ts";
+import { registerEvents } from "../event-registry.ts";
+import { registerJobs } from "../job-registry.ts";
+import type { Logger } from "../logger.ts";
+import {
+	createOperationPipeline,
+	type OperationPipeline,
+} from "../operation-pipeline.ts";
+import { registerOperations } from "../operation-registry.ts";
+
+export type PipelineWithoutOperationsSources = {
+	readonly sql: SQL;
+	readonly now: () => Date;
+	readonly newId: () => string;
+	readonly logger: Logger;
+};
+
+export function pipelineWithoutOperations({
+	sql,
+	now,
+	newId,
+	logger,
+}: PipelineWithoutOperationsSources): OperationPipeline {
+	return createOperationPipeline({
+		sql,
+		registry: registerOperations([]),
+		events: registerEvents({ active: [], notActive: [] }),
+		now,
+		newId,
+		newAuditEntryId: newId,
+		newEventId: newId,
+		eventsCommitted: () => {},
+		jobs: registerJobs([]),
+		newJobId: newId,
+		jobsCommitted: () => {},
+		random: () => 0.5,
+		newApiToken: () => new Secret("wbt_unused-token"),
+		newInvitationToken: () => new Secret("wbi_unused-token"),
+		isInstanceAdmin: () => false,
+		logger,
+	});
+}

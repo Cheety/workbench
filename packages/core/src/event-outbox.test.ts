@@ -28,6 +28,7 @@ import {
 } from "./schema-migrations.ts";
 import { CORE_SCHEMA } from "./schema-name.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
+import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -350,15 +351,22 @@ type DeliveryScenario = {
 
 function deliveryOf(scenario: DeliveryScenario) {
 	const { logger, entries } = recordingLogger();
+	const now = scenario.now ?? (() => NOW);
 	const delivery = createEventDelivery({
 		sql: scenario.sql,
 		cancellation: scenario.cancellation,
 		events: scenario.events,
 		hasCoreSchema: scenario.hasCoreSchema ?? (() => true),
-		now: scenario.now ?? (() => NOW),
+		now,
 		newId: () => "00000000-0000-4000-8000-000000000001",
 		random: scenario.random ?? (() => 0.5),
 		handlerTimeout: scenario.handlerTimeout ?? NEVER_EXPIRING,
+		pipeline: pipelineWithoutOperations({
+			sql: scenario.sql,
+			now,
+			newId: () => crypto.randomUUID(),
+			logger,
+		}),
 		logger,
 	});
 	return { delivery, entries };

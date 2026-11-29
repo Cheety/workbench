@@ -61,6 +61,7 @@ describe("creating a service account", () => {
 		expect(created).toEqual({
 			id: expect.any(String),
 			name: "triage agent",
+			plugin: null,
 			createdAt: "2026-11-26T08:00:00.000Z",
 			deactivatedAt: null,
 		});
@@ -895,6 +896,7 @@ describe("renaming a service account", () => {
 		const renamed = {
 			id: agent,
 			name: "intake agent",
+			plugin: null,
 			createdAt: "2026-11-26T08:00:00.000Z",
 			deactivatedAt: null,
 		};
@@ -980,6 +982,7 @@ describe("deactivating a service account", () => {
 		const deactivated = {
 			id: agent,
 			name: "triage agent",
+			plugin: null,
 			createdAt: "2026-11-26T08:00:00.000Z",
 			deactivatedAt: "2026-11-27T08:00:00.000Z",
 		};
@@ -1247,12 +1250,14 @@ describe("listing service accounts", () => {
 			{
 				id: deploy,
 				name: "deploy",
+				plugin: null,
 				createdAt: "2026-11-26T10:00:00.000Z",
 				deactivatedAt: null,
 			},
 			{
 				id: review,
 				name: "review",
+				plugin: null,
 				createdAt: "2026-11-26T09:00:00.000Z",
 				deactivatedAt: null,
 			},
@@ -1262,12 +1267,14 @@ describe("listing service accounts", () => {
 				{
 					id: triage,
 					name: "triage",
+					plugin: null,
 					createdAt: "2026-11-26T09:00:00.000Z",
 					deactivatedAt: null,
 				},
 				{
 					id: admin.serviceAccountId,
 					name: "agent 1",
+					plugin: null,
 					createdAt: "2026-11-26T08:00:00.000Z",
 					deactivatedAt: null,
 				},

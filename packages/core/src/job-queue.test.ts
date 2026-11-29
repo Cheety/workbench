@@ -18,6 +18,7 @@ import {
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
+import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -114,6 +115,7 @@ async function enqueueReminder(
 			payload: { cardId: "card-1" },
 			enqueuedAt: NOW,
 			workspace: WORKSPACE,
+			trigger: null,
 		}),
 	);
 }
@@ -131,16 +133,23 @@ type QueueScenario = {
 
 function queueOf(scenario: QueueScenario) {
 	const { logger, entries } = recordingLogger();
+	const now = scenario.now ?? (() => NOW);
 	const queue = createJobQueue({
 		sql: scenario.sql,
 		cancellation: scenario.cancellation,
 		jobs: scenario.jobs,
 		hasCoreSchema: scenario.hasCoreSchema ?? (() => true),
-		now: scenario.now ?? (() => NOW),
+		now,
 		newId: () => "00000000-0000-4000-8000-000000000001",
 		random: scenario.random ?? (() => 0.5),
 		newJobId: scenario.newJobId ?? (() => crypto.randomUUID()),
 		runTimeout: scenario.runTimeout ?? NEVER_EXPIRING,
+		pipeline: pipelineWithoutOperations({
+			sql: scenario.sql,
+			now,
+			newId: () => crypto.randomUUID(),
+			logger,
+		}),
 		logger,
 	});
 	return { queue, entries };
@@ -182,6 +191,7 @@ async function enqueue<Payload>(
 			payload,
 			enqueuedAt: NOW,
 			workspace: WORKSPACE,
+			trigger: null,
 		}),
 	);
 }

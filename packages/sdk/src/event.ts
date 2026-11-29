@@ -1,4 +1,4 @@
-import type { Schema, Sql } from "./operation.ts";
+import type { OperationInvoker, Schema, Sql } from "./operation.ts";
 
 export type EventDefinition<Payload> = {
 	readonly plugin: string;
@@ -22,7 +22,7 @@ export type PublishedEvent<Payload> = {
 	readonly payload: Payload;
 };
 
-export type EventHandlerContext = {
+export type EventHandlerContext = OperationInvoker & {
 	readonly sql: Sql;
 	now(): Date;
 	newId(): string;

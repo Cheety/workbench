@@ -69,6 +69,7 @@ Erwogen wurde eine eigene Spalte `subject_service_account_id`. Sie bräuchte ein
 ## Consequences
 
 - `create-service-account` bleibt, um den ersten Instanz-Admin anzulegen, bevor es einen gibt.
+- Inzwischen gibt es Plugin-Service-Accounts (ADR-0030): `core.createServiceAccountApiToken` und `core.deactivateServiceAccount` lehnen sie mit `core.plugin_service_account` ab, und `core.listServiceAccounts` nennt ihr Plugin in `plugin`. Dass die Deaktivierung über die Zeile des Service-Accounts nur Tokens trifft, gilt für einen Job nicht mehr, den ein deaktivierter Service-Account ausgelöst hat: Er landet mit `access_denied` im Dead-Letter.
 - Den Service-Account, dessen Token der Instanz-Admin widerrufen hat, nennt der Audit-Eintrag in `member`, das Token in `subjectApiTokenId`; widerruft der Service-Account selbst, ist er der `actor`, und `member` ist leer.
 - Ein Service-Account lässt sich nie löschen, und eine Deaktivierung nicht aufheben. Wer einen löschen will, deaktiviert ihn und benennt ihn bei Bedarf um.
 - Nutzer zu deaktivieren gehört nicht zu #22, sondern zu #24. Ein Nutzer ist ein Mensch; für ihn sieht #24 neben der Deaktivierung ein endgültiges Löschen mit Pseudonym im Audit vor, das diese ADR für Service-Accounts verwirft.

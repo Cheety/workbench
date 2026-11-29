@@ -4,11 +4,7 @@ import { createEventDelivery } from "../event-outbox.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
 import { createJobQueue } from "../job-queue.ts";
-import {
-	type PluginPackage,
-	type RunningPlugins,
-	startPlugins,
-} from "../kernel.ts";
+import type { PluginPackage, RunningPlugins } from "../kernel.ts";
 import type { Logger } from "../logger.ts";
 import { grantMembership } from "../memberships.ts";
 import {
@@ -22,9 +18,9 @@ import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
-	migrateSchemas,
 } from "../schema-migrations.ts";
 import { createWorkspace } from "../workspaces.ts";
+import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
 
@@ -100,6 +96,8 @@ const EVENT_HANDLER_ID_GROUP = "c000";
 
 const JOB_RUN_ID_GROUP = "d000";
 
+const PLUGIN_SERVICE_ACCOUNT_ID_GROUP = "9000";
+
 const NOT_STOPPED = new AbortController().signal;
 
 const HOOK_TIMEOUT_MS = 10_000;
@@ -141,12 +139,12 @@ export async function startOperationHarness(
 		);
 		if (core !== "migrated")
 			throw new HarnessStartError("the core schema was not migrated");
-		const plugins = await startPlugins({
-			discover: async () => ({ packages: options.plugins, unreadable: [] }),
-			enabledPlugins: options.plugins.map((plugin) => plugin.pluginName),
-			capabilityProviders: {},
-			migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
-			hookTimeout: { ms: HOOK_TIMEOUT_MS, setTimer: setSystemTimer },
+		const plugins = await startInstancePlugins({
+			sql: database.sql,
+			runner,
+			packages: options.plugins,
+			now,
+			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
 			logger,
 		});
 		const [failure] = plugins.failures;
@@ -206,6 +204,7 @@ function harnessOf(
 		newId: sequentialIds(EVENT_HANDLER_ID_GROUP),
 		random,
 		handlerTimeout: { ms: HOOK_TIMEOUT_MS, setTimer: setSystemTimer },
+		pipeline,
 		logger,
 	});
 	const jobQueue = createJobQueue({
@@ -218,6 +217,7 @@ function harnessOf(
 		newJobId,
 		random,
 		runTimeout: { ms: HOOK_TIMEOUT_MS, setTimer: setSystemTimer },
+		pipeline,
 		logger,
 	});
 	const newCorrelationId =

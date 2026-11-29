@@ -15,6 +15,15 @@ import type {
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
+import {
+	type AttemptTransaction,
+	attemptAuditingDenials,
+	invokerWithin,
+	type NestedPipeline,
+} from "./operation-invoker.ts";
+import type { NestedCalls } from "./operation-pipeline.ts";
+import { pluginOwner } from "./owner.ts";
+import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
 import { pluginSchemaName } from "./schema-name.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
@@ -88,6 +97,7 @@ export type EventDeliveryOptions = {
 	readonly newId: () => string;
 	readonly random: () => number;
 	readonly handlerTimeout: HookTimeout;
+	readonly pipeline: NestedPipeline;
 	readonly logger: Logger;
 };
 
@@ -394,13 +404,26 @@ async function attempt(
 	now: Date,
 	options: AttemptOptions,
 ): Promise<Attempt> {
+	return attemptAuditingDenials(
+		options.pipeline,
+		loggerOf(due, options),
+		(calls) => attemptAndSettle(calls, due, subscription, { now, options }),
+	);
+}
+
+async function attemptAndSettle(
+	calls: NestedCalls,
+	due: DueDelivery,
+	subscription: RegisteredSubscription,
+	{ now, options }: { readonly now: Date; readonly options: AttemptOptions },
+): Promise<Attempt> {
 	const failed = { delivery: due, now, retryDelayMs: options.retryDelayMs };
 	try {
 		return await options.sql.begin(async (transaction): Promise<Attempt> => {
 			const details = await claim(transaction, due);
 			if (details === undefined) return SETTLED_ELSEWHERE;
 			const failure = await handle(
-				transaction,
+				{ transaction, calls },
 				subscription,
 				publishedEventOf(due, details),
 				options,
@@ -548,7 +571,7 @@ function report(
 }
 
 async function handle(
-	transaction: TransactionSQL,
+	{ transaction, calls }: AttemptTransaction,
 	subscription: RegisteredSubscription,
 	event: PublishedEvent<unknown>,
 	options: AttemptOptions,
@@ -565,7 +588,20 @@ async function handle(
 				savepoint,
 				({ sql, expired }) =>
 					validateAndCallHandler(subscription, event, {
-						ctx: contextOf(sql, options),
+						ctx: contextOf(
+							sql,
+							invokerWithin(calls, {
+								transaction: savepoint,
+								actor: () =>
+									getPluginServiceAccount(
+										savepoint,
+										pluginOwner(subscription.subscriber),
+									),
+								correlationId: event.id,
+								expired,
+							}),
+							options,
+						),
 						expired,
 					}),
 				{
@@ -636,10 +672,12 @@ function publishedEventOf(
 
 function contextOf(
 	sql: Sql,
+	invoke: EventHandlerContext["invoke"],
 	sources: Pick<EventDeliveryOptions, "now" | "newId" | "random">,
 ): EventHandlerContext {
 	return {
 		sql,
+		invoke,
 		now: sources.now,
 		newId: sources.newId,
 		random: sources.random,

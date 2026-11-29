@@ -24,6 +24,7 @@ import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
 
 function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
 	return {
+		active: [],
 		failures,
 		operations: registerOperations([]),
 		events: registerEvents({ active: [], notActive: [] }),
@@ -46,6 +47,7 @@ function steps(
 		waitForDatabase: async (): Promise<DatabaseWaitOutcome> => "reachable",
 		migrateCoreSchema: async (): Promise<CoreSchemaMigration> => "migrated",
 		startPlugins: async () => pluginsWith(),
+		providePluginServiceAccounts: async () => {},
 		...overrides,
 	};
 }
@@ -105,6 +107,7 @@ describe("instance start", () => {
 					called.push("start plugins");
 					return pluginStart.run();
 				},
+				providePluginServiceAccounts: async () => {},
 			},
 			logger,
 		);
@@ -161,6 +164,19 @@ describe("instance start", () => {
 			{ startPlugins: async () => pluginsWith(MIGRATION_FAILED) },
 			{ reason: "plugin_schema_not_migrated", plugins: ["notes"] },
 		],
+		[
+			"the plugin service accounts cannot be provided",
+			{
+				providePluginServiceAccounts: () =>
+					Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+			},
+			{
+				reason: "plugin_service_accounts_not_provided",
+				error: expect.objectContaining({
+					message: "connect ECONNREFUSED 127.0.0.1:5432",
+				}),
+			},
+		],
 	])("has failed and says why when %s", async (_, failing, logged) => {
 		const { logger, entries } = recordingLogger();
 		const instance = createInstanceStart(steps(failing), logger);
@@ -175,6 +191,40 @@ describe("instance start", () => {
 				...logged,
 			}),
 		);
+	});
+
+	test("provides the plugin service accounts of the active plugins before it switches to their registries and reports started", async () => {
+		const provision = pendingStep<void>();
+		const provided: (readonly string[])[] = [];
+		const instance = createInstanceStart(
+			steps({
+				startPlugins: async () => ({
+					...pluginsWith(),
+					active: ["notes", "board"],
+					jobs: registerJobs([archiveLabels]),
+				}),
+				providePluginServiceAccounts: (plugins) => {
+					provided.push(plugins);
+					return provision.run();
+				},
+			}),
+			recordingLogger().logger,
+		);
+
+		const running = instance.run();
+		await provision.called;
+		const whileProviding = {
+			status: instance.status(),
+			jobs: instance.jobs.names(),
+		};
+		provision.finish();
+		await running;
+
+		expect({ provided, whileProviding, status: instance.status() }).toEqual({
+			provided: [["notes", "board"]],
+			whileProviding: { status: "starting", jobs: [] },
+			status: "started",
+		});
 	});
 
 	test("starts no plugin when the core schema is not migrated", async () => {
@@ -267,6 +317,7 @@ describe("instance start", () => {
 					instance.stop();
 					return pluginsWith();
 				},
+				providePluginServiceAccounts: async () => {},
 			},
 			logger,
 		);

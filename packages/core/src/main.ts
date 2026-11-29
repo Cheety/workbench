@@ -12,6 +12,7 @@ import { createInstanceStart } from "./instance-start.ts";
 import { startPlugins } from "./kernel.ts";
 import { createLogger } from "./logger.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
+import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -131,6 +132,11 @@ const instance = createInstanceStart(
 				},
 				stopSignal,
 				logger,
+			}),
+		providePluginServiceAccounts: (plugins) =>
+			providePluginServiceAccounts(sql, plugins, {
+				now,
+				newId: () => crypto.randomUUID(),
 			}),
 	},
 	logger,

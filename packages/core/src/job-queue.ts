@@ -1,7 +1,11 @@
 import {
+	ACTOR_KINDS,
+	type Actor,
+	InvokedOperationFailedError,
 	type JobContext,
 	type JobDefinition,
 	jobName,
+	type OperationFailureKind,
 	type Sql,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
@@ -16,7 +20,19 @@ import {
 	type RegisteredJob,
 } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
+import {
+	type AttemptTransaction,
+	attemptAuditingDenials,
+	invokerWithin,
+	type NestedPipeline,
+} from "./operation-invoker.ts";
+import {
+	type NestedCalls,
+	type Reauthorization,
+	WORKSPACE_NOT_FOUND,
+} from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
+import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
@@ -43,6 +59,11 @@ export class InvalidJobPayloadError extends Error {
 	}
 }
 
+export type JobTrigger = {
+	readonly actor: Actor;
+	readonly operation: string;
+};
+
 export type JobEnqueueing = {
 	readonly id: string;
 	readonly owner: Owner;
@@ -50,6 +71,7 @@ export type JobEnqueueing = {
 	readonly payload: unknown;
 	readonly enqueuedAt: Date;
 	readonly workspace: string;
+	readonly trigger: JobTrigger | null;
 };
 
 export async function enqueueJob(
@@ -67,9 +89,10 @@ export async function enqueueJob(
 		job.validatePayload,
 	);
 	if (!payload.valid) throw new InvalidJobPayloadError(name, payload.issues);
+	const { trigger } = enqueueing;
 	await transaction`
-		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at)
-		VALUES (${enqueueing.id}, ${name}, ${payload.json}::text::jsonb, ${enqueueing.workspace}, ${enqueueing.enqueuedAt}, ${enqueueing.enqueuedAt})`;
+		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
+		VALUES (${enqueueing.id}, ${name}, ${payload.json}::text::jsonb, ${enqueueing.workspace}, ${enqueueing.enqueuedAt}, ${enqueueing.enqueuedAt}, ${trigger?.actor.kind ?? null}, ${trigger?.actor.id ?? null}, ${trigger?.operation ?? null})`;
 }
 
 export type JobQueueOptions = {
@@ -82,6 +105,7 @@ export type JobQueueOptions = {
 	readonly newJobId: () => string;
 	readonly random: () => number;
 	readonly runTimeout: HookTimeout;
+	readonly pipeline: NestedPipeline;
 	readonly logger: Logger;
 };
 
@@ -116,6 +140,9 @@ const claimedJob = z.object({
 	due_at: z.date().nullable(),
 	enqueued_at: z.date(),
 	attempts: z.number(),
+	actor_kind: z.enum(ACTOR_KINDS).nullable(),
+	actor_id: z.string().nullable(),
+	operation: z.string().nullable(),
 });
 
 type ClaimedJob = z.infer<typeof claimedJob>;
@@ -132,15 +159,44 @@ type JobFailure =
 			readonly issues: readonly ValidationIssue[];
 	  }
 	| { readonly reason: "attempt_failed"; readonly error: ThrownError }
-	| { readonly reason: "attempt_lost" };
+	| { readonly reason: "attempt_lost" }
+	| { readonly reason: "access_denied"; readonly code: string }
+	| {
+			readonly reason: "invoked_operation_failed";
+			readonly operation: string;
+			readonly code: string;
+			readonly kind: OperationFailureKind;
+	  };
 
-const IS_RETRIED: Record<JobFailure["reason"], boolean> = {
+const IS_RETRIED: Record<
+	Exclude<JobFailure["reason"], "invoked_operation_failed">,
+	boolean
+> = {
 	run_threw: true,
 	run_timed_out: true,
 	invalid_payload: false,
 	attempt_failed: true,
 	attempt_lost: false,
+	access_denied: false,
 };
+
+const IS_INVOKED_OPERATION_RETRIED: Record<OperationFailureKind, boolean> = {
+	forbidden: true,
+	internal: true,
+	invalid_input: false,
+	not_found: false,
+	conflict: false,
+	rejected: false,
+};
+
+function isRetried(failure: JobFailure): boolean {
+	if (failure.reason !== "invoked_operation_failed")
+		return IS_RETRIED[failure.reason];
+	return (
+		failure.code === WORKSPACE_NOT_FOUND.code ||
+		IS_INVOKED_OPERATION_RETRIED[failure.kind]
+	);
+}
 
 type AttemptOutcome =
 	| { readonly outcome: "completed" }
@@ -348,7 +404,7 @@ async function claimNext(
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED
 		)
-		RETURNING id, name, payload, workspace_id, due_at, enqueued_at, attempts`;
+		RETURNING id, name, payload, workspace_id, due_at, enqueued_at, attempts, actor_kind, actor_id, operation`;
 	return row === undefined ? undefined : claimedJob.parse(row);
 }
 
@@ -376,9 +432,22 @@ async function runAttempt(
 	job: RegisteredJob,
 	options: AttemptOptions,
 ): Promise<AttemptOutcome> {
+	return attemptAuditingDenials(
+		options.pipeline,
+		loggerOf(claimed, options),
+		(calls) => attemptAndSettle(calls, claimed, job, options),
+	);
+}
+
+async function attemptAndSettle(
+	calls: NestedCalls,
+	claimed: ClaimedJob,
+	job: RegisteredJob,
+	options: AttemptOptions,
+): Promise<AttemptOutcome> {
 	try {
 		await options.sql.begin(async (transaction) => {
-			await run(transaction, claimed, job, options);
+			await run({ transaction, calls }, claimed, job, options);
 			await complete(transaction, claimed, options.now());
 		});
 		return { outcome: "completed" };
@@ -396,7 +465,7 @@ async function runAttempt(
 }
 
 async function run(
-	transaction: SQL,
+	{ transaction, calls }: AttemptTransaction,
 	claimed: ClaimedJob,
 	job: RegisteredJob,
 	options: Pick<
@@ -408,9 +477,20 @@ async function run(
 	const outcome = await runInTransactionWithin(
 		transaction,
 		async ({ sql, expired }) => {
+			const actor = await reauthorizedActorOf(
+				{ transaction, calls },
+				claimed,
+				job,
+			);
 			const call = await callOf(job, claimed);
 			if (expired.aborted) return;
-			await callRun(call, contextOf(sql, options));
+			const invoke = invokerWithin(calls, {
+				transaction,
+				actor,
+				correlationId: claimed.id,
+				expired,
+			});
+			await callRun(call, contextOf(sql, invoke, options));
 		},
 		{
 			timeout: options.runTimeout,
@@ -423,6 +503,50 @@ async function run(
 			reason: "run_timed_out",
 			timeoutMs: options.runTimeout.ms,
 		});
+}
+
+async function reauthorizedActorOf(
+	{ transaction, calls }: AttemptTransaction,
+	claimed: ClaimedJob,
+	job: RegisteredJob,
+): Promise<() => Promise<Actor>> {
+	const trigger = triggerOf(claimed);
+	if (trigger === null)
+		return () => getPluginServiceAccount(transaction, job.owner);
+	const authorized = await calls.authorizeWithin(transaction, trigger);
+	if (!authorized.ok)
+		throw new JobFailedError({
+			reason: "access_denied",
+			code: authorized.failure.code,
+		});
+	return async () => trigger.actor;
+}
+
+class IncompleteJobTriggerError extends Error {
+	constructor(job: string) {
+		super(
+			`the job ${quote(job)} names a triggering actor without its operation or workspace`,
+		);
+		this.name = "IncompleteJobTriggerError";
+	}
+}
+
+function triggerOf(claimed: ClaimedJob): Reauthorization | null {
+	const { actor_kind, actor_id, operation, workspace_id } = claimed;
+	if (actor_kind === null && actor_id === null && operation === null)
+		return null;
+	if (
+		actor_kind === null ||
+		actor_id === null ||
+		operation === null ||
+		workspace_id === null
+	)
+		throw new IncompleteJobTriggerError(claimed.id);
+	return {
+		actor: { kind: actor_kind, id: actor_id },
+		operation,
+		workspace: workspace_id,
+	};
 }
 
 type RunCall = (ctx: JobContext) => Promise<void>;
@@ -467,10 +591,16 @@ async function callRun(call: RunCall, ctx: JobContext): Promise<void> {
 	try {
 		await call(ctx);
 	} catch (error) {
-		throw new JobFailedError({
-			reason: "run_threw",
-			error: describeThrown(error),
-		});
+		throw new JobFailedError(
+			error instanceof InvokedOperationFailedError
+				? {
+						reason: "invoked_operation_failed",
+						operation: error.operation,
+						code: error.code,
+						kind: error.kind,
+					}
+				: { reason: "run_threw", error: describeThrown(error) },
+		);
 	}
 }
 
@@ -508,7 +638,7 @@ function settleFailed(
 	options: AttemptOptions,
 ): Promise<AttemptOutcome> {
 	const now = options.now();
-	if (!IS_RETRIED[failure.reason] || claimed.attempts >= job.maxAttempts)
+	if (!isRetried(failure) || claimed.attempts >= job.maxAttempts)
 		return deadLetter(options.sql, claimed, failure, {
 			at: now,
 			attempts: claimed.attempts,
@@ -604,10 +734,12 @@ function report(
 
 function contextOf(
 	sql: Sql,
+	invoke: JobContext["invoke"],
 	sources: Pick<JobQueueOptions, "now" | "newId" | "random">,
 ): JobContext {
 	return {
 		sql,
+		invoke,
 		now: sources.now,
 		newId: sources.newId,
 		random: sources.random,
