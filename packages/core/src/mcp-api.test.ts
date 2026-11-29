@@ -154,6 +154,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_createServiceAccountApiToken",
 			"core_createWorkspace",
 			"core_deactivateServiceAccount",
+			"core_deactivateUser",
 			"core_defineRole",
 			"core_grantMembership",
 			"core_listApiTokens",

@@ -33,6 +33,7 @@ export type EveryActorGrant = { readonly by: "every_actor" };
 
 export type ExecutionDenial =
 	| "instance_admin_service_account"
+	| "instance_admin_user"
 	| "operations_outside_calling_token"
 	| "expiry_after_calling_token";
 

@@ -27,11 +27,13 @@ const ACCESS_DENIAL_REASONS = [
 	"workspace_outside_token_scope",
 	"instance_outside_token_scope",
 	"deactivated_service_account",
+	"deactivated_user",
 ] as const;
 
 const EXECUTION_DENIAL_REASONS = [
 	"instance_admin_service_account",
 	"token_scope_exceeded",
+	"instance_admin_user",
 ] as const;
 
 export const DENIAL_REASONS = [
@@ -51,6 +53,7 @@ export const LOGIN_FAILURES = [
 	"user_name_taken",
 	"no_user_name",
 	"invalid_invitation",
+	"deactivated_user",
 ] as const;
 
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];

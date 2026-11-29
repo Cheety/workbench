@@ -45,6 +45,7 @@ type RequestProblemCode =
 	| "invalid_oidc_response"
 	| "oidc_user_name_taken"
 	| "oidc_user_name_missing"
+	| "user_deactivated"
 	| "oidc_provider_failed"
 	| "invalid_invitation"
 	| "user_name_taken"
@@ -130,6 +131,11 @@ export const REQUEST_PROBLEMS = {
 		"oidc_user_name_missing",
 		"rejected",
 		"the identity at the OIDC provider names no valid user name",
+	),
+	user_deactivated: requestProblem(
+		"user_deactivated",
+		"forbidden",
+		"the instance admin has deactivated the user of this identity",
 	),
 	oidc_provider_failed: requestProblem(
 		"oidc_provider_failed",

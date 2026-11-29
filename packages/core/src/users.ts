@@ -1,7 +1,14 @@
-import type { Sql } from "@workbench/sdk";
+import {
+	type Actor,
+	defineRight,
+	OperationError,
+	type Sql,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
+import { defineInstanceOperation } from "./operation-registry.ts";
 
 const MAX_USER_NAME_LENGTH = 200;
 
@@ -103,6 +110,7 @@ export type StoredUser = {
 	readonly id: string;
 	readonly name: string;
 	readonly passwordHash: string | null;
+	readonly isDeactivated: boolean;
 };
 
 const storedUserRow = z
@@ -110,12 +118,14 @@ const storedUserRow = z
 		id: z.string(),
 		name: z.string(),
 		password_hash: z.string().nullable(),
+		deactivated_at: z.date().nullable(),
 	})
 	.transform(
-		({ id, name, password_hash }): StoredUser => ({
+		({ id, name, password_hash, deactivated_at }): StoredUser => ({
 			id,
 			name,
 			passwordHash: password_hash,
+			isDeactivated: deactivated_at !== null,
 		}),
 	);
 
@@ -127,11 +137,100 @@ export async function isUser(sql: Sql, id: string): Promise<boolean> {
 	return found.length > 0;
 }
 
+const deactivatedUserRow = z.object({ deactivated_at: z.date().nullable() });
+
+export async function isDeactivatedUser(
+	sql: Sql,
+	id: string,
+): Promise<boolean> {
+	if (!userId.safeParse(id).success) return false;
+	const [row] = z
+		.array(deactivatedUserRow)
+		.max(1)
+		.parse(
+			await sql`SELECT deactivated_at FROM core.users WHERE id = ${id} FOR SHARE`,
+		);
+	return row !== undefined && row.deactivated_at !== null;
+}
+
 export async function findUserByName(
 	sql: SQL,
 	name: string,
 ): Promise<StoredUser | undefined> {
 	const [row] = await sql`
-		SELECT id, name, password_hash FROM core.users WHERE name = ${name}`;
+		SELECT id, name, password_hash, deactivated_at FROM core.users WHERE name = ${name}`;
 	return row === undefined ? undefined : storedUserRow.parse(row);
 }
+
+export const userManage = defineRight({
+	name: "core.user.manage",
+	defaultRoles: [],
+});
+
+const describedUser = z.object({
+	id: z.string(),
+	name: z.string(),
+	createdAt: z.iso.datetime(),
+	deactivatedAt: z.iso.datetime().nullable(),
+});
+
+type DescribedUser = z.infer<typeof describedUser>;
+
+const managedUserRow = z.object({
+	id: z.string(),
+	name: z.string(),
+	created_at: z.date(),
+	deactivated_at: z.date().nullable(),
+});
+
+type ManagedUserRow = z.infer<typeof managedUserRow>;
+
+function describeUser(row: ManagedUserRow): DescribedUser {
+	return {
+		id: row.id,
+		name: row.name,
+		createdAt: row.created_at.toISOString(),
+		deactivatedAt: row.deactivated_at?.toISOString() ?? null,
+	};
+}
+
+function userNotFound(): OperationError {
+	return new OperationError(
+		"not_found",
+		"user_not_found",
+		"no user has this id",
+	);
+}
+
+const affectedUser = (
+	_input: unknown,
+	{ id }: { readonly id: string },
+): AuditSubject => ({
+	...NO_AUDIT_SUBJECT,
+	member: { kind: "user", id },
+});
+
+export const deactivateUserOperation = defineInstanceOperation({
+	name: "deactivateUser",
+	kind: "mutation",
+	right: userManage.name,
+	input: z.object({ user: z.uuid() }),
+	output: describedUser,
+	execute: async ({ user }, ctx) => {
+		const member: Actor = { kind: "user", id: user };
+		if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
+		const [row] = z
+			.array(managedUserRow)
+			.max(1)
+			.parse(
+				await ctx.sql`
+					UPDATE core.users
+					SET deactivated_at = COALESCE(deactivated_at, ${ctx.now()})
+					WHERE id = ${user}
+					RETURNING id, name, created_at, deactivated_at`,
+			);
+		if (row === undefined) throw userNotFound();
+		return describeUser(row);
+	},
+	auditSubject: affectedUser,
+});

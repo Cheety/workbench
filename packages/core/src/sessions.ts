@@ -99,7 +99,10 @@ export type OidcLogInResult =
 	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
 	| { readonly loggedIn: false; readonly reason: OidcUserRefusal };
 
-export type OidcUserRefusal = "user_name_taken" | "no_user_name";
+export type OidcUserRefusal =
+	| "user_name_taken"
+	| "no_user_name"
+	| "deactivated_user";
 
 export type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
 
@@ -122,6 +125,7 @@ const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	invitation_revoked: "invalid_invitation",
 	invitation_expired: "invalid_invitation",
 	redemption_throttled: "throttled",
+	deactivated_user: "deactivated_user",
 };
 
 export type InvitedUser = {
@@ -146,7 +150,10 @@ export type InvitationRedemptionResult =
 			readonly retryAfterMs: number;
 	  };
 
-export type RejectedSessionReason = "unknown_session" | "expired_session";
+export type RejectedSessionReason =
+	| "unknown_session"
+	| "expired_session"
+	| "deactivated_user";
 
 export type SessionAuthentication =
 	| ({ readonly authenticated: true; readonly actor: Actor } & OpenedSession)
@@ -182,6 +189,7 @@ const sessionRow = z.object({
 	user_id: z.string(),
 	name: z.string(),
 	expires_at: z.date(),
+	deactivated_at: z.date().nullable(),
 });
 
 export function newSessionToken(
@@ -260,7 +268,7 @@ export async function createSessionsWithPasswordChecks(
 	};
 	const refuseCredentials = async (
 		user: string | null,
-		reason: "unknown_user" | "wrong_password",
+		reason: "unknown_user" | "wrong_password" | "deactivated_user",
 		logger: Logger,
 	): Promise<LogInResult> => {
 		await recordFailedLogin(user, reason, logger);
@@ -378,6 +386,8 @@ export async function createSessionsWithPasswordChecks(
 				return refuseCredentials(null, "unknown_user", logger);
 			if (user.passwordHash === null || !check.value)
 				return refuseCredentials(user.id, "wrong_password", logger);
+			if (user.isDeactivated)
+				return refuseCredentials(user.id, "deactivated_user", logger);
 			const opened = await openSession(logger, async (transaction) => {
 				await forgetFailedLogins(transaction, credentials.name);
 				return { user, isNewUser: false };
@@ -386,6 +396,10 @@ export async function createSessionsWithPasswordChecks(
 		},
 		logInWithOidcIdentity: async (identity, profile, logger) => {
 			const user = await findUserByOidcIdentity(options.sql, identity);
+			if (user?.isDeactivated) {
+				await recordFailedLogin(user.id, "deactivated_user", logger);
+				return { loggedIn: false, reason: "deactivated_user" };
+			}
 			if (user !== undefined) {
 				const opened = await openSession(logger, async () => ({
 					user,
@@ -487,7 +501,7 @@ export async function createSessionsWithPasswordChecks(
 		},
 		authenticate: async (sessionToken) => {
 			const [row] = await options.sql`
-				SELECT session.user_id, users.name, session.expires_at
+				SELECT session.user_id, users.name, session.expires_at, users.deactivated_at
 				FROM core.sessions session
 				JOIN core.users users ON users.id = session.user_id
 				WHERE session.token_hash = ${sessionTokenHash(sessionToken)}`;
@@ -496,6 +510,8 @@ export async function createSessionsWithPasswordChecks(
 			const found = sessionRow.parse(row);
 			if (found.expires_at <= options.now())
 				return { authenticated: false, reason: "expired_session" };
+			if (found.deactivated_at !== null)
+				return { authenticated: false, reason: "deactivated_user" };
 			return {
 				authenticated: true,
 				actor: { kind: "user", id: found.user_id },

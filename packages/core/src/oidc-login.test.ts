@@ -428,6 +428,42 @@ describe("logging in through the OIDC provider", () => {
 	);
 });
 
+describe("logging in through the OIDC provider as a deactivated user", () => {
+	test("is refused without a session, and audits why", async () => {
+		const instance = await startOidcInstance();
+		const alice = await instance.api.createUser("alice", PASSWORD);
+		await instance.api.linkOidcIdentity(alice, SUBJECT);
+		const admin = await instance.api.issueInstanceAdminToken();
+		await instance.api.post(
+			"/api/operations/core.deactivateUser",
+			JSON.stringify({ user: alice }),
+			{ Authorization: `Bearer ${admin.token}` },
+		);
+
+		const response = await logInThroughProvider(instance, {
+			subject: SUBJECT,
+		});
+
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({
+			code: "user_deactivated",
+		});
+		expect(cookieOf(response, SESSION_COOKIE)).toBeUndefined();
+		expect(cookieOf(response, LOGIN_COOKIE)?.maxAge).toBe(0);
+		expect(await auditedLogins(instance.api)).toEqual([
+			{
+				result: "succeeded",
+				actor: { kind: "service_account", id: admin.serviceAccountId },
+			},
+			{
+				result: "login_failed",
+				actor: { kind: "user", id: alice },
+				reason: "deactivated_user",
+			},
+		]);
+	});
+});
+
 describe("logging in with a local password as a user the OIDC login created", () => {
 	test.each([
 		{ case: "any password", password: PASSWORD },

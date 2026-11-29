@@ -888,6 +888,56 @@ describe("jobs from an operation", () => {
 			}),
 		]);
 	});
+	test("fail without retry once the user that triggered them is deactivated, and audit the refusal", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		await harness.createUser({ id: EDITOR_ID, name: "editor" });
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: EDITOR, role: "editor" },
+		]);
+		await harness.call({
+			actor: EDITOR,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "monthly" },
+		});
+		await harness.call({
+			actor: ADMIN,
+			workspace: null,
+			operation: "core.deactivateUser",
+			input: { user: EDITOR_ID },
+		});
+
+		await harness.runJobs();
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
+		expect(jobOutcomesIn(harness)).toEqual([
+			expect.objectContaining({
+				message: "job dead-lettered",
+				reason: "access_denied",
+				code: "deactivated_user",
+			}),
+		]);
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: EDITOR,
+						operation: "digests.scheduleDigest",
+						workspace,
+						result: "denied",
+						reason: "deactivated_user",
+					},
+					{ actor: ADMIN, operation: "core.deactivateUser" },
+					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+				],
+			},
+		});
+	});
 });
 
 describe("the check before an attempt of a job from an operation", () => {
