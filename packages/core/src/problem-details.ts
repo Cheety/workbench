@@ -8,6 +8,7 @@ export type ProblemKind =
 	| "too_large"
 	| "unsupported_media_type"
 	| "too_many_requests"
+	| "bad_gateway"
 	| "not_ready";
 
 export type Problem = {
@@ -41,6 +42,9 @@ type RequestProblemCode =
 	| "invalid_csrf_token"
 	| "login_throttled"
 	| "too_many_password_checks"
+	| "invalid_oidc_response"
+	| "oidc_identity_not_linked"
+	| "oidc_provider_failed"
 	| "unsupported_media_type"
 	| "malformed_path"
 	| "invalid_workspace_id"
@@ -108,6 +112,21 @@ export const REQUEST_PROBLEMS = {
 		"not_ready",
 		"the instance is checking too many passwords at once, try again after the time in Retry-After",
 	),
+	invalid_oidc_response: requestProblem(
+		"invalid_oidc_response",
+		"invalid_input",
+		"the answer of the OIDC provider does not belong to the login of this browser or cannot be trusted",
+	),
+	oidc_identity_not_linked: requestProblem(
+		"oidc_identity_not_linked",
+		"forbidden",
+		"no user of the instance is linked to the identity at the OIDC provider",
+	),
+	oidc_provider_failed: requestProblem(
+		"oidc_provider_failed",
+		"bad_gateway",
+		"the OIDC provider could not be reached or refused the login",
+	),
 	unsupported_media_type: requestProblem(
 		"unsupported_media_type",
 		"unsupported_media_type",
@@ -169,6 +188,7 @@ const STATUS_OF: Record<
 	rejected: { status: 422, title: "Unprocessable Content" },
 	too_many_requests: { status: 429, title: "Too Many Requests" },
 	internal: { status: 500, title: "Internal Server Error" },
+	bad_gateway: { status: 502, title: "Bad Gateway" },
 	not_ready: { status: 503, title: "Service Unavailable" },
 };
 

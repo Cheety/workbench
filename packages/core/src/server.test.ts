@@ -53,6 +53,7 @@ async function startTestServer(startupStatus: StartupStatus = "started") {
 			newId: () => crypto.randomUUID(),
 			newSessionToken: () => new Secret("wbs_test-session"),
 		}),
+		oidc: null,
 		pipeline: createOperationPipeline({
 			sql,
 			registry: operations,

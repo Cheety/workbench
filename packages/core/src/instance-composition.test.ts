@@ -48,11 +48,12 @@ async function composedWithoutPostgres(
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,
 		},
-		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [] },
+		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [], oidc: null },
 		now: () => new Date("2026-11-27T09:00:00.000Z"),
 		newId: () => "00000000-0000-4000-a000-000000000001",
 		random: () => 0.5,
 		randomBytes: (length) => new Uint8Array(length),
+		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		setTimer: timer.setTimer,
 		logger,
 	});

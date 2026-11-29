@@ -240,6 +240,31 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 
 Die Abmeldung antwortet `204` und setzt das Cookie mit `Max-Age=0`, die Session danach `401`. `core.users` zeigt nur einen Hash, der mit `$argon2id$` beginnt; `core.login_throttles` hält eine Zeile mit dem SHA-256-Hash von `admin` in `name_hash` (nicht den Namen) und `attempts` `6`, bis `core.removeElapsedLoginThrottles` die Zeile nach dem Fenster von 15 Minuten löscht.
 
+## Über den OIDC-Provider anmelden
+
+Einen echten OIDC-Provider braucht die Verifikation nicht: Den ganzen Ablauf mit State, Nonce, Signatur und Zuordnung zeigen die Tests in `packages/core/src/oidc-login.test.ts` gegen den Fake-Provider aus `packages/core/src/testing/fake-oidc-provider.ts`, ohne Netz. Von Hand lässt sich zeigen, wie die Konfiguration den Start bestimmt. Ohne OIDC-Variablen, mit dem Server wie unter [Server starten](#server-starten):
+
+```sh
+curl -si http://127.0.0.1:3123/api/session/oidc | head -1
+```
+
+Die Antwort ist `404` (`route_not_found`), der lokale Login bleibt. Mit nur einem Teil der Variablen bricht der Start ab:
+
+```sh
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify OIDC_ISSUER=https://idp.example bun packages/core/src/main.ts; echo "exit $?"
+```
+
+Der Prozess endet mit `exit 1` und `invalid configuration, not starting`, dessen `issues` `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` und `OIDC_REDIRECT_URL` mit `is required when another OIDC variable is set` nennen. Mit allen vier Variablen und einem Provider, den die Instanz nicht erreicht (etwa `OIDC_ISSUER=https://idp.invalid`, `OIDC_CLIENT_ID=workbench`, `OIDC_CLIENT_SECRET=secret`, `OIDC_REDIRECT_URL=https://workbench.example/api/session/oidc/callback`), startet sie und wird bereit; `curl -si http://127.0.0.1:3123/api/session/oidc` antwortet dann `502` (`oidc_provider_failed`), und das Log nennt `oidc provider failed` mit `reason` `provider_unreachable`.
+
+Eine Zuordnung anlegen und ansehen, mit den Variablen von eben und dem Nutzer aus [Mit lokalem Passwort anmelden](#mit-lokalem-passwort-anmelden):
+
+```sh
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify OIDC_ISSUER=https://idp.invalid OIDC_CLIENT_ID=workbench OIDC_CLIENT_SECRET=secret OIDC_REDIRECT_URL=https://workbench.example/api/session/oidc/callback bun run --silent link-oidc-identity --user "$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" --subject 248289761001
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.oidc_identities'
+```
+
+Die Tabelle nennt `https://idp.invalid`, `248289761001` und die ID des Nutzers.
+
 ## Image und Compose prüfen
 
 ```sh

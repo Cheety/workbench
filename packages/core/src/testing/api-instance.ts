@@ -8,6 +8,9 @@ import type { HttpApi } from "../http-api.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
 import { type PluginPackage, startPlugins } from "../kernel.ts";
 import { grantMembership } from "../memberships.ts";
+import type { OidcLogin } from "../oidc-api.ts";
+import { linkOidcIdentity } from "../oidc-identities.ts";
+import { connectOidcProvider, type OidcFetch } from "../oidc-provider.ts";
 import {
 	createOperationPipeline,
 	type OperationPipeline,
@@ -25,6 +28,11 @@ import { createSessions } from "../sessions.ts";
 import { createUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
 import {
+	FAKE_OIDC_CLIENT_ID,
+	FAKE_OIDC_CLIENT_SECRET,
+	FAKE_OIDC_ISSUER,
+} from "./fake-oidc-provider.ts";
+import {
 	createFreshDatabase,
 	type FreshDatabase,
 	PostgresGate,
@@ -36,6 +44,23 @@ export const API_INSTANCE_WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 
 const NOT_STOPPED = new AbortController().signal;
+
+const OIDC_REDIRECT_URL = new URL(
+	"https://workbench.example/api/session/oidc/callback",
+);
+
+const LOGIN_SECRET_LENGTH = 43;
+
+export type ApiInstanceOptions = {
+	readonly oidcFetch: OidcFetch | null;
+};
+
+export class OidcIdentityNotLinkedError extends Error {
+	constructor(reason: string) {
+		super(`the OIDC identity was not linked: ${reason}`);
+		this.name = "OidcIdentityNotLinkedError";
+	}
+}
 
 export type IdentifiedToken = {
 	readonly token: string;
@@ -63,6 +88,7 @@ export type ApiInstance = {
 	issueInstanceAdminToken(): Promise<IdentifiedToken>;
 	createUser(name: string, password: string): Promise<string>;
 	createInstanceAdminUser(name: string, password: string): Promise<string>;
+	linkOidcIdentity(user: string, subject: string): Promise<void>;
 	setClock(now: Date): void;
 	post(
 		path: string,
@@ -75,21 +101,48 @@ export type ApiInstance = {
 
 export async function startApiInstance(
 	plugins: readonly PluginPackage[],
+	options: ApiInstanceOptions = { oidcFetch: null },
 ): Promise<ApiInstance> {
 	const cleanups: (() => Promise<void>)[] = [];
 	const stop = async () => {
 		for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 	};
 	try {
-		return await startedApiInstance(plugins, cleanups, stop);
+		return await startedApiInstance(plugins, options, cleanups, stop);
 	} catch (error) {
 		await stop();
 		throw error;
 	}
 }
 
+function testOidcLogin(fetch: OidcFetch): OidcLogin {
+	let issuedLogins = 0;
+	const loginSecret = (kind: string) =>
+		`${kind}-${issuedLogins}-`.padEnd(LOGIN_SECRET_LENGTH, "x");
+	return {
+		provider: connectOidcProvider(
+			{
+				issuer: FAKE_OIDC_ISSUER,
+				clientId: FAKE_OIDC_CLIENT_ID,
+				clientSecret: new Secret(FAKE_OIDC_CLIENT_SECRET),
+				redirectUrl: OIDC_REDIRECT_URL,
+			},
+			fetch,
+		),
+		newLoginChecks: () => {
+			issuedLogins += 1;
+			return {
+				state: loginSecret("state"),
+				nonce: loginSecret("nonce"),
+				codeVerifier: loginSecret("verifier"),
+			};
+		},
+	};
+}
+
 async function startedApiInstance(
 	plugins: readonly PluginPackage[],
+	options: ApiInstanceOptions,
 	cleanups: (() => Promise<void>)[],
 	stop: () => Promise<void>,
 ): Promise<ApiInstance> {
@@ -154,6 +207,7 @@ async function startedApiInstance(
 				return new Secret(`wbs_test-session-${issuedSessions}`);
 			},
 		}),
+		oidc: options.oidcFetch === null ? null : testOidcLogin(options.oidcFetch),
 		pipeline: createOperationPipeline({
 			sql: database.sql,
 			registry: running.operations,
@@ -254,6 +308,14 @@ async function startedApiInstance(
 			});
 			instanceAdmins.push(...config.instanceAdmins);
 			return id;
+		},
+		linkOidcIdentity: async (user, subject) => {
+			const link = await linkOidcIdentity(database.sql, {
+				identity: { issuer: FAKE_OIDC_ISSUER, subject },
+				user,
+				createdAt: clock,
+			});
+			if (!link.linked) throw new OidcIdentityNotLinkedError(link.reason);
 		},
 		setClock: (now) => {
 			clock = now;

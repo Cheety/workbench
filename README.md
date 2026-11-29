@@ -75,6 +75,24 @@ docker compose up --detach --wait
 - Der Healthcheck der Instanz fragt `GET /health/ready` ab, der von Postgres `pg_isready` über TCP auf `127.0.0.1`, damit der Server, den das Postgres-Image beim ersten Start nur über den Unix-Socket für die Initialisierung startet, nicht als `healthy` gilt. `docker compose up --wait` kehrt zurück, wenn beide `healthy` sind, die Instanz also migriert hat und `instance started` meldete; die Instanz startet erst, wenn Postgres `healthy` ist. `GET /health/live` bleibt für externe Überwachung; endet der Prozess, startet Compose ihn neu (`restart: unless-stopped`).
 - Der Container der Instanz läuft mit schreibgeschütztem Dateisystem (nur `/tmp` beschreibbar), ohne Capabilities und mit `no-new-privileges`; Postgres läuft ebenfalls mit `no-new-privileges`, sein Image ist per Digest gepinnt.
 
+`compose.yaml` reicht die OIDC-Variablen nicht durch, weil ein Docker-Secret als Datei vorhanden sein muss. Mit OIDC ergänzt der Betreiber sie in einer `compose.override.yaml` neben `compose.yaml`, die Compose von selbst liest, und legt das Client-Secret als `oidc_client_secret` (Rechte `644`) in `SECRETS_DIRECTORY`:
+
+```yaml
+services:
+  workbench:
+    environment:
+      OIDC_ISSUER: https://idp.example/realms/workbench
+      OIDC_CLIENT_ID: workbench
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      OIDC_REDIRECT_URL: https://workbench.example/api/session/oidc/callback
+    secrets:
+      - oidc_client_secret
+
+secrets:
+  oidc_client_secret:
+    file: ${SECRETS_DIRECTORY:-./secrets}/oidc_client_secret
+```
+
 Je Mandant ein Compose-Projekt: eine eigene `.env` mit eigenem `COMPOSE_PROJECT_NAME`, `WORKBENCH_PORT` und `SECRETS_DIRECTORY`, etwa `docker compose --env-file mandant-a.env up --detach --wait`. Volumes und Netze tragen den Projektnamen als Präfix und sind getrennt.
 
 Den ersten Service-Account legt der Betreiber im Container an (siehe [Service-Account und API-Token anlegen](#service-account-und-api-token-anlegen)):
@@ -398,7 +416,7 @@ Die Query `core.listAuditEntries` liefert die Einträge des Workspaces im Pfad, 
 - `nextCursor` ist `null`, wenn keine älteren Einträge folgen. Ein Cursor ist undurchsichtig und gilt nur als Ganzes, Zeichen für Zeichen so, wie eine Seite ihn nennt; einen, der keine Position im Audit nennt, lehnt die Operation mit `core.invalid_cursor` ab (Art `rejected`, per HTTP 422). Einträge desselben Zeitpunkts ordnet ihre ID, sodass keine Seite einen Eintrag wiederholt oder auslässt, auch wenn inzwischen neue entstehen.
 - Die Operation verweist auf das Recht `core.audit.read`, das nur die Startrolle `owner` hat: Nur ein Owner des Workspace liest dessen Audit (ADR-0021). Der Instanz-Admin liest das ganze Audit unabhängig von Mitgliedschaften über `core.listInstanceAuditEntries`, mit derselben Eingabe und Ausgabe, auch die Einträge mit `workspace` `null` (ADR-0022).
 
-Jede Anmeldung mit lokalem Passwort und jede gescheiterte hinterlässt ebenfalls einen Eintrag (ADR-0025), den nur `core.listInstanceAuditEntries` nennt, weil er keinen Workspace hat. Er hat kein `operation`; `apiTokenId` und `workspace` sind `null`:
+Jede Anmeldung mit lokalem Passwort oder über den OIDC-Provider und jede gescheiterte hinterlässt ebenfalls einen Eintrag (ADR-0025, ADR-0026), den nur `core.listInstanceAuditEntries` nennt, weil er keinen Workspace hat. Er hat kein `operation`; `apiTokenId` und `workspace` sind `null`:
 
 ```json
 {
@@ -413,7 +431,7 @@ Jede Anmeldung mit lokalem Passwort und jede gescheiterte hinterlässt ebenfalls
 ```
 
 - `result` ist `logged_in` für eine gelungene Anmeldung, die eine Session öffnete, und `login_failed` für eine gescheiterte. `actor` ist der Nutzer des Namens, bei `login_failed` mit einem Namen, den kein Nutzer hat, `null`; den versuchten Namen und das Passwort nennt kein Eintrag.
-- Nur `login_failed` hat `reason`: `unknown_user` (kein Nutzer hat den Namen), `wrong_password` oder `throttled` (das Rate Limit lehnte den Versuch ab, ohne das Passwort zu prüfen).
+- Nur `login_failed` hat `reason`: `unknown_user` (kein Nutzer hat den Namen oder, über den OIDC-Provider, die OIDC-Identität), `wrong_password`, `throttled` (das Rate Limit lehnte den Versuch ab, ohne das Passwort zu prüfen) oder `invalid_oidc_response` (die Rückkehr vom OIDC-Provider gehörte nicht zum Login-Cookie des Browsers, oder das ID-Token war nicht vertrauenswürdig; `actor` ist `null`).
 - Gescheiterte Anmeldungen desselben Nutzers (oder ohne Nutzer) aus demselben Grund in derselben Minute (UTC) hinterlassen nur den ersten Eintrag, damit Raten das Audit nicht wachsen lässt. Welche Minuten schon einen Eintrag haben, hält `core.login_failure_audits` fest; Minuten, die vorbei sind, löscht der Cron-Job des Cores `core.removeElapsedLoginFailureAudits` alle fünf Minuten (`*/5 * * * *`), höchstens 10 000 je Lauf.
 
 ### Events
@@ -680,6 +698,9 @@ curl -X POST "http://127.0.0.1:3000/api/workspaces/$WORKSPACE/operations/referen
 | `invalid_csrf_token`            | 403    | Ein Aufruf mit Session-Cookie außer `GET` trägt nicht das CSRF-Token der Session in `X-CSRF-Token`.                                       |
 | `login_throttled`               | 429    | Zu viele gescheiterte Anmeldungen mit diesem Namen; `Retry-After` nennt die Sekunden bis zum nächsten Versuch.                            |
 | `unsupported_media_type`        | 415    | Eine Anmeldung ohne `Content-Type: application/json`.                                                                                     |
+| `invalid_oidc_response`         | 400    | Die Rückkehr vom OIDC-Provider gehört nicht zum Login-Cookie des Browsers, oder ihr ID-Token ist nicht vertrauenswürdig.                  |
+| `oidc_identity_not_linked`      | 403    | Der OIDC-Provider kennt den Nutzer, aber keine OIDC-Identität der Instanz ist ihm zugeordnet.                                             |
+| `oidc_provider_failed`          | 502    | Der OIDC-Provider war nicht erreichbar oder lehnte die Anmeldung ab.                                                                      |
 | `invalid_input`                 | 400    | Der Body ist kein JSON, oder die Eingabe passt nicht zum Eingabe-Schema.                                                                  |
 | `route_not_found`               | 404    | Weder Methode noch Pfad passen zu einer Route.                                                                                            |
 | `method_not_allowed`            | 405    | Der Pfad einer Operation oder der MCP-Endpunkt mit anderer Methode als `POST`, die Liste der Operationen mit anderer als `GET`.           |
@@ -770,6 +791,24 @@ curl -si -X POST http://127.0.0.1:3000/api/session -H 'Content-Type: application
 - Jede Anmeldung und jede gescheiterte hinterlässt einen Audit-Eintrag (siehe [Audit](#audit)), außer einer wegen `too_many_password_checks` abgelehnten.
 - Abgelaufene Sessions löscht der Cron-Job des Cores `core.removeExpiredSessions`, Zähler, deren Fenster vorbei ist, `core.removeElapsedLoginThrottles`, beide alle fünf Minuten (`*/5 * * * *`) und höchstens 10 000 je Lauf. Eine abgelaufene Session gilt schon vorher nicht mehr. `core.sessions` speichert nur den SHA-256-Hash des Session-Tokens (`wbs_…`); das CSRF-Token leitet die Instanz aus dem Session-Token ab und speichert es nicht.
 
+#### Anmelden über den OIDC-Provider
+
+Mit OIDC-Konfiguration (siehe [Umgebungsvariablen](#umgebungsvariablen)) meldet sich ein Nutzer im Browser über den OIDC-Provider an und erhält dieselbe Session wie mit lokalem Passwort (ADR-0026). Beim Provider registriert der Betreiber die Instanz als vertraulichen Client mit dem Code-Flow, `client_secret_basic` und genau der Rückkehr-URL aus `OIDC_REDIRECT_URL`.
+
+- `GET /api/session/oidc` leitet mit 303 zum Provider und setzt das Login-Cookie `__Host-workbench-oidc-login` (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=600`), das State, Nonce und PKCE-Verifier des Logins trägt. Ist der Provider nicht erreichbar oder seine Discovery ungültig, antwortet es mit 502 `oidc_provider_failed` und loggt `oidc provider failed` mit `reason` (`provider_unreachable` oder `provider_error`); der nächste Login versucht die Discovery erneut. Jeder Aufruf des Providers hat eine Frist von 10 Sekunden.
+- Der Provider schickt den Browser zu `GET /api/session/oidc/callback` zurück. Gehört der State nicht zum Login-Cookie oder fehlt das Cookie, antwortet die Instanz mit 400 `invalid_oidc_response`, ohne den Provider zu fragen; ebenso, wenn Nonce, Signatur, Aussteller, Audience oder Fristen des ID-Tokens nicht stimmen. Das Log nennt `login failed` mit `reason` `invalid_state` oder `invalid_token_response`. Lehnt der Provider ab (etwa `error=access_denied`) oder ist er nicht erreichbar, antwortet sie mit 502 `oidc_provider_failed`. Jede Antwort löscht das Login-Cookie.
+- Ist der OIDC-Identität (Aussteller aus `OIDC_ISSUER`, Subject `sub` des ID-Tokens) ein Nutzer zugeordnet, öffnet die Instanz eine Session, setzt das Session-Cookie wie `POST /api/session`, loggt `user logged in` mit `user` und leitet mit 303 auf `/`. Ohne Zuordnung antwortet sie mit 403 `oidc_identity_not_linked` und loggt `login failed` mit `reason` `unknown_user`. Das CSRF-Token nennt danach `GET /api/session`.
+- Ohne OIDC-Konfiguration antworten beide Pfade mit 404 `route_not_found`, und nur der lokale Login ist aktiv. Eine andere Methode als `GET` beantworten sie mit 405 und `Allow: GET`.
+- Die Tokens des Providers speichert die Instanz nicht; die Session gilt 12 Stunden wie jede. Die Abmeldung beendet nur die Session der Instanz, nicht die beim Provider. Die Anmeldung über den Provider hat kein Rate Limit, weil sie kein Passwort prüft.
+
+Eine OIDC-Identität ordnet der Betreiber einem Nutzer im Container zu:
+
+```sh
+bun run --silent link-oidc-identity --user 51c2… --subject 248289761001
+```
+
+Das Kommando liest dieselben Umgebungsvariablen wie die Instanz, migriert bei Bedarf das Schema `core`, speichert die Zuordnung mit dem Aussteller aus `OIDC_ISSUER` in `core.oidc_identities` und schreibt `{"user":"51c2…","subject":"248289761001"}` auf die Standardausgabe. Ein Nutzer hat je Aussteller höchstens eine OIDC-Identität; dieselbe Zuordnung noch einmal gelingt. Fehlt `--user` (eine UUID) oder `--subject` (1 bis 255 Zeichen), endet es mit Exit-Code 1 und `usage: link-oidc-identity …`; sonst mit Exit-Code 1 und dem Log-Eintrag `oidc identity not linked` mit `reason`: `oidc_not_configured`, `unknown_user`, `identity_linked_already` (ein anderer Nutzer hat das Subject), `user_linked_already` (der Nutzer hat beim Aussteller schon ein anderes), `core_schema_not_migrated` oder `database_failed`. Ist die Konfiguration ungültig, loggt es `invalid configuration, not linking an oidc identity`.
+
 #### API-Vertrag
 
 `docs/openapi.json` beschreibt die HTTP-API als OpenAPI 3.1, erzeugt aus den Operationen des Cores und aller Plugin-Pakete im Repository:
@@ -778,7 +817,7 @@ curl -si -X POST http://127.0.0.1:3000/api/session -H 'Content-Type: application
 bun run openapi
 ```
 
-Die Liste der Operationen erscheint als `listOperations`. Jede Operation erscheint mit ihrem Namen als `operationId`, Ein- und Ausgabe-Schema als JSON Schema und Problem Details für jedes Scheitern. Eine Operation auf der Instanz erscheint unter `/api/operations/{operation}`, ohne Parameter `workspace`. Die Antworten 403 und 404 nennen die Codes einer Verweigerung in `code` als `enum`: jede Operation auf einem Workspace 404 `workspace_not_found` und 403 `missing_right` und `operation_outside_token_scope`, eine des Instanz-Admins statt `missing_right` 403 `not_instance_admin`, eine Operation mit `target` `object` dazu 403 `not_object_holder` und 404 `object_not_found`; eine Operation auf der Instanz nennt 403 `instance_outside_token_scope` und `operation_outside_token_scope`, eine des Instanz-Admins dazu `not_instance_admin`. `core.createApiToken` nennt keinen Header `Idempotency-Key`. Jede Operation und die Liste der Operationen nennen die Sicherheitsschemas `apiToken` (Bearer-Token) und `session` (das Cookie `__Host-workbench-session`); jede Operation nennt dazu den Header `X-CSRF-Token` und in 403 den Code `invalid_csrf_token`. Der Header steht als optional da, weil OpenAPI einen Header nicht an ein Sicherheitsschema binden kann; mit dem Session-Cookie ist er Pflicht, mit einem Bearer-Token entfällt er. Anmelden, Session und Abmelden erscheinen unter `/api/session` als `logIn` (ohne Sicherheitsschema), `showSession` und `logOut` (Sicherheitsschema `session`, das Cookie `__Host-workbench-session`). Die Schemas kommen aus [Standard JSON Schema](https://standardschema.dev) (`~standard.jsonSchema`, etwa von zod 4); ein Schema ohne diese Erweiterung erscheint als `{}`. `bun run check` scheitert, wenn die Datei nicht zu den Operationen passt; dann `bun run openapi` ausführen und das Ergebnis committen.
+Die Liste der Operationen erscheint als `listOperations`. Jede Operation erscheint mit ihrem Namen als `operationId`, Ein- und Ausgabe-Schema als JSON Schema und Problem Details für jedes Scheitern. Eine Operation auf der Instanz erscheint unter `/api/operations/{operation}`, ohne Parameter `workspace`. Die Antworten 403 und 404 nennen die Codes einer Verweigerung in `code` als `enum`: jede Operation auf einem Workspace 404 `workspace_not_found` und 403 `missing_right` und `operation_outside_token_scope`, eine des Instanz-Admins statt `missing_right` 403 `not_instance_admin`, eine Operation mit `target` `object` dazu 403 `not_object_holder` und 404 `object_not_found`; eine Operation auf der Instanz nennt 403 `instance_outside_token_scope` und `operation_outside_token_scope`, eine des Instanz-Admins dazu `not_instance_admin`. `core.createApiToken` nennt keinen Header `Idempotency-Key`. Jede Operation und die Liste der Operationen nennen die Sicherheitsschemas `apiToken` (Bearer-Token) und `session` (das Cookie `__Host-workbench-session`); jede Operation nennt dazu den Header `X-CSRF-Token` und in 403 den Code `invalid_csrf_token`. Der Header steht als optional da, weil OpenAPI einen Header nicht an ein Sicherheitsschema binden kann; mit dem Session-Cookie ist er Pflicht, mit einem Bearer-Token entfällt er. Anmelden, Session und Abmelden erscheinen unter `/api/session` als `logIn` (ohne Sicherheitsschema), `showSession` und `logOut` (Sicherheitsschema `session`, das Cookie `__Host-workbench-session`), die Anmeldung über den OIDC-Provider als `startOidcLogin` unter `/api/session/oidc` und `completeOidcLogin` unter `/api/session/oidc/callback`, beide ohne Sicherheitsschema. Die Schemas kommen aus [Standard JSON Schema](https://standardschema.dev) (`~standard.jsonSchema`, etwa von zod 4); ein Schema ohne diese Erweiterung erscheint als `{}`. `bun run check` scheitert, wenn die Datei nicht zu den Operationen passt; dann `bun run openapi` ausführen und das Ergebnis committen.
 
 ### MCP
 

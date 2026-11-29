@@ -161,8 +161,16 @@ Ein Mensch mit Login in einer Instanz; eine Instanz hat mehrere Nutzer.
 _Avoid_: Account, Member
 
 **Anmeldung**:
-Der Vorgang, mit dem ein Nutzer sich mit Namen und lokalem Passwort ausweist und eine Session erhält; eine gescheiterte Anmeldung öffnet keine. Im Code heißt sie `logIn`.
+Der Vorgang, mit dem ein Nutzer sich mit Namen und lokalem Passwort oder über den OIDC-Provider ausweist und eine Session erhält; eine gescheiterte Anmeldung öffnet keine. Im Code heißt sie `logIn`.
 _Avoid_: Sign-in, Authentifizierung (das ist jede Prüfung eines Aufrufs, auch per API-Token)
+
+**OIDC-Provider**:
+Der in der Instanz-Config genannte Identity Provider, bei dem ein Nutzer sich per OpenID Connect ausweist, statt ein lokales Passwort zu nennen.
+_Avoid_: IdP, SSO-Server
+
+**OIDC-Identität**:
+Das Paar aus Aussteller und Subject, unter dem der OIDC-Provider einen Menschen kennt; der Betreiber ordnet es genau einem Nutzer zu, und nur eine zugeordnete OIDC-Identität meldet sich an.
+_Avoid_: Account-Link, externes Konto, E-Mail (die ist nur ein Claim)
 
 **Session**:
 Die befristete Anmeldung eines Nutzers, die der Browser als Session-Cookie mitschickt; ihr Akteur ist der Nutzer, und sie endet mit ihrem Ablauf oder der Abmeldung.

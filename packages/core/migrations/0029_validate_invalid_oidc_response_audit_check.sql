@@ -1,0 +1,1 @@
+ALTER TABLE audit_entries VALIDATE CONSTRAINT audit_entries_login_failure_check;

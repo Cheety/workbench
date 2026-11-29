@@ -29,6 +29,7 @@ export const LOGIN_FAILURES = [
 	"unknown_user",
 	"wrong_password",
 	"throttled",
+	"invalid_oidc_response",
 ] as const;
 
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];

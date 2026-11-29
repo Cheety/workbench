@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { DATABASE_CAPABILITY, OPERATION_KINDS } from "@workbench/sdk";
+import { OIDC_CALLBACK_PATH } from "./config.ts";
 import { CORE_OPERATIONS } from "./core-operations.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
@@ -12,6 +13,7 @@ import {
 import { IDEMPOTENCY_KEY_PATTERN } from "./idempotency-keys.ts";
 import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
 import type { PluginPackage } from "./kernel.ts";
+import { OIDC_LOGIN_COOKIE, OIDC_LOGIN_PATH } from "./oidc-api.ts";
 import { denialsOf } from "./operation-pipeline.ts";
 import type {
 	OperationScope,
@@ -88,9 +90,21 @@ type OpenApiSessionItem = {
 	};
 };
 
+type OpenApiRedirect = {
+	readonly operationId: string;
+	readonly security: Security;
+	readonly parameters: readonly JsonSchema[];
+	readonly responses: {
+		readonly [status: string]:
+			| Responses[string]
+			| Omit<Responses[string], "content">;
+	};
+};
+
 type OpenApiPathItem =
 	| { readonly post: OpenApiOperation; readonly get?: never }
 	| { readonly get: OpenApiListing; readonly post?: never }
+	| { readonly get: OpenApiRedirect; readonly post?: never }
 	| OpenApiSessionItem;
 
 export type OpenApiDocument = {
@@ -357,6 +371,115 @@ const SESSION_ITEM: OpenApiSessionItem = {
 	},
 };
 
+const OIDC_NOT_CONFIGURED_RESPONSE = {
+	description:
+		"the instance has no OIDC configuration and only offers the local login: route_not_found",
+	headers: RESPONSE_HEADERS,
+	content: PROBLEM_CONTENT,
+};
+
+const OIDC_PROVIDER_FAILED_RESPONSE = {
+	description:
+		"the OIDC provider could not be reached or refused the login: oidc_provider_failed",
+	headers: RESPONSE_HEADERS,
+	content: PROBLEM_CONTENT,
+};
+
+const OIDC_FAILED_RESPONSE = {
+	description: "the login failed",
+	headers: RESPONSE_HEADERS,
+	content: PROBLEM_CONTENT,
+};
+
+function queryParameter(name: string, description: string): JsonSchema {
+	return {
+		name,
+		in: "query",
+		required: false,
+		description,
+		schema: { type: "string" },
+	};
+}
+
+const OIDC_LOGIN_START: OpenApiRedirect = {
+	operationId: "startOidcLogin",
+	security: [],
+	parameters: [],
+	responses: {
+		"303": {
+			description:
+				"Location sends the browser to the OIDC provider; Set-Cookie carries the login cookie",
+			headers: {
+				...RESPONSE_HEADERS,
+				Location: {
+					description: "the authorization URL of the OIDC provider",
+					required: true,
+					schema: { type: "string", format: "uri" },
+				},
+				"Set-Cookie": {
+					description: `the login cookie ${OIDC_LOGIN_COOKIE}, Secure, HttpOnly and SameSite=Lax, for ten minutes`,
+					required: true,
+					schema: { type: "string" },
+				},
+			},
+		},
+		"404": OIDC_NOT_CONFIGURED_RESPONSE,
+		"502": OIDC_PROVIDER_FAILED_RESPONSE,
+		default: OIDC_FAILED_RESPONSE,
+	},
+};
+
+const OIDC_LOGIN_CALLBACK: OpenApiRedirect = {
+	operationId: "completeOidcLogin",
+	security: [],
+	parameters: [
+		queryParameter("state", "the state the OIDC provider returns"),
+		queryParameter("code", "the authorization code of the OIDC provider"),
+		queryParameter("error", "the error the OIDC provider answers with"),
+		{
+			name: OIDC_LOGIN_COOKIE,
+			in: "cookie",
+			required: false,
+			description: "the login cookie the start of the login set",
+			schema: { type: "string" },
+		},
+	],
+	responses: {
+		"303": {
+			description:
+				"the user is logged in; Location is /, Set-Cookie carries the session cookie and removes the login cookie",
+			headers: {
+				...RESPONSE_HEADERS,
+				Location: {
+					description: "the start page of the instance",
+					required: true,
+					schema: { type: "string" },
+				},
+				"Set-Cookie": {
+					description: `the session cookie ${SESSION_COOKIE}, Secure, HttpOnly and SameSite=Strict, and the removed login cookie`,
+					required: true,
+					schema: { type: "string" },
+				},
+			},
+		},
+		"400": {
+			description:
+				"the state does not belong to the login cookie, or the ID token cannot be trusted: invalid_oidc_response",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+		"403": {
+			description:
+				"no user is linked to the identity at the OIDC provider: oidc_identity_not_linked",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+		"404": OIDC_NOT_CONFIGURED_RESPONSE,
+		"502": OIDC_PROVIDER_FAILED_RESPONSE,
+		default: OIDC_FAILED_RESPONSE,
+	},
+};
+
 const PATH_TEMPLATES: Record<OperationScope, string> = {
 	workspace: OPERATION_PATH_TEMPLATE,
 	instance: INSTANCE_OPERATION_PATH_TEMPLATE,
@@ -387,6 +510,8 @@ export async function describeHttpApi(
 		paths: {
 			[OPERATION_LIST_PATH]: { get: OPERATION_LISTING },
 			[SESSION_PATH]: SESSION_ITEM,
+			[OIDC_LOGIN_PATH]: { get: OIDC_LOGIN_START },
+			[OIDC_CALLBACK_PATH]: { get: OIDC_LOGIN_CALLBACK },
 			...Object.fromEntries(
 				operations
 					.toSorted((left, right) => left.name.localeCompare(right.name))

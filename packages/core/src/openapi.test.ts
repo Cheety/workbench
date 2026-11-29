@@ -609,6 +609,46 @@ describe("the OpenAPI document of the HTTP API", () => {
 		});
 	});
 
+	test("describes the login through the OIDC provider as two GETs without a token that answer with redirects", async () => {
+		const document = await describeHttpApi([], setSystemTimer);
+
+		const start = document.paths["/api/session/oidc"];
+		const callback = document.paths["/api/session/oidc/callback"];
+
+		expect(start).toMatchObject({
+			get: { operationId: "startOidcLogin", security: [] },
+		});
+		expect(Object.keys(start?.get?.responses ?? {})).toEqual([
+			"303",
+			"404",
+			"502",
+			"default",
+		]);
+		expect(callback).toMatchObject({
+			get: {
+				operationId: "completeOidcLogin",
+				security: [],
+				parameters: [
+					expect.objectContaining({ name: "state", in: "query" }),
+					expect.objectContaining({ name: "code", in: "query" }),
+					expect.objectContaining({ name: "error", in: "query" }),
+					expect.objectContaining({
+						name: "__Host-workbench-oidc-login",
+						in: "cookie",
+					}),
+				],
+			},
+		});
+		expect(Object.keys(callback?.get?.responses ?? {})).toEqual([
+			"303",
+			"400",
+			"403",
+			"404",
+			"502",
+			"default",
+		]);
+	});
+
 	test("documents the answer to a call with the session cookie but without its CSRF token, as the instance gives it", async () => {
 		const api = await startInstance();
 		await api.createUser("alice", "correct horse battery staple");
