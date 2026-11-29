@@ -2,9 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 
 const PACKAGE_NAME = "@workbench/plugin-reference";
 const PACKAGE_ROOT = join(import.meta.dir, "..");
+
+const packageJson = z.object({ exports: z.record(z.string(), z.unknown()) });
 
 let consumerOutsideThePlugin: string;
 
@@ -26,13 +29,12 @@ afterAll(async () => {
 });
 
 describe("the contract of the reference plugin", () => {
-	test("is the only export, so the inside of the plugin stays unreachable", () => {
-		expect(() =>
-			Bun.resolveSync(
-				`${PACKAGE_NAME}/src/plugin.ts`,
-				consumerOutsideThePlugin,
-			),
-		).toThrow(expect.objectContaining({ code: "ERR_MODULE_NOT_FOUND" }));
+	test("is the only export, so the inside of the plugin stays unreachable", async () => {
+		const { exports } = packageJson.parse(
+			await Bun.file(join(PACKAGE_ROOT, "package.json")).json(),
+		);
+
+		expect(Object.keys(exports)).toEqual(["./contract"]);
 	});
 
 	test("defines the event NoteCreated, so another plugin can subscribe to it", async () => {

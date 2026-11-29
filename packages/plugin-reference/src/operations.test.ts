@@ -303,6 +303,12 @@ describe("access to the notes of the reference plugin", () => {
 			operation: "reference.createNote",
 			input: { title: "Draft" },
 		});
+		const other = await reference.call({
+			actor: ALICE,
+			workspace,
+			operation: "reference.createNote",
+			input: { title: "Other" },
+		});
 
 		const renamed = await reference.call({
 			actor: ALICE,
@@ -311,13 +317,22 @@ describe("access to the notes of the reference plugin", () => {
 			input: { noteId: noteIdOf(created), title: "Final" },
 		});
 
-		expect(renamed).toEqual({
+		const final = {
+			id: noteIdOf(created),
+			title: "Final",
+			createdAt: "2026-11-26T08:00:00.000Z",
+		};
+		expect(renamed).toEqual({ ok: true, output: final });
+		expect(
+			await reference.call({
+				actor: ALICE,
+				workspace,
+				operation: "reference.listNotes",
+				input: { limit: 10 },
+			}),
+		).toEqual({
 			ok: true,
-			output: {
-				id: noteIdOf(created),
-				title: "Final",
-				createdAt: "2026-11-26T08:00:00.000Z",
-			},
+			output: { notes: [other.ok ? other.output : undefined, final] },
 		});
 	});
 
