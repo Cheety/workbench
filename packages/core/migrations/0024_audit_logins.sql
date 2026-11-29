@@ -14,7 +14,7 @@ ALTER TABLE audit_entries
 ALTER TABLE audit_entries
 	ADD CONSTRAINT audit_entries_login_failure_check CHECK (
 		login_failure IN ('unknown_user', 'wrong_password', 'throttled')
-	);
+	) NOT VALID;
 
 ALTER TABLE audit_entries
 	ADD CONSTRAINT audit_entries_login_failure_of_failed_login_check CHECK (
@@ -40,20 +40,11 @@ ALTER TABLE audit_entries
 		)
 	) NOT VALID;
 
-ALTER TABLE audit_entries VALIDATE CONSTRAINT audit_entries_result_check;
+CREATE TABLE login_failure_audits (
+	user_id uuid REFERENCES users (id) ON DELETE CASCADE,
+	login_failure text NOT NULL CHECK (login_failure IN ('unknown_user', 'wrong_password', 'throttled')),
+	minute_started_at timestamptz NOT NULL CHECK (minute_started_at = date_trunc('minute', minute_started_at, 'UTC')),
+	UNIQUE NULLS NOT DISTINCT (user_id, login_failure, minute_started_at)
+);
 
-ALTER TABLE audit_entries VALIDATE CONSTRAINT audit_entries_login_failure_of_failed_login_check;
-
-ALTER TABLE audit_entries VALIDATE CONSTRAINT audit_entries_actor_check;
-
-ALTER TABLE audit_entries VALIDATE CONSTRAINT audit_entries_login_check;
-
-CREATE UNIQUE INDEX audit_entries_login_failure_per_minute_idx
-	ON audit_entries (
-		actor_kind,
-		actor_id,
-		login_failure,
-		(date_trunc('minute', occurred_at AT TIME ZONE 'UTC'))
-	)
-	NULLS NOT DISTINCT
-	WHERE result = 'login_failed';
+CREATE INDEX login_failure_audits_minute_started_at_idx ON login_failure_audits (minute_started_at);

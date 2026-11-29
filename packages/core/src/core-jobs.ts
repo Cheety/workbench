@@ -1,4 +1,5 @@
 import { removeRevokedAndExpiredApiTokens } from "./api-token-removal.ts";
+import { removeElapsedLoginFailureAudits } from "./audit.ts";
 import { removeExpiredIdempotencyKeys } from "./idempotency-keys.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
 import { removeElapsedLoginThrottles } from "./login-throttle.ts";
@@ -20,6 +21,7 @@ function readCoreJobs(): readonly RegisteredJob[] {
 			removeRevokedAndExpiredApiTokens,
 			removeExpiredSessions,
 			removeElapsedLoginThrottles,
+			removeElapsedLoginFailureAudits,
 		],
 	});
 	if (problems.length > 0) throw new InvalidCoreJobsError(problems);

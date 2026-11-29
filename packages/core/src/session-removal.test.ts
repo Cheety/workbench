@@ -36,6 +36,7 @@ type CoreJobs = {
 	readonly sessions: Sessions;
 	advanceAnHour(): void;
 	logInAt(at: Date): Promise<string>;
+	failLoginAt(at: Date): Promise<void>;
 };
 
 async function startCoreJobs(): Promise<CoreJobs> {
@@ -102,6 +103,14 @@ async function startCoreJobs(): Promise<CoreJobs> {
 			if (!result.loggedIn) throw new Error(`login refused: ${result.reason}`);
 			return result.sessionToken.reveal();
 		},
+		failLoginAt: async (at) => {
+			sessionsNow = at;
+			await sessions.logIn(
+				{ name: "mallory", password: new Secret(PASSWORD) },
+				logger,
+			);
+			sessionsNow = now;
+		},
 	};
 }
 
@@ -148,5 +157,21 @@ describe("the cron job removing elapsed login throttles", () => {
 			await core.database
 				.sql`SELECT window_started_at FROM core.login_throttles`,
 		).toEqual([{ window_started_at: new Date("2026-11-28T09:50:00.000Z") }]);
+	});
+});
+
+describe("the cron job removing the audited minutes of failed logins", () => {
+	test("removes a minute that is over and keeps the running one, so a failure later in it stays folded", async () => {
+		const core = await startCoreJobs();
+		await core.failLoginAt(new Date("2026-11-28T08:58:10.000Z"));
+		core.advanceAnHour();
+		await core.failLoginAt(new Date("2026-11-28T10:00:10.000Z"));
+
+		await core.jobs.runDue(NOT_STOPPED);
+
+		expect(
+			await core.database
+				.sql`SELECT minute_started_at FROM core.login_failure_audits`,
+		).toEqual([{ minute_started_at: new Date("2026-11-28T10:00:00.000Z") }]);
 	});
 });

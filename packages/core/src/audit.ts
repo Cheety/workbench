@@ -1,6 +1,7 @@
 import {
 	ACTOR_KINDS,
 	type Actor,
+	defineCronJob,
 	defineOperation,
 	defineRight,
 } from "@workbench/sdk";
@@ -307,15 +308,45 @@ export async function recordLoginAuditEntry(
 		case "login_failed": {
 			const actorKind = outcome.user === null ? null : "user";
 			await sql`
+				WITH folded AS (
+					INSERT INTO core.login_failure_audits (user_id, login_failure, minute_started_at)
+					VALUES (${outcome.user}, ${outcome.reason}, date_trunc('minute', ${entry.occurredAt}::timestamptz, 'UTC'))
+					ON CONFLICT (user_id, login_failure, minute_started_at) DO NOTHING
+					RETURNING 1
+				)
 				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, result, login_failure)
-				VALUES (${entry.id}, ${entry.occurredAt}, ${actorKind}, ${outcome.user}, 'login_failed', ${outcome.reason})
-				ON CONFLICT (actor_kind, actor_id, login_failure, (date_trunc('minute', occurred_at AT TIME ZONE 'UTC')))
-					WHERE result = 'login_failed'
-					DO NOTHING`;
+				SELECT ${entry.id}, ${entry.occurredAt}, ${actorKind}, ${outcome.user}, 'login_failed', ${outcome.reason}
+				FROM folded`;
 			return;
 		}
 	}
 }
+
+const MOST_REMOVED_PER_RUN = 10_000;
+
+const MINUTE_MS = 60_000;
+
+export const removeElapsedLoginFailureAudits = defineCronJob({
+	name: "removeElapsedLoginFailureAudits",
+	schedule: "*/5 * * * *",
+	maxAttempts: 3,
+	run: async (_job, ctx) => {
+		const elapsedBy = new Date(ctx.now().getTime() - MINUTE_MS);
+		await ctx.sql`
+			DELETE FROM core.login_failure_audits audited
+			USING (
+				SELECT user_id, login_failure, minute_started_at
+				FROM core.login_failure_audits
+				WHERE minute_started_at <= ${elapsedBy}
+				ORDER BY minute_started_at
+				LIMIT ${MOST_REMOVED_PER_RUN}
+				FOR UPDATE SKIP LOCKED
+			) elapsed
+			WHERE audited.user_id IS NOT DISTINCT FROM elapsed.user_id
+				AND audited.login_failure = elapsed.login_failure
+				AND audited.minute_started_at = elapsed.minute_started_at`;
+	},
+});
 
 export async function recordAuditEntry(
 	transaction: SQL,
