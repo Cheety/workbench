@@ -495,6 +495,91 @@ describe("plugin service accounts", () => {
 	);
 });
 
+const deniedAuditRefusal: PluginPackage = {
+	packageName: "@workbench/plugin-refusal",
+	pluginName: "refusal",
+	version: "1.0.0",
+	loadDefinition: async () =>
+		definePlugin({
+			manifest: { name: "refusal", capabilities: [DATABASE_CAPABILITY] },
+		}),
+	loadMigrations: async () => [
+		{
+			name: "0001_refuse_denied_audit_entries.sql",
+			sql: `CREATE FUNCTION refuse_denied_audit_entry() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'denied audit entries are refused'; END $$;
+CREATE TRIGGER refuse_denied_audit_entry BEFORE INSERT ON core.audit_entries FOR EACH ROW WHEN (NEW.result = 'denied') EXECUTE FUNCTION refuse_denied_audit_entry();`,
+		},
+	],
+};
+
+describe("an attempt whose denials cannot be audited", () => {
+	test("still reports the failed job and logs the lost denials", async () => {
+		const targets: DigestTargets = { workspaces: [] };
+		const harness = await start([digests(targets), deniedAuditRefusal]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		targets.workspaces.push(workspace);
+
+		await runCronJobsOnce(harness);
+
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "denials not audited",
+				job: "digests.compileDigests",
+				error: expect.objectContaining({
+					message: expect.stringContaining("denied audit entries are refused"),
+				}),
+			}),
+		);
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "job failed",
+				job: "digests.compileDigests",
+			}),
+		);
+	});
+
+	test("still reports the failed delivery and logs the lost denials", async () => {
+		const harness = await start([
+			digests({ workspaces: [] }),
+			mirror,
+			deniedAuditRefusal,
+		]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "digests.requestDigest",
+			input: { title: "weekly" },
+		});
+
+		await harness.deliverEvents();
+
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "denials not audited",
+				subscriber: "mirror",
+				error: expect.objectContaining({
+					message: expect.stringContaining("denied audit entries are refused"),
+				}),
+			}),
+		);
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "event not delivered",
+				subscriber: "mirror",
+			}),
+		);
+	});
+});
+
 const EDITOR_ID = "00000000-0000-4000-9000-00000000e001";
 
 const EDITOR: Actor = { kind: "user", id: EDITOR_ID };

@@ -4,10 +4,27 @@ import {
 	type OperationInvoker,
 } from "@workbench/sdk";
 import type { TransactionSQL } from "bun";
+import { describeThrown } from "./failure-reason.ts";
+import type { Logger } from "./logger.ts";
 import type { NestedCalls, OperationPipeline } from "./operation-pipeline.ts";
 import { StatementRefusedError } from "./transaction-deadline.ts";
 
 export type NestedPipeline = Pick<OperationPipeline, "nestedCalls">;
+
+export async function attemptAuditingDenials<Outcome>(
+	pipeline: NestedPipeline,
+	logger: Logger,
+	attempt: (calls: NestedCalls) => Promise<Outcome>,
+): Promise<Outcome> {
+	const calls = pipeline.nestedCalls();
+	const outcome = await attempt(calls);
+	try {
+		await calls.recordDenials();
+	} catch (error) {
+		logger.error("denials not audited", { error: describeThrown(error) });
+	}
+	return outcome;
+}
 
 export type InvokingHook = {
 	readonly transaction: TransactionSQL;

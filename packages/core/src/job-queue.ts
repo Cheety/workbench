@@ -18,7 +18,11 @@ import {
 	type RegisteredJob,
 } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
-import { invokerWithin, type NestedPipeline } from "./operation-invoker.ts";
+import {
+	attemptAuditingDenials,
+	invokerWithin,
+	type NestedPipeline,
+} from "./operation-invoker.ts";
 import type { NestedCalls } from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
@@ -394,13 +398,14 @@ async function runAttempt(
 	job: RegisteredJob,
 	options: AttemptOptions,
 ): Promise<AttemptOutcome> {
-	const calls = options.pipeline.nestedCalls();
-	const outcome = await attemptWith(calls, claimed, job, options);
-	await calls.recordDenials();
-	return outcome;
+	return attemptAuditingDenials(
+		options.pipeline,
+		loggerOf(claimed, options),
+		(calls) => attemptAndSettle(calls, claimed, job, options),
+	);
 }
 
-async function attemptWith(
+async function attemptAndSettle(
 	calls: NestedCalls,
 	claimed: ClaimedJob,
 	job: RegisteredJob,

@@ -15,7 +15,11 @@ import type {
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
-import { invokerWithin, type NestedPipeline } from "./operation-invoker.ts";
+import {
+	attemptAuditingDenials,
+	invokerWithin,
+	type NestedPipeline,
+} from "./operation-invoker.ts";
 import type { NestedCalls } from "./operation-pipeline.ts";
 import { pluginOwner } from "./owner.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
@@ -399,16 +403,14 @@ async function attempt(
 	now: Date,
 	options: AttemptOptions,
 ): Promise<Attempt> {
-	const calls = options.pipeline.nestedCalls();
-	const attempted = await attemptWith(calls, due, subscription, {
-		now,
-		options,
-	});
-	await calls.recordDenials();
-	return attempted;
+	return attemptAuditingDenials(
+		options.pipeline,
+		loggerOf(due, options),
+		(calls) => attemptAndSettle(calls, due, subscription, { now, options }),
+	);
 }
 
-async function attemptWith(
+async function attemptAndSettle(
 	calls: NestedCalls,
 	due: DueDelivery,
 	subscription: RegisteredSubscription,
