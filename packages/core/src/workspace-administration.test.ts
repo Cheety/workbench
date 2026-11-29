@@ -9,9 +9,12 @@ import {
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-9000-00000000a11c",
+};
 
-const BOB: Actor = { kind: "user", id: "bob" };
+const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
 
 const addEntry = defineOperation({
 	name: "addEntry",
@@ -60,6 +63,8 @@ async function startLedger(): Promise<OperationHarness> {
 		instanceAdmins: [ADMIN],
 	});
 	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	await harness.createUser({ id: BOB.id, name: "bob" });
 	return harness;
 }
 

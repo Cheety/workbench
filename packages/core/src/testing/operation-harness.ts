@@ -51,6 +51,11 @@ export type HarnessMember = {
 	readonly role: string;
 };
 
+export type HarnessUser = {
+	readonly id: string;
+	readonly name: string;
+};
+
 export type HarnessCall = {
 	readonly actor: Actor;
 	readonly workspace: string | null;
@@ -65,6 +70,7 @@ export type OperationHarness = {
 		name: string,
 		members: readonly HarnessMember[],
 	): Promise<string>;
+	createUser(user: HarnessUser): Promise<Actor>;
 	call(call: HarnessCall): Promise<OperationResult>;
 	deliverEvents(): Promise<void>;
 	runJobs(): Promise<void>;
@@ -232,6 +238,12 @@ function harnessOf(
 					});
 			});
 			return id;
+		},
+		createUser: async ({ id, name }) => {
+			await database.sql`
+				INSERT INTO core.users (id, name, password_hash, created_at)
+				VALUES (${id}, ${name}, NULL, ${now()})`;
+			return { kind: "user", id };
 		},
 		call: ({ idempotencyKey, ...call }) =>
 			pipeline.invoke({

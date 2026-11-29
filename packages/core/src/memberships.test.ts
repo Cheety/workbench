@@ -23,7 +23,10 @@ import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-9000-00000000a11c",
+};
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -113,6 +116,9 @@ async function startBellPipeline(
 		name: "Accounts",
 		createdAt,
 	});
+	await database.sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${ALICE.id}, 'alice', NULL, ${createdAt})`;
 	await grantMembership(database.sql, {
 		workspace: WORKSPACE,
 		actor: ALICE,
