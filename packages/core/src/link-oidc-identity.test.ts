@@ -65,6 +65,21 @@ function link(database: FreshDatabase, args: readonly string[]) {
 	return run(COMMAND, args, { DATABASE_URL: database.url, ...OIDC }, "");
 }
 
+function logEntriesOf(stderr: string): unknown[] {
+	return stderr
+		.trimEnd()
+		.split("\n")
+		.map((line): unknown => JSON.parse(line));
+}
+
+function notLinkedBecause(reason: string) {
+	return expect.objectContaining({
+		level: "error",
+		message: "oidc identity not linked",
+		reason,
+	});
+}
+
 const linkedIdentity = z.object({
 	issuer: z.string(),
 	subject: z.string(),
@@ -97,8 +112,9 @@ describe("linking an OIDC identity to a user by command", () => {
 
 		expect(linked.exitCode).toBe(1);
 		expect(linked.stdout).toBe("");
-		expect(linked.stderr).toContain('"message":"oidc identity not linked"');
-		expect(linked.stderr).toContain('"reason":"identity_linked_already"');
+		expect(logEntriesOf(linked.stderr)).toContainEqual(
+			notLinkedBecause("identity_linked_already"),
+		);
 	});
 
 	test("reports the subject as linked already when the user has another subject too", async () => {
@@ -111,7 +127,9 @@ describe("linking an OIDC identity to a user by command", () => {
 		const linked = await link(database, ["--user", bob, "--subject", SUBJECT]);
 
 		expect(linked.exitCode).toBe(1);
-		expect(linked.stderr).toContain('"reason":"identity_linked_already"');
+		expect(logEntriesOf(linked.stderr)).toContainEqual(
+			notLinkedBecause("identity_linked_already"),
+		);
 	});
 
 	test("aborts with exit code 1 when no user has the ID", async () => {
@@ -126,7 +144,9 @@ describe("linking an OIDC identity to a user by command", () => {
 		]);
 
 		expect(linked.exitCode).toBe(1);
-		expect(linked.stderr).toContain('"reason":"unknown_user"');
+		expect(logEntriesOf(linked.stderr)).toContainEqual(
+			notLinkedBecause("unknown_user"),
+		);
 	});
 
 	test("aborts with exit code 1 when the instance has no OIDC configuration", async () => {
@@ -141,7 +161,9 @@ describe("linking an OIDC identity to a user by command", () => {
 		);
 
 		expect(linked.exitCode).toBe(1);
-		expect(linked.stderr).toContain('"reason":"oidc_not_configured"');
+		expect(logEntriesOf(linked.stderr)).toContainEqual(
+			notLinkedBecause("oidc_not_configured"),
+		);
 	});
 
 	test.each([
