@@ -1,7 +1,11 @@
 import { type Actor, defineCronJob } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { type LoginOutcome, recordLoginAuditEntry } from "./audit.ts";
+import {
+	type FailedLogin,
+	type LoginOutcome,
+	recordLoginAuditEntry,
+} from "./audit.ts";
 import { Secret } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
@@ -101,8 +105,8 @@ export async function createSessions(
 		Bun.password.verify(password.reveal(), hashOfNoUser);
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
-	const recordFailure = async (
-		outcome: Extract<LoginOutcome, { result: "login_failed" }>,
+	const recordFailedLogin = async (
+		outcome: FailedLogin,
 		logger: Logger,
 	): Promise<void> => {
 		await audit(options.sql, outcome, options.now());
@@ -111,11 +115,11 @@ export async function createSessions(
 			...(outcome.user === null ? {} : { user: outcome.user }),
 		});
 	};
-	const failed = async (
-		outcome: Extract<LoginOutcome, { result: "login_failed" }>,
+	const refuseCredentials = async (
+		outcome: FailedLogin,
 		logger: Logger,
 	): Promise<LogInResult> => {
-		await recordFailure(outcome, logger);
+		await recordFailedLogin(outcome, logger);
 		return { loggedIn: false, reason: "invalid_credentials" };
 	};
 	const openSession = async (
@@ -155,7 +159,7 @@ export async function createSessions(
 				options.now(),
 			);
 			if (!attempt.allowed) {
-				await recordFailure(
+				await recordFailedLogin(
 					{
 						result: "login_failed",
 						user: user === undefined ? null : user.id,
@@ -171,7 +175,7 @@ export async function createSessions(
 			}
 			if (user === undefined) {
 				await verifyAgainstNoUser(credentials.password);
-				return failed(
+				return refuseCredentials(
 					{ result: "login_failed", user: null, reason: "unknown_user" },
 					logger,
 				);
@@ -182,7 +186,7 @@ export async function createSessions(
 					user.passwordHash,
 				))
 			)
-				return failed(
+				return refuseCredentials(
 					{ result: "login_failed", user: user.id, reason: "wrong_password" },
 					logger,
 				);
@@ -190,9 +194,9 @@ export async function createSessions(
 		},
 		authenticate: async (sessionToken) => {
 			const [row] = await options.sql`
-				SELECT session.user_id, account.name, session.expires_at
+				SELECT session.user_id, users.name, session.expires_at
 				FROM core.sessions session
-				JOIN core.users account ON account.id = session.user_id
+				JOIN core.users users ON users.id = session.user_id
 				WHERE session.token_hash = ${sessionTokenHash(sessionToken)}`;
 			if (row === undefined)
 				return { authenticated: false, reason: "unknown_session" };

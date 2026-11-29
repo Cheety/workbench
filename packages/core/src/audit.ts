@@ -32,13 +32,15 @@ export const LOGIN_FAILURES = [
 
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];
 
+export type FailedLogin = {
+	readonly result: "login_failed";
+	readonly user: string | null;
+	readonly reason: LoginFailure;
+};
+
 export type LoginOutcome =
 	| { readonly result: "logged_in"; readonly user: string }
-	| {
-			readonly result: "login_failed";
-			readonly user: string | null;
-			readonly reason: LoginFailure;
-	  };
+	| FailedLogin;
 
 export type NewLoginAuditEntry = {
 	readonly id: string;
@@ -256,9 +258,11 @@ function operationAuditEntryOf(row: AuditEntryRow): OperationAuditEntry {
 }
 
 function instanceAuditEntryOf(row: AuditEntryRow): InstanceAuditEntry {
-	const occurrence = {
+	const login = {
 		id: row.id,
 		occurredAt: row.occurred_at.toISOString(),
+		apiTokenId: null,
+		workspace: null,
 	};
 	switch (row.result) {
 		case "succeeded":
@@ -269,10 +273,8 @@ function instanceAuditEntryOf(row: AuditEntryRow): InstanceAuditEntry {
 			if (user === null)
 				throw new InconsistentAuditEntryError(row.id, "names no user");
 			return {
-				...occurrence,
+				...login,
 				actor: user,
-				apiTokenId: null,
-				workspace: null,
 				result: "logged_in",
 			};
 		}
@@ -283,10 +285,8 @@ function instanceAuditEntryOf(row: AuditEntryRow): InstanceAuditEntry {
 					"names a failed login without a reason",
 				);
 			return {
-				...occurrence,
+				...login,
 				actor: userOf(row),
-				apiTokenId: null,
-				workspace: null,
 				result: "login_failed",
 				reason: row.login_failure,
 			};
