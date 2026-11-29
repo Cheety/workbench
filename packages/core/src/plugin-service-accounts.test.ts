@@ -722,6 +722,110 @@ describe("jobs from an operation", () => {
 	});
 });
 
+describe("the check before an attempt of a job from an operation", () => {
+	test("audits a refusal as denied, naming the triggering actor and the operation, once a minute", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		await harness.createUser({ id: EDITOR_ID, name: "editor" });
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: EDITOR, role: "viewer" },
+		]);
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: EDITOR, role: "editor" },
+		});
+		for (const title of ["monthly", "yearly"])
+			await harness.call({
+				actor: EDITOR,
+				workspace,
+				operation: "digests.scheduleDigest",
+				input: { title },
+			});
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: EDITOR, role: "viewer" },
+		});
+
+		await harness.runJobs();
+
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: EDITOR,
+						apiTokenId: null,
+						operation: "digests.scheduleDigest",
+						workspace,
+						result: "denied",
+						reason: "missing_right",
+					},
+					{ actor: ADMIN, operation: "core.grantMembership" },
+					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+					{ actor: ADMIN, operation: "core.grantMembership" },
+				],
+			},
+		});
+	});
+
+	test("audits a deactivated service account that triggered the job as denied", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const created = z
+			.object({ ok: z.literal(true), output: z.object({ id: z.string() }) })
+			.parse(
+				await harness.call({
+					actor: ADMIN,
+					workspace: null,
+					operation: "core.createServiceAccount",
+					input: { name: "agent" },
+				}),
+			);
+		const agent: Actor = { kind: "service_account", id: created.output.id };
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: agent, role: "editor" },
+		]);
+		await harness.call({
+			actor: agent,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "monthly" },
+		});
+		await harness.call({
+			actor: ADMIN,
+			workspace: null,
+			operation: "core.deactivateServiceAccount",
+			input: { serviceAccount: agent.id },
+		});
+
+		await harness.runJobs();
+
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: agent,
+						apiTokenId: null,
+						operation: "digests.scheduleDigest",
+						workspace,
+						result: "denied",
+						reason: "deactivated_service_account",
+					},
+					{ actor: ADMIN, operation: "core.deactivateServiceAccount" },
+					{ actor: agent, operation: "digests.scheduleDigest" },
+					{ actor: ADMIN, operation: "core.createServiceAccount" },
+				],
+			},
+		});
+	});
+});
+
 describe("providing plugin service accounts", () => {
 	test("keeps the service account a plugin already has when the instance starts again", async () => {
 		const database = await createFreshDatabase();

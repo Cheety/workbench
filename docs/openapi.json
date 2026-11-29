@@ -2265,6 +2265,7 @@
 																	"operation_outside_token_scope",
 																	"workspace_outside_token_scope",
 																	"instance_outside_token_scope",
+																	"deactivated_service_account",
 																	"instance_admin_service_account",
 																	"token_scope_exceeded"
 																]
@@ -2581,6 +2582,7 @@
 																			"operation_outside_token_scope",
 																			"workspace_outside_token_scope",
 																			"instance_outside_token_scope",
+																			"deactivated_service_account",
 																			"instance_admin_service_account",
 																			"token_scope_exceeded"
 																		]

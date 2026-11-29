@@ -26,6 +26,7 @@ const ACCESS_DENIAL_REASONS = [
 	"operation_outside_token_scope",
 	"workspace_outside_token_scope",
 	"instance_outside_token_scope",
+	"deactivated_service_account",
 ] as const;
 
 const EXECUTION_DENIAL_REASONS = [

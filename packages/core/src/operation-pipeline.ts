@@ -221,6 +221,13 @@ const INSTANCE_OUTSIDE_TOKEN_SCOPE: OperationFailure = {
 	issues: [],
 };
 
+const DEACTIVATED_SERVICE_ACCOUNT: OperationFailure = {
+	code: "deactivated_service_account",
+	kind: "forbidden",
+	detail: "the service account is deactivated and no longer acts",
+	issues: [],
+};
+
 const INSTANCE_ADMIN_SERVICE_ACCOUNT: OperationFailure = {
 	code: "core.instance_admin_service_account",
 	kind: "rejected",
@@ -271,6 +278,7 @@ const DENIALS: Record<AccessDenialReason, OperationFailure> = {
 	operation_outside_token_scope: OPERATION_OUTSIDE_TOKEN_SCOPE,
 	workspace_outside_token_scope: WORKSPACE_NOT_FOUND,
 	instance_outside_token_scope: INSTANCE_OUTSIDE_TOKEN_SCOPE,
+	deactivated_service_account: DEACTIVATED_SERVICE_ACCOUNT,
 };
 
 const INSTANCE_DENIALS: Record<
@@ -455,7 +463,10 @@ export function createOperationPipeline(
 						},
 					}),
 				authorizeWithin: (transaction, reauthorization) =>
-					authorizeAgain(transaction, reauthorization, options),
+					authorizeAgain(transaction, reauthorization, {
+						options,
+						recordDenial: (entry) => denials.push(entry),
+					}),
 				recordDenials: async () => {
 					const pending = denials.splice(0);
 					if (pending.length === 0) return;
@@ -469,19 +480,27 @@ export function createOperationPipeline(
 	};
 }
 
+type Reauthorizing = {
+	readonly options: Pick<
+		OperationPipelineOptions,
+		"registry" | "isInstanceAdmin" | "now" | "newAuditEntryId"
+	>;
+	readonly recordDenial: (entry: NewAuditEntry) => void;
+};
+
 async function authorizeAgain(
 	transaction: TransactionSQL,
 	{ operation: name, actor, workspace }: Reauthorization,
-	options: Pick<OperationPipelineOptions, "registry" | "isInstanceAdmin">,
+	{ options, recordDenial }: Reauthorizing,
 ): Promise<ReauthorizationResult> {
 	const operation = options.registry.find(name);
 	if (operation === undefined)
 		return { ok: false, failure: unknownOperation(name) };
 	const scoped = scopedCallOf(operation, workspace);
 	if (!scoped.ok) return scoped;
-	if (await isDeactivatedServiceAccount(transaction, actor))
-		return { ok: false, failure: DEACTIVATED_SERVICE_ACCOUNT };
 	try {
+		if (await isDeactivatedServiceAccount(transaction, actor))
+			throw deniedCall("deactivated_service_account");
 		await authorize(
 			transaction,
 			{ actor, scope: UNLIMITED_TOKEN_SCOPE },
@@ -490,18 +509,19 @@ async function authorizeAgain(
 		);
 		return { ok: true };
 	} catch (error) {
-		if (error instanceof CallFailedError)
-			return { ok: false, failure: error.failure };
-		throw error;
+		if (!(error instanceof CallFailedError)) throw error;
+		if (error.denial !== null)
+			recordDenial(
+				newAuditEntryOf(
+					{ actor, apiToken: null, workspace },
+					operation,
+					options,
+					{ result: "denied", ...error.denial },
+				),
+			);
+		return { ok: false, failure: error.failure };
 	}
 }
-
-const DEACTIVATED_SERVICE_ACCOUNT: OperationFailure = {
-	code: "deactivated_service_account",
-	kind: "forbidden",
-	detail: "the service account is deactivated and no longer acts",
-	issues: [],
-};
 
 const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
 
@@ -1032,7 +1052,7 @@ function enqueuerOf(
 }
 
 function newAuditEntryOf(
-	call: OperationCall,
+	call: Pick<OperationCall, "actor" | "apiToken" | "workspace">,
 	operation: RegisteredOperation,
 	sources: Pick<OperationPipelineOptions, "now" | "newAuditEntryId">,
 	outcome: AuditOutcome,
