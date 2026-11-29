@@ -18,6 +18,8 @@ const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
 
 const JOB_QUEUE_POLL_INTERVAL_MS = 1_000;
 
+const OIDC_PROVIDER_TIMEOUT_MS = 10_000;
+
 export type InstanceCompositionOptions = {
 	readonly sql: SQL;
 	readonly cancellation: SQL;
@@ -98,7 +100,10 @@ export async function composeInstance(
 			config.oidc === null
 				? null
 				: {
-						provider: connectOidcProvider(config.oidc, options.oidcFetch),
+						provider: connectOidcProvider(config.oidc, {
+							fetch: options.oidcFetch,
+							timeoutMs: OIDC_PROVIDER_TIMEOUT_MS,
+						}),
 						newLoginChecks: () => newOidcLoginChecks(options.randomBytes),
 					},
 		pipeline: createOperationPipeline({

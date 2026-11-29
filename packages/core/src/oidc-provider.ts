@@ -2,8 +2,6 @@ import * as client from "openid-client";
 import type { OidcConfig } from "./config.ts";
 import type { OidcIdentity, OidcProfile } from "./oidc-identities.ts";
 
-const PROVIDER_TIMEOUT_S = 10;
-
 const SCOPE = "openid profile email";
 
 const CODE_CHALLENGE_METHOD = "S256";
@@ -18,6 +16,11 @@ const UNTRUSTED_TOKEN_RESPONSE_CODES: ReadonlySet<string> = new Set([
 ]);
 
 export type OidcFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+export type OidcProviderConnection = {
+	readonly fetch: OidcFetch;
+	readonly timeoutMs: number;
+};
 
 export type OidcLoginChecks = {
 	readonly state: string;
@@ -98,10 +101,10 @@ function identificationFailureOf(error: unknown): OidcIdentificationFailure {
 
 export function connectOidcProvider(
 	config: OidcConfig,
-	fetch: OidcFetch,
+	connection: OidcProviderConnection,
 ): OidcProvider {
 	const reachingFetch: client.CustomFetch = (url, options) =>
-		fetch(url, options).catch((error: unknown) => {
+		connection.fetch(url, options).catch((error: unknown) => {
 			throw new OidcProviderUnreachableError(error);
 		});
 	let discovered: Promise<client.Configuration> | undefined;
@@ -112,7 +115,10 @@ export function connectOidcProvider(
 				config.clientId,
 				undefined,
 				client.ClientSecretBasic(config.clientSecret.reveal()),
-				{ [client.customFetch]: reachingFetch, timeout: PROVIDER_TIMEOUT_S },
+				{
+					[client.customFetch]: reachingFetch,
+					timeout: connection.timeoutMs / 1000,
+				},
 			)
 			.then((discovery) => {
 				client.enableNonRepudiationChecks(discovery);

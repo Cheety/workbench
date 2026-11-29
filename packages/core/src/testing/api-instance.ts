@@ -49,6 +49,8 @@ const OIDC_REDIRECT_URL = new URL(
 	"https://workbench.example/api/session/oidc/callback",
 );
 
+const OIDC_PROVIDER_TIMEOUT_MS = 10_000;
+
 export type ApiInstanceOptions = {
 	readonly oidcFetch: OidcFetch | null;
 };
@@ -127,7 +129,7 @@ function testOidcLogInSetup(fetch: OidcFetch): OidcLogInSetup {
 				clientSecret: new Secret(FAKE_OIDC_CLIENT_SECRET),
 				redirectUrl: OIDC_REDIRECT_URL,
 			},
-			fetch,
+			{ fetch, timeoutMs: OIDC_PROVIDER_TIMEOUT_MS },
 		),
 		newLoginChecks: () => newOidcLoginChecks(randomBytes),
 	};
