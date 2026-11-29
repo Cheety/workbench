@@ -18,6 +18,8 @@ const NOT_STOPPED = new AbortController().signal;
 
 const ONE_HOUR_MS = 3_600_000;
 
+const FIVE_MINUTES_MS = 300_000;
+
 const STARTED_AT = new Date("2026-11-28T09:00:30.000Z");
 
 const USER_CREATED_AT = new Date("2026-01-01T00:00:00.000Z");
@@ -34,7 +36,7 @@ type CoreJobs = {
 	readonly database: FreshDatabase;
 	readonly jobs: JobQueue;
 	readonly sessions: Sessions;
-	advanceAnHour(): void;
+	advance(ms: number): void;
 	logInAt(at: Date): Promise<string>;
 	failLoginAt(at: Date): Promise<void>;
 };
@@ -89,8 +91,8 @@ async function startCoreJobs(): Promise<CoreJobs> {
 		database,
 		jobs,
 		sessions,
-		advanceAnHour: () => {
-			now = new Date(now.getTime() + ONE_HOUR_MS);
+		advance: (ms) => {
+			now = new Date(now.getTime() + ms);
 			sessionsNow = now;
 		},
 		logInAt: async (at) => {
@@ -114,8 +116,8 @@ async function startCoreJobs(): Promise<CoreJobs> {
 	};
 }
 
-async function runTheNextHour(core: CoreJobs): Promise<void> {
-	core.advanceAnHour();
+async function runAfter(core: CoreJobs, ms: number): Promise<void> {
+	core.advance(ms);
 	await core.jobs.runDue(NOT_STOPPED);
 }
 
@@ -125,7 +127,7 @@ describe("the cron job removing expired sessions", () => {
 		const expired = await core.logInAt(new Date("2026-11-27T20:59:00.000Z"));
 		const valid = await core.logInAt(STARTED_AT);
 
-		await runTheNextHour(core);
+		await runAfter(core, ONE_HOUR_MS);
 
 		expect({
 			expired: await core.sessions.authenticate(expired),
@@ -134,6 +136,23 @@ describe("the cron job removing expired sessions", () => {
 			expired: { authenticated: false, reason: "unknown_session" },
 			valid: true,
 		});
+	});
+	test("removes at most 10 000 sessions per run and the rest on its next run", async () => {
+		const core = await startCoreJobs();
+		await core.database.sql`
+			INSERT INTO core.sessions (id, user_id, token_hash, created_at, expires_at)
+			SELECT gen_random_uuid(), users.id, encode(sha256(('wbs_' || n)::bytea), 'hex'), '2026-11-27T20:00:00.000Z', '2026-11-28T08:00:00.000Z'
+			FROM core.users users, generate_series(1, 10_001) AS n`;
+		await runAfter(core, FIVE_MINUTES_MS);
+		const [leftAfterOneRun] = await core.database
+			.sql`SELECT count(*)::int AS sessions FROM core.sessions`;
+
+		await runAfter(core, FIVE_MINUTES_MS);
+
+		expect({
+			leftAfterOneRun,
+			leftAfterTwoRuns: await core.database.sql`SELECT id FROM core.sessions`,
+		}).toEqual({ leftAfterOneRun: { sessions: 1 }, leftAfterTwoRuns: [] });
 	});
 });
 
@@ -151,7 +170,7 @@ describe("the cron job removing elapsed login throttles", () => {
 			new Date("2026-11-28T09:50:00.000Z"),
 		);
 
-		await runTheNextHour(core);
+		await runAfter(core, ONE_HOUR_MS);
 
 		expect(
 			await core.database
@@ -164,7 +183,7 @@ describe("the cron job removing the audited minutes of failed logins", () => {
 	test("removes a minute that is over and keeps the running one, so a failure later in it stays folded", async () => {
 		const core = await startCoreJobs();
 		await core.failLoginAt(new Date("2026-11-28T08:58:10.000Z"));
-		core.advanceAnHour();
+		core.advance(ONE_HOUR_MS);
 		await core.failLoginAt(new Date("2026-11-28T10:00:10.000Z"));
 
 		await core.jobs.runDue(NOT_STOPPED);

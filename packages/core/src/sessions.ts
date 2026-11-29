@@ -21,7 +21,7 @@ const SESSION_TOKEN_BYTES = 32;
 
 export const SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000;
 
-const MOST_REMOVED_PER_RUN = 1000;
+const MOST_REMOVED_PER_RUN = 10_000;
 
 const CSRF_TOKEN_CONTEXT = "workbench-csrf:";
 
@@ -220,7 +220,7 @@ export async function createSessions(
 
 export const removeExpiredSessions = defineCronJob({
 	name: "removeExpiredSessions",
-	schedule: "0 * * * *",
+	schedule: "*/5 * * * *",
 	maxAttempts: 3,
 	run: async (_job, ctx) => {
 		await ctx.sql`
