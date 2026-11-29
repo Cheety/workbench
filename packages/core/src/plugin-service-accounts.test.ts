@@ -434,6 +434,61 @@ describe("plugin service accounts", () => {
 		});
 	});
 
+	test("lets a cron job change nothing more in a workspace once the instance admin revokes the role of its plugin service account, and audits the refusal", async () => {
+		const targets: DigestTargets = { workspaces: [] };
+		const harness = await start([digests(targets)]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		targets.workspaces.push(workspace);
+		const pluginServiceAccount = await pluginServiceAccountOf(
+			harness,
+			"digests",
+		);
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: pluginServiceAccount, role: "editor" },
+		});
+		await runCronJobsOnce(harness);
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.revokeMembership",
+			input: { actor: pluginServiceAccount },
+		});
+
+		await runCronJobsOnce(harness);
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 1 },
+		});
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: pluginServiceAccount,
+						apiTokenId: null,
+						operation: "digests.createDigest",
+						workspace,
+						result: "denied",
+						reason: "workspace_not_found",
+					},
+					{ actor: ADMIN, operation: "core.revokeMembership" },
+					{
+						actor: pluginServiceAccount,
+						operation: "digests.createDigest",
+						result: "succeeded",
+					},
+					{ actor: ADMIN, operation: "core.grantMembership" },
+				],
+			},
+		});
+	});
+
 	test("runs an event handler as the plugin service account of its plugin, which the audit names", async () => {
 		const harness = await start([digests({ workspaces: [] }), mirror]);
 		const workspace = await harness.createWorkspace("Team", [
