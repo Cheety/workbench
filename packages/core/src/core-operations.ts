@@ -1,6 +1,7 @@
 import {
 	apiTokenManage,
 	createApiTokenOperation,
+	createServiceAccountApiTokenOperation,
 	listApiTokensOperation,
 	revokeApiTokenOperation,
 } from "./api-token-operations.ts";
@@ -92,6 +93,13 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 			CORE_OWNER,
 			createServiceAccountOperation,
 			INSTANCE_ADMIN,
+		),
+		withoutIdempotencyKey(
+			instanceOperationOf(
+				CORE_OWNER,
+				createServiceAccountApiTokenOperation,
+				INSTANCE_ADMIN,
+			),
 		),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(

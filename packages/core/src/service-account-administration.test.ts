@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { type ApiInstance, startApiInstance } from "./testing/api-instance.ts";
+import {
+	API_INSTANCE_WORKSPACE,
+	type ApiInstance,
+	startApiInstance,
+} from "./testing/api-instance.ts";
 
 const instances: ApiInstance[] = [];
 
@@ -93,9 +97,226 @@ describe("creating a service account", () => {
 	});
 });
 
+async function createServiceAccount(
+	api: ApiInstance,
+	adminToken: string,
+	name: string,
+): Promise<string> {
+	const response = await callOnInstance(
+		api,
+		adminToken,
+		"core.createServiceAccount",
+		{ name },
+	);
+	return createdServiceAccount.parse(await response.json()).id;
+}
+
+function createApiTokenOf(
+	api: ApiInstance,
+	adminToken: string,
+	serviceAccount: string,
+): Promise<Response> {
+	return callOnInstance(api, adminToken, "core.createServiceAccountApiToken", {
+		serviceAccount,
+		validDays: 7,
+		operations: null,
+		workspaces: null,
+	});
+}
+
+const createdApiToken = z.object({ id: z.string(), token: z.string() });
+
+describe("creating an API token of a service account", () => {
+	test("lets the service account act with the membership the instance admin granted it", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		await api.post(
+			`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/core.grantMembership`,
+			JSON.stringify({
+				actor: { kind: "service_account", id: agent },
+				role: "editor",
+			}),
+			{ Authorization: `Bearer ${admin.token}` },
+		);
+
+		const response = await createApiTokenOf(api, admin.token, agent);
+
+		expect(response.status).toBe(200);
+		const created = await response.json();
+		expect(created).toEqual({
+			id: expect.any(String),
+			serviceAccount: agent,
+			token: "wbt_created-token-1",
+			expiresAt: "2026-12-03T08:00:00.000Z",
+			operations: null,
+			workspaces: null,
+		});
+		const listed = await callOnInstance(
+			api,
+			createdApiToken.parse(created).token,
+			"core.listWorkspaces",
+			{ limit: 10, cursor: null },
+		);
+		expect(await listed.json()).toEqual({
+			workspaces: [
+				{ id: API_INSTANCE_WORKSPACE, name: "Accounts", role: "editor" },
+			],
+			nextCursor: null,
+		});
+	});
+
+	test("audits the service account and its new token as the subject", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+
+		const response = await createApiTokenOf(api, admin.token, agent);
+
+		const { id } = createdApiToken.parse(await response.json());
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					apiTokenId: admin.apiTokenId,
+					operation: "core.createServiceAccountApiToken",
+					workspace: null,
+					result: "succeeded",
+					member: { kind: "service_account", id: agent },
+					subjectApiTokenId: id,
+				},
+				{ operation: "core.createServiceAccount" },
+			],
+		});
+	});
+
+	test("keeps the token in no column", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+
+		const response = await createApiTokenOf(api, admin.token, agent);
+
+		const { token } = createdApiToken.parse(await response.json());
+		const rows: { stored: string }[] = await api.database
+			.sql`SELECT to_jsonb(api_tokens)::text AS stored FROM core.api_tokens WHERE service_account_id = ${agent}`;
+		expect(rows.map(({ stored }) => stored.includes(token))).toEqual([false]);
+	});
+
+	test("creates a new token for every call, also under the same Idempotency-Key", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const create = async () => {
+			const response = await api.post(
+				"/api/operations/core.createServiceAccountApiToken",
+				JSON.stringify({
+					serviceAccount: agent,
+					validDays: 7,
+					operations: null,
+					workspaces: null,
+				}),
+				{
+					Authorization: `Bearer ${admin.token}`,
+					"Idempotency-Key": "same-key",
+				},
+			);
+			return createdApiToken.parse(await response.json()).token;
+		};
+
+		const tokens = [await create(), await create()];
+
+		expect(tokens).toEqual(["wbt_created-token-1", "wbt_created-token-2"]);
+	});
+
+	test("limits the token to the scope the instance admin names", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.createServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				validDays: 7,
+				operations: ["core.listApiTokens"],
+				workspaces: null,
+			},
+		);
+
+		const { token } = createdApiToken.parse(await response.json());
+		const outside = await callOnInstance(api, token, "core.listWorkspaces", {
+			limit: 10,
+			cursor: null,
+		});
+		expect(outside.status).toBe(403);
+		expect(await outside.json()).toMatchObject({
+			code: "operation_outside_token_scope",
+		});
+	});
+
+	test.each([
+		{
+			case: "a service account that does not exist",
+			serviceAccount: () => "00000000-0000-4000-8000-00000000ffff",
+			operations: null,
+			status: 404,
+			code: "core.service_account_not_found",
+		},
+		{
+			case: "the service account of the call, which creates its own tokens with core.createApiToken",
+			serviceAccount: (admin: string) => admin,
+			operations: null,
+			status: 422,
+			code: "core.own_service_account",
+		},
+		{
+			case: "a scope with an operation that does not exist",
+			serviceAccount: (_admin: string, agent: string) => agent,
+			operations: ["core.launchRocket"],
+			status: 422,
+			code: "core.unknown_scope_operation",
+		},
+	])("rejects $case", async ({ serviceAccount, operations, status, code }) => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.createServiceAccountApiToken",
+			{
+				serviceAccount: serviceAccount(admin.serviceAccountId, agent),
+				validDays: 7,
+				operations,
+				workspaces: null,
+			},
+		);
+
+		expect(response.status).toBe(status);
+		expect(await response.json()).toMatchObject({ code });
+		expect(
+			await api.database
+				.sql`SELECT count(*)::int AS count FROM core.api_tokens WHERE id <> ${admin.apiTokenId}`,
+		).toEqual([{ count: 0 }]);
+	});
+});
+
 describe("managing service accounts without being instance admin", () => {
 	test.each([
 		{ operation: "core.createServiceAccount", input: { name: "intruder" } },
+		{
+			operation: "core.createServiceAccountApiToken",
+			input: {
+				serviceAccount: "00000000-0000-4000-8000-000000000001",
+				validDays: 7,
+				operations: null,
+				workspaces: null,
+			},
+		},
 	])(
 		"denies $operation to an owner of a workspace",
 		async ({ operation, input }) => {
@@ -110,9 +331,11 @@ describe("managing service accounts without being instance admin", () => {
 				code: "not_instance_admin",
 			});
 			expect(
-				await api.database
-					.sql`SELECT count(*)::int AS count FROM core.service_accounts WHERE id NOT IN (${admin.serviceAccountId}, ${owner.serviceAccountId})`,
-			).toEqual([{ count: 0 }]);
+				await api.database.sql`
+					SELECT
+						(SELECT count(*)::int FROM core.service_accounts) AS service_accounts,
+						(SELECT count(*)::int FROM core.api_tokens) AS api_tokens`,
+			).toEqual([{ service_accounts: 2, api_tokens: 2 }]);
 			expect(await instanceAudit(api, admin.token)).toMatchObject({
 				entries: [
 					{
@@ -125,4 +348,130 @@ describe("managing service accounts without being instance admin", () => {
 			});
 		},
 	);
+});
+
+const PASSWORD = "correct horse battery staple";
+
+const SESSION_PATH = "/api/session";
+
+const SESSION_COOKIE = "__Host-workbench-session";
+
+const JSON_BODY = { "Content-Type": "application/json" };
+
+const openedSession = z.object({ csrfToken: z.string() });
+
+async function logInAsInstanceAdmin(
+	api: ApiInstance,
+	name: string,
+): Promise<{
+	readonly user: string;
+	readonly headers: Record<string, string>;
+}> {
+	const user = await api.createInstanceAdminUser(name, PASSWORD);
+	const response = await api.post(
+		SESSION_PATH,
+		JSON.stringify({ name, password: PASSWORD }),
+		JSON_BODY,
+	);
+	const cookie = Bun.Cookie.parse(response.headers.get("Set-Cookie") ?? "");
+	const { csrfToken } = openedSession.parse(await response.json());
+	return {
+		user,
+		headers: {
+			Cookie: `${cookie.name}=${cookie.value}`,
+			"X-CSRF-Token": csrfToken,
+		},
+	};
+}
+
+describe("a service account", () => {
+	test("cannot log in with its name and its API token as the password", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const created = await createApiTokenOf(api, admin.token, agent);
+		const { token } = createdApiToken.parse(await created.json());
+
+		const response = await api.post(
+			SESSION_PATH,
+			JSON.stringify({ name: "triage agent", password: token }),
+			JSON_BODY,
+		);
+
+		expect(response.status).toBe(401);
+		expect(response.headers.has("Set-Cookie")).toBe(false);
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{ actor: null, result: "login_failed", reason: "unknown_user" },
+				{ operation: "core.createServiceAccountApiToken" },
+				{ operation: "core.createServiceAccount" },
+			],
+		});
+	});
+
+	test("opens no session with its API token as the session cookie", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const created = await createApiTokenOf(api, admin.token, agent);
+		const { token } = createdApiToken.parse(await created.json());
+
+		const response = await fetch(`${api.url}${SESSION_PATH}`, {
+			headers: { Cookie: `${SESSION_COOKIE}=${token}` },
+		});
+
+		expect(response.status).toBe(401);
+	});
+
+	test("is told apart from a user in the audit of what each of them did", async () => {
+		const api = await startInstance();
+		const reader = await api.issueInstanceAdminToken();
+		const human = await logInAsInstanceAdmin(api, "alice");
+		const createdAccount = await api.post(
+			"/api/operations/core.createServiceAccount",
+			JSON.stringify({ name: "triage agent" }),
+			human.headers,
+		);
+		const agent = createdServiceAccount.parse(await createdAccount.json()).id;
+		const createdToken = await api.post(
+			"/api/operations/core.createServiceAccountApiToken",
+			JSON.stringify({
+				serviceAccount: agent,
+				validDays: 7,
+				operations: null,
+				workspaces: null,
+			}),
+			human.headers,
+		);
+		const agentToken = createdApiToken.parse(await createdToken.json());
+
+		await callOnInstance(api, agentToken.token, "core.createApiToken", {
+			validDays: 1,
+			operations: null,
+			workspaces: null,
+		});
+
+		expect(await instanceAudit(api, reader.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: agent },
+					apiTokenId: agentToken.id,
+					operation: "core.createApiToken",
+				},
+				{
+					actor: { kind: "user", id: human.user },
+					apiTokenId: null,
+					operation: "core.createServiceAccountApiToken",
+					member: { kind: "service_account", id: agent },
+				},
+				{
+					actor: { kind: "user", id: human.user },
+					apiTokenId: null,
+					operation: "core.createServiceAccount",
+					member: { kind: "service_account", id: agent },
+				},
+				{ actor: { kind: "user", id: human.user }, result: "logged_in" },
+			],
+		});
+	});
 });

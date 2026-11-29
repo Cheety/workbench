@@ -1,5 +1,6 @@
 import { defineRight, OperationError } from "@workbench/sdk";
 import { z } from "zod";
+import { isSameActor } from "./actor.ts";
 import {
 	apiTokenHash,
 	type CallingToken,
@@ -15,7 +16,7 @@ import {
 	type InstanceContext,
 } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
-import { MAX_VALID_DAYS } from "./service-accounts.ts";
+import { MAX_VALID_DAYS, serviceAccountManage } from "./service-accounts.ts";
 import { expiryAfter } from "./valid-days.ts";
 
 const MAX_SCOPE_ENTRIES = 100;
@@ -173,6 +174,48 @@ export const createApiTokenOperation = defineInstanceOperation({
 		});
 	},
 	auditSubject: (_input, { id }) => ({ ...NO_AUDIT_SUBJECT, apiToken: id }),
+});
+
+export const createServiceAccountApiTokenOperation = defineInstanceOperation({
+	name: "createServiceAccountApiToken",
+	kind: "mutation",
+	right: serviceAccountManage.name,
+	input: z.object({ serviceAccount: z.uuid(), ...requestedToken }),
+	output: z.object({ serviceAccount: z.string(), ...issuedToken }),
+	execute: async (
+		{ serviceAccount, validDays, operations, workspaces },
+		ctx,
+	) => {
+		if (isSameActor(ctx.actor, { kind: "service_account", id: serviceAccount }))
+			throw new OperationError(
+				"rejected",
+				"own_service_account",
+				"a service account creates its own tokens with core.createApiToken, within the scope of the token of the call",
+			);
+		const found = await ctx.sql`
+			SELECT id FROM core.service_accounts WHERE id = ${serviceAccount}`;
+		if (found.length === 0)
+			throw new OperationError(
+				"not_found",
+				"service_account_not_found",
+				"no service account has this id",
+			);
+		const scope = scopeOf(ctx, { operations, workspaces });
+		const createdAt = ctx.now();
+		const issued = await issueApiToken(ctx, {
+			holder: serviceAccount,
+			scope,
+			createdAt,
+			expiresAt: expiryAfter(createdAt, validDays),
+			createdByApiToken: null,
+		});
+		return { serviceAccount, ...issued };
+	},
+	auditSubject: (_input, { serviceAccount, id }) => ({
+		...NO_AUDIT_SUBJECT,
+		member: { kind: "service_account", id: serviceAccount },
+		apiToken: id,
+	}),
 });
 
 const listedTokenRow = z.object({

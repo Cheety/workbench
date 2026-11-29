@@ -1,0 +1,38 @@
+# Der Instanz-Admin legt Service-Accounts und ihre ersten Tokens über Operationen an, das Token hängt nicht an seinem
+
+Story 15 verlangt, dass der Instanz-Admin Service-Accounts für Agents anlegt, mit eigenen Mitgliedschaften und Tokens und ohne Login, damit kein Agent mit dem Token eines Menschen handelt (#22). Bisher entstand ein Service-Account nur über das Kommando `create-service-account`, das Zugriff auf die Datenbank braucht (ADR-0012), und ein Token nur für den Akteur, der `core.createApiToken` selbst aufruft (ADR-0023).
+
+## Zwei Operationen statt einer
+
+`core.createServiceAccount` legt den Service-Account an, `core.createServiceAccountApiToken` ein Token für ihn; die Mitgliedschaft vergibt weiter `core.grantMembership` (ADR-0022). Beide laufen auf der Instanz und stehen nur dem Instanz-Admin zu, über das Recht `core.service-account.manage`, das sich keiner Rolle geben lässt.
+
+Erwogen wurde eine Operation, die wie das Kommando Service-Account und Token zusammen anlegt. Dann bräuchte ein zweites Token, etwa nach Ablauf des ersten oder mit engerem Scope, doch wieder eine eigene Operation, oder der Agent müsste es sich selbst mit einem Token holen, das er nicht mehr hat. Außerdem enthielte die Antwort das Token im Klartext, die Anlage des Service-Accounts könnte also keinen Idempotency-Key beachten (ADR-0023), und eine wiederholte Anlage hinterließe einen zweiten Service-Account statt nur eines zweiten Tokens. Getrennt ist die Anlage idempotent, und nur das Anlegen des Tokens beachtet keinen Key.
+
+Erwogen wurde auch, `core.createApiToken` um ein optionales Feld für einen fremden Akteur zu erweitern. Die Operation steht jedem Akteur zu und begrenzt das neue Token durch das aufrufende; mit dem Feld hinge an einer Eingabe, ob der Instanz-Admin verlangt ist und ob diese Grenzen gelten.
+
+## Das Token gehört dem Service-Account, nicht dem Token des Instanz-Admins
+
+Ein mit `core.createServiceAccountApiToken` angelegtes Token nennt in `created_by_api_token_id` nichts, und die Operation prüft weder, ob sein Scope im Scope des aufrufenden Tokens liegt, noch, ob es später abläuft. ADR-0023 bindet ein Token an das Token, mit dem es angelegt wurde, damit ein Token sich nicht selbst erweitert und seinen Widerruf nicht überdauert; beides betrifft Tokens desselben Akteurs. Hier legt ein Akteur ein Zugangsmittel eines anderen an: Hinge es am Token des Instanz-Admins, beendete dessen Ablauf oder Widerruf, etwa beim Wechsel des Admins, die Tokens aller Agents, die er eingerichtet hat, und ein Instanz-Admin, der als Nutzer mit Session handelt, hätte gar kein Token, an dem es hinge. Was der Instanz-Admin angelegt hat, zeigt das Audit.
+
+Damit die Operation die Grenzen von ADR-0023 nicht umgeht, lehnt sie den Service-Account des Aufrufs ab (`core.own_service_account`): Sonst gäbe sich ein Instanz-Admin mit einem auf wenige Operationen beschränkten oder bald ablaufenden Token ein unbeschränktes. Ein Token mit `workspaces` ruft sie wie jede Operation auf der Instanz nicht auf.
+
+Erwogen wurde, das aufrufende Token wie in `core.createApiToken` mit `FOR SHARE` zu halten. Dort schließt die Sperre aus, dass ein eben widerrufenes Token noch einen Nachfahren anlegt, der den Widerruf überlebt. Ohne Abstammung gibt es hier keinen Nachfahren, den der Widerruf erfassen sollte; ein Aufruf, der vor dem Widerruf angenommen war, läuft zu Ende wie jede andere Mutation des Instanz-Admins.
+
+## Kein Login
+
+Ein Service-Account bleibt eine Zeile in `core.service_accounts`, getrennt von `core.users`: Er hat kein Passwort, und Sessions, OIDC-Identitäten und Einladungen verweisen per Fremdschlüssel nur auf Nutzer (ADR-0025, ADR-0026, ADR-0027). Die Anmeldung sucht den Namen nur unter den Nutzern, deshalb scheitert sie für den Namen eines Service-Accounts wie für jeden unbekannten. Erwogen wurde eine gemeinsame Tabelle der Akteure mit einer Spalte für die Art; dann hinge „kein Login" an einer Prüfung in jeder Anmeldung statt an der Form der Daten.
+
+Der Name eines Service-Accounts beschreibt ihn nur und ist nicht eindeutig; `core.service_accounts` hatte nie eine `UNIQUE`-Bedingung, und eine nachträgliche scheiterte an Instanzen, die schon zwei gleich benannte haben.
+
+## Audit
+
+Dass ein Service-Account und nicht ein Nutzer gehandelt hat, nennt jeder Audit-Eintrag seit ADR-0014 in `actor.kind`. Die Einträge von `core.createServiceAccount` und `core.createServiceAccountApiToken` nennen den Service-Account, den sie betreffen, in `member`, der zweite dazu das angelegte Token in `subjectApiTokenId`. `member` hieß bisher nur das Mitglied einer geänderten Mitgliedschaft (ADR-0022); hier steht dort der Akteur, den die Mutation betrifft, ohne Rolle.
+
+Erwogen wurde eine eigene Spalte `subject_service_account_id`. Sie bräuchte eine Migration an `core.audit_entries` und ein weiteres Feld der Ausgabe für denselben Inhalt, den `member` schon tragen kann: Art und ID eines Akteurs.
+
+## Consequences
+
+- `create-service-account` bleibt, um den ersten Instanz-Admin anzulegen, bevor es einen gibt.
+- Der Instanz-Admin widerruft ein Token eines Service-Accounts noch nicht mit einer eigenen Operation; er legt dem Service-Account ein neues an und widerruft mit diesem über `core.revokeApiToken`, denn jedes Token eines Akteurs widerruft dessen Tokens (ADR-0023).
+- Ein Service-Account lässt sich weder umbenennen noch deaktivieren oder löschen; `core.grantMembership` prüft weiter nicht, ob der Akteur existiert (ADR-0022).
+- Bis es Tokens für Nutzer gibt (ADR-0023), kann ein Instanz-Admin, der Nutzer ist, nur über seine Session handeln; Tokens für Agents legt er darüber an.

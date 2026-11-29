@@ -151,6 +151,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_createApiToken",
 			"core_createInvitation",
 			"core_createServiceAccount",
+			"core_createServiceAccountApiToken",
 			"core_createWorkspace",
 			"core_defineRole",
 			"core_grantMembership",

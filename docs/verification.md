@@ -261,6 +261,28 @@ grep -c "$(cat /tmp/workbench-verify-invitation.token)" /tmp/workbench-verify.lo
 
 Die Einlösungen antworten `200` und `401`; das Log nennt für die zweite `login failed` mit `reason` `invitation_redeemed`. `core.invitations` zeigt nur den Hash, die Einladung als eingelöst und die ID von `carol`, `core.memberships` eine Mitgliedschaft `user | editor`, das Audit `user_created`, `logged_in` und `login_failed | invalid_invitation`, und `grep -c` zählt `0`. Widerruf, Ablauf und gleichzeitige Einlösungen zeigen die Tests in `packages/core/src/invitations.test.ts`.
 
+## Einen Service-Account für einen Agent einrichten
+
+Den Server und den Admin wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) starten und den Workspace dort anlegen. Der Admin legt einen Service-Account an, gibt ihm die Rolle `editor` und ein Token für sieben Tage; ID und Token liegen danach in Dateien:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)"
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.createServiceAccount -H "Authorization: Bearer $ADMIN" -d '{"name":"agent"}' | sed -E 's/.*"id":"([^"]+)".*/\1/' > /tmp/workbench-verify-agent.id
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"service_account\",\"id\":\"$(cat /tmp/workbench-verify-agent.id)\"},\"role\":\"editor\"}"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.createServiceAccountApiToken -H "Authorization: Bearer $ADMIN" -d "{\"serviceAccount\":\"$(cat /tmp/workbench-verify-agent.id)\",\"validDays\":7,\"operations\":null,\"workspaces\":null}" | sed -E 's/.*"token":"([^"]+)".*/\1/' > /tmp/workbench-verify-agent.token
+```
+
+Dann als Agent eine Notiz anlegen, sich mit dem Namen und dem Token als Passwort anmelden und als Admin das Audit lesen:
+
+```sh
+curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/reference.createNote" -H "Authorization: Bearer $(cat /tmp/workbench-verify-agent.token)" -d '{"title":"Plan"}'
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"agent\",\"password\":\"$(cat /tmp/workbench-verify-agent.token)\"}"
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
+grep -c "$(cat /tmp/workbench-verify-agent.token)" /tmp/workbench-verify.log
+```
+
+Die Notiz antwortet `200`, die Anmeldung `401`. Das Audit nennt, die neuesten zuerst, `login_failed` mit `unknown_user`, `reference.createNote` mit dem Agent als `actor` (`"kind":"service_account"`), `core.createServiceAccountApiToken` mit dem Agent in `member` und dem Token in `subjectApiTokenId`, `core.grantMembership` und `core.createServiceAccount`, je mit dem Admin als `actor`; `grep -c` zählt `0`. Mit dem Token des Mitglieds statt `$ADMIN` antworten `core.createServiceAccount` und `core.createServiceAccountApiToken` mit `403 not_instance_admin`.
+
 ## Über den OIDC-Provider anmelden
 
 Einen echten OIDC-Provider braucht die Verifikation nicht: Den ganzen Ablauf mit State, Nonce, Signatur, Zuordnung und dem Nutzer, den die erste Anmeldung einer OIDC-Identität anlegt (Name aus den Claims, besetzter Name, gleichzeitige erste Anmeldungen, kein lokales Passwort), zeigen die Tests in `packages/core/src/oidc-login.test.ts` gegen den Fake-Provider aus `packages/core/src/testing/fake-oidc-provider.ts`, ohne Netz. Von Hand lässt sich zeigen, wie die Konfiguration den Start bestimmt. Ohne OIDC-Variablen, mit dem Server wie unter [Server starten](#server-starten):
