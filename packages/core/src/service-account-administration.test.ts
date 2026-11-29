@@ -221,6 +221,11 @@ describe("creating an API token of a service account", () => {
 					result: "succeeded",
 					member: { kind: "service_account", id: agent },
 					subjectApiTokenId: id,
+					subjectApiTokenLimits: {
+						expiresAt: "2026-12-03T08:00:00.000Z",
+						operations: null,
+						workspaces: null,
+					},
 				},
 				{ operation: "core.createServiceAccount" },
 			],

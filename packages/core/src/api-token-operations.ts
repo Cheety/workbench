@@ -8,7 +8,10 @@ import {
 	storedScopeList,
 	type TokenScope,
 } from "./api-tokens.ts";
-import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import {
+	type AuditedApiTokenLimits,
+	NO_AUDIT_SUBJECT,
+} from "./audit-subject.ts";
 import {
 	newestFirstKeyset,
 	newestFirstPageRequest,
@@ -158,6 +161,18 @@ async function issueApiToken(ctx: InstanceContext, newToken: NewApiToken) {
 	};
 }
 
+function auditedLimitsOf(created: {
+	readonly expiresAt: string;
+	readonly operations: readonly string[] | null;
+	readonly workspaces: readonly string[] | null;
+}): AuditedApiTokenLimits {
+	return {
+		expiresAt: new Date(created.expiresAt),
+		operations: created.operations,
+		workspaces: created.workspaces,
+	};
+}
+
 export const createApiTokenOperation = defineInstanceOperation({
 	name: "createApiToken",
 	kind: "mutation",
@@ -183,7 +198,11 @@ export const createApiTokenOperation = defineInstanceOperation({
 			createdByApiToken: calling?.id ?? null,
 		});
 	},
-	auditSubject: (_input, { id }) => ({ ...NO_AUDIT_SUBJECT, apiToken: id }),
+	auditSubject: (_input, created) => ({
+		...NO_AUDIT_SUBJECT,
+		apiToken: created.id,
+		apiTokenLimits: auditedLimitsOf(created),
+	}),
 });
 
 export const createServiceAccountApiTokenOperation = defineInstanceOperation({
@@ -211,10 +230,11 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 		});
 		return { serviceAccount: holder.id, ...issued };
 	},
-	auditSubject: (_input, { serviceAccount, id }) => ({
+	auditSubject: (_input, created) => ({
 		...NO_AUDIT_SUBJECT,
-		member: { kind: "service_account", id: serviceAccount },
-		apiToken: id,
+		member: { kind: "service_account", id: created.serviceAccount },
+		apiToken: created.id,
+		apiTokenLimits: auditedLimitsOf(created),
 	}),
 });
 

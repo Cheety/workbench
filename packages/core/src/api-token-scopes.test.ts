@@ -749,6 +749,64 @@ describe("the audit of managing API tokens", () => {
 		});
 	});
 
+	test("names the scope and the expiry of a created token, and neither for a revoked one", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const scoped = await createToken(api, owner.token, {
+			operations: ["ledger.readEntries", "core.listWorkspaces"],
+			workspaces: [WORKSPACE],
+			validDays: 7,
+		});
+		const unlimited = await createToken(api, owner.token, {
+			operations: null,
+			workspaces: null,
+			validDays: 1,
+		});
+		await api.post(
+			onInstance("core.revokeApiToken"),
+			JSON.stringify({ id: unlimited.id }),
+			bearer(owner.token),
+		);
+
+		const response = await api.post(
+			onInstance("core.listInstanceAuditEntries"),
+			JSON.stringify({ limit: 10, cursor: null }),
+			bearer(admin.token),
+		);
+
+		const listed = z
+			.object({ entries: z.array(z.record(z.string(), z.unknown())) })
+			.parse(await response.json());
+		expect(
+			listed.entries.map((entry) => [
+				entry.operation,
+				entry.subjectApiTokenId,
+				entry.subjectApiTokenLimits,
+			]),
+		).toEqual([
+			["core.revokeApiToken", unlimited.id, undefined],
+			[
+				"core.createApiToken",
+				unlimited.id,
+				{
+					expiresAt: "2026-11-27T08:00:00.000Z",
+					operations: null,
+					workspaces: null,
+				},
+			],
+			[
+				"core.createApiToken",
+				scoped.id,
+				{
+					expiresAt: "2026-12-03T08:00:00.000Z",
+					operations: ["core.listWorkspaces", "ledger.readEntries"],
+					workspaces: [WORKSPACE],
+				},
+			],
+		]);
+	});
+
 	test("leaves the field of a subject token out of an entry that names none", async () => {
 		const api = await startLedgerInstance();
 		const admin = await api.issueInstanceAdminToken();

@@ -154,6 +154,7 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 		role,
 		rights: null,
 		apiToken: null,
+		apiTokenLimits: null,
 	}),
 });
 
@@ -181,5 +182,6 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 		role,
 		rights: null,
 		apiToken: null,
+		apiTokenLimits: null,
 	}),
 });
