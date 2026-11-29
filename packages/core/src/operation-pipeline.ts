@@ -527,7 +527,7 @@ async function isDeactivatedServiceAccount(
 	}
 }
 
-type CallMode = {
+type CallSetting = {
 	readonly begin: BeginCall;
 	recordDenial(entry: NewAuditEntry): Promise<void>;
 };
@@ -563,7 +563,7 @@ function scopedCallOf(
 async function invoke(
 	call: OperationCall,
 	options: OperationPipelineOptions,
-	mode: CallMode,
+	setting: CallSetting,
 ): Promise<OperationResult> {
 	const operation = options.registry.find(call.operation);
 	if (operation === undefined) return failed(unknownOperation(call.operation));
@@ -575,7 +575,7 @@ async function invoke(
 	try {
 		const publisher = publisherOf(operation, options);
 		const enqueuer = enqueuerOf(operation, options);
-		const output = await mode.begin(operation, async (transaction) => {
+		const output = await setting.begin(operation, async (transaction) => {
 			await authorize(
 				transaction,
 				callerOf(call),
@@ -623,7 +623,7 @@ async function invoke(
 			return deny(call, operation, options, {
 				denial: error.denial,
 				failure: error.failure,
-				mode,
+				setting,
 			});
 		return failed(logAndMapFailure(error, logger, operation.owner));
 	}
@@ -692,15 +692,15 @@ async function deny(
 	{
 		denial: { reason, member },
 		failure,
-		mode,
+		setting,
 	}: {
 		readonly denial: AuditedDenial;
 		readonly failure: OperationFailure;
-		readonly mode: CallMode;
+		readonly setting: CallSetting;
 	},
 ): Promise<OperationResult> {
 	try {
-		await mode.recordDenial(
+		await setting.recordDenial(
 			newAuditEntryOf(call, operation, options, {
 				result: "denied",
 				reason,
