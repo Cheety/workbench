@@ -140,7 +140,7 @@ export async function isUser(sql: Sql, id: string): Promise<boolean> {
 
 const deactivatedUserRow = z.object({ deactivated_at: z.date().nullable() });
 
-export async function isDeactivatedUser(
+export async function isDeactivatedOrDeletedUser(
 	sql: Sql,
 	id: string,
 ): Promise<boolean> {
@@ -151,7 +151,7 @@ export async function isDeactivatedUser(
 		.parse(
 			await sql`SELECT deactivated_at FROM core.users WHERE id = ${id} FOR SHARE`,
 		);
-	return row !== undefined && row.deactivated_at !== null;
+	return row === undefined || row.deactivated_at !== null;
 }
 
 export async function findUserByName(

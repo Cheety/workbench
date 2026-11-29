@@ -51,7 +51,7 @@ import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { statementsIn } from "./transaction-statements.ts";
-import { isDeactivatedUser } from "./users.ts";
+import { isDeactivatedOrDeletedUser } from "./users.ts";
 
 export type OperationCall = {
 	readonly operation: string;
@@ -548,7 +548,7 @@ async function deactivationOf(
 ): Promise<"deactivated_service_account" | "deactivated_user" | null> {
 	switch (actor.kind) {
 		case "user":
-			return (await isDeactivatedUser(transaction, actor.id))
+			return (await isDeactivatedOrDeletedUser(transaction, actor.id))
 				? "deactivated_user"
 				: null;
 		case "service_account": {
