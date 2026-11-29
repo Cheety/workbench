@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { Secret } from "./config.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	migrateCoreSchema,
+} from "./schema-migrations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { recordingLogger } from "./testing/recording-logger.ts";
 
 const COMMAND = new URL("./create-user.ts", import.meta.url).pathname;
 
 const PASSWORD = "correct horse battery staple";
+
+const NOT_STOPPED = new AbortController().signal;
 
 const databases: FreshDatabase[] = [];
 
@@ -65,17 +74,6 @@ describe("creating a user by command", () => {
 			true,
 		);
 		expect(run.stderr).not.toContain(PASSWORD);
-	});
-
-	test("refuses a database row whose password is not an Argon2id hash", async () => {
-		const database = await freshDatabase();
-		await runCommand(database.url, ["--name", "admin"], `${PASSWORD}\n`);
-
-		const stored = database.sql`
-			INSERT INTO core.users (id, name, password_hash, created_at)
-			VALUES ('00000000-0000-4000-8000-00000000bbbb', 'plain', ${PASSWORD}, now())`;
-
-		await expect(stored).rejects.toThrow("users_password_hash_check");
 	});
 
 	test.each([
@@ -147,5 +145,29 @@ describe("creating a user by command", () => {
 		);
 		expect(run.stderr).toContain('"variable":"DATABASE_URL"');
 		expect(run.stderr).not.toContain("hunter2");
+	});
+});
+
+describe("the users table", () => {
+	test("refuses a row whose password is not an Argon2id hash", async () => {
+		const database = await freshDatabase();
+		await migrateCoreSchema(
+			{
+				databaseUrl: new Secret(database.url),
+				connectionTimeoutMs: 10_000,
+				statementTimeoutMs: 60_000,
+				lockRetryDelayMs: () => 0,
+				setTimer: setSystemTimer,
+				logger: recordingLogger().logger,
+			},
+			CORE_MIGRATIONS_DIRECTORY,
+			NOT_STOPPED,
+		);
+
+		const stored = database.sql`
+			INSERT INTO core.users (id, name, password_hash, created_at)
+			VALUES ('00000000-0000-4000-8000-00000000bbbb', 'plain', ${PASSWORD}, now())`;
+
+		await expect(stored).rejects.toThrow("users_password_hash_check");
 	});
 });
