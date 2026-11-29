@@ -1,4 +1,4 @@
-import { defineRight, OperationError } from "@workbench/sdk";
+import { type Actor, defineRight, OperationError } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	apiTokenHash,
@@ -67,15 +67,21 @@ function holderOf(ctx: InstanceContext): string {
 	return ctx.actor.id;
 }
 
+type WantedApiToken = {
+	readonly member: Actor | null;
+	readonly scope: TokenScope;
+	readonly expiresAt: Date;
+};
+
 function checkWithinCallingToken(
 	ctx: InstanceContext,
 	calling: CallingToken,
-	wanted: { readonly scope: TokenScope; readonly expiresAt: Date },
+	wanted: WantedApiToken,
 ): void {
 	if (!calling.scope.operations.covers(wanted.scope.operations))
-		ctx.deny("operations_outside_calling_token");
+		ctx.deny("operations_outside_calling_token", wanted.member);
 	if (wanted.expiresAt > calling.expiresAt)
-		ctx.deny("expiry_after_calling_token");
+		ctx.deny("expiry_after_calling_token", wanted.member);
 }
 
 async function holdCallingToken(
@@ -179,7 +185,11 @@ export const createApiTokenOperation = defineInstanceOperation({
 		const expiresAt = expiryAfter(createdAt, requested.validDays);
 		const calling = ctx.apiToken;
 		if (calling !== null) {
-			checkWithinCallingToken(ctx, calling, { scope, expiresAt });
+			checkWithinCallingToken(ctx, calling, {
+				member: null,
+				scope,
+				expiresAt,
+			});
 			await holdCallingToken(ctx, calling, createdAt);
 		}
 		await holdActiveServiceAccount(ctx.sql, holder);
@@ -205,15 +215,16 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 	input: z.object({ serviceAccount: z.uuid(), ...requestedToken }),
 	output: z.object({ serviceAccount: z.string(), ...createdTokenOutput }),
 	execute: async ({ serviceAccount, ...requested }, ctx) => {
-		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
-			ctx.deny("instance_admin_service_account");
+		const member: Actor = { kind: "service_account", id: serviceAccount };
+		if (ctx.isInstanceAdmin(member))
+			ctx.deny("instance_admin_service_account", member);
 		const holder = await holdActiveServiceAccount(ctx.sql, serviceAccount);
 		const scope = scopeOf(ctx, requested);
 		const createdAt = ctx.now();
 		const expiresAt = expiryAfter(createdAt, requested.validDays);
 		const calling = ctx.apiToken;
 		if (calling !== null && !calling.scope.operations.isUnlimited())
-			checkWithinCallingToken(ctx, calling, { scope, expiresAt });
+			checkWithinCallingToken(ctx, calling, { member, scope, expiresAt });
 		const issued = await issueApiToken(ctx, {
 			holder: holder.id,
 			scope,
@@ -361,8 +372,9 @@ export const revokeServiceAccountApiTokenOperation = defineInstanceOperation({
 	input: z.object({ serviceAccount: z.uuid(), id: z.uuid() }),
 	output: z.object({ serviceAccount: z.string(), ...revokedTokenOutput }),
 	execute: async ({ serviceAccount, id }, ctx) => {
-		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
-			ctx.deny("instance_admin_service_account");
+		const member: Actor = { kind: "service_account", id: serviceAccount };
+		if (ctx.isInstanceAdmin(member))
+			ctx.deny("instance_admin_service_account", member);
 		const holder = await getServiceAccount(ctx.sql, serviceAccount);
 		const revoked = await revokeApiTokenOf(ctx, holder.id, id);
 		return { serviceAccount: holder.id, ...revoked };

@@ -2254,6 +2254,18 @@
 																	"instance_admin_service_account",
 																	"token_scope_exceeded"
 																]
+															},
+															"member": {
+																"type": "object",
+																"properties": {
+																	"kind": {
+																		"type": "string",
+																		"enum": ["user", "service_account"]
+																	},
+																	"id": { "type": "string" }
+																},
+																"required": ["kind", "id"],
+																"additionalProperties": false
 															}
 														},
 														"required": [
@@ -2558,6 +2570,18 @@
 																			"instance_admin_service_account",
 																			"token_scope_exceeded"
 																		]
+																	},
+																	"member": {
+																		"type": "object",
+																		"properties": {
+																			"kind": {
+																				"type": "string",
+																				"enum": ["user", "service_account"]
+																			},
+																			"id": { "type": "string" }
+																		},
+																		"required": ["kind", "id"],
+																		"additionalProperties": false
 																	}
 																},
 																"required": [

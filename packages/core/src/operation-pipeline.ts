@@ -198,12 +198,12 @@ const INSTANCE_ADMIN_SERVICE_ACCOUNT: OperationFailure = {
 
 const TOKEN_SCOPE_EXCEEDED = "core.token_scope_exceeded";
 
-type Denial = {
+type DeniedExecution = {
 	readonly reason: DenialReason;
 	readonly failure: OperationFailure;
 };
 
-const EXECUTION_DENIALS: Record<ExecutionDenial, Denial> = {
+const EXECUTION_DENIALS: Record<ExecutionDenial, DeniedExecution> = {
 	instance_admin_service_account: {
 		reason: "instance_admin_service_account",
 		failure: INSTANCE_ADMIN_SERVICE_ACCOUNT,
@@ -311,11 +311,16 @@ export function denialsOf(
 	return [...byCode.values()];
 }
 
+type AuditedDenial = {
+	readonly reason: DenialReason;
+	readonly member: Actor | null;
+};
+
 class CallFailedError extends Error {
 	readonly failure: OperationFailure;
-	readonly denial: DenialReason | null;
+	readonly denial: AuditedDenial | null;
 
-	constructor(failure: OperationFailure, denial: DenialReason | null) {
+	constructor(failure: OperationFailure, denial: AuditedDenial | null) {
 		super(failure.detail);
 		this.name = "CallFailedError";
 		this.failure = failure;
@@ -328,12 +333,15 @@ function failedCall(failure: OperationFailure): CallFailedError {
 }
 
 function deniedCall(reason: AccessDenialReason): CallFailedError {
-	return new CallFailedError(DENIALS[reason], reason);
+	return new CallFailedError(DENIALS[reason], { reason, member: null });
 }
 
-function deniedExecution(denial: ExecutionDenial): CallFailedError {
+function deniedExecution(
+	denial: ExecutionDenial,
+	member: Actor | null,
+): CallFailedError {
 	const { failure, reason } = EXECUTION_DENIALS[denial];
-	return new CallFailedError(failure, reason);
+	return new CallFailedError(failure, { reason, member });
 }
 
 function invalidInput(issues: readonly ValidationIssue[]): OperationFailure {
@@ -493,7 +501,7 @@ async function invoke(
 	} catch (error) {
 		if (error instanceof CallFailedError && error.denial !== null)
 			return deny(call, operation, options, {
-				reason: error.denial,
+				denial: error.denial,
 				failure: error.failure,
 			});
 		return failed(logAndMapFailure(error, logger, operation.owner));
@@ -542,8 +550,8 @@ async function executeScoped(
 				grantableRights: options.registry.grantableRights(),
 				operationNames: options.registry.operationNames(),
 				isInstanceAdmin: options.isInstanceAdmin,
-				deny: (denial) => {
-					throw deniedExecution(denial);
+				deny: (denial, member) => {
+					throw deniedExecution(denial, member);
 				},
 				now: options.now,
 				newId: options.newId,
@@ -557,13 +565,20 @@ async function deny(
 	call: OperationCall,
 	operation: RegisteredOperation,
 	options: OperationPipelineOptions,
-	{ reason, failure }: Denial,
+	{
+		denial: { reason, member },
+		failure,
+	}: { readonly denial: AuditedDenial; readonly failure: OperationFailure },
 ): Promise<OperationResult> {
 	try {
 		await options.sql.begin((transaction) =>
 			recordAuditEntry(
 				transaction,
-				newAuditEntryOf(call, operation, options, { result: "denied", reason }),
+				newAuditEntryOf(call, operation, options, {
+					result: "denied",
+					reason,
+					member,
+				}),
 			),
 		);
 	} catch (error) {

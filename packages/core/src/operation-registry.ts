@@ -43,7 +43,7 @@ export type InstanceContext = {
 	readonly grantableRights: ReadonlySet<string>;
 	readonly operationNames: ReadonlySet<string>;
 	isInstanceAdmin(actor: Actor): boolean;
-	deny(reason: ExecutionDenial): never;
+	deny(denial: ExecutionDenial, member: Actor | null): never;
 	now(): Date;
 	newId(): string;
 	newApiToken(): Secret;

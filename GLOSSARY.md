@@ -242,7 +242,7 @@ Der Nachweis genau eines Vorgangs im Audit, z. B. einer gelungenen Mutation: Akt
 _Avoid_: Log-Eintrag (das ist eine Zeile im Log für den Betreiber), Audit-Event, Audit-Record
 
 **Betroffener Akteur**:
-Der Akteur, den eine gelungene Mutation des Cores betrifft und den ihr Audit-Eintrag neben dem handelnden Akteur nennt: das Mitglied einer vergebenen oder entzogenen Mitgliedschaft, dann mit Rolle, oder der Service-Account, den der Instanz-Admin verwaltet, dann ohne. Im Code und in der Ausgabe heißt er `member`.
+Der Akteur, den eine gelungene Mutation des Cores betrifft oder den eine abgelehnte treffen sollte, und den ihr Audit-Eintrag neben dem handelnden Akteur nennt: das Mitglied einer vergebenen oder entzogenen Mitgliedschaft, dann mit Rolle, oder der Service-Account, den der Instanz-Admin verwaltet, dann ohne. Im Code und in der Ausgabe heißt er `member`.
 _Avoid_: Subjekt, Ziel (das ist der Workspace eines Eintrags), Mitglied (das ist er nur bei einer Mitgliedschaft)
 
 ## Zusammenarbeit

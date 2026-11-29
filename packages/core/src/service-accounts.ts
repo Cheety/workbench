@@ -1,4 +1,9 @@
-import { defineRight, OperationError, type Sql } from "@workbench/sdk";
+import {
+	type Actor,
+	defineRight,
+	OperationError,
+	type Sql,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { apiTokenHash } from "./api-tokens.ts";
@@ -232,8 +237,9 @@ export const deactivateServiceAccountOperation = defineInstanceOperation({
 	input: z.object({ serviceAccount: z.uuid() }),
 	output: describedServiceAccount,
 	execute: async ({ serviceAccount }, ctx) => {
-		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
-			ctx.deny("instance_admin_service_account");
+		const member: Actor = { kind: "service_account", id: serviceAccount };
+		if (ctx.isInstanceAdmin(member))
+			ctx.deny("instance_admin_service_account", member);
 		return describeServiceAccount(
 			onlyServiceAccountOf(
 				await ctx.sql`

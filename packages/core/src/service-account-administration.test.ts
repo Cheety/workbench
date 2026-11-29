@@ -394,7 +394,7 @@ describe("creating an API token of a service account", () => {
 });
 
 describe("creating an API token of a service account that is an instance admin", () => {
-	test("leaves a denied audit entry of the instance admin who tried", async () => {
+	test("leaves a denied audit entry of the instance admin who tried, naming the instance admin it was for", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
 		const secondAdmin = await api.issueInstanceAdminToken();
@@ -417,6 +417,10 @@ describe("creating an API token of a service account that is an instance admin",
 					workspace: null,
 					result: "denied",
 					reason: "instance_admin_service_account",
+					member: {
+						kind: "service_account",
+						id: secondAdmin.serviceAccountId,
+					},
 				},
 			],
 			nextCursor: null,
@@ -491,7 +495,7 @@ describe("creating an API token of a service account with a token limited to ope
 		expect(await countApiTokensOf(api, agent)).toEqual([{ count: 0 }]);
 	});
 
-	test("leaves a denied audit entry of the token that tried", async () => {
+	test("leaves a denied audit entry of the token that tried, naming the service account it was for", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
 		const agent = await createServiceAccount(api, admin.token, "triage agent");
@@ -513,6 +517,7 @@ describe("creating an API token of a service account with a token limited to ope
 					workspace: null,
 					result: "denied",
 					reason: "token_scope_exceeded",
+					member: { kind: "service_account", id: agent },
 				},
 				{ operation: "core.createApiToken", result: "succeeded" },
 				{ operation: "core.createServiceAccount", result: "succeeded" },
@@ -743,6 +748,10 @@ describe("revoking an API token of a service account", () => {
 					operation: "core.revokeServiceAccountApiToken",
 					result: "denied",
 					reason: "instance_admin_service_account",
+					member: {
+						kind: "service_account",
+						id: secondAdmin.serviceAccountId,
+					},
 				},
 			],
 			nextCursor: null,
@@ -1123,6 +1132,10 @@ describe("deactivating a service account", () => {
 					operation: "core.deactivateServiceAccount",
 					result: "denied",
 					reason: "instance_admin_service_account",
+					member: {
+						kind: "service_account",
+						id: secondAdmin.serviceAccountId,
+					},
 				},
 			],
 			nextCursor: null,

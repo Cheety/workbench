@@ -75,7 +75,11 @@ export type NewLoginAuditEntry = {
 
 export type AuditOutcome =
 	| { readonly result: "succeeded"; readonly subject: AuditSubject }
-	| { readonly result: "denied"; readonly reason: DenialReason };
+	| {
+			readonly result: "denied";
+			readonly reason: DenialReason;
+			readonly member: Actor | null;
+	  };
 
 export type NewAuditEntry = {
 	readonly id: string;
@@ -120,6 +124,7 @@ function auditEntryOn<Workspace extends z.ZodType<string | null>>(
 			...fields,
 			result: z.literal("denied"),
 			reason: z.enum(DENIAL_REASONS),
+			member: auditedActor.optional(),
 		}),
 	]);
 }
@@ -209,7 +214,11 @@ type ListedOutcome =
 			readonly subjectApiTokenId?: string;
 			readonly subjectApiTokenLimits?: z.infer<typeof auditedApiTokenLimits>;
 	  }
-	| { readonly result: "denied"; readonly reason: DenialReason };
+	| {
+			readonly result: "denied";
+			readonly reason: DenialReason;
+			readonly member?: Actor;
+	  };
 
 function outcomeOf(row: AuditEntryRow): ListedOutcome {
 	const member = memberOf(row);
@@ -252,7 +261,6 @@ function outcomeOf(row: AuditEntryRow): ListedOutcome {
 					"was denied without a reason",
 				);
 			if (
-				member !== null ||
 				row.role_name !== null ||
 				row.rights !== null ||
 				row.subject_api_token_id !== null ||
@@ -262,7 +270,11 @@ function outcomeOf(row: AuditEntryRow): ListedOutcome {
 					row.id,
 					"was denied with a subject",
 				);
-			return { result: "denied", reason: row.reason };
+			return {
+				result: "denied",
+				reason: row.reason,
+				...(member === null ? {} : { member }),
+			};
 	}
 }
 
@@ -427,14 +439,16 @@ export async function recordAuditEntry(
 				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'succeeded', NULL, ${memberKind}, ${memberId}, ${role}, ${rightsJson}::text::jsonb, ${apiToken}, ${limits.expiresAt}, ${jsonListOf(limits.operations)}::text::jsonb, ${jsonListOf(limits.workspaces)}::text::jsonb)`;
 			return;
 		}
-		case "denied":
+		case "denied": {
+			const { reason, member } = entry.outcome;
 			await transaction`
-				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason)
-				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'denied', ${entry.outcome.reason})
+				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, member_kind, member_id)
+				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'denied', ${reason}, ${member?.kind ?? null}, ${member?.id ?? null})
 				ON CONFLICT (workspace_id, actor_kind, actor_id, operation, reason, (date_trunc('minute', occurred_at AT TIME ZONE 'UTC')))
 					WHERE result = 'denied'
 					DO NOTHING`;
 			return;
+		}
 	}
 }
 
