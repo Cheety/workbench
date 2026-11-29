@@ -302,6 +302,32 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/work
 
 Die Liste nennt das eine Token des Agents mit `"revokedAt":null`, nie den Klartext; der Widerruf antwortet mit `serviceAccount`, `id` und `revokedAt`, und der Aufruf des Agents danach mit `401` (im Log `request not authenticated` mit `reason` `revoked_token`). Das Umbenennen antwortet mit `"name":"retired agent"` und `"deactivatedAt":null`, das Deaktivieren mit dem Zeitpunkt in `deactivatedAt`; die beiden letzten Aufrufe antworten `422` (`core.service_account_deactivated`). Ein Token, das beim Deaktivieren noch gilt, scheitert danach ebenfalls mit `401`, im Log mit `reason` `deactivated_service_account`. `core.listServiceAccounts` nennt den Agent weiter, jetzt mit `deactivatedAt`. Mit der ID des Admins statt der des Agents antworten `core.createServiceAccountApiToken`, `core.revokeServiceAccountApiToken` und `core.deactivateServiceAccount` mit `422` (`core.instance_admin_service_account`), und das Audit nennt den Versuch als `denied` mit `reason` `instance_admin_service_account`; eine Mitgliedschaft für einen Akteur, den es nicht gibt, etwa `{"kind":"user","id":"00000000-0000-4000-8000-000000000000"}`, scheitert mit `404` (`core.user_not_found`).
 
+## Einen Nutzer deaktivieren und löschen
+
+Den Server und den Admin wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) starten und den Workspace dort anlegen. Einen Nutzer `alice` anlegen, ihm die Rolle `editor` geben und ihn anmelden; ID, Cookie und CSRF-Token liegen danach in Dateien:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)"
+printf 'correct horse battery staple\n' > /tmp/workbench-verify.password
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun run --silent create-user --name alice < /tmp/workbench-verify.password | sed -E 's/.*"user":"([^"]+)".*/\1/' > /tmp/workbench-verify-alice.id
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"user\",\"id\":\"$(cat /tmp/workbench-verify-alice.id)\"},\"role\":\"editor\"}"; echo
+curl -si -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"alice\",\"password\":\"$(cat /tmp/workbench-verify.password)\"}" > /tmp/workbench-verify-login.txt
+grep -i '^set-cookie' /tmp/workbench-verify-login.txt | sed -E 's/.*(__Host-workbench-session=[^;]+).*/\1/' > /tmp/workbench-verify.cookie
+```
+
+Deaktivieren, dann mit der Session aufrufen, erneut anmelden, löschen und das Audit lesen:
+
+```sh
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.deactivateUser -H "Authorization: Bearer $ADMIN" -d "{\"user\":\"$(cat /tmp/workbench-verify-alice.id)\"}"; echo
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3123/api/session -H "Cookie: $(cat /tmp/workbench-verify.cookie)"
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"alice\",\"password\":\"$(cat /tmp/workbench-verify.password)\"}"
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, version, workspace_id, payload FROM core.events'
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.deleteUser -H "Authorization: Bearer $ADMIN" -d "{\"user\":\"$(cat /tmp/workbench-verify-alice.id)\"}"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}' | grep -c "$(cat /tmp/workbench-verify-alice.id)"
+```
+
+Die Deaktivierung antwortet mit `alice` und dem Zeitpunkt in `deactivatedAt`, die Session danach mit `401` (im Log `request not authenticated` mit `reason` `deactivated_user`), die Anmeldung trotz richtigem Passwort mit `401`. `core.events` nennt `core.UserDeactivated` in Version 1 mit dem Workspace und `{"user": …}`. Die Löschung antwortet mit `pseudonym` und `deletedAt`, und `grep -c` zählt `0`: Das Audit nennt `core.deleteUser`, `core.deactivateUser`, `login_failed` mit `deactivated_user`, `logged_in` und `core.grantMembership` mit dem Pseudonym statt der ID. Mit dem Token des Mitglieds statt `$ADMIN` antworten beide Operationen mit `403 not_instance_admin`; die Löschung eines Nutzers, der nicht deaktiviert ist, mit `422` (`core.user_not_deactivated`).
+
 ## Über den OIDC-Provider anmelden
 
 Einen echten OIDC-Provider braucht die Verifikation nicht: Den ganzen Ablauf mit State, Nonce, Signatur, Zuordnung und dem Nutzer, den die erste Anmeldung einer OIDC-Identität anlegt (Name aus den Claims, besetzter Name, gleichzeitige erste Anmeldungen, kein lokales Passwort), zeigen die Tests in `packages/core/src/oidc-login.test.ts` gegen den Fake-Provider aus `packages/core/src/testing/fake-oidc-provider.ts`, ohne Netz. Von Hand lässt sich zeigen, wie die Konfiguration den Start bestimmt. Ohne OIDC-Variablen, mit dem Server wie unter [Server starten](#server-starten):
