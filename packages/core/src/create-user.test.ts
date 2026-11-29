@@ -58,7 +58,9 @@ describe("creating a user by command", () => {
 		const stored = storedUser.parse(row);
 		expect(stored.name).toBe("admin");
 		expect(stored.password_hash).toStartWith("$argon2id$");
-		expect(JSON.stringify(row)).not.toContain(PASSWORD);
+		expect(
+			JSON.stringify(await database.sql`SELECT * FROM core.users`),
+		).not.toContain(PASSWORD);
 		expect(await Bun.password.verify(PASSWORD, stored.password_hash)).toBe(
 			true,
 		);
