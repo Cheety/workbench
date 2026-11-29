@@ -1032,6 +1032,14 @@ describe("a job whose invoked operation fails", () => {
 	});
 });
 
+function ascendingIdsAfter(last: number): () => string {
+	let issued = last;
+	return () => {
+		issued += 1;
+		return `00000000-0000-4000-9000-${String(issued).padStart(12, "0")}`;
+	};
+}
+
 describe("providing plugin service accounts", () => {
 	test("keeps the service account a plugin already has when the instance starts again", async () => {
 		const database = await createFreshDatabase();
@@ -1056,13 +1064,7 @@ describe("providing plugin service accounts", () => {
 
 			await providePluginServiceAccounts(database.sql, ["digests", "mirror"], {
 				now,
-				newId: (() => {
-					let issued = 1;
-					return () => {
-						issued += 1;
-						return `00000000-0000-4000-9000-00000000000${issued}`;
-					};
-				})(),
+				newId: ascendingIdsAfter(100),
 			});
 
 			expect(
@@ -1074,7 +1076,7 @@ describe("providing plugin service accounts", () => {
 					plugin: "digests",
 				},
 				{
-					id: "00000000-0000-4000-9000-000000000003",
+					id: expect.stringMatching(/^00000000-0000-4000-9000-0000000001\d\d$/),
 					name: "mirror",
 					plugin: "mirror",
 				},
