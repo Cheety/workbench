@@ -642,8 +642,9 @@ describe("the OpenAPI document of the HTTP API", () => {
 		expect(Object.keys(callback?.get?.responses ?? {})).toEqual([
 			"303",
 			"400",
-			"403",
 			"404",
+			"409",
+			"422",
 			"502",
 			"default",
 		]);

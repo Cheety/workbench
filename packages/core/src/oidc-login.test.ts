@@ -97,6 +97,31 @@ async function sessionOf(
 	});
 }
 
+async function userOf(
+	api: ApiInstance,
+	response: Response,
+): Promise<z.infer<typeof shownSession>["user"]> {
+	const session = await sessionOf(api, response);
+	return shownSession.parse(await session.json()).user;
+}
+
+async function usersNamed(api: ApiInstance): Promise<string[]> {
+	const rows = await api.database
+		.sql`SELECT name FROM core.users ORDER BY name`;
+	return z
+		.array(z.object({ name: z.string() }))
+		.parse(rows)
+		.map(({ name }) => name);
+}
+
+async function linkedSubjects(api: ApiInstance): Promise<string[]> {
+	const rows = await api.database.sql`SELECT subject FROM core.oidc_identities`;
+	return z
+		.array(z.object({ subject: z.string() }))
+		.parse(rows)
+		.map(({ subject }) => subject);
+}
+
 const auditedLogin = z.object({
 	result: z.string(),
 	actor_id: z.string().nullable(),
@@ -159,21 +184,239 @@ describe("logging in through the OIDC provider", () => {
 		});
 	});
 
-	test("refuses a subject linked to no user, without a session", async () => {
+	test("creates a user for an identity linked to no user and opens a session for it", async () => {
 		const instance = await startOidcInstance();
 
 		const response = await logInThroughProvider(instance, {
 			subject: SUBJECT,
+			preferredUsername: "bob",
 		});
 
-		expect(response.status).toBe(403);
+		expect(response.status).toBe(303);
+		const session = await sessionOf(instance.api, response);
+		const { user } = shownSession.parse(await session.json());
+		expect(user.name).toBe("bob");
+		expect(await auditedLogins(instance.api)).toEqual([
+			{ result: "user_created", actor_id: user.id, login_failure: null },
+			{ result: "logged_in", actor_id: user.id, login_failure: null },
+		]);
+		expect(instance.api.logEntries).toContainEqual(
+			expect.objectContaining({ message: "user created", user: user.id }),
+		);
+	});
+
+	test("reaches the user it created at the first login again at a later login", async () => {
+		const instance = await startOidcInstance();
+		const first = await userOf(
+			instance.api,
+			await logInThroughProvider(instance, {
+				subject: SUBJECT,
+				preferredUsername: "bob",
+			}),
+		);
+
+		const response = await logInThroughProvider(instance, {
+			subject: SUBJECT,
+			preferredUsername: "robert",
+		});
+
+		expect(await userOf(instance.api, response)).toEqual(first);
+		expect(await usersNamed(instance.api)).toEqual(["bob"]);
+	});
+
+	test.each([
+		{
+			case: "the preferred user name",
+			claims: { preferredUsername: "bob", email: "bob@example.org" },
+			name: "bob",
+		},
+		{
+			case: "the preferred user name without surrounding whitespace",
+			claims: { preferredUsername: " bob\t" },
+			name: "bob",
+		},
+		{
+			case: "the email without a preferred user name",
+			claims: { email: "bob@example.org" },
+			name: "bob@example.org",
+		},
+		{
+			case: "the email when the preferred user name is blank",
+			claims: { preferredUsername: "  ", email: "bob@example.org" },
+			name: "bob@example.org",
+		},
+		{
+			case: "the email when the preferred user name is too long",
+			claims: { preferredUsername: "b".repeat(201), email: "bob@example.org" },
+			name: "bob@example.org",
+		},
+		{
+			case: "the subject without a preferred user name and an email",
+			claims: {},
+			name: SUBJECT,
+		},
+		{
+			case: "the subject when the email is blank",
+			claims: { email: " " },
+			name: SUBJECT,
+		},
+	])("names the new user after $case", async ({ claims, name }) => {
+		const instance = await startOidcInstance();
+
+		const response = await logInThroughProvider(instance, {
+			subject: SUBJECT,
+			...claims,
+		});
+
+		expect((await userOf(instance.api, response)).name).toBe(name);
+	});
+
+	test("refuses an identity whose user name another user has already, without a session or a link to that user", async () => {
+		const instance = await startOidcInstance();
+		await instance.api.createUser("alice", PASSWORD);
+
+		const response = await logInThroughProvider(instance, {
+			subject: SUBJECT,
+			preferredUsername: "alice",
+		});
+
+		expect(response.status).toBe(409);
 		expect(await response.json()).toMatchObject({
-			code: "oidc_identity_not_linked",
+			code: "oidc_user_name_taken",
 		});
 		expect(cookieOf(response, SESSION_COOKIE)).toBeUndefined();
+		expect(cookieOf(response, LOGIN_COOKIE)?.maxAge).toBe(0);
+		expect(await linkedSubjects(instance.api)).toEqual([]);
 		expect(await auditedLogins(instance.api)).toEqual([
-			{ result: "login_failed", actor_id: null, login_failure: "unknown_user" },
+			{
+				result: "login_failed",
+				actor_id: null,
+				login_failure: "user_name_taken",
+			},
 		]);
+	});
+
+	test("refuses an identity that names no valid user name, without a session or a user", async () => {
+		const instance = await startOidcInstance();
+
+		const response = await logInThroughProvider(instance, {
+			subject: "s".repeat(201),
+		});
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "oidc_user_name_missing",
+		});
+		expect(cookieOf(response, SESSION_COOKIE)).toBeUndefined();
+		expect(await usersNamed(instance.api)).toEqual([]);
+		expect(await auditedLogins(instance.api)).toEqual([
+			{ result: "login_failed", actor_id: null, login_failure: "no_user_name" },
+		]);
+	});
+
+	test.each([
+		{ case: "the same user name", names: ["bob", "bob"] },
+		{ case: "different user names", names: ["bob", "robert"] },
+	])(
+		"creates one user for two simultaneous first logins of the same identity with $case",
+		async ({ names }) => {
+			const instance = await startOidcInstance();
+			const callbacks = await Promise.all(
+				names.map(async (preferredUsername) => {
+					const login = await startLogin(instance.api);
+					const callbackUrl = await instance.provider.signIn(
+						login.authorizationUrl,
+						{ subject: SUBJECT, preferredUsername },
+					);
+					return { callbackUrl, loginCookie: login.loginCookie };
+				}),
+			);
+
+			const responses = await Promise.all(
+				callbacks.map(({ callbackUrl, loginCookie }) =>
+					callBack(instance.api, callbackUrl, loginCookie),
+				),
+			);
+
+			const [first, second] = await Promise.all(
+				responses.map((response) => userOf(instance.api, response)),
+			);
+			expect(second).toEqual(first);
+			expect(await usersNamed(instance.api)).toHaveLength(1);
+		},
+	);
+});
+
+describe("the instance audit of a first login through the OIDC provider", () => {
+	test("names the creation of the user before its login", async () => {
+		const instance = await startOidcInstance();
+		const bob = await userOf(
+			instance.api,
+			await logInThroughProvider(instance, {
+				subject: SUBJECT,
+				preferredUsername: "bob",
+			}),
+		);
+		const admin = await instance.api.issueInstanceAdminToken();
+
+		const response = await instance.api.post(
+			"/api/operations/core.listInstanceAuditEntries",
+			JSON.stringify({ limit: 10, cursor: null }),
+			{ Authorization: `Bearer ${admin.token}` },
+		);
+
+		expect(await response.json()).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "user", id: bob.id },
+					apiTokenId: null,
+					workspace: null,
+					result: "logged_in",
+				},
+				{
+					actor: { kind: "user", id: bob.id },
+					apiTokenId: null,
+					workspace: null,
+					result: "user_created",
+				},
+			],
+			nextCursor: null,
+		});
+	});
+});
+
+describe("logging in with a local password as a user the OIDC login created", () => {
+	test.each([
+		{ case: "any password", password: PASSWORD },
+		{
+			case: "the password of the hash for unknown names",
+			password: "workbench: no user has this name",
+		},
+	])("is refused like a wrong password, with $case", async ({ password }) => {
+		const instance = await startOidcInstance();
+		const bob = await userOf(
+			instance.api,
+			await logInThroughProvider(instance, {
+				subject: SUBJECT,
+				preferredUsername: "bob",
+			}),
+		);
+
+		const response = await instance.api.post(
+			"/api/session",
+			JSON.stringify({ name: "bob", password }),
+			{ "Content-Type": "application/json" },
+		);
+
+		expect(response.status).toBe(401);
+		expect(await response.json()).toMatchObject({
+			code: "invalid_credentials",
+		});
+		expect((await auditedLogins(instance.api)).at(-1)).toEqual({
+			result: "login_failed",
+			actor_id: bob.id,
+			login_failure: "wrong_password",
+		});
 	});
 });
 

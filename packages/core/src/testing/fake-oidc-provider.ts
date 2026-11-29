@@ -27,6 +27,8 @@ const SIGNING = {
 
 export type OidcSignIn = {
 	readonly subject: string;
+	readonly preferredUsername?: string;
+	readonly email?: string;
 	readonly nonce?: string;
 	readonly signingKey?: "published" | "unpublished";
 };
@@ -222,6 +224,10 @@ export async function startFakeOidcProvider(
 					iat: issuedAt,
 					exp: issuedAt + ID_TOKEN_LIFETIME_S,
 					nonce: signIn.nonce ?? request.nonce,
+					...(signIn.preferredUsername === undefined
+						? {}
+						: { preferred_username: signIn.preferredUsername }),
+					...(signIn.email === undefined ? {} : { email: signIn.email }),
 				},
 			);
 			codes.set(code, {

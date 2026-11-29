@@ -30,6 +30,8 @@ export const LOGIN_FAILURES = [
 	"wrong_password",
 	"throttled",
 	"invalid_oidc_response",
+	"user_name_taken",
+	"no_user_name",
 ] as const;
 
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];
@@ -41,7 +43,10 @@ export type FailedLogin = {
 };
 
 export type LoginOutcome =
-	| { readonly result: "logged_in"; readonly user: string }
+	| {
+			readonly result: "logged_in" | "user_created";
+			readonly user: string;
+	  }
 	| FailedLogin;
 
 export type NewLoginAuditEntry = {
@@ -119,7 +124,7 @@ const instanceAuditEntry = z.union([
 	z.discriminatedUnion("result", [
 		z.object({
 			...loginAuditEntryOf(loggedInUser),
-			result: z.literal("logged_in"),
+			result: z.enum(["logged_in", "user_created"]),
 		}),
 		z.object({
 			...loginAuditEntryOf(loggedInUser.nullable()),
@@ -137,7 +142,13 @@ const auditEntryRow = z.object({
 	api_token_id: z.string().nullable(),
 	operation: z.string().nullable(),
 	workspace_id: z.string().nullable(),
-	result: z.enum(["succeeded", "denied", "logged_in", "login_failed"]),
+	result: z.enum([
+		"succeeded",
+		"denied",
+		"logged_in",
+		"login_failed",
+		"user_created",
+	]),
 	login_failure: z.enum(LOGIN_FAILURES).nullable(),
 	reason: z.enum(DENIAL_REASONS).nullable(),
 	member_kind: z.enum(ACTOR_KINDS).nullable(),
@@ -193,6 +204,7 @@ function outcomeOf(row: AuditEntryRow): ListedOutcome {
 			};
 		case "logged_in":
 		case "login_failed":
+		case "user_created":
 			throw new InconsistentAuditEntryError(
 				row.id,
 				"is a login, not a call of an operation",
@@ -270,14 +282,15 @@ function instanceAuditEntryOf(row: AuditEntryRow): InstanceAuditEntry {
 		case "succeeded":
 		case "denied":
 			return operationAuditEntryOf(row);
-		case "logged_in": {
+		case "logged_in":
+		case "user_created": {
 			const user = userOf(row);
 			if (user === null)
 				throw new InconsistentAuditEntryError(row.id, "names no user");
 			return {
 				...login,
 				actor: user,
-				result: "logged_in",
+				result: row.result,
 			};
 		}
 		case "login_failed":
@@ -302,9 +315,10 @@ export async function recordLoginAuditEntry(
 	const { outcome } = entry;
 	switch (outcome.result) {
 		case "logged_in":
+		case "user_created":
 			await sql`
 				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, result)
-				VALUES (${entry.id}, ${entry.occurredAt}, 'user', ${outcome.user}, 'logged_in')`;
+				VALUES (${entry.id}, ${entry.occurredAt}, 'user', ${outcome.user}, ${outcome.result})`;
 			return;
 		case "login_failed": {
 			const actorKind = outcome.user === null ? null : "user";

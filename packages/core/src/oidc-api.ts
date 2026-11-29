@@ -12,7 +12,7 @@ import {
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
 import { openedSessionCookie } from "./session-api.ts";
-import type { Sessions } from "./sessions.ts";
+import type { OidcUserRefusal, Sessions } from "./sessions.ts";
 
 export const OIDC_LOGIN_PATH = "/api/session/oidc";
 
@@ -35,6 +35,11 @@ const OIDC_METHOD = "GET";
 const OIDC_METHOD_NOT_ALLOWED: Problem = {
 	...REQUEST_PROBLEMS.method_not_allowed,
 	detail: "the login through the OIDC provider only accepts GET",
+};
+
+const REFUSED_OIDC_USERS: Record<OidcUserRefusal, Problem> = {
+	user_name_taken: REQUEST_PROBLEMS.oidc_user_name_taken,
+	no_user_name: REQUEST_PROBLEMS.oidc_user_name_missing,
 };
 
 export type OidcLogInSetup = {
@@ -174,13 +179,11 @@ async function completeLogin(
 	}
 	const result = await sessions.logInWithOidcIdentity(
 		identification.identity,
+		identification.profile,
 		logger,
 	);
 	if (!result.loggedIn)
-		return loginRefused(
-			REQUEST_PROBLEMS.oidc_identity_not_linked,
-			correlationId,
-		);
+		return loginRefused(REFUSED_OIDC_USERS[result.reason], correlationId);
 	return redirect(LOGGED_IN_LOCATION, [
 		openedSessionCookie(result.sessionToken),
 		loginCookie("", 0),

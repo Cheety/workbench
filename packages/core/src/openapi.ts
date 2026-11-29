@@ -447,7 +447,7 @@ const OIDC_LOGIN_CALLBACK: OpenApiRedirect = {
 	responses: {
 		"303": {
 			description:
-				"the user is logged in; Location is /, Set-Cookie carries the session cookie and removes the login cookie",
+				"the user is logged in, created at the first login of the identity; Location is /, Set-Cookie carries the session cookie and removes the login cookie",
 			headers: {
 				...RESPONSE_HEADERS,
 				Location: {
@@ -468,13 +468,19 @@ const OIDC_LOGIN_CALLBACK: OpenApiRedirect = {
 			headers: RESPONSE_HEADERS,
 			content: PROBLEM_CONTENT,
 		},
-		"403": {
+		"404": OIDC_NOT_CONFIGURED_RESPONSE,
+		"409": {
 			description:
-				"no user is linked to the identity at the OIDC provider: oidc_identity_not_linked",
+				"no user is linked to the identity at the OIDC provider, and another user has the name from its claims already: oidc_user_name_taken",
 			headers: RESPONSE_HEADERS,
 			content: PROBLEM_CONTENT,
 		},
-		"404": OIDC_NOT_CONFIGURED_RESPONSE,
+		"422": {
+			description:
+				"no user is linked to the identity at the OIDC provider, and neither preferred_username, email nor sub is a valid user name: oidc_user_name_missing",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
 		"502": OIDC_PROVIDER_FAILED_RESPONSE,
 		default: OIDC_FAILED_RESPONSE,
 	},

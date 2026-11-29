@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import { z } from "zod";
-import type { StoredUser } from "./users.ts";
+import { type StoredUser, userNameSchema } from "./users.ts";
 
 const MAX_SUBJECT_LENGTH = 255;
 
@@ -10,6 +10,24 @@ export type OidcIdentity = {
 	readonly issuer: string;
 	readonly subject: string;
 };
+
+export type OidcProfile = {
+	readonly preferredUsername: string | null;
+	readonly email: string | null;
+};
+
+export type NewOidcUser = {
+	readonly identity: OidcIdentity;
+	readonly name: string;
+	readonly id: string;
+	readonly createdAt: Date;
+};
+
+export type OidcUser = Pick<StoredUser, "id" | "name">;
+
+export type OidcUserCreation =
+	| { readonly outcome: "created" | "linked_already"; readonly user: OidcUser }
+	| { readonly outcome: "user_name_taken" };
 
 export type NewOidcIdentityLink = {
 	readonly identity: OidcIdentity;
@@ -27,6 +45,12 @@ export type OidcIdentityLinkResult =
 	| { readonly linked: false; readonly reason: OidcIdentityLinkFailure };
 
 const linkedUser = z.object({ id: z.string(), name: z.string() });
+
+const createdUser = z.object({
+	id: z.string(),
+	name: z.string(),
+	linked: z.boolean(),
+});
 
 const conflictingLink = z.object({ subject: z.string(), user_id: z.string() });
 
@@ -61,10 +85,60 @@ export async function linkOidcIdentity(
 	};
 }
 
+export function findUserNameOfOidcIdentity(
+	identity: OidcIdentity,
+	profile: OidcProfile,
+): string | undefined {
+	for (const claim of [
+		profile.preferredUsername,
+		profile.email,
+		identity.subject,
+	]) {
+		const name = userNameSchema.safeParse(claim);
+		if (name.success) return name.data;
+	}
+	return undefined;
+}
+
+export async function createUserForOidcIdentity(
+	transaction: SQL,
+	user: NewOidcUser,
+): Promise<OidcUserCreation> {
+	const { identity, name, id, createdAt } = user;
+	const [row] = await transaction`
+		WITH created AS (
+			INSERT INTO core.users (id, name, password_hash, created_at)
+			VALUES (${id}, ${name}, NULL, ${createdAt})
+			ON CONFLICT (name) DO NOTHING
+			RETURNING id, name
+		), linked AS (
+			INSERT INTO core.oidc_identities (issuer, subject, user_id, created_at)
+			SELECT ${identity.issuer}, ${identity.subject}, created.id, ${createdAt}
+			FROM created
+			ON CONFLICT (issuer, subject) DO NOTHING
+			RETURNING user_id
+		)
+		SELECT created.id, created.name, linked.user_id IS NOT NULL AS linked
+		FROM created LEFT JOIN linked ON true`;
+	if (row !== undefined) {
+		const created = createdUser.parse(row);
+		if (created.linked)
+			return {
+				outcome: "created",
+				user: { id: created.id, name: created.name },
+			};
+		await transaction`DELETE FROM core.users WHERE id = ${created.id}`;
+	}
+	const linked = await findUserByOidcIdentity(transaction, identity);
+	return linked === undefined
+		? { outcome: "user_name_taken" }
+		: { outcome: "linked_already", user: linked };
+}
+
 export async function findUserByOidcIdentity(
 	sql: SQL,
 	identity: OidcIdentity,
-): Promise<Pick<StoredUser, "id" | "name"> | undefined> {
+): Promise<OidcUser | undefined> {
 	const [row] = await sql`
 		SELECT users.id, users.name
 		FROM core.oidc_identities identities

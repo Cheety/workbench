@@ -1,10 +1,10 @@
 import * as client from "openid-client";
 import type { OidcConfig } from "./config.ts";
-import type { OidcIdentity } from "./oidc-identities.ts";
+import type { OidcIdentity, OidcProfile } from "./oidc-identities.ts";
 
 const PROVIDER_TIMEOUT_S = 10;
 
-const SCOPE = "openid";
+const SCOPE = "openid profile email";
 
 const UNTRUSTED_TOKEN_RESPONSE_CODES: ReadonlySet<string> = new Set([
 	"OAUTH_JWT_CLAIM_COMPARISON_FAILED",
@@ -30,7 +30,11 @@ export type AuthorizationRedirect =
 	| { readonly found: false; readonly reason: OidcProviderFailure };
 
 export type OidcIdentification =
-	| { readonly identified: true; readonly identity: OidcIdentity }
+	| {
+			readonly identified: true;
+			readonly identity: OidcIdentity;
+			readonly profile: OidcProfile;
+	  }
 	| {
 			readonly identified: false;
 			readonly reason: "invalid_token_response" | OidcProviderFailure;
@@ -71,6 +75,10 @@ function providerFailureOf(error: unknown): OidcProviderFailure {
 	)
 		return "provider_error";
 	throw error;
+}
+
+function textClaim(value: unknown): string | null {
+	return typeof value === "string" ? value : null;
 }
 
 function identificationFailureOf(
@@ -152,6 +160,10 @@ export function connectOidcProvider(
 				return {
 					identified: true,
 					identity: { issuer: config.issuer, subject: claims.sub },
+					profile: {
+						preferredUsername: textClaim(claims.preferred_username),
+						email: textClaim(claims.email),
+					},
 				};
 			} catch (error) {
 				return { identified: false, reason: identificationFailureOf(error) };

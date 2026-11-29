@@ -242,7 +242,7 @@ Die Abmeldung antwortet `204` und setzt das Cookie mit `Max-Age=0`, die Session 
 
 ## Über den OIDC-Provider anmelden
 
-Einen echten OIDC-Provider braucht die Verifikation nicht: Den ganzen Ablauf mit State, Nonce, Signatur und Zuordnung zeigen die Tests in `packages/core/src/oidc-login.test.ts` gegen den Fake-Provider aus `packages/core/src/testing/fake-oidc-provider.ts`, ohne Netz. Von Hand lässt sich zeigen, wie die Konfiguration den Start bestimmt. Ohne OIDC-Variablen, mit dem Server wie unter [Server starten](#server-starten):
+Einen echten OIDC-Provider braucht die Verifikation nicht: Den ganzen Ablauf mit State, Nonce, Signatur, Zuordnung und dem Nutzer, den die erste Anmeldung einer OIDC-Identität anlegt (Name aus den Claims, besetzter Name, gleichzeitige erste Anmeldungen, kein lokales Passwort), zeigen die Tests in `packages/core/src/oidc-login.test.ts` gegen den Fake-Provider aus `packages/core/src/testing/fake-oidc-provider.ts`, ohne Netz. Von Hand lässt sich zeigen, wie die Konfiguration den Start bestimmt. Ohne OIDC-Variablen, mit dem Server wie unter [Server starten](#server-starten):
 
 ```sh
 curl -si http://127.0.0.1:3123/api/session/oidc | head -1
@@ -263,7 +263,11 @@ DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify OID
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.oidc_identities'
 ```
 
-Die Tabelle nennt `https://idp.invalid`, `248289761001` und die ID des Nutzers.
+Die Tabelle nennt `https://idp.invalid`, `248289761001` und die ID des Nutzers. Dass ein Nutzer aus einer ersten Anmeldung kein lokales Passwort hat, zeigt die Spalte `password_hash`, die für ihn leer (`NULL`) ist; ohne echten Provider entsteht ein solcher Nutzer nur in den Tests:
+
+```sh
+bun test packages/core/src/oidc-login.test.ts
+```
 
 ## Image und Compose prüfen
 

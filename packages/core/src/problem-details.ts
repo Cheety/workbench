@@ -43,7 +43,8 @@ type RequestProblemCode =
 	| "login_throttled"
 	| "too_many_password_checks"
 	| "invalid_oidc_response"
-	| "oidc_identity_not_linked"
+	| "oidc_user_name_taken"
+	| "oidc_user_name_missing"
 	| "oidc_provider_failed"
 	| "unsupported_media_type"
 	| "malformed_path"
@@ -117,10 +118,15 @@ export const REQUEST_PROBLEMS = {
 		"invalid_input",
 		"the answer of the OIDC provider does not belong to the login of this browser or cannot be trusted",
 	),
-	oidc_identity_not_linked: requestProblem(
-		"oidc_identity_not_linked",
-		"forbidden",
-		"no user of the instance is linked to the identity at the OIDC provider",
+	oidc_user_name_taken: requestProblem(
+		"oidc_user_name_taken",
+		"conflict",
+		"another user of the instance has the name from the identity at the OIDC provider already",
+	),
+	oidc_user_name_missing: requestProblem(
+		"oidc_user_name_missing",
+		"rejected",
+		"the identity at the OIDC provider names no valid user name",
 	),
 	oidc_provider_failed: requestProblem(
 		"oidc_provider_failed",
