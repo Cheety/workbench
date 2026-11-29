@@ -1,5 +1,6 @@
 import {
 	type Actor,
+	type EventDefinition,
 	OPERATION_KINDS,
 	OPERATION_TARGETS,
 	type OperationContext,
@@ -49,6 +50,11 @@ export type InstanceContext = {
 	newId(): string;
 	newApiToken(): Secret;
 	newInvitationToken(): Secret;
+	publish<Payload>(
+		event: EventDefinition<Payload>,
+		payload: Payload,
+		workspaces: readonly string[],
+	): Promise<void>;
 };
 
 type DescribedOperation = {

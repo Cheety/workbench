@@ -55,7 +55,7 @@ Der öffentliche Teil eines Plugins (Service-Typen, Event-Definitionen, Schemas,
 _Avoid_: Interface-Paket, API-Typen
 
 **Event**:
-Ein Fakt in Vergangenheitsform, den ein Plugin aus einer Mutation publiziert, z. B. `board.LabelRenamed`; unveränderlich, mit ID, Zeitpunkt, Version, Workspace und IDs statt Objekten.
+Ein Fakt in Vergangenheitsform, den ein Plugin oder der Core aus einer Mutation publiziert, z. B. `board.LabelRenamed` oder `core.UserDeactivated`; unveränderlich, mit ID, Zeitpunkt, Version, Workspace und IDs statt Objekten.
 _Avoid_: Nachricht, Message, Signal
 
 **Event-Abo**:

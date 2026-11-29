@@ -5,6 +5,7 @@ import type { OperationDefinition, RightDefinition } from "./operation.ts";
 export * from "./event.ts";
 export * from "./job.ts";
 export * from "./operation.ts";
+export * from "./user-events.ts";
 
 export const DATABASE_CAPABILITY = "database";
 

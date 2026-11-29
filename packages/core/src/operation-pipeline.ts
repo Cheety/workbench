@@ -23,7 +23,7 @@ import {
 	recordAuditEntry,
 } from "./audit.ts";
 import type { Secret } from "./config.ts";
-import { recordEvent } from "./event-outbox.ts";
+import { recordEventInWorkspaces } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
 import {
@@ -722,6 +722,7 @@ async function executeScoped(
 				newId: options.newId,
 				newApiToken: options.newApiToken,
 				newInvitationToken: options.newInvitationToken,
+				publish: publisher.publishInWorkspacesOf(transaction),
 			});
 	}
 }
@@ -1012,6 +1013,7 @@ function contextOf(
 
 type Publisher = {
 	publishIn(transaction: SQL, workspace: string): OperationContext["publish"];
+	publishInWorkspacesOf(transaction: SQL): InstanceContext["publish"];
 	hasPublished(): boolean;
 };
 
@@ -1020,20 +1022,28 @@ function publisherOf(
 	sources: Pick<OperationPipelineOptions, "events" | "now" | "newEventId">,
 ): Publisher {
 	let hasPublished = false;
-	return {
-		publishIn: (transaction, workspace) => async (definition, payload) => {
+	const publishInWorkspacesOf =
+		(transaction: SQL): InstanceContext["publish"] =>
+		async (definition, payload, workspaces) => {
 			if (!CAN_PUBLISH[operation.kind])
 				throw new EventPublishedByQueryError(operation.name);
-			await recordEvent(transaction, sources.events, {
-				id: sources.newEventId(),
+			if (workspaces.length === 0) return;
+			await recordEventInWorkspaces(transaction, sources.events, {
 				publisher: ownerName(operation.owner),
 				definition,
 				payload,
 				occurredAt: sources.now(),
-				workspace,
+				occurrences: workspaces.map((workspace) => ({
+					id: sources.newEventId(),
+					workspace,
+				})),
 			});
 			hasPublished = true;
-		},
+		};
+	return {
+		publishIn: (transaction, workspace) => (definition, payload) =>
+			publishInWorkspacesOf(transaction)(definition, payload, [workspace]),
+		publishInWorkspacesOf,
 		hasPublished: () => hasPublished,
 	};
 }

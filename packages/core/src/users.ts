@@ -3,6 +3,7 @@ import {
 	defineRight,
 	OperationError,
 	type Sql,
+	userDeactivated,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -202,6 +203,34 @@ function userNotFound(): OperationError {
 	);
 }
 
+async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+	const [found] = z
+		.array(managedUserRow)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT id, name, created_at, deactivated_at
+				FROM core.users
+				WHERE id = ${id}`,
+		);
+	if (found === undefined) throw userNotFound();
+	return found;
+}
+
+const memberWorkspaceRow = z.object({ workspace_id: z.string() });
+
+async function workspacesOfMember(sql: Sql, member: Actor): Promise<string[]> {
+	return z
+		.array(memberWorkspaceRow)
+		.parse(
+			await sql`
+				SELECT workspace_id FROM core.memberships
+				WHERE actor_kind = ${member.kind} AND actor_id = ${member.id}
+				ORDER BY workspace_id`,
+		)
+		.map(({ workspace_id }) => workspace_id);
+}
+
 const affectedUser = (
 	_input: unknown,
 	{ id }: { readonly id: string },
@@ -219,18 +248,24 @@ export const deactivateUserOperation = defineInstanceOperation({
 	execute: async ({ user }, ctx) => {
 		const member: Actor = { kind: "user", id: user };
 		if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
-		const [row] = z
+		const [deactivated] = z
 			.array(managedUserRow)
 			.max(1)
 			.parse(
 				await ctx.sql`
 					UPDATE core.users
-					SET deactivated_at = COALESCE(deactivated_at, ${ctx.now()})
-					WHERE id = ${user}
+					SET deactivated_at = ${ctx.now()}
+					WHERE id = ${user} AND deactivated_at IS NULL
 					RETURNING id, name, created_at, deactivated_at`,
 			);
-		if (row === undefined) throw userNotFound();
-		return describeUser(row);
+		if (deactivated === undefined)
+			return describeUser(await getUser(ctx.sql, user));
+		await ctx.publish(
+			userDeactivated,
+			{ user },
+			await workspacesOfMember(ctx.sql, member),
+		);
+		return describeUser(deactivated);
 	},
 	auditSubject: affectedUser,
 });

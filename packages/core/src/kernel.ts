@@ -5,6 +5,7 @@ import {
 	type PluginContext,
 	subscribedEventOf,
 } from "@workbench/sdk";
+import { CORE_EVENTS } from "./core-events.ts";
 import { CORE_JOBS } from "./core-jobs.ts";
 import { CORE_OPERATIONS } from "./core-operations.ts";
 import { type EventRegistry, registerEvents } from "./event-registry.ts";
@@ -94,7 +95,10 @@ export async function startPlugins(
 		options,
 		failures,
 	);
-	const events = registerEvents({ active, notActive });
+	const events = registerEvents({
+		active: [CORE_EVENTS, ...active],
+		notActive,
+	});
 	warnOfUndeclaredEvents(active, events, logger);
 	const activeNames = active.map((plugin) => plugin.name);
 	logger.info("plugins started", {
