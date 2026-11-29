@@ -560,6 +560,37 @@ describe("a login through an OIDC provider that does not cooperate", () => {
 		expect(cookieOf(response, SESSION_COOKIE)).toBeUndefined();
 	});
 
+	test("ends with 502 when the provider refuses a code it has exchanged already", async () => {
+		const instance = await startOidcInstance();
+		const alice = await instance.api.createUser("alice", PASSWORD);
+		await instance.api.linkOidcIdentity(alice, SUBJECT);
+		const login = await startLogin(instance.api);
+		const callbackUrl = await instance.provider.signIn(login.authorizationUrl, {
+			subject: SUBJECT,
+		});
+		await callBack(instance.api, callbackUrl, login.loginCookie);
+
+		const response = await callBack(
+			instance.api,
+			callbackUrl,
+			login.loginCookie,
+		);
+
+		expect(response.status).toBe(502);
+		expect(await response.json()).toMatchObject({
+			code: "oidc_provider_failed",
+		});
+		expect(cookieOf(response, SESSION_COOKIE)).toBeUndefined();
+		expect(cookieOf(response, LOGIN_COOKIE)?.maxAge).toBe(0);
+		expect(instance.provider.tokenRequests()).toBe(2);
+		expect(instance.api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "oidc provider failed",
+				reason: "provider_error",
+			}),
+		);
+	});
+
 	test("ends with 502 when the provider cannot be reached", async () => {
 		const api = await startApiInstance([], {
 			oidcFetch: () => Promise.reject(new Error("connection refused")),
