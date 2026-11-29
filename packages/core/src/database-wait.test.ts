@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Secret } from "./config.ts";
 import { fullJitterBackoff, untilDatabaseReachable } from "./database-wait.ts";
-import type { SetTimer } from "./hook-timeout.ts";
+import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { createPostgresCheck, type DatabaseStatus } from "./postgres.ts";
 import { PostgresGate } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
@@ -12,7 +12,11 @@ const UNREACHABLE: DatabaseStatus = {
 };
 
 function checkThrough(through: PostgresGate) {
-	return createPostgresCheck({ url: new Secret(through.url), timeoutMs: 5000 });
+	return createPostgresCheck({
+		url: new Secret(through.url),
+		timeoutMs: 5000,
+		setTimer: setSystemTimer,
+	});
 }
 
 function immediateTimers() {
