@@ -441,6 +441,30 @@ describe("repeated redemptions of one invitation", () => {
 	});
 });
 
+type HeldHashes = {
+	readonly checks: PasswordChecks;
+	readonly allStarted: Promise<void>;
+	readonly release: () => void;
+};
+
+function hashesHeldTogether(count: number): HeldHashes {
+	const allStarted = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<string>();
+	let started = 0;
+	return {
+		checks: {
+			...INSTANT_PASSWORD_CHECKS,
+			hash: () => {
+				started += 1;
+				if (started === count) allStarted.resolve();
+				return released.promise;
+			},
+		},
+		allStarted: allStarted.promise,
+		release: () => released.resolve(PASSWORD_HASH),
+	};
+}
+
 describe("simultaneous redemptions of one invitation", () => {
 	test.each([
 		{ case: "the same user name", names: ["carol", "carol"] },
@@ -449,12 +473,9 @@ describe("simultaneous redemptions of one invitation", () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
 		const invitation = await createInvitation(api, admin.token, "editor");
-		const sessions = await sessionsOnTwoConnections(
-			api,
-			INSTANT_PASSWORD_CHECKS,
-		);
+		const hashes = hashesHeldTogether(names.length);
+		const sessions = await sessionsOnTwoConnections(api, hashes.checks);
 		const { logger } = recordingLogger();
-		const unlockInvitations = await lockInvitations(api);
 		const redemptions = names.map((name) =>
 			sessions.redeemInvitation(
 				{
@@ -465,6 +486,9 @@ describe("simultaneous redemptions of one invitation", () => {
 				logger,
 			),
 		);
+		await hashes.allStarted;
+		const unlockInvitations = await lockInvitations(api);
+		hashes.release();
 		await untilSessionsWaitForALock(api.database.sql, names.length);
 
 		await unlockInvitations();
