@@ -30,6 +30,8 @@ const LOGIN_COOKIE_VALUE = new RegExp(
 
 const LOGGED_IN_LOCATION = "/";
 
+const SEE_OTHER_STATUS = 303;
+
 const OIDC_METHOD = "GET";
 
 const OIDC_METHOD_NOT_ALLOWED: Problem = {
@@ -87,9 +89,13 @@ function loginCookie(value: string, maxAgeS: number): string {
 	}).serialize();
 }
 
+function removedLoginCookie(): string {
+	return loginCookie("", 0);
+}
+
 function redirect(location: string, cookies: readonly string[]): Response {
 	const response = new Response(null, {
-		status: 303,
+		status: SEE_OTHER_STATUS,
 		headers: { Location: location, "Cache-Control": "no-store" },
 	});
 	for (const cookie of cookies) response.headers.append("Set-Cookie", cookie);
@@ -139,7 +145,7 @@ function providerFailed(
 }
 
 function withLoginCookieRemoved(response: Response): Response {
-	response.headers.append("Set-Cookie", loginCookie("", 0));
+	response.headers.append("Set-Cookie", removedLoginCookie());
 	return response;
 }
 
@@ -186,6 +192,6 @@ async function completeLogin(
 		return loginRefused(REFUSED_OIDC_USERS[result.reason], correlationId);
 	return redirect(LOGGED_IN_LOCATION, [
 		openedSessionCookie(result.sessionToken),
-		loginCookie("", 0),
+		removedLoginCookie(),
 	]);
 }
