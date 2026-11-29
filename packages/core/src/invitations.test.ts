@@ -117,10 +117,30 @@ async function userNames(api: ApiInstance): Promise<readonly string[]> {
 	return rows.map((row) => row.name);
 }
 
-async function auditedLoginFailures(api: ApiInstance): Promise<unknown> {
-	return api.database.sql`
-		SELECT actor_id, login_failure FROM core.audit_entries
-		WHERE result = 'login_failed' ORDER BY occurred_at, id`;
+const listedAuditEntries = z.object({
+	entries: z.array(
+		z.object({
+			actor: z.unknown(),
+			result: z.string(),
+			reason: z.string().optional(),
+		}),
+	),
+});
+
+async function auditedLoginFailures(
+	api: ApiInstance,
+	adminToken: string,
+): Promise<unknown> {
+	const response = await callAsInstanceOperation(
+		api,
+		adminToken,
+		"core.listInstanceAuditEntries",
+		{ limit: 100, cursor: null },
+	);
+	const { entries } = listedAuditEntries.parse(await response.json());
+	return entries
+		.filter((entry) => entry.result === "login_failed")
+		.map(({ actor, reason }) => ({ actor, reason }));
 }
 
 describe("redeeming an invitation that cannot be redeemed", () => {
@@ -138,8 +158,8 @@ describe("redeeming an invitation that cannot be redeemed", () => {
 		});
 		expect(response.headers.has("Set-Cookie")).toBe(false);
 		expect(await userNames(api)).toEqual(["carol"]);
-		expect(await auditedLoginFailures(api)).toEqual([
-			{ actor_id: null, login_failure: "invalid_invitation" },
+		expect(await auditedLoginFailures(api, admin.token)).toEqual([
+			{ actor: null, reason: "invalid_invitation" },
 		]);
 		expect(api.logEntries).toContainEqual(
 			expect.objectContaining({
@@ -386,9 +406,9 @@ describe("repeated redemptions of one invitation", () => {
 				reason: "redemption_throttled",
 			}),
 		);
-		expect(await auditedLoginFailures(api)).toContainEqual({
-			actor_id: null,
-			login_failure: "throttled",
+		expect(await auditedLoginFailures(api, admin.token)).toContainEqual({
+			actor: null,
+			reason: "throttled",
 		});
 		api.setClock(new Date("2026-11-26T08:15:00.000Z"));
 		const afterwards = await redeem(api, invitation.token, "caroline");
@@ -528,6 +548,7 @@ describe("creating an invitation", () => {
 		"denies $operation to an owner of the workspace who is no instance admin",
 		async ({ operation, input }) => {
 			const api = await startInstance();
+			const admin = await api.issueInstanceAdminToken();
 			const owner = await api.issueIdentifiedToken("owner");
 
 			const response = await callAsInstanceOperation(
@@ -545,12 +566,22 @@ describe("creating an invitation", () => {
 				await api.database
 					.sql`SELECT count(*)::int AS count FROM core.invitations`,
 			).toEqual([{ count: 0 }]);
-			expect(
-				await api.database
-					.sql`SELECT operation, result, reason FROM core.audit_entries`,
-			).toEqual([
-				{ operation, result: "denied", reason: "not_instance_admin" },
-			]);
+			const audited = await callAsInstanceOperation(
+				api,
+				admin.token,
+				"core.listInstanceAuditEntries",
+				{ limit: 10, cursor: null },
+			);
+			expect(await audited.json()).toMatchObject({
+				entries: [
+					{
+						actor: { kind: "service_account", id: owner.serviceAccountId },
+						operation,
+						result: "denied",
+						reason: "not_instance_admin",
+					},
+				],
+			});
 		},
 	);
 
