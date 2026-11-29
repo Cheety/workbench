@@ -240,15 +240,22 @@ export const deactivateServiceAccountOperation = defineInstanceOperation({
 		const member: Actor = { kind: "service_account", id: serviceAccount };
 		if (ctx.isInstanceAdmin(member))
 			ctx.deny("instance_admin_service_account", member);
-		return describeServiceAccount(
-			onlyServiceAccountOf(
-				await ctx.sql`
-					UPDATE core.service_accounts
-					SET deactivated_at = COALESCE(deactivated_at, ${ctx.now()})
-					WHERE id = ${serviceAccount}
-					RETURNING id, name, created_at, deactivated_at`,
-			),
+		const deactivated = onlyServiceAccountOf(
+			await ctx.sql`
+				UPDATE core.service_accounts
+				SET deactivated_at = COALESCE(deactivated_at, ${ctx.now()})
+				WHERE id = ${serviceAccount}
+				RETURNING id, name, created_at, deactivated_at`,
 		);
+		await ctx.sql`
+			UPDATE core.api_tokens
+			SET revoked_at = service_accounts.deactivated_at
+			FROM core.service_accounts
+			WHERE service_accounts.id = api_tokens.service_account_id
+				AND api_tokens.service_account_id = ${deactivated.id}
+				AND api_tokens.revoked_at IS NULL
+				AND api_tokens.expires_at > service_accounts.deactivated_at`;
+		return describeServiceAccount(deactivated);
 	},
 	auditSubject: affectedServiceAccount,
 });

@@ -1012,6 +1012,70 @@ describe("deactivating a service account", () => {
 		});
 	});
 
+	test("lists its tokens as revoked at the deactivation, keeping an earlier revocation and an expiry", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const expired = await callOnInstance(
+			api,
+			admin.token,
+			"core.createServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				validDays: 1,
+				operations: null,
+				workspaces: null,
+			},
+		);
+		const expiredId = createdApiToken.parse(await expired.json()).id;
+		const revoked = await createTokenOf(api, admin.token, agent);
+		await callOnInstance(
+			api,
+			admin.token,
+			"core.revokeServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				id: revoked.id,
+			},
+		);
+		api.setClock(new Date("2026-11-28T08:00:00.000Z"));
+		const active = await createTokenOf(api, admin.token, agent);
+		const createdByAgent = await callOnInstance(
+			api,
+			active.token,
+			"core.createApiToken",
+			{ validDays: 1, operations: null, workspaces: null },
+		);
+		const createdByAgentId = createdApiToken.parse(
+			await createdByAgent.json(),
+		).id;
+		api.setClock(new Date("2026-11-28T09:00:00.000Z"));
+		await deactivate(api, admin.token, agent);
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.listServiceAccountApiTokens",
+			{ serviceAccount: agent, limit: 10, cursor: null },
+		);
+
+		const listed = z
+			.object({
+				apiTokens: z.array(
+					z.object({ id: z.string(), revokedAt: z.unknown() }),
+				),
+			})
+			.parse(await response.json());
+		expect(
+			listed.apiTokens.map(({ id, revokedAt }) => ({ id, revokedAt })),
+		).toEqual([
+			{ id: createdByAgentId, revokedAt: "2026-11-28T09:00:00.000Z" },
+			{ id: active.id, revokedAt: "2026-11-28T09:00:00.000Z" },
+			{ id: revoked.id, revokedAt: "2026-11-26T08:00:00.000Z" },
+			{ id: expiredId, revokedAt: null },
+		]);
+	});
+
 	test("answers a second deactivation with the time of the first", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
