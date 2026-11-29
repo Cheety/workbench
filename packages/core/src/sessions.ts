@@ -2,7 +2,7 @@ import { type Actor, defineCronJob } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import {
-	type FailedLogin,
+	type LoginFailure,
 	type LoginOutcome,
 	recordLoginAuditEntry,
 } from "./audit.ts";
@@ -64,8 +64,12 @@ export type OpenedSession = {
 	readonly expiresAt: Date;
 };
 
+type OpenedSessionWithToken = OpenedSession & {
+	readonly sessionToken: Secret;
+};
+
 export type LogInResult =
-	| ({ readonly loggedIn: true; readonly sessionToken: Secret } & OpenedSession)
+	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
 	| { readonly loggedIn: false; readonly reason: "invalid_credentials" }
 	| {
 			readonly loggedIn: false;
@@ -74,10 +78,22 @@ export type LogInResult =
 	  };
 
 export type OidcLogInResult =
-	| ({ readonly loggedIn: true; readonly sessionToken: Secret } & OpenedSession)
+	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
 	| { readonly loggedIn: false; readonly reason: "unknown_user" };
 
 export type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
+
+type LoggedLoginFailure =
+	| Exclude<LoginFailure, "invalid_oidc_response">
+	| UntrustedOidcResponse;
+
+const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
+	unknown_user: "unknown_user",
+	wrong_password: "wrong_password",
+	throttled: "throttled",
+	invalid_state: "invalid_oidc_response",
+	invalid_token_response: "invalid_oidc_response",
+};
 
 export type RejectedSessionReason = "unknown_session" | "expired_session";
 
@@ -173,28 +189,33 @@ export async function createSessionsWithPasswordChecks(
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
 	const recordFailedLogin = async (
-		outcome: FailedLogin,
+		user: string | null,
+		reason: LoggedLoginFailure,
 		logger: Logger,
-		loggedReason: string,
 	): Promise<void> => {
-		await audit(options.sql, outcome, options.now());
+		await audit(
+			options.sql,
+			{ result: "login_failed", user, reason: AUDITED_LOGIN_FAILURES[reason] },
+			options.now(),
+		);
 		logger.warn("login failed", {
-			reason: loggedReason,
-			...(outcome.user === null ? {} : { user: outcome.user }),
+			reason,
+			...(user === null ? {} : { user }),
 		});
 	};
 	const refuseCredentials = async (
-		outcome: FailedLogin,
+		user: string | null,
+		reason: "unknown_user" | "wrong_password",
 		logger: Logger,
 	): Promise<LogInResult> => {
-		await recordFailedLogin(outcome, logger, outcome.reason);
+		await recordFailedLogin(user, reason, logger);
 		return { loggedIn: false, reason: "invalid_credentials" };
 	};
 	const openSession = async (
 		user: Pick<StoredUser, "id" | "name">,
 		logger: Logger,
 		alongside: (transaction: SQL) => Promise<void>,
-	): Promise<OpenedSession & { readonly sessionToken: Secret }> => {
+	): Promise<OpenedSessionWithToken> => {
 		const createdAt = options.now();
 		const expiresAt = new Date(createdAt.getTime() + SESSION_LIFETIME_MS);
 		const sessionToken = options.newSessionToken();
@@ -227,13 +248,9 @@ export async function createSessionsWithPasswordChecks(
 			);
 			if (!attempt.allowed) {
 				await recordFailedLogin(
-					{
-						result: "login_failed",
-						user: user === undefined ? null : user.id,
-						reason: "throttled",
-					},
-					logger,
+					user === undefined ? null : user.id,
 					"throttled",
+					logger,
 				);
 				return {
 					loggedIn: false,
@@ -257,15 +274,9 @@ export async function createSessionsWithPasswordChecks(
 				};
 			}
 			if (user === undefined)
-				return refuseCredentials(
-					{ result: "login_failed", user: null, reason: "unknown_user" },
-					logger,
-				);
+				return refuseCredentials(null, "unknown_user", logger);
 			if (!check.matches)
-				return refuseCredentials(
-					{ result: "login_failed", user: user.id, reason: "wrong_password" },
-					logger,
-				);
+				return refuseCredentials(user.id, "wrong_password", logger);
 			const opened = await openSession(user, logger, (transaction) =>
 				forgetFailedLogins(transaction, credentials.name),
 			);
@@ -274,22 +285,14 @@ export async function createSessionsWithPasswordChecks(
 		logInWithOidcIdentity: async (identity, logger) => {
 			const user = await findUserByOidcIdentity(options.sql, identity);
 			if (user === undefined) {
-				await recordFailedLogin(
-					{ result: "login_failed", user: null, reason: "unknown_user" },
-					logger,
-					"unknown_user",
-				);
+				await recordFailedLogin(null, "unknown_user", logger);
 				return { loggedIn: false, reason: "unknown_user" };
 			}
 			const opened = await openSession(user, logger, async () => {});
 			return { loggedIn: true, ...opened };
 		},
 		refuseOidcResponse: (reason, logger) =>
-			recordFailedLogin(
-				{ result: "login_failed", user: null, reason: "invalid_oidc_response" },
-				logger,
-				reason,
-			),
+			recordFailedLogin(null, reason, logger),
 		authenticate: async (sessionToken) => {
 			const [row] = await options.sql`
 				SELECT session.user_id, users.name, session.expires_at
