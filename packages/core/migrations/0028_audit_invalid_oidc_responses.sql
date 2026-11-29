@@ -10,4 +10,4 @@ ALTER TABLE login_failure_audits DROP CONSTRAINT login_failure_audits_login_fail
 ALTER TABLE login_failure_audits
 	ADD CONSTRAINT login_failure_audits_login_failure_check CHECK (
 		login_failure IN ('unknown_user', 'wrong_password', 'throttled', 'invalid_oidc_response')
-	);
+	) NOT VALID;

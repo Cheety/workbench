@@ -49,7 +49,7 @@ Die Discovery läuft beim ersten Login, nicht beim Start: Ein Provider, der beim
 
 ## Audit
 
-Eine Anmeldung per OIDC hinterlässt denselben Audit-Eintrag `logged_in` wie die mit lokalem Passwort. Ein Subject ohne Nutzer ist `login_failed` mit `unknown_user`, ein abweichender State oder ein nicht vertrauenswürdiges Token `login_failed` mit dem neuen Grund `invalid_oidc_response`, beide ohne Akteur und wie jede gescheiterte Anmeldung einmal je Minute (ADR-0025). Das Log unterscheidet `invalid_state` und `invalid_token_response`. Ein Provider, der nicht antwortet oder ablehnt, etwa weil der Nutzer den Login abbricht, hinterlässt nur den Log-Eintrag `oidc provider failed`: Er sagt nichts über einen Angriff auf die Instanz. Den neuen Grund nimmt `audit_entries_login_failure_check` wie in ADR-0025 erst `NOT VALID` auf und prüft ihn in einer eigenen Migration.
+Eine Anmeldung per OIDC hinterlässt denselben Audit-Eintrag `logged_in` wie die mit lokalem Passwort. Ein Subject ohne Nutzer ist `login_failed` mit `unknown_user`, ein abweichender State oder ein nicht vertrauenswürdiges Token `login_failed` mit dem neuen Grund `invalid_oidc_response`, beide ohne Akteur und wie jede gescheiterte Anmeldung einmal je Minute (ADR-0025). Das Log unterscheidet `invalid_state` und `invalid_token_response`. Ein Provider, der nicht antwortet oder ablehnt, etwa weil der Nutzer den Login abbricht, hinterlässt nur den Log-Eintrag `oidc provider failed`: Er sagt nichts über einen Angriff auf die Instanz. Den neuen Grund nehmen `audit_entries_login_failure_check` und `login_failure_audits_login_failure_check` wie in ADR-0025 erst `NOT VALID` auf und prüfen ihn in einer eigenen Migration.
 
 ## Consequences
 
