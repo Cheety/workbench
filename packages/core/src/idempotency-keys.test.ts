@@ -520,7 +520,12 @@ async function startCoreJobQueue(
 		newJobId: () => crypto.randomUUID(),
 		random: () => 0.5,
 		runTimeout: { ms: 10_000, setTimer: setSystemTimer },
-		pipeline: pipelineWithoutOperations(database.sql, logger),
+		pipeline: pipelineWithoutOperations({
+			sql: database.sql,
+			now: now,
+			newId: () => crypto.randomUUID(),
+			logger,
+		}),
 		logger,
 	});
 }

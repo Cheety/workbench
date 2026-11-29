@@ -133,17 +133,23 @@ type QueueScenario = {
 
 function queueOf(scenario: QueueScenario) {
 	const { logger, entries } = recordingLogger();
+	const now = scenario.now ?? (() => NOW);
 	const queue = createJobQueue({
 		sql: scenario.sql,
 		cancellation: scenario.cancellation,
 		jobs: scenario.jobs,
 		hasCoreSchema: scenario.hasCoreSchema ?? (() => true),
-		now: scenario.now ?? (() => NOW),
+		now,
 		newId: () => "00000000-0000-4000-8000-000000000001",
 		random: scenario.random ?? (() => 0.5),
 		newJobId: scenario.newJobId ?? (() => crypto.randomUUID()),
 		runTimeout: scenario.runTimeout ?? NEVER_EXPIRING,
-		pipeline: pipelineWithoutOperations(scenario.sql, logger),
+		pipeline: pipelineWithoutOperations({
+			sql: scenario.sql,
+			now,
+			newId: () => crypto.randomUUID(),
+			logger,
+		}),
 		logger,
 	});
 	return { queue, entries };

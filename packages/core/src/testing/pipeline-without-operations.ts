@@ -9,21 +9,30 @@ import {
 } from "../operation-pipeline.ts";
 import { registerOperations } from "../operation-registry.ts";
 
-export function pipelineWithoutOperations(
-	sql: SQL,
-	logger: Logger,
-): OperationPipeline {
+export type PipelineWithoutOperationsSources = {
+	readonly sql: SQL;
+	readonly now: () => Date;
+	readonly newId: () => string;
+	readonly logger: Logger;
+};
+
+export function pipelineWithoutOperations({
+	sql,
+	now,
+	newId,
+	logger,
+}: PipelineWithoutOperationsSources): OperationPipeline {
 	return createOperationPipeline({
 		sql,
 		registry: registerOperations([]),
 		events: registerEvents({ active: [], notActive: [] }),
-		now: () => new Date("2026-11-26T08:00:00.000Z"),
-		newId: () => crypto.randomUUID(),
-		newAuditEntryId: () => crypto.randomUUID(),
-		newEventId: () => crypto.randomUUID(),
+		now,
+		newId,
+		newAuditEntryId: newId,
+		newEventId: newId,
 		eventsCommitted: () => {},
 		jobs: registerJobs([]),
-		newJobId: () => crypto.randomUUID(),
+		newJobId: newId,
 		jobsCommitted: () => {},
 		random: () => 0.5,
 		newApiToken: () => new Secret("wbt_unused-token"),
