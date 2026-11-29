@@ -229,6 +229,31 @@ describe("creating an API token of a service account", () => {
 		expect(tokens).toEqual(["wbt_created-token-1", "wbt_created-token-2"]);
 	});
 
+	test("leaves the token valid once the token of the instance admin it was created with is revoked", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const created = await createApiTokenOf(api, admin.token, agent);
+		const { token } = createdApiToken.parse(await created.json());
+		await callOnInstance(api, admin.token, "core.revokeApiToken", {
+			id: admin.apiTokenId,
+		});
+
+		const response = await callOnInstance(api, token, "core.listWorkspaces", {
+			limit: 10,
+			cursor: null,
+		});
+
+		expect(response.status).toBe(200);
+		const revoked = await callOnInstance(
+			api,
+			admin.token,
+			"core.listWorkspaces",
+			{ limit: 10, cursor: null },
+		);
+		expect(revoked.status).toBe(401);
+	});
+
 	test("limits the token to the scope the instance admin names", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
@@ -397,23 +422,70 @@ describe("listing service accounts", () => {
 	});
 });
 
+const PASSWORD = "correct horse battery staple";
+
+const SESSION_PATH = "/api/session";
+
+const SESSION_COOKIE = "__Host-workbench-session";
+
+const JSON_BODY = { "Content-Type": "application/json" };
+
+const openedSession = z.object({ csrfToken: z.string() });
+
+async function sessionHeadersOf(
+	api: ApiInstance,
+	name: string,
+): Promise<Record<string, string>> {
+	const response = await api.post(
+		SESSION_PATH,
+		JSON.stringify({ name, password: PASSWORD }),
+		JSON_BODY,
+	);
+	const cookie = Bun.Cookie.parse(response.headers.get("Set-Cookie") ?? "");
+	const { csrfToken } = openedSession.parse(await response.json());
+	return {
+		Cookie: `${cookie.name}=${cookie.value}`,
+		"X-CSRF-Token": csrfToken,
+	};
+}
+
+async function logInAsInstanceAdmin(
+	api: ApiInstance,
+	name: string,
+): Promise<{
+	readonly user: string;
+	readonly headers: Record<string, string>;
+}> {
+	const user = await api.createInstanceAdminUser(name, PASSWORD);
+	return { user, headers: await sessionHeadersOf(api, name) };
+}
+
+const MANAGING_OPERATIONS = [
+	{ operation: "core.createServiceAccount", input: { name: "intruder" } },
+	{
+		operation: "core.listServiceAccounts",
+		input: { limit: 10, cursor: null },
+	},
+	{
+		operation: "core.createServiceAccountApiToken",
+		input: {
+			serviceAccount: "00000000-0000-4000-8000-000000000001",
+			validDays: 7,
+			operations: null,
+			workspaces: null,
+		},
+	},
+];
+
+async function countAccountsAndTokens(api: ApiInstance): Promise<unknown> {
+	return api.database.sql`
+		SELECT
+			(SELECT count(*)::int FROM core.service_accounts) AS service_accounts,
+			(SELECT count(*)::int FROM core.api_tokens) AS api_tokens`;
+}
+
 describe("managing service accounts without being instance admin", () => {
-	test.each([
-		{ operation: "core.createServiceAccount", input: { name: "intruder" } },
-		{
-			operation: "core.listServiceAccounts",
-			input: { limit: 10, cursor: null },
-		},
-		{
-			operation: "core.createServiceAccountApiToken",
-			input: {
-				serviceAccount: "00000000-0000-4000-8000-000000000001",
-				validDays: 7,
-				operations: null,
-				workspaces: null,
-			},
-		},
-	])(
+	test.each(MANAGING_OPERATIONS)(
 		"denies $operation to an owner of a workspace",
 		async ({ operation, input }) => {
 			const api = await startInstance();
@@ -426,12 +498,9 @@ describe("managing service accounts without being instance admin", () => {
 			expect(await response.json()).toMatchObject({
 				code: "not_instance_admin",
 			});
-			expect(
-				await api.database.sql`
-					SELECT
-						(SELECT count(*)::int FROM core.service_accounts) AS service_accounts,
-						(SELECT count(*)::int FROM core.api_tokens) AS api_tokens`,
-			).toEqual([{ service_accounts: 2, api_tokens: 2 }]);
+			expect(await countAccountsAndTokens(api)).toEqual([
+				{ service_accounts: 2, api_tokens: 2 },
+			]);
 			expect(await instanceAudit(api, admin.token)).toMatchObject({
 				entries: [
 					{
@@ -444,41 +513,86 @@ describe("managing service accounts without being instance admin", () => {
 			});
 		},
 	);
+
+	test.each(MANAGING_OPERATIONS)(
+		"denies $operation to a user with a session",
+		async ({ operation, input }) => {
+			const api = await startInstance();
+			const admin = await api.issueInstanceAdminToken();
+			const user = await api.createUser("mallory", PASSWORD);
+			const headers = await sessionHeadersOf(api, "mallory");
+
+			const response = await api.post(
+				`/api/operations/${operation}`,
+				JSON.stringify(input),
+				headers,
+			);
+
+			expect(response.status).toBe(403);
+			expect(await response.json()).toMatchObject({
+				code: "not_instance_admin",
+			});
+			expect(await countAccountsAndTokens(api)).toEqual([
+				{ service_accounts: 1, api_tokens: 1 },
+			]);
+			expect(await instanceAudit(api, admin.token)).toMatchObject({
+				entries: [
+					{
+						actor: { kind: "user", id: user },
+						operation,
+						result: "denied",
+						reason: "not_instance_admin",
+					},
+					{ actor: { kind: "user", id: user }, result: "logged_in" },
+				],
+			});
+		},
+	);
 });
 
-const PASSWORD = "correct horse battery staple";
+describe("managing service accounts with a token of the instance admin", () => {
+	test.each(MANAGING_OPERATIONS)(
+		"denies $operation to a token whose scope leaves the operation out",
+		async ({ operation, input }) => {
+			const api = await startInstance();
+			const admin = await api.issueInstanceAdminToken();
+			const created = await callOnInstance(
+				api,
+				admin.token,
+				"core.createApiToken",
+				{ validDays: 7, operations: ["core.listWorkspaces"], workspaces: null },
+			);
+			const scoped = createdApiToken.parse(await created.json());
 
-const SESSION_PATH = "/api/session";
+			const response = await callOnInstance(
+				api,
+				scoped.token,
+				operation,
+				input,
+			);
 
-const SESSION_COOKIE = "__Host-workbench-session";
-
-const JSON_BODY = { "Content-Type": "application/json" };
-
-const openedSession = z.object({ csrfToken: z.string() });
-
-async function logInAsInstanceAdmin(
-	api: ApiInstance,
-	name: string,
-): Promise<{
-	readonly user: string;
-	readonly headers: Record<string, string>;
-}> {
-	const user = await api.createInstanceAdminUser(name, PASSWORD);
-	const response = await api.post(
-		SESSION_PATH,
-		JSON.stringify({ name, password: PASSWORD }),
-		JSON_BODY,
-	);
-	const cookie = Bun.Cookie.parse(response.headers.get("Set-Cookie") ?? "");
-	const { csrfToken } = openedSession.parse(await response.json());
-	return {
-		user,
-		headers: {
-			Cookie: `${cookie.name}=${cookie.value}`,
-			"X-CSRF-Token": csrfToken,
+			expect(response.status).toBe(403);
+			expect(await response.json()).toMatchObject({
+				code: "operation_outside_token_scope",
+			});
+			expect(await countAccountsAndTokens(api)).toEqual([
+				{ service_accounts: 1, api_tokens: 2 },
+			]);
+			expect(await instanceAudit(api, admin.token)).toMatchObject({
+				entries: [
+					{
+						actor: { kind: "service_account", id: admin.serviceAccountId },
+						apiTokenId: scoped.id,
+						operation,
+						result: "denied",
+						reason: "operation_outside_token_scope",
+					},
+					{ operation: "core.createApiToken" },
+				],
+			});
 		},
-	};
-}
+	);
+});
 
 describe("a service account", () => {
 	test("cannot log in with its name and its API token as the password", async () => {
