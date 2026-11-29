@@ -3,7 +3,7 @@ import {
 	type OperationAuth,
 	type OperationContext,
 	OperationError,
-	type OperationErrorKind,
+	type OperationFailureKind,
 	type OperationKind,
 	type OperationTarget,
 } from "@workbench/sdk";
@@ -62,11 +62,7 @@ export type OperationCall = {
 	readonly correlationId: string;
 };
 
-export type FailureKind =
-	| OperationErrorKind
-	| "invalid_input"
-	| "forbidden"
-	| "internal";
+export type FailureKind = OperationFailureKind;
 
 export type OperationFailure = {
 	readonly code: string;

@@ -1,9 +1,11 @@
 import {
 	ACTOR_KINDS,
 	type Actor,
+	InvokedOperationFailedError,
 	type JobContext,
 	type JobDefinition,
 	jobName,
+	type OperationFailureKind,
 	type Sql,
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
@@ -153,9 +155,18 @@ type JobFailure =
 	  }
 	| { readonly reason: "attempt_failed"; readonly error: ThrownError }
 	| { readonly reason: "attempt_lost" }
-	| { readonly reason: "access_denied"; readonly code: string };
+	| { readonly reason: "access_denied"; readonly code: string }
+	| {
+			readonly reason: "invoked_operation_failed";
+			readonly operation: string;
+			readonly code: string;
+			readonly kind: OperationFailureKind;
+	  };
 
-const IS_RETRIED: Record<JobFailure["reason"], boolean> = {
+const IS_RETRIED: Record<
+	Exclude<JobFailure["reason"], "invoked_operation_failed">,
+	boolean
+> = {
 	run_threw: true,
 	run_timed_out: true,
 	invalid_payload: false,
@@ -163,6 +174,26 @@ const IS_RETRIED: Record<JobFailure["reason"], boolean> = {
 	attempt_lost: false,
 	access_denied: false,
 };
+
+const IS_INVOKED_OPERATION_RETRIED: Record<OperationFailureKind, boolean> = {
+	forbidden: true,
+	internal: true,
+	invalid_input: false,
+	not_found: false,
+	conflict: false,
+	rejected: false,
+};
+
+const MISSING_MEMBERSHIP = "workspace_not_found";
+
+function isRetried(failure: JobFailure): boolean {
+	if (failure.reason !== "invoked_operation_failed")
+		return IS_RETRIED[failure.reason];
+	return (
+		failure.code === MISSING_MEMBERSHIP ||
+		IS_INVOKED_OPERATION_RETRIED[failure.kind]
+	);
+}
 
 type AttemptOutcome =
 	| { readonly outcome: "completed" }
@@ -562,10 +593,16 @@ async function callRun(call: RunCall, ctx: JobContext): Promise<void> {
 	try {
 		await call(ctx);
 	} catch (error) {
-		throw new JobFailedError({
-			reason: "run_threw",
-			error: describeThrown(error),
-		});
+		throw new JobFailedError(
+			error instanceof InvokedOperationFailedError
+				? {
+						reason: "invoked_operation_failed",
+						operation: error.operation,
+						code: error.code,
+						kind: error.kind,
+					}
+				: { reason: "run_threw", error: describeThrown(error) },
+		);
 	}
 }
 
@@ -603,7 +640,7 @@ function settleFailed(
 	options: AttemptOptions,
 ): Promise<AttemptOutcome> {
 	const now = options.now();
-	if (!IS_RETRIED[failure.reason] || claimed.attempts >= job.maxAttempts)
+	if (!isRetried(failure) || claimed.attempts >= job.maxAttempts)
 		return deadLetter(options.sql, claimed, failure, {
 			at: now,
 			attempts: claimed.attempts,

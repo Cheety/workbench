@@ -107,15 +107,31 @@ export type OperationInvoker = {
 	invoke(operation: string, invocation: OperationInvocation): Promise<unknown>;
 };
 
+export type OperationFailureKind =
+	| OperationErrorKind
+	| "invalid_input"
+	| "forbidden"
+	| "internal";
+
+export type InvokedOperationFailure = {
+	readonly code: string;
+	readonly kind: OperationFailureKind;
+	readonly detail: string;
+};
+
 export class InvokedOperationFailedError extends Error {
 	readonly operation: string;
 	readonly code: string;
+	readonly kind: OperationFailureKind;
 
-	constructor(operation: string, code: string, detail: string) {
-		super(`the operation "${operation}" failed with ${code}: ${detail}`);
+	constructor(operation: string, failure: InvokedOperationFailure) {
+		super(
+			`the operation "${operation}" failed with ${failure.code}: ${failure.detail}`,
+		);
 		this.name = "InvokedOperationFailedError";
 		this.operation = operation;
-		this.code = code;
+		this.code = failure.code;
+		this.kind = failure.kind;
 	}
 }
 

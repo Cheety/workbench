@@ -51,11 +51,7 @@ export function invokerWithin(
 			correlationId: hook.correlationId,
 		});
 		if (!result.ok)
-			throw new InvokedOperationFailedError(
-				operation,
-				result.failure.code,
-				result.failure.detail,
-			);
+			throw new InvokedOperationFailedError(operation, result.failure);
 		return result.output;
 	};
 }

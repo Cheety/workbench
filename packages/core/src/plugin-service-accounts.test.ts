@@ -9,6 +9,7 @@ import {
 	defineOperation,
 	definePlugin,
 	eventSubscriptionCapability,
+	OperationError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -105,6 +106,47 @@ const scheduleDigest = defineOperation({
 	},
 });
 
+const refuseDigest = defineOperation({
+	name: "refuseDigest",
+	kind: "mutation",
+	target: "workspace",
+	right: "digests.digest.write",
+	input: z.object({}),
+	output: z.object({}),
+	execute: async () => {
+		throw new OperationError("conflict", "digest_taken", "the digest is taken");
+	},
+});
+
+const invokeAsked = defineJob({
+	name: "invokeAsked",
+	payload: z.object({
+		operation: z.string(),
+		workspace: z.string(),
+		input: z.record(z.string(), z.unknown()),
+	}),
+	maxAttempts: 3,
+	run: async ({ payload }, ctx) => {
+		await ctx.invoke(payload.operation, {
+			workspace: payload.workspace,
+			input: payload.input,
+		});
+	},
+});
+
+const askInvocation = defineOperation({
+	name: "askInvocation",
+	kind: "mutation",
+	target: "workspace",
+	right: "digests.digest.write",
+	input: invokeAsked.payload,
+	output: z.object({}),
+	execute: async (asked, ctx) => {
+		await ctx.enqueue(invokeAsked, asked);
+		return {};
+	},
+});
+
 type DigestTargets = { workspaces: string[] };
 
 function digests(targets: DigestTargets): PluginPackage {
@@ -119,9 +161,16 @@ function digests(targets: DigestTargets): PluginPackage {
 					{ name: "digests.digest.read", defaultRoles: ["owner", "viewer"] },
 					{ name: "digests.digest.write", defaultRoles: ["owner", "editor"] },
 				],
-				operations: [createDigest, countDigests, requestDigest, scheduleDigest],
+				operations: [
+					createDigest,
+					countDigests,
+					requestDigest,
+					scheduleDigest,
+					refuseDigest,
+					askInvocation,
+				],
 				events: [digestRequested],
-				jobs: [compileDigest],
+				jobs: [compileDigest, invokeAsked],
 				cronJobs: [
 					defineCronJob({
 						name: "compileDigests",
@@ -823,6 +872,115 @@ describe("the check before an attempt of a job from an operation", () => {
 				],
 			},
 		});
+	});
+});
+
+function jobOutcomesIn(harness: OperationHarness) {
+	return harness.logEntries.filter(
+		(entry) =>
+			entry.message === "job failed" || entry.message === "job dead-lettered",
+	);
+}
+
+describe("a job whose invoked operation fails", () => {
+	test.each([
+		["invalid input", "digests.createDigest", "invalid_input", "invalid_input"],
+		[
+			"an unknown operation",
+			"digests.missing",
+			"unknown_operation",
+			"not_found",
+		],
+		["a conflict", "digests.refuseDigest", "digests.digest_taken", "conflict"],
+	])(
+		"is dead-lettered without retry after %s",
+		async (_, operation, code, kind) => {
+			const harness = await start([digests({ workspaces: [] })]);
+			const workspace = await harness.createWorkspace("Team", [
+				{ actor: OWNER, role: "owner" },
+			]);
+			await harness.call({
+				actor: OWNER,
+				workspace,
+				operation: "digests.askInvocation",
+				input: { operation, workspace, input: {} },
+			});
+
+			await harness.runJobs();
+
+			expect(jobOutcomesIn(harness)).toEqual([
+				expect.objectContaining({
+					message: "job dead-lettered",
+					job: "digests.invokeAsked",
+					attempt: 1,
+					reason: "invoked_operation_failed",
+					operation,
+					code,
+					kind,
+				}),
+			]);
+		},
+	);
+
+	test("is retried while the triggering actor has no membership in the workspace of the call", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		const foreign = await harness.createWorkspace("Elsewhere", []);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "digests.askInvocation",
+			input: {
+				operation: "digests.createDigest",
+				workspace: foreign,
+				input: { title: "monthly" },
+			},
+		});
+
+		await harness.runJobs();
+
+		expect(jobOutcomesIn(harness)).toEqual([
+			expect.objectContaining({
+				message: "job failed",
+				attempt: 1,
+				reason: "invoked_operation_failed",
+				operation: "digests.createDigest",
+				code: "workspace_not_found",
+				kind: "not_found",
+				retryInMs: expect.any(Number),
+			}),
+		]);
+	});
+
+	test("is retried while the triggering actor lacks the right of the call", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		await harness.createUser({ id: EDITOR_ID, name: "editor" });
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: EDITOR, role: "editor" },
+		]);
+		await harness.call({
+			actor: EDITOR,
+			workspace,
+			operation: "digests.askInvocation",
+			input: { operation: "digests.countDigests", workspace, input: {} },
+		});
+
+		await harness.runJobs();
+
+		expect(jobOutcomesIn(harness)).toEqual([
+			expect.objectContaining({
+				message: "job failed",
+				attempt: 1,
+				reason: "invoked_operation_failed",
+				operation: "digests.countDigests",
+				code: "missing_right",
+				kind: "forbidden",
+				retryInMs: expect.any(Number),
+			}),
+		]);
 	});
 });
 
