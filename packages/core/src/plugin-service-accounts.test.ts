@@ -488,6 +488,54 @@ describe("plugin service accounts", () => {
 		});
 	});
 
+	test("lets an event handler change nothing in a workspace where its plugin service account has no role, and audits the refusal", async () => {
+		const harness = await start([digests({ workspaces: [] }), mirror]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		const mirrorServiceAccount = await pluginServiceAccountOf(
+			harness,
+			"mirror",
+		);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "digests.requestDigest",
+			input: { title: "weekly" },
+		});
+
+		await harness.deliverEvents();
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
+		expect(
+			await harness.call({
+				actor: OWNER,
+				workspace,
+				operation: "mirror.countMirrored",
+				input: {},
+			}),
+		).toEqual({ ok: true, output: { mirrored: 0 } });
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: mirrorServiceAccount,
+						apiTokenId: null,
+						operation: "digests.createDigest",
+						workspace,
+						result: "denied",
+						reason: "workspace_not_found",
+					},
+					{ actor: OWNER, operation: "digests.requestDigest" },
+				],
+			},
+		});
+	});
+
 	test.each([
 		[
 			"an API token",
