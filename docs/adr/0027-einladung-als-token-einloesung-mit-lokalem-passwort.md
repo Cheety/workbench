@@ -30,3 +30,13 @@ Vor der Transaktion prüft die Einlösung das Token ohne Sperre, damit ein ungü
 Ein unbekanntes Token und eine eingelöste, widerrufene oder abgelaufene Einladung ergeben dieselbe Antwort 401 `invalid_invitation`. Das Log nennt den Fall (`unknown_invitation`, `invitation_redeemed`, `invitation_revoked`, `invitation_expired`), das Audit `login_failed` mit dem einen Grund `invalid_invitation`, je Minute gefaltet wie jede gescheiterte Anmeldung (ADR-0025). Ein besetzter Name ergibt 409 `user_name_taken` und lässt die Einladung einlösbar, weil der Mensch daran nichts falsch gemacht hat, was eine neue Einladung verlangte.
 
 Der Preis: Wer eine Einladung erhalten hat, erfährt nicht, ob sie abgelaufen oder schon eingelöst ist, und muss den Instanz-Admin fragen, der es im Audit und im Log sieht.
+
+## Aufräumen
+
+Eingelöste, widerrufene und abgelaufene Einladungen wüchsen sonst mit jeder angelegten. Der Cron-Job des Cores `core.removeRedeemedRevokedAndExpiredInvitations` löscht stündlich (`0 * * * *`) höchstens 1000 Einladungen, deren `redeemed_at`, `revoked_at` oder `expires_at` mehr als 30 Tage zurückliegt, in einer Anweisung mit `FOR UPDATE SKIP LOCKED`, wie `core.removeRevokedAndExpiredApiTokens` (ADR-0023). Bis dahin nennt `core.listInvitations` die Einladung, und der Instanz-Admin kann einem Menschen, dessen Einlösung mit `invalid_invitation` scheiterte, sagen, ob sie eingelöst, widerrufen oder abgelaufen ist. Die Frist ist fest wie die übrigen Aufbewahrungsfristen. Das Audit bleibt vollständig: Kein Audit-Eintrag verweist auf `core.invitations`; Anlegen und Widerruf nennen Workspace und Rolle, die Einlösung den angelegten Nutzer. Eine Einladung, die gerade eingelöst wird, sperrt die Einlösung; der Löschjob überspringt sie.
+
+Erwogen wurden:
+
+- eine eingelöste oder widerrufene Einladung sofort zu löschen. Dann sähe der Instanz-Admin in `core.listInvitations` nie, dass eine Einladung benutzt wurde, und eine abgelaufene bräuchte trotzdem einen Löschjob.
+- eine Einladung nie zu löschen und nur den Token-Hash zu leeren. Die Zeile wüchse weiter, und `token_hash` müsste `NULL` erlauben.
+- das Löschen in die Einlösung oder in `core.createInvitation` zu legen. Ohne neue Einladungen würde dann nie gelöscht, und die Operation täte etwas, das ihr Aufrufer nicht verlangt hat; der Core hat dafür schon Cron-Jobs (ADR-0016).

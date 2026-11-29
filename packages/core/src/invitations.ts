@@ -1,4 +1,9 @@
-import { defineRight, OperationError, type Sql } from "@workbench/sdk";
+import {
+	defineCronJob,
+	defineRight,
+	OperationError,
+	type Sql,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { Secret } from "./config.ts";
@@ -20,6 +25,10 @@ export const MOST_REDEMPTION_ATTEMPTS = 5;
 export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
 
 const MAX_CURSOR_LENGTH = 200;
+
+const RETENTION_MS = 30 * 86_400_000;
+
+const MOST_REMOVED_PER_RUN = 1000;
 
 export type RedemptionAttempt =
 	| { readonly allowed: true }
@@ -352,3 +361,20 @@ export async function reserveRedemptionAttempt(
 			now.getTime(),
 	};
 }
+
+export const removeRedeemedRevokedAndExpiredInvitations = defineCronJob({
+	name: "removeRedeemedRevokedAndExpiredInvitations",
+	schedule: "0 * * * *",
+	maxAttempts: 3,
+	run: async (_job, ctx) => {
+		const endedBy = new Date(ctx.now().getTime() - RETENTION_MS);
+		await ctx.sql`
+			DELETE FROM core.invitations
+			WHERE id IN (
+				SELECT id FROM core.invitations
+				WHERE expires_at <= ${endedBy} OR redeemed_at <= ${endedBy} OR revoked_at <= ${endedBy}
+				LIMIT ${MOST_REMOVED_PER_RUN}
+				FOR UPDATE SKIP LOCKED
+			)`;
+	},
+});
