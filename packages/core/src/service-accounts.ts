@@ -4,7 +4,12 @@ import { z } from "zod";
 import { apiTokenHash } from "./api-tokens.ts";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
-import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import {
+	newestFirstKeyset,
+	newestFirstPageRequest,
+	PAST_THE_NEWEST,
+	pageOf,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { expiryAfter } from "./valid-days.ts";
 
@@ -28,8 +33,6 @@ export type IssuedToken = {
 export const MAX_VALID_DAYS = 3650;
 
 const MAX_SERVICE_ACCOUNT_NAME_LENGTH = 200;
-
-const MAX_CURSOR_LENGTH = 200;
 
 export const serviceAccountNameSchema = z
 	.string()
@@ -129,45 +132,28 @@ const listedServiceAccountRow = z.object({
 	created_at: z.date(),
 });
 
-type ServiceAccountPosition = {
-	readonly createdAt: Date;
-	readonly id: string;
-};
-
-const listedServiceAccounts: Keyset<
-	z.infer<typeof listedServiceAccountRow>,
-	ServiceAccountPosition
-> = {
-	list: "the list of service accounts",
-	row: listedServiceAccountRow,
-	position: z
-		.tuple([z.iso.datetime(), z.guid()])
-		.transform(([createdAt, id]) => ({ createdAt: new Date(createdAt), id })),
-	positionOf: (row) => ({ createdAt: row.created_at, id: row.id }),
-	encode: ({ createdAt, id }) => [createdAt.toISOString(), id],
-};
-
-const PAST_THE_NEWEST_SERVICE_ACCOUNT: ServiceAccountPosition = {
-	createdAt: new Date(8_640_000_000_000_000),
-	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
-};
+const listedServiceAccounts = newestFirstKeyset(
+	"the list of service accounts",
+	listedServiceAccountRow,
+	(row) => row.created_at,
+);
 
 export const listServiceAccountsOperation = defineInstanceOperation({
 	name: "listServiceAccounts",
 	kind: "query",
 	right: serviceAccountManage.name,
-	input: pageRequestSchema(MAX_CURSOR_LENGTH),
+	input: newestFirstPageRequest,
 	output: z.object({
 		serviceAccounts: z.array(describedServiceAccount),
 		nextCursor: z.string().nullable(),
 	}),
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedServiceAccounts, request, (after, upTo) => {
-			const { createdAt, id } = after ?? PAST_THE_NEWEST_SERVICE_ACCOUNT;
+			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
 				SELECT id, name, created_at
 				FROM core.service_accounts
-				WHERE (created_at, id) < (${createdAt}, ${id})
+				WHERE (created_at, id) < (${at}, ${id})
 				ORDER BY created_at DESC, id DESC
 				LIMIT ${upTo}`;
 		});

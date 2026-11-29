@@ -8,7 +8,12 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { AuditSubject } from "./audit-subject.ts";
-import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import {
+	newestFirstKeyset,
+	newestFirstPageRequest,
+	PAST_THE_NEWEST,
+	pageOf,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 
@@ -70,8 +75,6 @@ export type NewAuditEntry = {
 	readonly workspace: string | null;
 	readonly outcome: AuditOutcome;
 };
-
-const MAX_CURSOR_LENGTH = 200;
 
 const auditedActor = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
 
@@ -391,28 +394,11 @@ export async function recordAuditEntry(
 	}
 }
 
-type AuditPosition = {
-	readonly occurredAt: Date;
-	readonly id: string;
-};
-
-const auditEntries: Keyset<z.infer<typeof auditEntryRow>, AuditPosition> = {
-	list: "the audit",
-	row: auditEntryRow,
-	position: z
-		.tuple([z.iso.datetime(), z.guid()])
-		.transform(([occurredAt, id]) => ({
-			occurredAt: new Date(occurredAt),
-			id,
-		})),
-	positionOf: (row) => ({ occurredAt: row.occurred_at, id: row.id }),
-	encode: ({ occurredAt, id }) => [occurredAt.toISOString(), id],
-};
-
-const PAST_THE_NEWEST_ENTRY: AuditPosition = {
-	occurredAt: new Date(8_640_000_000_000_000),
-	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
-};
+const auditEntries = newestFirstKeyset(
+	"the audit",
+	auditEntryRow,
+	(row) => row.occurred_at,
+);
 
 export const auditRead = defineRight({
 	name: "core.audit.read",
@@ -424,14 +410,12 @@ export const instanceAuditRead = defineRight({
 	defaultRoles: [],
 });
 
-const auditPageRequest = pageRequestSchema(MAX_CURSOR_LENGTH);
-
 export const listAuditEntries = defineOperation({
 	name: "listAuditEntries",
 	kind: "query",
 	target: "workspace",
 	right: auditRead.name,
-	input: auditPageRequest,
+	input: newestFirstPageRequest,
 	output: z.object({
 		entries: z.array(workspaceAuditEntry),
 		nextCursor: z.string().nullable(),
@@ -449,7 +433,7 @@ export const listAuditEntries = defineOperation({
 					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
 					FROM core.audit_entries
 					WHERE workspace_id = ${ctx.workspace}
-						AND (occurred_at, id) < (${after.occurredAt}, ${after.id})
+						AND (occurred_at, id) < (${after.at}, ${after.id})
 					ORDER BY occurred_at DESC, id DESC
 					LIMIT ${upTo}`,
 		);
@@ -467,18 +451,18 @@ export const listInstanceAuditEntries = defineInstanceOperation({
 	name: "listInstanceAuditEntries",
 	kind: "query",
 	right: instanceAuditRead.name,
-	input: auditPageRequest,
+	input: newestFirstPageRequest,
 	output: z.object({
 		entries: z.array(instanceAuditEntry),
 		nextCursor: z.string().nullable(),
 	}),
 	execute: async (request, ctx) => {
 		const page = await pageOf(auditEntries, request, (after, upTo) => {
-			const { occurredAt, id } = after ?? PAST_THE_NEWEST_ENTRY;
+			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
 				SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
 				FROM core.audit_entries
-				WHERE (occurred_at, id) < (${occurredAt}, ${id})
+				WHERE (occurred_at, id) < (${at}, ${id})
 				ORDER BY occurred_at DESC, id DESC
 				LIMIT ${upTo}`;
 		});

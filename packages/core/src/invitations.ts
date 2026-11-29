@@ -7,7 +7,12 @@ import {
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { Secret } from "./config.ts";
-import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import {
+	newestFirstKeyset,
+	newestFirstPageRequest,
+	PAST_THE_NEWEST,
+	pageOf,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
@@ -23,8 +28,6 @@ export const MAX_INVITATION_VALID_DAYS = 30;
 export const MOST_REDEMPTION_ATTEMPTS = 5;
 
 export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
-
-const MAX_CURSOR_LENGTH = 200;
 
 const RETENTION_MS = 30 * 86_400_000;
 
@@ -200,34 +203,17 @@ const listedInvitationRow = z.object({
 	revoked_at: z.date().nullable(),
 });
 
-type InvitationPosition = {
-	readonly createdAt: Date;
-	readonly id: string;
-};
-
-const listedInvitations: Keyset<
-	z.infer<typeof listedInvitationRow>,
-	InvitationPosition
-> = {
-	list: "the list of invitations",
-	row: listedInvitationRow,
-	position: z
-		.tuple([z.iso.datetime(), z.guid()])
-		.transform(([createdAt, id]) => ({ createdAt: new Date(createdAt), id })),
-	positionOf: (row) => ({ createdAt: row.created_at, id: row.id }),
-	encode: ({ createdAt, id }) => [createdAt.toISOString(), id],
-};
-
-const PAST_THE_NEWEST_INVITATION: InvitationPosition = {
-	createdAt: new Date(8_640_000_000_000_000),
-	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
-};
+const listedInvitations = newestFirstKeyset(
+	"the list of invitations",
+	listedInvitationRow,
+	(row) => row.created_at,
+);
 
 export const listInvitationsOperation = defineInstanceOperation({
 	name: "listInvitations",
 	kind: "query",
 	right: invitationManage.name,
-	input: pageRequestSchema(MAX_CURSOR_LENGTH),
+	input: newestFirstPageRequest,
 	output: z.object({
 		invitations: z.array(
 			z.object({
@@ -244,11 +230,11 @@ export const listInvitationsOperation = defineInstanceOperation({
 	}),
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedInvitations, request, (after, upTo) => {
-			const { createdAt, id } = after ?? PAST_THE_NEWEST_INVITATION;
+			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
 				SELECT id, workspace_id, role, created_at, expires_at, redeemed_at, revoked_at
 				FROM core.invitations
-				WHERE (created_at, id) < (${createdAt}, ${id})
+				WHERE (created_at, id) < (${at}, ${id})
 				ORDER BY created_at DESC, id DESC
 				LIMIT ${upTo}`;
 		});

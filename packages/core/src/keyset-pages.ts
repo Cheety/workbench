@@ -30,6 +30,38 @@ export type Keyset<Row, Position> = {
 	encode(position: Position): unknown;
 };
 
+export type NewestFirstPosition = {
+	readonly at: Date;
+	readonly id: string;
+};
+
+export const PAST_THE_NEWEST: NewestFirstPosition = {
+	at: new Date(8_640_000_000_000_000),
+	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+};
+
+const MAX_NEWEST_FIRST_CURSOR_LENGTH = 200;
+
+export const newestFirstPageRequest = pageRequestSchema(
+	MAX_NEWEST_FIRST_CURSOR_LENGTH,
+);
+
+export function newestFirstKeyset<Row extends { readonly id: string }>(
+	list: string,
+	row: z.ZodType<Row>,
+	timeOf: (row: Row) => Date,
+): Keyset<Row, NewestFirstPosition> {
+	return {
+		list,
+		row,
+		position: z
+			.tuple([z.iso.datetime(), z.guid()])
+			.transform(([at, id]) => ({ at: new Date(at), id })),
+		positionOf: (found) => ({ at: timeOf(found), id: found.id }),
+		encode: ({ at, id }) => [at.toISOString(), id],
+	};
+}
+
 export type RowsAfter<Position> = (
 	after: Position | null,
 	upTo: number,

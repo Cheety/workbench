@@ -9,7 +9,11 @@ import {
 	type TokenScope,
 } from "./api-tokens.ts";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
-import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import {
+	newestFirstKeyset,
+	newestFirstPageRequest,
+	pageOf,
+} from "./keyset-pages.ts";
 import {
 	defineInstanceOperation,
 	type InstanceContext,
@@ -25,8 +29,6 @@ import { expiryAfter } from "./valid-days.ts";
 const MAX_SCOPE_ENTRIES = 100;
 
 const MAX_OPERATION_NAME_LENGTH = 200;
-
-const MAX_CURSOR_LENGTH = 200;
 
 export const apiTokenManage = defineRight({
 	name: "core.api-token.manage",
@@ -220,26 +222,17 @@ const listedTokenRow = z.object({
 	workspaces: storedScopeList,
 });
 
-type TokenPosition = {
-	readonly createdAt: Date;
-	readonly id: string;
-};
-
-const listedTokens: Keyset<z.infer<typeof listedTokenRow>, TokenPosition> = {
-	list: "the list of API tokens",
-	row: listedTokenRow,
-	position: z
-		.tuple([z.iso.datetime(), z.guid()])
-		.transform(([createdAt, id]) => ({ createdAt: new Date(createdAt), id })),
-	positionOf: (row) => ({ createdAt: row.created_at, id: row.id }),
-	encode: ({ createdAt, id }) => [createdAt.toISOString(), id],
-};
+const listedTokens = newestFirstKeyset(
+	"the list of API tokens",
+	listedTokenRow,
+	(row) => row.created_at,
+);
 
 export const listApiTokensOperation = defineInstanceOperation({
 	name: "listApiTokens",
 	kind: "query",
 	right: apiTokenManage.name,
-	input: pageRequestSchema(MAX_CURSOR_LENGTH),
+	input: newestFirstPageRequest,
 	output: z.object({
 		apiTokens: z.array(
 			z.object({
@@ -266,7 +259,7 @@ export const listApiTokensOperation = defineInstanceOperation({
 					SELECT id, created_at, expires_at, revoked_at, operations, workspaces
 					FROM core.api_tokens
 					WHERE service_account_id = ${holder}
-						AND (created_at, id) < (${after.createdAt}, ${after.id})
+						AND (created_at, id) < (${after.at}, ${after.id})
 					ORDER BY created_at DESC, id DESC
 					LIMIT ${upTo}`,
 		);
