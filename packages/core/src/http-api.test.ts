@@ -768,6 +768,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.deactivateServiceAccount", kind: "mutation" },
 				{ name: "core.deactivateUser", kind: "mutation" },
 				{ name: "core.defineRole", kind: "mutation" },
+				{ name: "core.deleteUser", kind: "mutation" },
 				{ name: "core.grantMembership", kind: "mutation" },
 				{ name: "core.listApiTokens", kind: "query" },
 				{ name: "core.listAuditEntries", kind: "query" },

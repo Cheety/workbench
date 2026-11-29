@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+	DATABASE_CAPABILITY,
+	defineOperation,
+	definePlugin,
+} from "@workbench/sdk";
 import { z } from "zod";
-import { type ApiInstance, startApiInstance } from "./testing/api-instance.ts";
+import type { PluginPackage } from "./kernel.ts";
+import {
+	API_INSTANCE_WORKSPACE,
+	type ApiInstance,
+	startApiInstance,
+} from "./testing/api-instance.ts";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -10,8 +20,10 @@ afterEach(async () => {
 	for (const instance of instances.splice(0)) await instance.stop();
 });
 
-async function startInstance(): Promise<ApiInstance> {
-	const instance = await startApiInstance([]);
+async function startInstance(
+	plugins: readonly PluginPackage[] = [],
+): Promise<ApiInstance> {
+	const instance = await startApiInstance(plugins);
 	instances.push(instance);
 	return instance;
 }
@@ -260,6 +272,269 @@ describe("logging in as a deactivated user", () => {
 				},
 				{ operation: "core.deactivateUser" },
 			],
+		});
+	});
+});
+
+const writeNote = defineOperation({
+	name: "writeNote",
+	kind: "mutation",
+	target: "workspace",
+	right: "jottings.note.write",
+	input: z.object({ text: z.string() }),
+	output: z.object({ id: z.string() }),
+	execute: async ({ text }, ctx) => {
+		const id = ctx.newId();
+		await ctx.sql`INSERT INTO notes (id, text, writer_kind, writer_id) VALUES (${id}, ${text}, ${ctx.actor.kind}, ${ctx.actor.id})`;
+		return { id };
+	},
+});
+
+const listNotes = defineOperation({
+	name: "listNotes",
+	kind: "query",
+	target: "workspace",
+	right: "jottings.note.write",
+	input: z.object({}),
+	output: z.object({
+		notes: z.array(
+			z.object({
+				text: z.string(),
+				writer: z.object({ kind: z.string(), id: z.string() }),
+			}),
+		),
+	}),
+	execute: async (_input, ctx) => {
+		const rows = z
+			.array(
+				z.object({
+					text: z.string(),
+					writer_kind: z.string(),
+					writer_id: z.string(),
+				}),
+			)
+			.parse(
+				await ctx.sql`SELECT text, writer_kind, writer_id FROM notes ORDER BY text`,
+			);
+		return {
+			notes: rows.map((row) => ({
+				text: row.text,
+				writer: { kind: row.writer_kind, id: row.writer_id },
+			})),
+		};
+	},
+});
+
+const jottings: PluginPackage = {
+	packageName: "@workbench/plugin-jottings",
+	pluginName: "jottings",
+	version: "1.0.0",
+	loadDefinition: async () =>
+		definePlugin({
+			manifest: { name: "jottings", capabilities: [DATABASE_CAPABILITY] },
+			rights: [
+				{ name: "jottings.note.write", defaultRoles: ["owner", "editor"] },
+			],
+			operations: [writeNote, listNotes],
+		}),
+	loadMigrations: async () => [
+		{
+			name: "0001_create_notes.sql",
+			sql: "CREATE TABLE notes (id uuid PRIMARY KEY, text text NOT NULL, writer_kind text NOT NULL, writer_id text NOT NULL);",
+		},
+	],
+};
+
+function onWorkspace(
+	api: ApiInstance,
+	headers: Record<string, string>,
+	operation: string,
+	input: unknown,
+): Promise<Response> {
+	return api.post(
+		`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/${operation}`,
+		JSON.stringify(input),
+		headers,
+	);
+}
+
+function deleteUser(
+	api: ApiInstance,
+	adminToken: string,
+	user: string,
+): Promise<Response> {
+	return callOnInstance(api, adminToken, "core.deleteUser", { user });
+}
+
+const deletedUser = z.object({ pseudonym: z.string() });
+
+describe("deleting a deactivated user for good", () => {
+	test("names only a pseudonym instead of the user in the audit and keeps the content of the user", async () => {
+		const api = await startInstance([jottings]);
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueToken("owner");
+		const alice = await api.createUser("alice", PASSWORD);
+		await onWorkspace(
+			api,
+			{ Authorization: `Bearer ${admin.token}` },
+			"core.grantMembership",
+			{ actor: { kind: "user", id: alice }, role: "editor" },
+		);
+		const session = await openSession(api, "alice");
+		await onWorkspace(
+			api,
+			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
+			"jottings.writeNote",
+			{ text: "minutes of the kick-off" },
+		);
+		await deactivate(api, admin.token, alice);
+		api.setClock(new Date("2026-11-26T09:00:00.000Z"));
+
+		const response = await deleteUser(api, admin.token, alice);
+
+		expect(response.status).toBe(200);
+		const deleted = await response.json();
+		expect(deleted).toEqual({
+			pseudonym: expect.any(String),
+			deletedAt: "2026-11-26T09:00:00.000Z",
+		});
+		const { pseudonym } = deletedUser.parse(deleted);
+		expect(pseudonym).not.toBe(alice);
+		const pseudonymous = { kind: "user", id: pseudonym };
+		const audit = await instanceAudit(api, admin.token);
+		expect(JSON.stringify(audit)).not.toContain(alice);
+		expect(audit).toMatchObject({
+			entries: [
+				{ operation: "core.deleteUser", member: pseudonymous },
+				{ operation: "core.deactivateUser", member: pseudonymous },
+				{ actor: pseudonymous, operation: "jottings.writeNote" },
+				{ actor: pseudonymous, result: "logged_in" },
+				{ operation: "core.grantMembership", member: pseudonymous },
+			],
+		});
+		const notes = await onWorkspace(
+			api,
+			{ Authorization: `Bearer ${owner}` },
+			"jottings.listNotes",
+			{},
+		);
+		expect(await notes.json()).toEqual({
+			notes: [
+				{
+					text: "minutes of the kick-off",
+					writer: { kind: "user", id: alice },
+				},
+			],
+		});
+	});
+
+	test("removes the user, so that the name logs in no more and is free again", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const alice = await api.createUser("alice", PASSWORD);
+		await deactivate(api, admin.token, alice);
+
+		await deleteUser(api, admin.token, alice);
+
+		expect((await logIn(api, "alice")).status).toBe(401);
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "login failed",
+				reason: "unknown_user",
+			}),
+		);
+		expect(await api.createUser("alice", PASSWORD)).not.toBe(alice);
+	});
+
+	test("removes the memberships, sessions and Idempotency-Keys of the user", async () => {
+		const api = await startInstance([jottings]);
+		const admin = await api.issueInstanceAdminToken();
+		const alice = await api.createUser("alice", PASSWORD);
+		await onWorkspace(
+			api,
+			{ Authorization: `Bearer ${admin.token}` },
+			"core.grantMembership",
+			{ actor: { kind: "user", id: alice }, role: "editor" },
+		);
+		const session = await openSession(api, "alice");
+		await onWorkspace(
+			api,
+			{
+				Cookie: session.cookie,
+				"X-CSRF-Token": session.csrfToken,
+				"Idempotency-Key": "first-note",
+			},
+			"jottings.writeNote",
+			{ text: "minutes of the kick-off" },
+		);
+		await deactivate(api, admin.token, alice);
+
+		await deleteUser(api, admin.token, alice);
+
+		expect(
+			await api.database.sql`
+				SELECT 'membership' AS kept FROM core.memberships WHERE actor_kind = 'user'
+				UNION ALL SELECT 'session' FROM core.sessions
+				UNION ALL SELECT 'idempotency key' FROM core.idempotency_keys WHERE actor_kind = 'user'`,
+		).toEqual([]);
+	});
+
+	test("rejects a user that is not deactivated, and leaves the user", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const alice = await api.createUser("alice", PASSWORD);
+
+		const response = await deleteUser(api, admin.token, alice);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.user_not_deactivated",
+		});
+		expect((await logIn(api, "alice")).status).toBe(200);
+	});
+
+	test("denies an actor that is not an instance admin and leaves the user", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const alice = await api.createUser("alice", PASSWORD);
+		await deactivate(api, admin.token, alice);
+
+		const response = await deleteUser(api, owner.token, alice);
+
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({
+			code: "not_instance_admin",
+		});
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					operation: "core.deleteUser",
+					result: "denied",
+					reason: "not_instance_admin",
+				},
+				{
+					operation: "core.deactivateUser",
+					member: { kind: "user", id: alice },
+				},
+			],
+		});
+	});
+
+	test("rejects a user that does not exist", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+
+		const response = await deleteUser(
+			api,
+			admin.token,
+			"00000000-0000-4000-8000-00000000ffff",
+		);
+
+		expect(response.status).toBe(404);
+		expect(await response.json()).toMatchObject({
+			code: "core.user_not_found",
 		});
 	});
 });

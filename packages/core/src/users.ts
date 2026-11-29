@@ -269,3 +269,60 @@ export const deactivateUserOperation = defineInstanceOperation({
 	},
 	auditSubject: affectedUser,
 });
+
+const deletedUser = z.object({
+	pseudonym: z.string(),
+	deletedAt: z.iso.datetime(),
+});
+
+async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+	const [held] = z
+		.array(managedUserRow)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT id, name, created_at, deactivated_at
+				FROM core.users
+				WHERE id = ${id}
+				FOR UPDATE`,
+		);
+	if (held === undefined) throw userNotFound();
+	return held;
+}
+
+export const deleteUserOperation = defineInstanceOperation({
+	name: "deleteUser",
+	kind: "mutation",
+	right: userManage.name,
+	input: z.object({ user: z.uuid() }),
+	output: deletedUser,
+	execute: async ({ user }, ctx) => {
+		const held = await holdUser(ctx.sql, user);
+		if (held.deactivated_at === null)
+			throw new OperationError(
+				"rejected",
+				"user_not_deactivated",
+				"only a deactivated user is deleted; deactivate the user with core.deactivateUser first",
+			);
+		const pseudonym = ctx.newId();
+		await ctx.sql`
+			UPDATE core.audit_entries SET actor_id = ${pseudonym}
+			WHERE actor_kind = 'user' AND actor_id = ${user}`;
+		await ctx.sql`
+			UPDATE core.audit_entries SET member_id = ${pseudonym}
+			WHERE member_kind = 'user' AND member_id = ${user}`;
+		await ctx.sql`
+			DELETE FROM core.memberships
+			WHERE actor_kind = 'user' AND actor_id = ${user}`;
+		await ctx.sql`
+			DELETE FROM core.idempotency_keys
+			WHERE actor_kind = 'user' AND actor_id = ${user}`;
+		await ctx.sql`DELETE FROM core.sessions WHERE user_id = ${user}`;
+		await ctx.sql`DELETE FROM core.users WHERE id = ${user}`;
+		return { pseudonym, deletedAt: ctx.now().toISOString() };
+	},
+	auditSubject: (_input, { pseudonym }) => ({
+		...NO_AUDIT_SUBJECT,
+		member: { kind: "user", id: pseudonym },
+	}),
+});

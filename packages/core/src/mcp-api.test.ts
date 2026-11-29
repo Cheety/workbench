@@ -156,6 +156,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_deactivateServiceAccount",
 			"core_deactivateUser",
 			"core_defineRole",
+			"core_deleteUser",
 			"core_grantMembership",
 			"core_listApiTokens",
 			"core_listAuditEntries",
