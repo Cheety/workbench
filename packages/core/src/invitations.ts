@@ -14,6 +14,14 @@ const INVITATION_TOKEN_BYTES = 32;
 
 export const MAX_INVITATION_VALID_DAYS = 30;
 
+export const MOST_REDEMPTION_ATTEMPTS = 5;
+
+export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
+
+export type RedemptionAttempt =
+	| { readonly allowed: true }
+	| { readonly allowed: false; readonly retryAfterMs: number };
+
 export type InvitationRefusal =
 	| "unknown_invitation"
 	| "invitation_redeemed"
@@ -233,4 +241,39 @@ export async function markInvitationRedeemed(
 		RETURNING id`;
 	if (updated.length !== 1)
 		throw new InvitationNotRedeemedError(redemption.invitation);
+}
+
+const reservedRedemptionRow = z.object({
+	redemption_window_started_at: z.date(),
+	redemption_attempts: z.number(),
+});
+
+export async function reserveRedemptionAttempt(
+	sql: Sql,
+	invitation: string,
+	now: Date,
+): Promise<RedemptionAttempt> {
+	const elapsedBy = new Date(now.getTime() - REDEMPTION_THROTTLE_WINDOW_MS);
+	const rows = await sql`
+		UPDATE core.invitations SET
+			redemption_window_started_at = CASE
+				WHEN redemption_window_started_at IS NULL OR redemption_window_started_at <= ${elapsedBy} THEN ${now}
+				ELSE redemption_window_started_at
+			END,
+			redemption_attempts = CASE
+				WHEN redemption_window_started_at IS NULL OR redemption_window_started_at <= ${elapsedBy} THEN 1
+				ELSE LEAST(redemption_attempts + 1, ${MOST_REDEMPTION_ATTEMPTS + 1})
+			END
+		WHERE id = ${invitation}
+		RETURNING redemption_window_started_at, redemption_attempts`;
+	const [reserved] = z.tuple([reservedRedemptionRow]).parse(rows);
+	if (reserved.redemption_attempts <= MOST_REDEMPTION_ATTEMPTS)
+		return { allowed: true };
+	return {
+		allowed: false,
+		retryAfterMs:
+			reserved.redemption_window_started_at.getTime() +
+			REDEMPTION_THROTTLE_WINDOW_MS -
+			now.getTime(),
+	};
 }

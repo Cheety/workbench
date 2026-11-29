@@ -364,6 +364,39 @@ async function untilSessionsWaitForALock(
 	throw new SessionsNotWaitingError(count, waiting.length);
 }
 
+describe("repeated redemptions of one invitation", () => {
+	test("refuse a sixth attempt within 15 minutes without creating a user, and allow one after the window", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		await api.createUser("carol", PASSWORD);
+		const invitation = await createInvitation(api, admin.token, "viewer");
+		for (const _ of [1, 2, 3, 4, 5])
+			await redeem(api, invitation.token, "carol");
+
+		const throttled = await redeem(api, invitation.token, "caroline");
+
+		expect(throttled.status).toBe(429);
+		expect(throttled.headers.get("Retry-After")).toBe("900");
+		expect(await throttled.json()).toMatchObject({
+			code: "redemption_throttled",
+		});
+		expect(await userNames(api)).toEqual(["carol"]);
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "login failed",
+				reason: "redemption_throttled",
+			}),
+		);
+		expect(await auditedLoginFailures(api)).toContainEqual({
+			actor_id: null,
+			login_failure: "throttled",
+		});
+		api.setClock(new Date("2026-11-26T08:15:00.000Z"));
+		const afterwards = await redeem(api, invitation.token, "caroline");
+		expect(afterwards.status).toBe(200);
+	});
+});
+
 describe("simultaneous redemptions of one invitation", () => {
 	test.each([
 		{ case: "the same user name", names: ["carol", "carol"] },

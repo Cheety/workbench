@@ -92,10 +92,15 @@ function refusedRedemption(
 		case "invalid_invitation":
 		case "user_name_taken":
 			return problemResponse(REFUSED_REDEMPTIONS[result.reason], correlationId);
+		case "throttled":
 		case "too_many_password_checks":
 			return withRetryAfter(
 				problemResponse(
-					REQUEST_PROBLEMS.too_many_password_checks,
+					REQUEST_PROBLEMS[
+						result.reason === "throttled"
+							? "redemption_throttled"
+							: "too_many_password_checks"
+					],
 					correlationId,
 				),
 				result.retryAfterMs,

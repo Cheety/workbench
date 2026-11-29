@@ -418,6 +418,19 @@ const INVITATION_REDEMPTION: OpenApiOperation & {
 			headers: RESPONSE_HEADERS,
 			content: PROBLEM_CONTENT,
 		},
+		"429": {
+			description:
+				"more than five redemptions of this invitation within 15 minutes: redemption_throttled",
+			headers: {
+				...RESPONSE_HEADERS,
+				"Retry-After": {
+					description: "the seconds until the invitation may be redeemed again",
+					required: true,
+					schema: { type: "integer", minimum: 1 },
+				},
+			},
+			content: PROBLEM_CONTENT,
+		},
 		"503": {
 			description:
 				"the instance is checking or hashing too many passwords at once: too_many_password_checks",

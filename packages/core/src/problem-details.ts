@@ -48,6 +48,7 @@ type RequestProblemCode =
 	| "oidc_provider_failed"
 	| "invalid_invitation"
 	| "user_name_taken"
+	| "redemption_throttled"
 	| "unsupported_media_type"
 	| "malformed_path"
 	| "invalid_workspace_id"
@@ -144,6 +145,11 @@ export const REQUEST_PROBLEMS = {
 		"user_name_taken",
 		"conflict",
 		"another user of the instance has the name already",
+	),
+	redemption_throttled: requestProblem(
+		"redemption_throttled",
+		"too_many_requests",
+		"too many redemptions of this invitation, try again after the time in Retry-After",
 	),
 	unsupported_media_type: requestProblem(
 		"unsupported_media_type",

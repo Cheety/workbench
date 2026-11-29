@@ -47,6 +47,7 @@ describe("the answer to a refused redemption", () => {
 			status: 503,
 			code: "too_many_password_checks",
 		},
+		{ reason: "throttled", status: 429, code: "redemption_throttled" },
 	] as const)(
 		"names $code with Retry-After for $reason",
 		async ({ reason, status, code }) => {

@@ -11,6 +11,7 @@ import {
 	findRedeemableInvitation,
 	type InvitationRefusal,
 	markInvitationRedeemed,
+	reserveRedemptionAttempt,
 } from "./invitations.ts";
 import type { Logger } from "./logger.ts";
 import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
@@ -106,7 +107,8 @@ export type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
 type LoggedLoginFailure =
 	| Exclude<LoginFailure, "invalid_oidc_response" | "invalid_invitation">
 	| UntrustedOidcResponse
-	| InvitationRefusal;
+	| InvitationRefusal
+	| "redemption_throttled";
 
 const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	unknown_user: "unknown_user",
@@ -120,6 +122,7 @@ const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	invitation_redeemed: "invalid_invitation",
 	invitation_revoked: "invalid_invitation",
 	invitation_expired: "invalid_invitation",
+	redemption_throttled: "throttled",
 };
 
 export type InvitedUser = {
@@ -140,7 +143,7 @@ export type InvitationRedemptionResult =
 	  }
 	| {
 			readonly loggedIn: false;
-			readonly reason: "too_many_password_checks";
+			readonly reason: "throttled" | "too_many_password_checks";
 			readonly retryAfterMs: number;
 	  };
 
@@ -412,6 +415,19 @@ export async function createSessionsWithPasswordChecks(
 			if (!found.redeemable) {
 				await recordFailedLogin(null, found.reason, logger);
 				return { loggedIn: false, reason: "invalid_invitation" };
+			}
+			const attempt = await reserveRedemptionAttempt(
+				options.sql,
+				found.invitation.id,
+				options.now(),
+			);
+			if (!attempt.allowed) {
+				await recordFailedLogin(null, "redemption_throttled", logger);
+				return {
+					loggedIn: false,
+					reason: "throttled",
+					retryAfterMs: attempt.retryAfterMs,
+				};
 			}
 			checkPassword(invited.password);
 			const hashed = await bounded(() =>
