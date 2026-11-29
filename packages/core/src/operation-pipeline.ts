@@ -50,6 +50,7 @@ import { quote } from "./quote.ts";
 import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
+import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrDeletedUser } from "./users.ts";
 
@@ -540,8 +541,6 @@ async function authorizeAgain(
 	}
 }
 
-const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
-
 async function deactivationOf(
 	transaction: TransactionSQL,
 	actor: Actor,
@@ -551,20 +550,10 @@ async function deactivationOf(
 			return (await isDeactivatedOrDeletedUser(transaction, actor.id))
 				? "deactivated_user"
 				: null;
-		case "service_account": {
-			const [row] = z
-				.array(deactivationRow)
-				.max(1)
-				.parse(
-					await transaction`
-						SELECT deactivated_at FROM core.service_accounts
-						WHERE id = ${actor.id}
-						FOR SHARE`,
-				);
-			return row === undefined || row.deactivated_at !== null
+		case "service_account":
+			return (await isDeactivatedOrMissingServiceAccount(transaction, actor.id))
 				? "deactivated_service_account"
 				: null;
-		}
 	}
 }
 

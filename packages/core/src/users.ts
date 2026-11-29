@@ -138,20 +138,19 @@ export async function isUser(sql: Sql, id: string): Promise<boolean> {
 	return found.length > 0;
 }
 
-const deactivatedUserRow = z.object({ deactivated_at: z.date().nullable() });
-
 export async function isDeactivatedOrDeletedUser(
 	sql: Sql,
 	id: string,
 ): Promise<boolean> {
 	if (!userId.safeParse(id).success) return false;
-	const [row] = z
-		.array(deactivatedUserRow)
-		.max(1)
-		.parse(
-			await sql`SELECT deactivated_at FROM core.users WHERE id = ${id} FOR SHARE`,
-		);
-	return row === undefined || row.deactivated_at !== null;
+	const found = onlyUserOf(
+		await sql`
+			SELECT id, name, created_at, deactivated_at
+			FROM core.users
+			WHERE id = ${id}
+			FOR SHARE`,
+	);
+	return found === undefined || found.deactivated_at !== null;
 }
 
 export async function findUserByName(
@@ -203,18 +202,37 @@ function userNotFound(): OperationError {
 	);
 }
 
+function onlyUserOf(rows: readonly unknown[]): ManagedUserRow | undefined {
+	const [found] = z.array(managedUserRow).max(1).parse(rows);
+	return found;
+}
+
+function requireUser(found: ManagedUserRow | undefined): ManagedUserRow {
+	if (found === undefined) throw userNotFound();
+	return found;
+}
+
 async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
-	const [found] = z
-		.array(managedUserRow)
-		.max(1)
-		.parse(
+	return requireUser(
+		onlyUserOf(
 			await sql`
 				SELECT id, name, created_at, deactivated_at
 				FROM core.users
 				WHERE id = ${id}`,
-		);
-	if (found === undefined) throw userNotFound();
-	return found;
+		),
+	);
+}
+
+async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+	return requireUser(
+		onlyUserOf(
+			await sql`
+				SELECT id, name, created_at, deactivated_at
+				FROM core.users
+				WHERE id = ${id}
+				FOR UPDATE`,
+		),
+	);
 }
 
 const memberWorkspaceRow = z.object({ workspace_id: z.string() });
@@ -248,16 +266,13 @@ export const deactivateUserOperation = defineInstanceOperation({
 	execute: async ({ user }, ctx) => {
 		const member: Actor = { kind: "user", id: user };
 		if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
-		const [deactivated] = z
-			.array(managedUserRow)
-			.max(1)
-			.parse(
-				await ctx.sql`
+		const deactivated = onlyUserOf(
+			await ctx.sql`
 					UPDATE core.users
 					SET deactivated_at = ${ctx.now()}
 					WHERE id = ${user} AND deactivated_at IS NULL
 					RETURNING id, name, created_at, deactivated_at`,
-			);
+		);
 		if (deactivated === undefined)
 			return describeUser(await getUser(ctx.sql, user));
 		await ctx.publish(
@@ -274,21 +289,6 @@ const deletedUser = z.object({
 	pseudonym: z.string(),
 	deletedAt: z.iso.datetime(),
 });
-
-async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
-	const [held] = z
-		.array(managedUserRow)
-		.max(1)
-		.parse(
-			await sql`
-				SELECT id, name, created_at, deactivated_at
-				FROM core.users
-				WHERE id = ${id}
-				FOR UPDATE`,
-		);
-	if (held === undefined) throw userNotFound();
-	return held;
-}
 
 export const deleteUserOperation = defineInstanceOperation({
 	name: "deleteUser",
