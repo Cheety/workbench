@@ -281,7 +281,11 @@ curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntri
 grep -c "$(cat /tmp/workbench-verify-agent.token)" /tmp/workbench-verify.log
 ```
 
-Die Notiz antwortet `200`, die Anmeldung `401`. Das Audit nennt, die neuesten zuerst, `login_failed` mit `unknown_user`, `reference.createNote` mit dem Agent als `actor` (`"kind":"service_account"`), `core.createServiceAccountApiToken` mit dem Agent in `member` und dem Token in `subjectApiTokenId`, `core.grantMembership` und `core.createServiceAccount`, je mit dem Admin als `actor`; `grep -c` zählt `0`. Mit dem Token des Mitglieds statt `$ADMIN` antworten `core.createServiceAccount` und `core.createServiceAccountApiToken` mit `403 not_instance_admin`.
+Die Notiz antwortet `200`, die Anmeldung `401`. Das Audit nennt, die neuesten zuerst, `login_failed` mit `unknown_user`, `reference.createNote` mit dem Agent als `actor` (`"kind":"service_account"`), `core.createServiceAccountApiToken` mit dem Agent in `member` und dem Token in `subjectApiTokenId`, `core.grantMembership` und `core.createServiceAccount`, je mit dem Admin als `actor`; `grep -c` zählt `0`. Mit dem Token des Mitglieds statt `$ADMIN` antworten `core.createServiceAccount`, `core.createServiceAccountApiToken` und `core.listServiceAccounts` mit `403 not_instance_admin`. Die Liste der Service-Accounts nennt `agent`, `member` und `admin`, die neuesten zuerst, über den Index `service_accounts_created_at_id_idx` aus der Migration `0037_index_service_accounts_by_creation.sql`:
+
+```sh
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listServiceAccounts -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
+```
 
 ## Über den OIDC-Provider anmelden
 

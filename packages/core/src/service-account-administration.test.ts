@@ -305,9 +305,84 @@ describe("creating an API token of a service account", () => {
 	});
 });
 
+const listedServiceAccounts = z.object({
+	serviceAccounts: z.array(z.unknown()),
+	nextCursor: z.string().nullable(),
+});
+
+async function listServiceAccounts(
+	api: ApiInstance,
+	adminToken: string,
+	cursor: string | null,
+): Promise<z.infer<typeof listedServiceAccounts>> {
+	const response = await callOnInstance(
+		api,
+		adminToken,
+		"core.listServiceAccounts",
+		{ limit: 2, cursor },
+	);
+	return listedServiceAccounts.parse(await response.json());
+}
+
+describe("listing service accounts", () => {
+	test("names every service account with its name and creation, the newest first, page by page", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		api.setClock(new Date("2026-11-26T09:00:00.000Z"));
+		const triage = await createServiceAccount(api, admin.token, "triage");
+		const review = await createServiceAccount(api, admin.token, "review");
+		api.setClock(new Date("2026-11-26T10:00:00.000Z"));
+		const deploy = await createServiceAccount(api, admin.token, "deploy");
+
+		const first = await listServiceAccounts(api, admin.token, null);
+		const second = await listServiceAccounts(
+			api,
+			admin.token,
+			first.nextCursor,
+		);
+
+		expect(first.serviceAccounts).toEqual([
+			{ id: deploy, name: "deploy", createdAt: "2026-11-26T10:00:00.000Z" },
+			{ id: review, name: "review", createdAt: "2026-11-26T09:00:00.000Z" },
+		]);
+		expect(second).toEqual({
+			serviceAccounts: [
+				{ id: triage, name: "triage", createdAt: "2026-11-26T09:00:00.000Z" },
+				{
+					id: admin.serviceAccountId,
+					name: "agent 1",
+					createdAt: "2026-11-26T08:00:00.000Z",
+				},
+			],
+			nextCursor: null,
+		});
+	});
+
+	test("rejects a cursor that names no position in the list", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.listServiceAccounts",
+			{ limit: 2, cursor: "not-a-cursor" },
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.invalid_cursor",
+		});
+	});
+});
+
 describe("managing service accounts without being instance admin", () => {
 	test.each([
 		{ operation: "core.createServiceAccount", input: { name: "intruder" } },
+		{
+			operation: "core.listServiceAccounts",
+			input: { limit: 10, cursor: null },
+		},
 		{
 			operation: "core.createServiceAccountApiToken",
 			input: {

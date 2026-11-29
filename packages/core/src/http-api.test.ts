@@ -771,6 +771,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listAuditEntries", kind: "query" },
 				{ name: "core.listInstanceAuditEntries", kind: "query" },
 				{ name: "core.listInvitations", kind: "query" },
+				{ name: "core.listServiceAccounts", kind: "query" },
 				{ name: "core.listWorkspaces", kind: "query" },
 				{ name: "core.revokeApiToken", kind: "mutation" },
 				{ name: "core.revokeInvitation", kind: "mutation" },
