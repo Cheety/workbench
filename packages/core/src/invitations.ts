@@ -6,7 +6,7 @@ import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
-import { expiryAfter } from "./service-accounts.ts";
+import { expiryAfter } from "./valid-days.ts";
 
 export const INVITATION_TOKEN_PREFIX = "wbi_";
 
