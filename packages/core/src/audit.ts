@@ -17,7 +17,7 @@ import {
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 
-export const DENIAL_REASONS = [
+const ACCESS_DENIAL_REASONS = [
 	"workspace_not_found",
 	"missing_right",
 	"object_not_found",
@@ -26,8 +26,19 @@ export const DENIAL_REASONS = [
 	"operation_outside_token_scope",
 	"workspace_outside_token_scope",
 	"instance_outside_token_scope",
-	"instance_admin_service_account",
 ] as const;
+
+const EXECUTION_DENIAL_REASONS = [
+	"instance_admin_service_account",
+	"token_scope_exceeded",
+] as const;
+
+export const DENIAL_REASONS = [
+	...ACCESS_DENIAL_REASONS,
+	...EXECUTION_DENIAL_REASONS,
+] as const;
+
+export type AccessDenialReason = (typeof ACCESS_DENIAL_REASONS)[number];
 
 export type DenialReason = (typeof DENIAL_REASONS)[number];
 

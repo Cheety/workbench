@@ -31,7 +31,10 @@ export type InstanceAdminGrant = { readonly by: "instance_admin" };
 
 export type EveryActorGrant = { readonly by: "every_actor" };
 
-export type ExecutionDenial = "instance_admin_service_account";
+export type ExecutionDenial =
+	| "instance_admin_service_account"
+	| "operations_outside_calling_token"
+	| "expiry_after_calling_token";
 
 export type InstanceContext = {
 	readonly actor: Actor;

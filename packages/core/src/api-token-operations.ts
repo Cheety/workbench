@@ -68,21 +68,14 @@ function holderOf(ctx: InstanceContext): string {
 }
 
 function checkWithinCallingToken(
+	ctx: InstanceContext,
 	calling: CallingToken,
 	wanted: { readonly scope: TokenScope; readonly expiresAt: Date },
 ): void {
 	if (!calling.scope.operations.covers(wanted.scope.operations))
-		throw new OperationError(
-			"rejected",
-			"token_scope_exceeded",
-			"a token cannot create a token for operations outside its own scope",
-		);
+		ctx.deny("operations_outside_calling_token");
 	if (wanted.expiresAt > calling.expiresAt)
-		throw new OperationError(
-			"rejected",
-			"token_scope_exceeded",
-			"a token cannot create a token that expires after itself",
-		);
+		ctx.deny("expiry_after_calling_token");
 }
 
 async function holdCallingToken(
@@ -186,7 +179,7 @@ export const createApiTokenOperation = defineInstanceOperation({
 		const expiresAt = expiryAfter(createdAt, requested.validDays);
 		const calling = ctx.apiToken;
 		if (calling !== null) {
-			checkWithinCallingToken(calling, { scope, expiresAt });
+			checkWithinCallingToken(ctx, calling, { scope, expiresAt });
 			await holdCallingToken(ctx, calling, createdAt);
 		}
 		await holdActiveServiceAccount(ctx.sql, holder);
@@ -220,7 +213,7 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 		const expiresAt = expiryAfter(createdAt, requested.validDays);
 		const calling = ctx.apiToken;
 		if (calling !== null && !calling.scope.operations.isUnlimited())
-			checkWithinCallingToken(calling, { scope, expiresAt });
+			checkWithinCallingToken(ctx, calling, { scope, expiresAt });
 		const issued = await issueApiToken(ctx, {
 			holder: holder.id,
 			scope,

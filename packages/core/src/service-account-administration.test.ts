@@ -491,6 +491,36 @@ describe("creating an API token of a service account with a token limited to ope
 		expect(await countApiTokensOf(api, agent)).toEqual([{ count: 0 }]);
 	});
 
+	test("leaves a denied audit entry of the token that tried", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const scoped = await createScopedAdminToken(api, admin.token, [
+			"core.createServiceAccountApiToken",
+		]);
+		await createApiTokenOf(api, scoped.token, agent);
+
+		const audit = await instanceAudit(api, admin.token);
+
+		expect(audit).toMatchObject({
+			entries: [
+				{
+					id: expect.any(String),
+					occurredAt: "2026-11-26T08:00:00.000Z",
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					apiTokenId: scoped.id,
+					operation: "core.createServiceAccountApiToken",
+					workspace: null,
+					result: "denied",
+					reason: "token_scope_exceeded",
+				},
+				{ operation: "core.createApiToken", result: "succeeded" },
+				{ operation: "core.createServiceAccount", result: "succeeded" },
+			],
+			nextCursor: null,
+		});
+	});
+
 	test("creates a token within the scope and the validity of the token of the call", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
