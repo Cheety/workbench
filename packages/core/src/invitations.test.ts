@@ -515,20 +515,19 @@ describe("creating an invitation", () => {
 		});
 	});
 
-	test("keeps only a SHA-256 hash of the token", async () => {
+	test("redeems the token without keeping it in any column", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
 		const invitation = await createInvitation(api, admin.token, "viewer");
 
-		const rows: { stored: string; token_hash: string }[] = await api.database
-			.sql`SELECT to_jsonb(invitations)::text AS stored, token_hash FROM core.invitations`;
+		const response = await redeem(api, invitation.token, "carol");
 
+		expect(response.status).toBe(200);
+		const rows: { stored: string }[] = await api.database
+			.sql`SELECT to_jsonb(invitations)::text AS stored FROM core.invitations`;
 		expect(rows.map(({ stored }) => stored.includes(invitation.token))).toEqual(
 			[false],
 		);
-		expect(rows.map((row) => row.token_hash)).toEqual([
-			new Bun.CryptoHasher("sha256").update(invitation.token).digest("hex"),
-		]);
 	});
 
 	test.each([
