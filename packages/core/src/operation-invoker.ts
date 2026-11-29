@@ -11,6 +11,11 @@ import { StatementRefusedError } from "./transaction-deadline.ts";
 
 export type NestedPipeline = Pick<OperationPipeline, "nestedCalls">;
 
+export type AttemptTransaction = {
+	readonly transaction: TransactionSQL;
+	readonly calls: NestedCalls;
+};
+
 export async function attemptAuditingDenials<Outcome>(
 	pipeline: NestedPipeline,
 	logger: Logger,

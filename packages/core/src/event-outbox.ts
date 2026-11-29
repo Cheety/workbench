@@ -16,6 +16,7 @@ import { describeThrown, type ThrownError } from "./failure-reason.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
 import {
+	type AttemptTransaction,
 	attemptAuditingDenials,
 	invokerWithin,
 	type NestedPipeline,
@@ -570,10 +571,7 @@ function report(
 }
 
 async function handle(
-	{
-		transaction,
-		calls,
-	}: { readonly transaction: TransactionSQL; readonly calls: NestedCalls },
+	{ transaction, calls }: AttemptTransaction,
 	subscription: RegisteredSubscription,
 	event: PublishedEvent<unknown>,
 	options: AttemptOptions,

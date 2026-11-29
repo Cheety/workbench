@@ -8,7 +8,7 @@ import {
 	type OperationFailureKind,
 	type Sql,
 } from "@workbench/sdk";
-import type { SQL, TransactionSQL } from "bun";
+import type { SQL } from "bun";
 import { z } from "zod";
 import { fullJitterBackoff } from "./database-wait.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
@@ -21,6 +21,7 @@ import {
 } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import {
+	type AttemptTransaction,
 	attemptAuditingDenials,
 	invokerWithin,
 	type NestedPipeline,
@@ -462,11 +463,6 @@ async function attemptAndSettle(
 		);
 	}
 }
-
-type AttemptTransaction = {
-	readonly transaction: TransactionSQL;
-	readonly calls: NestedCalls;
-};
 
 async function run(
 	{ transaction, calls }: AttemptTransaction,
