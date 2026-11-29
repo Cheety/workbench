@@ -998,6 +998,34 @@ describe("deactivating a service account", () => {
 		expect(await countApiTokensOf(api, agent)).toEqual([{ count: 0 }]);
 	});
 
+	test("lets the instance admin grant it no further membership and keeps the one it has", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const grant = (role: string) =>
+			api.post(
+				`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/core.grantMembership`,
+				JSON.stringify({
+					actor: { kind: "service_account", id: agent },
+					role,
+				}),
+				{ Authorization: `Bearer ${admin.token}` },
+			);
+		await grant("viewer");
+		await deactivate(api, admin.token, agent);
+
+		const response = await grant("owner");
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.service_account_deactivated",
+		});
+		expect(
+			await api.database
+				.sql`SELECT role FROM core.memberships WHERE actor_id = ${agent}`,
+		).toEqual([{ role: "viewer" }]);
+	});
+
 	test("lets a call of the service account that was accepted before create no further token", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();

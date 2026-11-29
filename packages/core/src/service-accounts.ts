@@ -129,16 +129,21 @@ function describeServiceAccount(
 	};
 }
 
+function serviceAccountNotFound(): OperationError {
+	return new OperationError(
+		"not_found",
+		"service_account_not_found",
+		"no service account has this id",
+	);
+}
+
 function onlyServiceAccountOf(rows: readonly unknown[]): StoredServiceAccount {
 	const [found] = z.array(storedServiceAccount).max(1).parse(rows);
-	if (found === undefined)
-		throw new OperationError(
-			"not_found",
-			"service_account_not_found",
-			"no service account has this id",
-		);
+	if (found === undefined) throw serviceAccountNotFound();
 	return found;
 }
+
+const serviceAccountId = z.guid();
 
 export async function getServiceAccount(
 	sql: Sql,
@@ -156,6 +161,7 @@ export async function holdActiveServiceAccount(
 	sql: Sql,
 	id: string,
 ): Promise<StoredServiceAccount> {
+	if (!serviceAccountId.safeParse(id).success) throw serviceAccountNotFound();
 	const held = onlyServiceAccountOf(
 		await sql`
 			SELECT id, name, created_at, deactivated_at
@@ -167,7 +173,7 @@ export async function holdActiveServiceAccount(
 		throw new OperationError(
 			"rejected",
 			"service_account_deactivated",
-			"the service account is deactivated and gets no further API token",
+			"the service account is deactivated and gets no further API token or membership",
 		);
 	return held;
 }

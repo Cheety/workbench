@@ -1,3 +1,4 @@
+import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { Secret } from "./config.ts";
@@ -117,6 +118,14 @@ const storedUserRow = z
 			passwordHash: password_hash,
 		}),
 	);
+
+const userId = z.guid();
+
+export async function isUser(sql: Sql, id: string): Promise<boolean> {
+	if (!userId.safeParse(id).success) return false;
+	const found = await sql`SELECT id FROM core.users WHERE id = ${id}`;
+	return found.length > 0;
+}
 
 export async function findUserByName(
 	sql: SQL,

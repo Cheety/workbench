@@ -483,6 +483,53 @@ describe("an actor who is no instance admin", () => {
 	});
 });
 
+describe("granting a membership to an actor the instance does not know", () => {
+	test.each([
+		{
+			case: "a user that does not exist",
+			actor: { kind: "user", id: "00000000-0000-4000-9000-00000000ffff" },
+			code: "core.user_not_found",
+		},
+		{
+			case: "a user whose id is no UUID",
+			actor: { kind: "user", id: "alice" },
+			code: "core.user_not_found",
+		},
+		{
+			case: "a service account that does not exist",
+			actor: {
+				kind: "service_account",
+				id: "00000000-0000-4000-9000-00000000ffff",
+			},
+			code: "core.service_account_not_found",
+		},
+		{
+			case: "a service account whose id is no UUID",
+			actor: { kind: "service_account", id: "agent" },
+			code: "core.service_account_not_found",
+		},
+		{
+			case: "a service account under the id of a user",
+			actor: { kind: "service_account", id: ALICE.id },
+			code: "core.service_account_not_found",
+		},
+	] as const)("rejects $case", async ({ actor, code }) => {
+		const harness = await startLedger();
+		const workspace = await createWorkspaceAsAdmin(harness, "Accounts");
+
+		const granted = await grant(harness, workspace, actor, "editor");
+
+		expect(granted).toMatchObject({
+			ok: false,
+			failure: { code, kind: "not_found" },
+		});
+		expect(await listWorkspacesOf(harness, actor)).toEqual({
+			ok: true,
+			output: { workspaces: [], nextCursor: null },
+		});
+	});
+});
+
 const auditPage = z.object({
 	ok: z.literal(true),
 	output: z.object({
