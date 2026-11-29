@@ -142,7 +142,7 @@ export type InvitationRedemptionResult =
 	  }
 	| {
 			readonly loggedIn: false;
-			readonly reason: "throttled" | "too_many_password_checks";
+			readonly reason: "redemption_throttled" | "too_many_password_checks";
 			readonly retryAfterMs: number;
 	  };
 
@@ -422,7 +422,7 @@ export async function createSessionsWithPasswordChecks(
 				await recordFailedLogin(null, "redemption_throttled", logger);
 				return {
 					loggedIn: false,
-					reason: "throttled",
+					reason: "redemption_throttled",
 					retryAfterMs: attempt.retryAfterMs,
 				};
 			}
