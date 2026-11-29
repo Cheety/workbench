@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import type { Actor } from "@workbench/sdk";
 import { SQL } from "bun";
 import { authenticateToken } from "../api-tokens.ts";
-import { Secret } from "../config.ts";
+import { loadConfig, Secret } from "../config.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
 import type { HttpApi } from "../http-api.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
@@ -247,7 +248,11 @@ async function startedApiInstance(
 		createUser: createTestUser,
 		createInstanceAdminUser: async (name, password) => {
 			const id = await createTestUser(name, password);
-			instanceAdmins.push({ kind: "user", id });
+			const config = loadConfig({
+				env: { DATABASE_URL: database.url, INSTANCE_ADMIN_USERS: id },
+				readSecretFile: (path) => readFileSync(path, "utf8"),
+			});
+			instanceAdmins.push(...config.instanceAdmins);
 			return id;
 		},
 		setClock: (now) => {
