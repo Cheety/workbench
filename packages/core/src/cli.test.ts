@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 import { type Fetch, runCommandLine } from "./cli.ts";
 import { Secret } from "./config.ts";
+import { CORE_OPERATIONS } from "./core-operations.ts";
 import type { PluginPackage } from "./kernel.ts";
 import {
 	API_INSTANCE_WORKSPACE,
@@ -286,22 +287,18 @@ describe("the command line listing the operations", () => {
 		expect(run.exitCode).toBe(0);
 		expect(run.stderr).toBe("");
 		expect(lines.at(-1)).toBe("");
-		expect(lines.slice(0, -1).map((line) => line.split("\t").slice(1))).toEqual(
-			[
-				["core.createApiToken", "mutation"],
-				["core.createWorkspace", "mutation"],
-				["core.defineRole", "mutation"],
-				["core.grantMembership", "mutation"],
-				["core.listApiTokens", "query"],
-				["core.listAuditEntries", "query"],
-				["core.listInstanceAuditEntries", "query"],
-				["core.listWorkspaces", "query"],
-				["core.revokeApiToken", "mutation"],
-				["core.revokeMembership", "mutation"],
+		const listed = lines.slice(0, -1).map((line) => line.split("\t").slice(1));
+		expect(listed).toHaveLength(CORE_OPERATIONS.length + 3);
+		expect(listed).toEqual(
+			expect.arrayContaining([
+				...CORE_OPERATIONS.map(({ name, kind }) => [name, kind]),
 				["reference.createNote", "mutation"],
 				["reference.listNotes", "query"],
 				["reference.renameNote", "mutation"],
-			],
+			]),
+		);
+		expect(listed.map(([name]) => name)).toEqual(
+			listed.map(([name]) => name).toSorted(),
 		);
 		expect(lines).toContain(
 			"reference create-note\treference.createNote\tmutation",

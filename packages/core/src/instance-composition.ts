@@ -10,6 +10,7 @@ import { createJobQueue } from "./job-queue.ts";
 import type { Logger } from "./logger.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
+import { createSessions, newSessionToken } from "./sessions.ts";
 
 const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
 
@@ -37,9 +38,9 @@ export type ComposedInstance = {
 	readonly jobQueue: PollLoop;
 };
 
-export function composeInstance(
+export async function composeInstance(
 	options: InstanceCompositionOptions,
-): ComposedInstance {
+): Promise<ComposedInstance> {
 	const { sql, cancellation, instance, config, now, newId, random } = options;
 	const { setTimer, logger } = options;
 	const dueDeliveries = createEventDelivery({
@@ -81,6 +82,12 @@ export function composeInstance(
 	});
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, now()),
+		sessions: await createSessions({
+			sql,
+			now,
+			newId,
+			newSessionToken: () => newSessionToken(options.randomBytes),
+		}),
 		pipeline: createOperationPipeline({
 			sql,
 			registry: instance.operations,

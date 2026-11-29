@@ -1,0 +1,173 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { z } from "zod";
+import { Secret } from "./config.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	migrateCoreSchema,
+} from "./schema-migrations.ts";
+import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { recordingLogger } from "./testing/recording-logger.ts";
+
+const COMMAND = new URL("./create-user.ts", import.meta.url).pathname;
+
+const PASSWORD = "correct horse battery staple";
+
+const NOT_STOPPED = new AbortController().signal;
+
+const databases: FreshDatabase[] = [];
+
+afterEach(async () => {
+	for (const database of databases.splice(0)) await database.drop();
+});
+
+async function freshDatabase(): Promise<FreshDatabase> {
+	const database = await createFreshDatabase();
+	databases.push(database);
+	return database;
+}
+
+async function runCommand(
+	databaseUrl: string,
+	args: readonly string[],
+	stdin: string,
+) {
+	const command = Bun.spawn([process.execPath, COMMAND, ...args], {
+		env: { PATH: process.env.PATH ?? "", DATABASE_URL: databaseUrl },
+		stdin: new TextEncoder().encode(stdin),
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [exitCode, stdout, stderr] = await Promise.all([
+		command.exited,
+		new Response(command.stdout).text(),
+		new Response(command.stderr).text(),
+	]);
+	return { exitCode, stdout, stderr };
+}
+
+const createdUser = z.object({ user: z.uuid() });
+
+const storedUser = z.object({ name: z.string(), password_hash: z.string() });
+
+describe("creating a user by command", () => {
+	test("reads the password from standard input and stores only its Argon2id hash", async () => {
+		const database = await freshDatabase();
+
+		const run = await runCommand(
+			database.url,
+			["--name", "admin"],
+			`${PASSWORD}\n`,
+		);
+
+		expect(run.exitCode).toBe(0);
+		const { user } = createdUser.parse(JSON.parse(run.stdout));
+		const [row] = await database.sql`
+			SELECT name, password_hash FROM core.users WHERE id = ${user}`;
+		const stored = storedUser.parse(row);
+		expect(stored.name).toBe("admin");
+		expect(stored.password_hash).toStartWith("$argon2id$");
+		expect(
+			JSON.stringify(await database.sql`SELECT * FROM core.users`),
+		).not.toContain(PASSWORD);
+		expect(await Bun.password.verify(PASSWORD, stored.password_hash)).toBe(
+			true,
+		);
+		expect(run.stderr).not.toContain(PASSWORD);
+	});
+
+	test.each([
+		{ case: "a password of 14 characters", password: "a".repeat(14) },
+		{ case: "a password of 257 characters", password: "a".repeat(257) },
+		{ case: "no password", password: "" },
+	])(
+		"aborts with exit code 1 and the password rule when given $case",
+		async ({ password }) => {
+			const database = await freshDatabase();
+
+			const run = await runCommand(
+				database.url,
+				["--name", "admin"],
+				`${password}\n`,
+			);
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stdout).toBe("");
+			expect(run.stderr).toContain(
+				"the password must have 15 to 256 characters",
+			);
+		},
+	);
+
+	test("aborts with exit code 1 when the name is taken", async () => {
+		const database = await freshDatabase();
+		await runCommand(database.url, ["--name", "admin"], `${PASSWORD}\n`);
+
+		const run = await runCommand(
+			database.url,
+			["--name", "admin"],
+			`another ${PASSWORD}\n`,
+		);
+
+		expect(run.exitCode).toBe(1);
+		expect(run.stdout).toBe("");
+		expect(run.stderr).toContain('"message":"user not created"');
+		expect(run.stderr).toContain('"reason":"name_taken"');
+	});
+
+	test.each([
+		{ case: "no name", args: [] },
+		{ case: "an unknown option", args: ["--name", "admin", "--admin"] },
+	])(
+		"aborts with exit code 1 and the usage when given $case",
+		async ({ args }) => {
+			const database = await freshDatabase();
+
+			const run = await runCommand(database.url, args, `${PASSWORD}\n`);
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stdout).toBe("");
+			expect(run.stderr).toContain("usage: create-user");
+		},
+	);
+
+	test("aborts with exit code 1 and the invalid variable, but not its value, when the configuration is invalid", async () => {
+		const run = await runCommand(
+			"mysql://admin:hunter2@db/workbench",
+			["--name", "admin"],
+			`${PASSWORD}\n`,
+		);
+
+		expect(run.exitCode).toBe(1);
+		expect(run.stdout).toBe("");
+		expect(run.stderr).toContain(
+			'"message":"invalid configuration, not creating a user"',
+		);
+		expect(run.stderr).toContain('"variable":"DATABASE_URL"');
+		expect(run.stderr).not.toContain("hunter2");
+	});
+});
+
+describe("the users table", () => {
+	test("refuses a row whose password is not an Argon2id hash", async () => {
+		const database = await freshDatabase();
+		await migrateCoreSchema(
+			{
+				databaseUrl: new Secret(database.url),
+				connectionTimeoutMs: 10_000,
+				statementTimeoutMs: 60_000,
+				lockRetryDelayMs: () => 0,
+				setTimer: setSystemTimer,
+				logger: recordingLogger().logger,
+			},
+			CORE_MIGRATIONS_DIRECTORY,
+			NOT_STOPPED,
+		);
+
+		const stored = database.sql`
+			INSERT INTO core.users (id, name, password_hash, created_at)
+			VALUES ('00000000-0000-4000-8000-00000000bbbb', 'plain', ${PASSWORD}, now())`;
+
+		await expect(stored).rejects.toThrow("users_password_hash_check");
+	});
+});

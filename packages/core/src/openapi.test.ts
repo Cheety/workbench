@@ -77,6 +77,8 @@ const auditPage = z.looseObject({
 	entries: z.array(z.looseObject({ occurredAt: z.string() })),
 });
 
+const problemCode = z.looseObject({ code: z.string() });
+
 const jsonSchema = z.record(z.string(), z.unknown());
 
 const documentedComponents = z.object({
@@ -151,12 +153,19 @@ function correlationIdSchemaOf(document: OpenApiDocument): z.ZodType {
 	);
 }
 
+const CSRF_TOKEN_PARAMETER = expect.objectContaining({
+	name: "X-CSRF-Token",
+	in: "header",
+	required: false,
+	schema: { type: "string" },
+});
+
 const CORRELATION_ID_HEADERS = {
 	"X-Correlation-ID": { $ref: "#/components/headers/CorrelationId" },
 };
 
 describe("the OpenAPI document of the HTTP API", () => {
-	test("describes each operation as a POST behind the bearer token with the status codes it answers", async () => {
+	test("describes each operation as a POST behind the bearer token or the session cookie with the status codes it answers", async () => {
 		const document = await describeHttpApi([board], setSystemTimer);
 
 		const operation =
@@ -165,9 +174,16 @@ describe("the OpenAPI document of the HTTP API", () => {
 
 		expect(document).toMatchObject({
 			openapi: "3.1.1",
-			security: [{ apiToken: [] }],
+			security: [{ apiToken: [] }, { session: [] }],
 			components: {
-				securitySchemes: { apiToken: { type: "http", scheme: "bearer" } },
+				securitySchemes: {
+					apiToken: { type: "http", scheme: "bearer" },
+					session: {
+						type: "apiKey",
+						in: "cookie",
+						name: "__Host-workbench-session",
+					},
+				},
 			},
 		});
 		expect(operation?.operationId).toBe("board.renameLabel");
@@ -250,13 +266,18 @@ describe("the OpenAPI document of the HTTP API", () => {
 		[
 			"a workspace",
 			"board.renameLabel",
-			["missing_right", "operation_outside_token_scope"],
+			["missing_right", "operation_outside_token_scope", "invalid_csrf_token"],
 			["workspace_not_found"],
 		],
 		[
 			"an object",
 			"board.moveLabel",
-			["missing_right", "operation_outside_token_scope", "not_object_holder"],
+			[
+				"missing_right",
+				"operation_outside_token_scope",
+				"not_object_holder",
+				"invalid_csrf_token",
+			],
 			["workspace_not_found", "object_not_found"],
 		],
 	])(
@@ -305,7 +326,10 @@ describe("the OpenAPI document of the HTTP API", () => {
 			document.paths["/api/operations/core.createWorkspace"]?.post,
 		).toMatchObject({
 			operationId: "core.createWorkspace",
-			parameters: [expect.objectContaining({ name: "Idempotency-Key" })],
+			parameters: [
+				expect.objectContaining({ name: "Idempotency-Key" }),
+				expect.objectContaining({ name: "X-CSRF-Token" }),
+			],
 			responses: {
 				"403": {
 					content: {
@@ -320,6 +344,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 													"not_instance_admin",
 													"instance_outside_token_scope",
 													"operation_outside_token_scope",
+													"invalid_csrf_token",
 												],
 											},
 										},
@@ -356,6 +381,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 											enum: [
 												"not_instance_admin",
 												"operation_outside_token_scope",
+												"invalid_csrf_token",
 											],
 										},
 									},
@@ -368,7 +394,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 		});
 	});
 
-	test("names only the scope of the token as a denied call for the list of workspaces, which every actor calls", async () => {
+	test("names only the scope of the token and the CSRF token as a denied call for the list of workspaces, which every actor calls", async () => {
 		const document = await describeHttpApi([], setSystemTimer);
 
 		const responses =
@@ -393,6 +419,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 											enum: [
 												"instance_outside_token_scope",
 												"operation_outside_token_scope",
+												"invalid_csrf_token",
 											],
 										},
 									},
@@ -410,7 +437,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 
 		expect(
 			document.paths["/api/operations/core.createApiToken"]?.post?.parameters,
-		).toEqual([]);
+		).toEqual([CSRF_TOKEN_PARAMETER]);
 	});
 
 	test("offers a mutation, but not a query, an optional Idempotency-Key header", async () => {
@@ -433,6 +460,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 				required: false,
 				schema: { type: "string", pattern: "^[ -+\\--~]{1,255}$" },
 			}),
+			CSRF_TOKEN_PARAMETER,
 		]);
 		expect(parametersOf("board.countLabels")).toEqual([
 			{
@@ -441,6 +469,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 				required: true,
 				schema: { type: "string", format: "uuid" },
 			},
+			CSRF_TOKEN_PARAMETER,
 		]);
 	});
 
@@ -537,6 +566,89 @@ describe("the OpenAPI document of the HTTP API", () => {
 			"401",
 			"default",
 		]);
+	});
+
+	test("describes logging in without a token, reading the session and logging out with its cookie", async () => {
+		const document = await describeHttpApi([], setSystemTimer);
+
+		const session = document.paths["/api/session"];
+
+		expect(document.components).toMatchObject({
+			securitySchemes: {
+				session: {
+					type: "apiKey",
+					in: "cookie",
+					name: "__Host-workbench-session",
+				},
+			},
+		});
+		expect(session).toMatchObject({
+			post: { operationId: "logIn", security: [] },
+			get: { operationId: "showSession", security: [{ session: [] }] },
+			delete: {
+				operationId: "logOut",
+				security: [{ session: [] }],
+				parameters: [
+					expect.objectContaining({
+						name: "X-CSRF-Token",
+						in: "header",
+						required: true,
+					}),
+				],
+			},
+		});
+		expect(Object.keys(session?.post?.responses ?? {})).toEqual([
+			"200",
+			"401",
+			"429",
+			"503",
+			"default",
+		]);
+		expect(session?.post?.requestBody.content["application/json"]).toEqual({
+			schema: expect.objectContaining({ required: ["name", "password"] }),
+		});
+	});
+
+	test("documents the answer to a call with the session cookie but without its CSRF token, as the instance gives it", async () => {
+		const api = await startInstance();
+		await api.createUser("alice", "correct horse battery staple");
+		const loggedIn = await api.post(
+			"/api/session",
+			JSON.stringify({
+				name: "alice",
+				password: "correct horse battery staple",
+			}),
+			{ "Content-Type": "application/json" },
+		);
+		const cookie = Bun.Cookie.parse(loggedIn.headers.get("Set-Cookie") ?? "");
+		const document = await describeHttpApi([board], setSystemTimer);
+
+		const response = await api.post(
+			RENAME_LABEL_PATH,
+			JSON.stringify({ label: "urgent" }),
+			{ Cookie: `${cookie.name}=${cookie.value}` },
+		);
+
+		const { code } = problemCode.parse(await response.json());
+		expect(response.status).toBe(403);
+		expect(operationAt(document, RENAME_LABEL_PATH).responses).toMatchObject({
+			"403": {
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: {
+										code: { enum: expect.arrayContaining([code]) },
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+		});
 	});
 
 	test("in the repository matches the operations of all plugin packages", async () => {

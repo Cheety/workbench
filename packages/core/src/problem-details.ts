@@ -6,6 +6,8 @@ export type ProblemKind =
 	| "unauthenticated"
 	| "method_not_allowed"
 	| "too_large"
+	| "unsupported_media_type"
+	| "too_many_requests"
 	| "not_ready";
 
 export type Problem = {
@@ -35,6 +37,11 @@ type RequestProblemCode =
 	| "route_not_found"
 	| "method_not_allowed"
 	| "unauthenticated"
+	| "invalid_credentials"
+	| "invalid_csrf_token"
+	| "login_throttled"
+	| "too_many_password_checks"
+	| "unsupported_media_type"
 	| "malformed_path"
 	| "invalid_workspace_id"
 	| "invalid_input"
@@ -80,6 +87,31 @@ export const REQUEST_PROBLEMS = {
 		"unauthenticated",
 		"unauthenticated",
 		"the request needs a valid API token as a bearer token",
+	),
+	invalid_credentials: requestProblem(
+		"invalid_credentials",
+		"unauthenticated",
+		"the name or the password is wrong",
+	),
+	invalid_csrf_token: requestProblem(
+		"invalid_csrf_token",
+		"forbidden",
+		"a request with a session cookie needs the CSRF token of its session in the X-CSRF-Token header",
+	),
+	login_throttled: requestProblem(
+		"login_throttled",
+		"too_many_requests",
+		"too many failed logins with this name, try again after the time in Retry-After",
+	),
+	too_many_password_checks: requestProblem(
+		"too_many_password_checks",
+		"not_ready",
+		"the instance is checking too many passwords at once, try again after the time in Retry-After",
+	),
+	unsupported_media_type: requestProblem(
+		"unsupported_media_type",
+		"unsupported_media_type",
+		"the request body must be application/json",
 	),
 	malformed_path: requestProblem(
 		"malformed_path",
@@ -133,7 +165,9 @@ const STATUS_OF: Record<
 	method_not_allowed: { status: 405, title: "Method Not Allowed" },
 	conflict: { status: 409, title: "Conflict" },
 	too_large: { status: 413, title: "Content Too Large" },
+	unsupported_media_type: { status: 415, title: "Unsupported Media Type" },
 	rejected: { status: 422, title: "Unprocessable Content" },
+	too_many_requests: { status: 429, title: "Too Many Requests" },
 	internal: { status: 500, title: "Internal Server Error" },
 	not_ready: { status: 503, title: "Service Unavailable" },
 };

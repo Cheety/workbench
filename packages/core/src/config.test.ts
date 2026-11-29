@@ -17,6 +17,16 @@ function noSecretFiles(): string {
 	throw new Error("no secret file expected");
 }
 
+function secretFilesOf(
+	files: Readonly<Record<string, string>>,
+): (path: string) => string {
+	return (path) => {
+		const text = files[path];
+		if (text === undefined) throw new Error(`no secret file at ${path}`);
+		return text;
+	};
+}
+
 function captureInvalidConfig(
 	env: Record<string, string | undefined>,
 	readSecretFile: (path: string) => string = noSecretFiles,
@@ -147,10 +157,9 @@ describe("loadConfig", () => {
 	test("reads a secret from the file named by its _FILE variable", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL_FILE: "/run/secrets/database_url" },
-			readSecretFile: (path) => {
-				expect(path).toBe("/run/secrets/database_url");
-				return `${DATABASE_URL}\n`;
-			},
+			readSecretFile: secretFilesOf({
+				"/run/secrets/database_url": `${DATABASE_URL}\n`,
+			}),
 		});
 
 		expect(config.databaseUrl.reveal()).toBe(DATABASE_URL);
@@ -345,6 +354,36 @@ describe("loadConfig", () => {
 				variable: "INSTANCE_ADMIN_SERVICE_ACCOUNTS",
 				problem:
 					"must be a comma-separated list of service account IDs (UUIDs)",
+			},
+		]);
+	});
+
+	test("reads INSTANCE_ADMIN_USERS as users that are instance admins, next to the service accounts", () => {
+		const config = loadConfig({
+			env: {
+				DATABASE_URL,
+				INSTANCE_ADMIN_SERVICE_ACCOUNTS: "7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e",
+				INSTANCE_ADMIN_USERS: "51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
+			},
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.instanceAdmins).toEqual([
+			{ kind: "service_account", id: "7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e" },
+			{ kind: "user", id: "51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b" },
+		]);
+	});
+
+	test("rejects INSTANCE_ADMIN_USERS with a name instead of an ID", () => {
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			INSTANCE_ADMIN_USERS: "admin",
+		});
+
+		expect(error.issues).toEqual([
+			{
+				variable: "INSTANCE_ADMIN_USERS",
+				problem: "must be a comma-separated list of user IDs (UUIDs)",
 			},
 		]);
 	});

@@ -1,0 +1,293 @@
+import { type Actor, defineCronJob } from "@workbench/sdk";
+import type { SQL } from "bun";
+import { z } from "zod";
+import {
+	type FailedLogin,
+	type LoginOutcome,
+	recordLoginAuditEntry,
+} from "./audit.ts";
+import { Secret } from "./config.ts";
+import type { Logger } from "./logger.ts";
+import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
+import {
+	findUserByName,
+	PASSWORD_ALGORITHM,
+	type StoredUser,
+} from "./users.ts";
+
+export const SESSION_TOKEN_PREFIX = "wbs_";
+
+const SESSION_TOKEN_BYTES = 32;
+
+export const SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000;
+
+const MOST_REMOVED_PER_RUN = 10_000;
+
+const CSRF_TOKEN_CONTEXT = "workbench-csrf:";
+
+const PASSWORD_OF_NO_USER = "workbench: no user has this name";
+
+const PASSWORD_CHECKS_RETRY_AFTER_MS = 1000;
+
+export type PasswordCheckLimits = {
+	readonly running: number;
+	readonly waiting: number;
+};
+
+export type PasswordChecks = {
+	readonly verify: (password: string, hash: string) => Promise<boolean>;
+	readonly limits: PasswordCheckLimits;
+};
+
+const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
+	verify: (password, hash) => Bun.password.verify(password, hash),
+	limits: { running: 4, waiting: 64 },
+};
+
+export type Credentials = {
+	readonly name: string;
+	readonly password: Secret;
+};
+
+export type SessionUser = {
+	readonly id: string;
+	readonly name: string;
+};
+
+export type OpenedSession = {
+	readonly user: SessionUser;
+	readonly csrfToken: string;
+	readonly expiresAt: Date;
+};
+
+export type LogInResult =
+	| ({ readonly loggedIn: true; readonly sessionToken: Secret } & OpenedSession)
+	| { readonly loggedIn: false; readonly reason: "invalid_credentials" }
+	| {
+			readonly loggedIn: false;
+			readonly reason: "throttled" | "too_many_password_checks";
+			readonly retryAfterMs: number;
+	  };
+
+export type RejectedSessionReason = "unknown_session" | "expired_session";
+
+export type SessionAuthentication =
+	| ({ readonly authenticated: true; readonly actor: Actor } & OpenedSession)
+	| { readonly authenticated: false; readonly reason: RejectedSessionReason };
+
+export type Sessions = {
+	logIn(credentials: Credentials, logger: Logger): Promise<LogInResult>;
+	authenticate(sessionToken: string): Promise<SessionAuthentication>;
+	logOut(sessionToken: string): Promise<void>;
+};
+
+export type SessionsOptions = {
+	readonly sql: SQL;
+	readonly now: () => Date;
+	readonly newId: () => string;
+	readonly newSessionToken: () => Secret;
+};
+
+const sessionRow = z.object({
+	user_id: z.string(),
+	name: z.string(),
+	expires_at: z.date(),
+});
+
+export function newSessionToken(
+	randomBytes: (length: number) => Uint8Array,
+): Secret {
+	return new Secret(
+		`${SESSION_TOKEN_PREFIX}${Buffer.from(randomBytes(SESSION_TOKEN_BYTES)).toString("base64url")}`,
+	);
+}
+
+function sessionTokenHash(token: string): string {
+	return new Bun.CryptoHasher("sha256").update(token).digest("hex");
+}
+
+function csrfTokenOf(sessionToken: string): string {
+	return new Bun.CryptoHasher("sha256")
+		.update(`${CSRF_TOKEN_CONTEXT}${sessionToken}`)
+		.digest("base64url");
+}
+
+type PasswordCheck =
+	| { readonly checked: true; readonly matches: boolean }
+	| { readonly checked: false };
+
+function boundedPasswordChecks({
+	verify,
+	limits,
+}: PasswordChecks): (password: Secret, hash: string) => Promise<PasswordCheck> {
+	let running = 0;
+	const waiting: (() => void)[] = [];
+	const release = () => {
+		const next = waiting.shift();
+		if (next === undefined) running -= 1;
+		else next();
+	};
+	return async (password, hash) => {
+		if (running < limits.running) running += 1;
+		else if (waiting.length < limits.waiting)
+			await new Promise<void>((resolve) => waiting.push(resolve));
+		else return { checked: false };
+		try {
+			return { checked: true, matches: await verify(password.reveal(), hash) };
+		} finally {
+			release();
+		}
+	};
+}
+
+export function createSessions(options: SessionsOptions): Promise<Sessions> {
+	return createSessionsWithPasswordChecks(options, ARGON2ID_PASSWORD_CHECKS);
+}
+
+export async function createSessionsWithPasswordChecks(
+	options: SessionsOptions,
+	passwordChecks: PasswordChecks,
+): Promise<Sessions> {
+	const hashOfNoUser = await Bun.password.hash(PASSWORD_OF_NO_USER, {
+		algorithm: PASSWORD_ALGORITHM,
+	});
+	const checkPassword = boundedPasswordChecks(passwordChecks);
+	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
+		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
+	const recordFailedLogin = async (
+		outcome: FailedLogin,
+		logger: Logger,
+	): Promise<void> => {
+		await audit(options.sql, outcome, options.now());
+		logger.warn("login failed", {
+			reason: outcome.reason,
+			...(outcome.user === null ? {} : { user: outcome.user }),
+		});
+	};
+	const refuseCredentials = async (
+		outcome: FailedLogin,
+		logger: Logger,
+	): Promise<LogInResult> => {
+		await recordFailedLogin(outcome, logger);
+		return { loggedIn: false, reason: "invalid_credentials" };
+	};
+	const openSession = async (
+		user: StoredUser,
+		attemptedName: string,
+		logger: Logger,
+	): Promise<LogInResult> => {
+		const createdAt = options.now();
+		const expiresAt = new Date(createdAt.getTime() + SESSION_LIFETIME_MS);
+		const sessionToken = options.newSessionToken();
+		await options.sql.begin(async (transaction) => {
+			await transaction`
+				INSERT INTO core.sessions (id, user_id, token_hash, created_at, expires_at)
+				VALUES (${options.newId()}, ${user.id}, ${sessionTokenHash(sessionToken.reveal())}, ${createdAt}, ${expiresAt})`;
+			await forgetFailedLogins(transaction, attemptedName);
+			await audit(
+				transaction,
+				{ result: "logged_in", user: user.id },
+				createdAt,
+			);
+		});
+		logger.info("user logged in", { user: user.id });
+		return {
+			loggedIn: true,
+			sessionToken,
+			user: { id: user.id, name: user.name },
+			csrfToken: csrfTokenOf(sessionToken.reveal()),
+			expiresAt,
+		};
+	};
+	return {
+		logIn: async (credentials, logger) => {
+			const user = await findUserByName(options.sql, credentials.name);
+			const attempt = await reserveLoginAttempt(
+				options.sql,
+				credentials.name,
+				options.now(),
+			);
+			if (!attempt.allowed) {
+				await recordFailedLogin(
+					{
+						result: "login_failed",
+						user: user === undefined ? null : user.id,
+						reason: "throttled",
+					},
+					logger,
+				);
+				return {
+					loggedIn: false,
+					reason: "throttled",
+					retryAfterMs: attempt.retryAfterMs,
+				};
+			}
+			const check = await checkPassword(
+				credentials.password,
+				user === undefined ? hashOfNoUser : user.passwordHash,
+			);
+			if (!check.checked) {
+				logger.warn("login failed", {
+					reason: "too_many_password_checks",
+					...(user === undefined ? {} : { user: user.id }),
+				});
+				return {
+					loggedIn: false,
+					reason: "too_many_password_checks",
+					retryAfterMs: PASSWORD_CHECKS_RETRY_AFTER_MS,
+				};
+			}
+			if (user === undefined)
+				return refuseCredentials(
+					{ result: "login_failed", user: null, reason: "unknown_user" },
+					logger,
+				);
+			if (!check.matches)
+				return refuseCredentials(
+					{ result: "login_failed", user: user.id, reason: "wrong_password" },
+					logger,
+				);
+			return openSession(user, credentials.name, logger);
+		},
+		authenticate: async (sessionToken) => {
+			const [row] = await options.sql`
+				SELECT session.user_id, users.name, session.expires_at
+				FROM core.sessions session
+				JOIN core.users users ON users.id = session.user_id
+				WHERE session.token_hash = ${sessionTokenHash(sessionToken)}`;
+			if (row === undefined)
+				return { authenticated: false, reason: "unknown_session" };
+			const found = sessionRow.parse(row);
+			if (found.expires_at <= options.now())
+				return { authenticated: false, reason: "expired_session" };
+			return {
+				authenticated: true,
+				actor: { kind: "user", id: found.user_id },
+				user: { id: found.user_id, name: found.name },
+				csrfToken: csrfTokenOf(sessionToken),
+				expiresAt: found.expires_at,
+			};
+		},
+		logOut: async (sessionToken) => {
+			await options.sql`
+				DELETE FROM core.sessions WHERE token_hash = ${sessionTokenHash(sessionToken)}`;
+		},
+	};
+}
+
+export const removeExpiredSessions = defineCronJob({
+	name: "removeExpiredSessions",
+	schedule: "*/5 * * * *",
+	maxAttempts: 3,
+	run: async (_job, ctx) => {
+		await ctx.sql`
+			DELETE FROM core.sessions
+			WHERE id IN (
+				SELECT id FROM core.sessions
+				WHERE expires_at <= ${ctx.now()}
+				ORDER BY expires_at
+				LIMIT ${MOST_REMOVED_PER_RUN}
+				FOR UPDATE SKIP LOCKED
+			)`;
+	},
+});

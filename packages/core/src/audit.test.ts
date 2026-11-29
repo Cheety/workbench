@@ -223,26 +223,6 @@ const MIDDLE_ID = "00000000-0000-4000-a000-000000000005";
 
 const HIGHEST_ID = "00000000-0000-4000-a000-000000000009";
 
-const encodedPosition = z.tuple([z.iso.datetime(), z.guid()]);
-
-type EncodedPosition = z.infer<typeof encodedPosition>;
-
-function encoded(content: unknown): string {
-	return Buffer.from(JSON.stringify(content)).toString("base64url");
-}
-
-function reencoded(
-	cursor: string,
-	change: (position: EncodedPosition) => unknown,
-): string {
-	const position = encodedPosition.parse(
-		JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")),
-	);
-	if (encoded(position) !== cursor)
-		throw new Error("the cursor is no longer base64url JSON of [time, id]");
-	return encoded(change(position));
-}
-
 async function nextCursorOf(
 	harness: OperationHarness,
 	workspace: string,
@@ -632,20 +612,8 @@ describe("a page of the audit", () => {
 	});
 
 	test.each<[string, (cursor: string) => string]>([
-		["that is no encoded position", () => "not a cursor"],
-		[
-			"that encodes something else than a position",
-			(cursor) => reencoded(cursor, () => ({ page: 2 })),
-		],
-		[
-			"whose time is no time",
-			(cursor) => reencoded(cursor, ([, id]) => ["yesterday", id]),
-		],
-		[
-			"whose id is no UUID",
-			(cursor) => reencoded(cursor, ([time]) => [time, "first"]),
-		],
-		["that carries more than its position", (cursor) => `${cursor}~~`],
+		["that the audit did not give out", () => "not a cursor"],
+		["that carries more than a cursor of the audit", (cursor) => `${cursor}~~`],
 	])("is refused for a cursor %s", async (_case, tamper) => {
 		const harness = await startLedger();
 		const workspace = await harness.createWorkspace("Accounts", MEMBERS);

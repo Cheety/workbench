@@ -1,0 +1,106 @@
+import type { SQL } from "bun";
+import { z } from "zod";
+import type { Secret } from "./config.ts";
+
+const MAX_USER_NAME_LENGTH = 200;
+
+const NUL = "\u0000";
+
+export const userNameSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(MAX_USER_NAME_LENGTH)
+	.refine((name) => !name.includes(NUL), {
+		message: "must not contain a NUL character",
+	});
+
+const PASSWORD_LENGTH = { min: 15, max: 256 } as const;
+
+const passwordText = z.string().max(PASSWORD_LENGTH.max);
+
+export const loginPasswordSchema = passwordText.min(1);
+
+const newPasswordSchema = passwordText.min(PASSWORD_LENGTH.min);
+
+export const PASSWORD_RULE = `the password must have ${PASSWORD_LENGTH.min} to ${PASSWORD_LENGTH.max} characters`;
+
+export const PASSWORD_ALGORITHM = "argon2id";
+
+export class InvalidPasswordError extends Error {
+	constructor() {
+		super(PASSWORD_RULE);
+		this.name = "InvalidPasswordError";
+	}
+}
+
+export class UserNameTakenError extends Error {
+	constructor() {
+		super("another user has the name already");
+		this.name = "UserNameTakenError";
+	}
+}
+
+export type NewUser = {
+	readonly name: string;
+	readonly password: Secret;
+};
+
+export type UserSources = {
+	readonly now: () => Date;
+	readonly newId: () => string;
+};
+
+const createdRow = z.object({ id: z.string() });
+
+export function checkPassword(password: Secret): void {
+	if (!newPasswordSchema.safeParse(password.reveal()).success)
+		throw new InvalidPasswordError();
+}
+
+function hashPassword(password: Secret): Promise<string> {
+	checkPassword(password);
+	return Bun.password.hash(password.reveal(), {
+		algorithm: PASSWORD_ALGORITHM,
+	});
+}
+
+export async function createUser(
+	sql: SQL,
+	user: NewUser,
+	sources: UserSources,
+): Promise<string> {
+	const passwordHash = await hashPassword(user.password);
+	const [created] = await sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${sources.newId()}, ${user.name}, ${passwordHash}, ${sources.now()})
+		ON CONFLICT (name) DO NOTHING
+		RETURNING id`;
+	if (created === undefined) throw new UserNameTakenError();
+	return createdRow.parse(created).id;
+}
+
+export type StoredUser = {
+	readonly id: string;
+	readonly name: string;
+	readonly passwordHash: string;
+};
+
+const storedUserRow = z
+	.object({ id: z.string(), name: z.string(), password_hash: z.string() })
+	.transform(
+		({ id, name, password_hash }): StoredUser => ({
+			id,
+			name,
+			passwordHash: password_hash,
+		}),
+	);
+
+export async function findUserByName(
+	sql: SQL,
+	name: string,
+): Promise<StoredUser | undefined> {
+	const [row] = await sql`
+		SELECT id, name, password_hash FROM core.users WHERE name = ${name}`;
+	return row === undefined ? undefined : storedUserRow.parse(row);
+}

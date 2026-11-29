@@ -318,7 +318,7 @@ async function startLedgerComposedAsInstance() {
 	cleanups.push(async () => {
 		await plugins.deactivate();
 	});
-	const composed = composeInstance({
+	const composed = await composeInstance({
 		sql: database.sql,
 		cancellation: database.cancellation,
 		instance: {

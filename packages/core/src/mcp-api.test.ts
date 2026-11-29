@@ -6,6 +6,7 @@ import {
 	OperationError,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { CORE_OPERATIONS } from "./core-operations.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { OPENAPI_DOCUMENT_PATH } from "./openapi.ts";
 import {
@@ -147,20 +148,13 @@ describe("the operations listed as MCP tools", () => {
 
 		const { tools } = await client.listTools();
 
-		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
-			"core_createApiToken",
-			"core_createWorkspace",
-			"core_defineRole",
-			"core_grantMembership",
-			"core_listApiTokens",
-			"core_listAuditEntries",
-			"core_listInstanceAuditEntries",
-			"core_listWorkspaces",
-			"core_revokeApiToken",
-			"core_revokeMembership",
-			"ledger_addEntry",
-			"ledger_listEntries",
-		]);
+		expect(tools.map((tool) => tool.name).toSorted()).toEqual(
+			[
+				...CORE_OPERATIONS.map(({ name }) => name.replace(/^core\./, "core_")),
+				"ledger_addEntry",
+				"ledger_listEntries",
+			].toSorted(),
+		);
 		const addEntryTool = tools.find((tool) => tool.name === "ledger_addEntry");
 		expect(
 			Object.keys(addEntryTool?.inputSchema.properties ?? {}).toSorted(),

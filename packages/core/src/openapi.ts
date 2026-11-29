@@ -10,7 +10,7 @@ import {
 	OPERATION_PATH_TEMPLATE,
 } from "./http-api.ts";
 import { IDEMPOTENCY_KEY_PATTERN } from "./idempotency-keys.ts";
-import type { JsonSchema } from "./json-schema.ts";
+import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { denialsOf } from "./operation-pipeline.ts";
 import type {
@@ -18,8 +18,20 @@ import type {
 	RegisteredOperation,
 } from "./operation-registry.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
-import { PROBLEM_CONTENT_TYPE, statusOf } from "./problem-details.ts";
+import {
+	PROBLEM_CONTENT_TYPE,
+	type Problem,
+	REQUEST_PROBLEMS,
+	statusOf,
+} from "./problem-details.ts";
 import { CORRELATION_ID_HEADER, VALID_CORRELATION_ID } from "./server.ts";
+import {
+	CSRF_TOKEN_HEADER,
+	credentialsSchema,
+	openedSessionSchema,
+	SESSION_COOKIE,
+	SESSION_PATH,
+} from "./session-api.ts";
 
 export const OPENAPI_DOCUMENT_PATH = fileURLToPath(
 	new URL("../../../docs/openapi.json", import.meta.url),
@@ -59,9 +71,27 @@ type OpenApiListing = {
 	readonly responses: Responses;
 };
 
+type Security = readonly JsonSchema[];
+
+type OpenApiSessionItem = {
+	readonly post: OpenApiOperation & { readonly security: Security };
+	readonly get: OpenApiListing & { readonly security: Security };
+	readonly delete: {
+		readonly operationId: string;
+		readonly security: Security;
+		readonly parameters: readonly JsonSchema[];
+		readonly responses: {
+			readonly [status: string]:
+				| Responses[string]
+				| Omit<Responses[string], "content">;
+		};
+	};
+};
+
 type OpenApiPathItem =
 	| { readonly post: OpenApiOperation; readonly get?: never }
-	| { readonly get: OpenApiListing; readonly post?: never };
+	| { readonly get: OpenApiListing; readonly post?: never }
+	| OpenApiSessionItem;
 
 export type OpenApiDocument = {
 	readonly openapi: string;
@@ -146,7 +176,8 @@ const PROBLEM_CONTENT: Content = {
 };
 
 const UNAUTHENTICATED_RESPONSE = {
-	description: "the request carries no valid API token",
+	description:
+		"the request carries neither a valid API token nor a valid session cookie",
 	headers: RESPONSE_HEADERS,
 	content: PROBLEM_CONTENT,
 };
@@ -187,6 +218,145 @@ const OPERATION_LISTING: OpenApiListing = {
 	},
 };
 
+const SESSION_SECURITY: Security = [{ session: [] }];
+
+const SESSION_CONTENT: Content = {
+	[JSON_CONTENT_TYPE]: {
+		schema: jsonSchemaReaderOf(openedSessionSchema, "output")(),
+	},
+};
+
+const NO_SESSION_RESPONSE = {
+	description: "the request carries no valid session cookie",
+	headers: RESPONSE_HEADERS,
+	content: PROBLEM_CONTENT,
+};
+
+const CSRF_TOKEN_DESCRIPTION =
+	"the CSRF token of the session, which every request with the session cookie needs except GET and HEAD";
+
+const CSRF_TOKEN_PARAMETER: JsonSchema = {
+	name: CSRF_TOKEN_HEADER,
+	in: "header",
+	required: true,
+	description: CSRF_TOKEN_DESCRIPTION,
+	schema: { type: "string" },
+};
+
+const OPERATION_CSRF_TOKEN_PARAMETER: JsonSchema = {
+	...CSRF_TOKEN_PARAMETER,
+	required: false,
+	description: `${CSRF_TOKEN_DESCRIPTION}; a call with a bearer token needs none`,
+};
+
+const SESSION_ITEM: OpenApiSessionItem = {
+	post: {
+		operationId: "logIn",
+		security: [],
+		parameters: [],
+		requestBody: {
+			required: true,
+			content: {
+				[JSON_CONTENT_TYPE]: {
+					schema: jsonSchemaReaderOf(credentialsSchema, "input")(),
+				},
+			},
+		},
+		responses: {
+			"200": {
+				description:
+					"the user is logged in; Set-Cookie carries the session cookie, the body its CSRF token",
+				headers: {
+					...RESPONSE_HEADERS,
+					"Set-Cookie": {
+						description: `the session cookie ${SESSION_COOKIE}, Secure, HttpOnly and SameSite=Strict`,
+						required: true,
+						schema: { type: "string" },
+					},
+				},
+				content: SESSION_CONTENT,
+			},
+			"401": {
+				description:
+					"the name or the password is wrong, for an unknown name as for a wrong password: invalid_credentials",
+				headers: RESPONSE_HEADERS,
+				content: PROBLEM_CONTENT,
+			},
+			"429": {
+				description: "too many failed logins with this name: login_throttled",
+				headers: {
+					...RESPONSE_HEADERS,
+					"Retry-After": {
+						description: "the seconds until the name may try again",
+						required: true,
+						schema: { type: "integer", minimum: 1 },
+					},
+				},
+				content: PROBLEM_CONTENT,
+			},
+			"503": {
+				description:
+					"the instance is checking too many passwords at once: too_many_password_checks",
+				headers: {
+					...RESPONSE_HEADERS,
+					"Retry-After": {
+						description: "the seconds until the login may be tried again",
+						required: true,
+						schema: { type: "integer", minimum: 1 },
+					},
+				},
+				content: PROBLEM_CONTENT,
+			},
+			default: {
+				description: "the login failed",
+				headers: RESPONSE_HEADERS,
+				content: PROBLEM_CONTENT,
+			},
+		},
+	},
+	get: {
+		operationId: "showSession",
+		security: SESSION_SECURITY,
+		responses: {
+			"200": {
+				description: "the user, CSRF token and expiry of the session",
+				headers: RESPONSE_HEADERS,
+				content: SESSION_CONTENT,
+			},
+			"401": NO_SESSION_RESPONSE,
+			default: {
+				description: "the request failed",
+				headers: RESPONSE_HEADERS,
+				content: PROBLEM_CONTENT,
+			},
+		},
+	},
+	delete: {
+		operationId: "logOut",
+		security: SESSION_SECURITY,
+		parameters: [CSRF_TOKEN_PARAMETER],
+		responses: {
+			"204": {
+				description:
+					"the session has ended; Set-Cookie removes the session cookie",
+				headers: RESPONSE_HEADERS,
+			},
+			"401": NO_SESSION_RESPONSE,
+			"403": {
+				description:
+					"the request lacks the CSRF token of the session: invalid_csrf_token",
+				headers: RESPONSE_HEADERS,
+				content: PROBLEM_CONTENT,
+			},
+			default: {
+				description: "the request failed",
+				headers: RESPONSE_HEADERS,
+				content: PROBLEM_CONTENT,
+			},
+		},
+	},
+};
+
 const PATH_TEMPLATES: Record<OperationScope, string> = {
 	workspace: OPERATION_PATH_TEMPLATE,
 	instance: INSTANCE_OPERATION_PATH_TEMPLATE,
@@ -205,14 +375,18 @@ export async function describeHttpApi(
 	return {
 		openapi: OPENAPI_VERSION,
 		info: { title: "Workbench HTTP API", version: API_VERSION },
-		security: [{ apiToken: [] }],
+		security: [{ apiToken: [] }, { session: [] }],
 		components: {
-			securitySchemes: { apiToken: { type: "http", scheme: "bearer" } },
+			securitySchemes: {
+				apiToken: { type: "http", scheme: "bearer" },
+				session: { type: "apiKey", in: "cookie", name: SESSION_COOKIE },
+			},
 			schemas: { ProblemDetails: PROBLEM_DETAILS_SCHEMA },
 			headers: { CorrelationId: CORRELATION_ID_HEADER_SCHEMA },
 		},
 		paths: {
 			[OPERATION_LIST_PATH]: { get: OPERATION_LISTING },
+			[SESSION_PATH]: SESSION_ITEM,
 			...Object.fromEntries(
 				operations
 					.toSorted((left, right) => left.name.localeCompare(right.name))
@@ -251,6 +425,7 @@ function describeOperation(operation: RegisteredOperation): OpenApiOperation {
 		parameters: [
 			...SCOPE_PARAMETERS[operation.scope],
 			...(operation.takesIdempotencyKey ? [IDEMPOTENCY_KEY_PARAMETER] : []),
+			OPERATION_CSRF_TOKEN_PARAMETER,
 		],
 		requestBody: {
 			required: true,
@@ -276,7 +451,11 @@ function describeOperation(operation: RegisteredOperation): OpenApiOperation {
 }
 
 function deniedResponsesOf(operation: RegisteredOperation): Responses {
-	const codesByStatus = Map.groupBy(denialsOf(operation), (failure) =>
+	const refusals: readonly Pick<Problem, "code" | "kind">[] = [
+		...denialsOf(operation),
+		REQUEST_PROBLEMS.invalid_csrf_token,
+	];
+	const codesByStatus = Map.groupBy(refusals, (failure) =>
 		String(statusOf(failure.kind)),
 	);
 	return Object.fromEntries(
