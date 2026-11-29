@@ -63,6 +63,26 @@ function pendingStep<Outcome>() {
 	};
 }
 
+type StoppedStep = (stopSignal: AbortSignal) => Promise<"stopped">;
+
+function stepStoppedBySignal(): {
+	readonly called: Promise<void>;
+	readonly run: StoppedStep;
+} {
+	const called = Promise.withResolvers<void>();
+	return {
+		called: called.promise,
+		run: (stopSignal) => {
+			called.resolve();
+			return new Promise((resolve) => {
+				stopSignal.addEventListener("abort", () => resolve("stopped"), {
+					once: true,
+				});
+			});
+		},
+	};
+}
+
 describe("instance start", () => {
 	test("runs each step only once the previous one is done, is starting meanwhile and started after the last", async () => {
 		const called: string[] = [];
@@ -260,14 +280,15 @@ describe("instance start", () => {
 		);
 	});
 
-	test.each<[string, Partial<InstanceStartSteps>]>([
-		["waiting for the database", { waitForDatabase: async () => "stopped" }],
-		["migrating the core schema", { migrateCoreSchema: async () => "stopped" }],
+	test.each<[string, (run: StoppedStep) => Partial<InstanceStartSteps>]>([
+		["waiting for the database", (run) => ({ waitForDatabase: run })],
+		["migrating the core schema", (run) => ({ migrateCoreSchema: run })],
 	])("starts no plugin when it is stopped while %s", async (_, stopping) => {
 		let started = false;
+		const stoppedStep = stepStoppedBySignal();
 		const instance = createInstanceStart(
 			steps({
-				...stopping,
+				...stopping(stoppedStep.run),
 				startPlugins: async () => {
 					started = true;
 					return pluginsWith();
@@ -275,8 +296,12 @@ describe("instance start", () => {
 			}),
 			recordingLogger().logger,
 		);
+		const running = instance.run();
+		await stoppedStep.called;
 
-		const plugins = await instance.run();
+		instance.stop();
+
+		const plugins = await running;
 
 		expect(started).toBe(false);
 		expect(await plugins.deactivate()).toBe("clean");
