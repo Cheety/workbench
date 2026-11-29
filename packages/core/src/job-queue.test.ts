@@ -230,6 +230,22 @@ async function untilAStatementWaitsForTheLock(observer: SQL): Promise<void> {
 			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
 }
 
+async function untilReturnedOrBothWaitForALock(
+	observer: SQL,
+	running: Promise<unknown>,
+): Promise<void> {
+	let hasReturned = false;
+	const markReturned = () => {
+		hasReturned = true;
+	};
+	void running.then(markReturned, markReturned);
+	let waiting: unknown[] = [];
+	while (!hasReturned && waiting.length < 2)
+		waiting = await observer`
+			SELECT FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+}
+
 function waitingForTheRunLock(): SendReminder {
 	return sendingReminders(async (_job, ctx) => {
 		await ctx.sql`SELECT pg_advisory_xact_lock(${RUN_LOCK})`;
@@ -594,16 +610,16 @@ describe("the payload of a job", () => {
 		const database = await migratedDatabase();
 		const remindOn = defineJob({
 			name: "sendReminder",
-			payload: z.date(),
+			payload: z.object({ dueAt: z.date() }),
 			maxAttempts: 3,
 			run: async () => {},
 		});
 
-		const enqueueing = enqueue(database.sql, remindOn, NOW);
+		const enqueueing = enqueue(database.sql, remindOn, { dueAt: NOW });
 
 		expect(await enqueueing.catch((error: unknown) => error)).toMatchObject({
 			name: "InvalidJobPayloadError",
-			issues: [{ path: [], message: expect.stringContaining("date") }],
+			issues: [{ path: ["dueAt"] }],
 		});
 	});
 
@@ -1535,14 +1551,18 @@ describe("settled jobs past their retention", () => {
 describe("a cron job whose due times are all past their retention", () => {
 	test("keeps its latest due time in the queue, and catches up from it once its plugin is active again", async () => {
 		const database = await migratedDatabase();
-		await database.sql`
-			INSERT INTO core.jobs (id, name, due_at, enqueued_at, next_attempt_at, state, settled_at)
-			SELECT gen_random_uuid(), 'mailer.sendDigest', due.at, due.at, due.at, 'completed', due.at
-			FROM unnest(ARRAY[
-				'2026-10-01T12:01:00.000Z',
-				'2026-10-01T12:02:00.000Z',
-				'2026-10-01T12:03:00.000Z'
-			]::timestamptz[]) AS due (at)`;
+		let now = new Date("2026-10-01T12:00:30.000Z");
+		const declared = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs: everyMinute([]),
+			now: () => now,
+		});
+		await declared.queue.runDue(NOT_STOPPED);
+		now = new Date("2026-10-01T12:01:00.000Z");
+		await declared.queue.runDue(NOT_STOPPED);
+		now = new Date("2026-10-01T12:02:00.000Z");
+		await declared.queue.runDue(NOT_STOPPED);
 		const run: Date[] = [];
 		const whileNotDeclared = queueOf({
 			sql: database.sql,
@@ -1564,7 +1584,9 @@ describe("a cron job whose due times are all past their retention", () => {
 		expect([...keptDueTimes]).toEqual([
 			{ due_at: new Date("2026-10-01T12:03:00.000Z") },
 		]);
-		expect(run).toHaveLength(10);
+		expect(run).toHaveLength(11);
+		expect(run.at(0)).toEqual(new Date("2026-10-01T12:03:00.000Z"));
+		expect(run.at(1)).toEqual(new Date("2026-11-27T08:51:00.000Z"));
 		expect(run.at(-1)).toEqual(new Date("2026-11-27T09:00:00.000Z"));
 	});
 });
@@ -1589,31 +1611,37 @@ describe("the job queue", () => {
 		const database = await migratedDatabase();
 		const second = new SQL(database.url, { max: 1 });
 		cleanups.push(() => second.close());
-		const entered = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
+		const holder = new SQL(database.url, { max: 1 });
+		cleanups.push(() => holder.close());
 		const run: string[] = [];
 		const jobs = registryOf(
 			sendingReminders(async (job) => {
 				run.push(job.id);
-				entered.resolve();
-				await release.promise;
 			}),
 		);
 		await enqueueReminder(database.sql, jobs, JOB);
-
 		const first = queueOf({
 			sql: database.sql,
 			cancellation: database.cancellation,
 			jobs,
-		}).queue.runDue(NOT_STOPPED);
-		await entered.promise;
-		await queueOf({
+		}).queue;
+		const other = queueOf({
 			sql: second,
 			cancellation: database.cancellation,
 			jobs,
-		}).queue.runDue(NOT_STOPPED);
-		release.resolve();
-		await first;
+		}).queue;
+		const runDueInBoth = () =>
+			Promise.all([first.runDue(NOT_STOPPED), other.runDue(NOT_STOPPED)]);
+
+		await second.connect();
+		const whileLocked = await holder.begin(async (holding) => {
+			await holding`SELECT FROM core.jobs WHERE id = ${JOB} FOR UPDATE`;
+			const running = runDueInBoth();
+			await untilReturnedOrBothWaitForALock(holding, running);
+			return { running };
+		});
+		await whileLocked.running;
+		await runDueInBoth();
 
 		expect(run).toEqual([JOB]);
 	});

@@ -1026,14 +1026,16 @@ describe("a handler whose time is up while a statement of it is running", () => 
 describe("the payload of an event", () => {
 	test("is rejected when it is published if its schema does not accept what the outbox stores of it", async () => {
 		const database = await migratedDatabase();
-		const cardDue = boardEvent(z.date());
+		const cardDue = boardEvent(z.object({ dueAt: z.date() }));
 		const events = registryOfBoardPublishing(cardDue);
 
-		const publishing = publish({ sql: database.sql, events }, cardDue, NOW);
+		const publishing = publish({ sql: database.sql, events }, cardDue, {
+			dueAt: NOW,
+		});
 
 		expect(await publishing.catch((error: unknown) => error)).toMatchObject({
 			name: "InvalidEventPayloadError",
-			issues: [{ path: [], message: expect.stringContaining("date") }],
+			issues: [{ path: ["dueAt"] }],
 		});
 	});
 
