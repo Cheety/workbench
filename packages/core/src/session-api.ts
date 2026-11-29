@@ -2,8 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
+import type { ApiRequest } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
-import type { Logger } from "./logger.ts";
 import {
 	type Problem,
 	problemResponse,
@@ -51,11 +51,7 @@ export const openedSessionSchema = z.object({
 	expiresAt: z.iso.datetime(),
 });
 
-export type SessionRequest = {
-	readonly request: Request;
-	readonly correlationId: string;
-	readonly logger: Logger;
-};
+export type SessionRequest = Omit<ApiRequest, "path">;
 
 export type SessionCaller =
 	| {
