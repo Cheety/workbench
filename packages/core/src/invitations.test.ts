@@ -145,6 +145,18 @@ describe("redeeming an invitation that cannot be redeemed", () => {
 		);
 	});
 
+	test("accepts an invitation redeemed one millisecond before its validity ends", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token, "editor");
+		api.setClock(new Date("2026-12-03T07:59:59.999Z"));
+
+		const response = await redeem(api, invitation.token, "carol");
+
+		expect(response.status).toBe(200);
+		expect(await userNames(api)).toEqual(["carol"]);
+	});
+
 	test("rejects an invitation whose validity has elapsed", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
@@ -256,15 +268,29 @@ async function lockInvitations(api: ApiInstance): Promise<() => Promise<void>> {
 	};
 }
 
+const MOST_LOCK_POLLS = 1000;
+
+class SessionsNotWaitingError extends Error {
+	constructor(expected: number, waiting: number) {
+		super(
+			`expected ${expected} sessions to wait for a lock, but ${waiting} did after ${MOST_LOCK_POLLS} polls`,
+		);
+		this.name = "SessionsNotWaitingError";
+	}
+}
+
 async function untilSessionsWaitForALock(
 	observer: SQL,
 	count: number,
 ): Promise<void> {
 	let waiting: unknown[] = [];
-	while (waiting.length < count)
+	for (let polls = 0; polls < MOST_LOCK_POLLS; polls += 1) {
 		waiting = await observer`
 			SELECT FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+		if (waiting.length >= count) return;
+	}
+	throw new SessionsNotWaitingError(count, waiting.length);
 }
 
 describe("simultaneous redemptions of one invitation", () => {
