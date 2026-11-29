@@ -130,4 +130,20 @@ describe("creating a user by command", () => {
 			expect(run.stderr).toContain("usage: create-user");
 		},
 	);
+
+	test("aborts with exit code 1 and the invalid variable, but not its value, when the configuration is invalid", async () => {
+		const run = await runCommand(
+			"mysql://admin:hunter2@db/workbench",
+			["--name", "admin"],
+			`${PASSWORD}\n`,
+		);
+
+		expect(run.exitCode).toBe(1);
+		expect(run.stdout).toBe("");
+		expect(run.stderr).toContain(
+			'"message":"invalid configuration, not creating a user"',
+		);
+		expect(run.stderr).toContain('"variable":"DATABASE_URL"');
+		expect(run.stderr).not.toContain("hunter2");
+	});
 });
