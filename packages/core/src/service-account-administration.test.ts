@@ -157,6 +157,11 @@ function createApiTokenOf(
 
 const createdApiToken = z.object({ id: z.string(), token: z.string() });
 
+const listedApiTokens = z.object({
+	apiTokens: z.array(z.unknown()),
+	nextCursor: z.string().nullable(),
+});
+
 describe("creating an API token of a service account", () => {
 	test("lets the service account act with the membership the instance admin granted it", async () => {
 		const api = await startInstance();
@@ -534,6 +539,300 @@ describe("creating an API token of a service account with a token limited to ope
 	});
 });
 
+async function createTokenOf(
+	api: ApiInstance,
+	adminToken: string,
+	serviceAccount: string,
+): Promise<z.infer<typeof createdApiToken>> {
+	const created = await createApiTokenOf(api, adminToken, serviceAccount);
+	return createdApiToken.parse(await created.json());
+}
+
+function listWorkspacesWith(
+	api: ApiInstance,
+	token: string,
+): Promise<Response> {
+	return callOnInstance(api, token, "core.listWorkspaces", {
+		limit: 10,
+		cursor: null,
+	});
+}
+
+describe("revoking an API token of a service account", () => {
+	test("ends the token and audits the service account and the token as the subject", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const leaked = await createTokenOf(api, admin.token, agent);
+		api.setClock(new Date("2026-11-27T08:00:00.000Z"));
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.revokeServiceAccountApiToken",
+			{ serviceAccount: agent, id: leaked.id },
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			serviceAccount: agent,
+			id: leaked.id,
+			revokedAt: "2026-11-27T08:00:00.000Z",
+		});
+		expect((await listWorkspacesWith(api, leaked.token)).status).toBe(401);
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					apiTokenId: admin.apiTokenId,
+					operation: "core.revokeServiceAccountApiToken",
+					workspace: null,
+					result: "succeeded",
+					member: { kind: "service_account", id: agent },
+					subjectApiTokenId: leaked.id,
+				},
+				{ operation: "core.createServiceAccountApiToken" },
+				{ operation: "core.createServiceAccount" },
+			],
+		});
+	});
+
+	test("ends the tokens the service account created with it and leaves its other tokens", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const leaked = await createTokenOf(api, admin.token, agent);
+		const kept = await createTokenOf(api, admin.token, agent);
+		const createdWithLeaked = await callOnInstance(
+			api,
+			leaked.token,
+			"core.createApiToken",
+			{ validDays: 1, operations: null, workspaces: null },
+		);
+		const descendant = createdApiToken.parse(await createdWithLeaked.json());
+
+		await callOnInstance(
+			api,
+			admin.token,
+			"core.revokeServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				id: leaked.id,
+			},
+		);
+
+		const statuses = [];
+		for (const token of [leaked.token, descendant.token, kept.token])
+			statuses.push((await listWorkspacesWith(api, token)).status);
+		expect(statuses).toEqual([401, 401, 200]);
+	});
+
+	test("answers a second revocation with the time of the first", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const leaked = await createTokenOf(api, admin.token, agent);
+		const revoke = () =>
+			callOnInstance(api, admin.token, "core.revokeServiceAccountApiToken", {
+				serviceAccount: agent,
+				id: leaked.id,
+			});
+		await revoke();
+		api.setClock(new Date("2026-11-27T08:00:00.000Z"));
+
+		const response = await revoke();
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			revokedAt: "2026-11-26T08:00:00.000Z",
+		});
+	});
+
+	test.each([
+		{
+			case: "a service account that does not exist",
+			serviceAccount: () => "00000000-0000-4000-8000-00000000ffff",
+			status: 404,
+			code: "core.service_account_not_found",
+		},
+		{
+			case: "a token that belongs to another service account",
+			serviceAccount: (other: string) => other,
+			status: 404,
+			code: "core.api_token_not_found",
+		},
+	])("rejects $case", async ({ serviceAccount, status, code }) => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const other = await createServiceAccount(api, admin.token, "review agent");
+		const token = await createTokenOf(api, admin.token, agent);
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.revokeServiceAccountApiToken",
+			{ serviceAccount: serviceAccount(other), id: token.id },
+		);
+
+		expect(response.status).toBe(status);
+		expect(await response.json()).toMatchObject({ code });
+		expect((await listWorkspacesWith(api, token.token)).status).toBe(200);
+	});
+
+	test("denies a token of a service account that is an instance admin, so that no limited token locks an instance admin out", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const secondAdmin = await api.issueInstanceAdminToken();
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.revokeServiceAccountApiToken",
+			{
+				serviceAccount: secondAdmin.serviceAccountId,
+				id: secondAdmin.apiTokenId,
+			},
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.instance_admin_service_account",
+		});
+		expect((await listWorkspacesWith(api, secondAdmin.token)).status).toBe(200);
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					operation: "core.revokeServiceAccountApiToken",
+					result: "denied",
+					reason: "instance_admin_service_account",
+				},
+			],
+			nextCursor: null,
+		});
+	});
+});
+
+describe("listing the API tokens of a service account", () => {
+	test("names its tokens with scope, expiry and revocation, the newest first, page by page, and no token of another", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const first = await createTokenOf(api, admin.token, agent);
+		api.setClock(new Date("2026-11-26T09:00:00.000Z"));
+		const second = await callOnInstance(
+			api,
+			admin.token,
+			"core.createServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				validDays: 1,
+				operations: ["core.listWorkspaces"],
+				workspaces: [API_INSTANCE_WORKSPACE],
+			},
+		);
+		const scoped = createdApiToken.parse(await second.json());
+		api.setClock(new Date("2026-11-26T10:00:00.000Z"));
+		const third = await createTokenOf(api, admin.token, agent);
+		await callOnInstance(
+			api,
+			admin.token,
+			"core.revokeServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				id: third.id,
+			},
+		);
+		const list = async (cursor: string | null) => {
+			const response = await callOnInstance(
+				api,
+				admin.token,
+				"core.listServiceAccountApiTokens",
+				{ serviceAccount: agent, limit: 2, cursor },
+			);
+			return listedApiTokens.parse(await response.json());
+		};
+
+		const firstPage = await list(null);
+		const secondPage = await list(firstPage.nextCursor);
+
+		expect(firstPage.apiTokens).toEqual([
+			{
+				id: third.id,
+				createdAt: "2026-11-26T10:00:00.000Z",
+				expiresAt: "2026-12-03T10:00:00.000Z",
+				revokedAt: "2026-11-26T10:00:00.000Z",
+				operations: null,
+				workspaces: null,
+			},
+			{
+				id: scoped.id,
+				createdAt: "2026-11-26T09:00:00.000Z",
+				expiresAt: "2026-11-27T09:00:00.000Z",
+				revokedAt: null,
+				operations: ["core.listWorkspaces"],
+				workspaces: [API_INSTANCE_WORKSPACE],
+			},
+		]);
+		expect(secondPage).toEqual({
+			apiTokens: [
+				{
+					id: first.id,
+					createdAt: "2026-11-26T08:00:00.000Z",
+					expiresAt: "2026-12-03T08:00:00.000Z",
+					revokedAt: null,
+					operations: null,
+					workspaces: null,
+				},
+			],
+			nextCursor: null,
+		});
+	});
+
+	test("rejects a service account that does not exist", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.listServiceAccountApiTokens",
+			{
+				serviceAccount: "00000000-0000-4000-8000-00000000ffff",
+				limit: 2,
+				cursor: null,
+			},
+		);
+
+		expect(response.status).toBe(404);
+		expect(await response.json()).toMatchObject({
+			code: "core.service_account_not_found",
+		});
+	});
+
+	test("rejects a cursor that names no position in the list", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.listServiceAccountApiTokens",
+			{
+				serviceAccount: admin.serviceAccountId,
+				limit: 2,
+				cursor: "not-a-cursor",
+			},
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.invalid_cursor",
+		});
+	});
+});
+
 const listedServiceAccounts = z.object({
 	serviceAccounts: z.array(z.unknown()),
 	nextCursor: z.string().nullable(),
@@ -656,6 +955,21 @@ const MANAGING_OPERATIONS = [
 			validDays: 7,
 			operations: null,
 			workspaces: null,
+		},
+	},
+	{
+		operation: "core.listServiceAccountApiTokens",
+		input: {
+			serviceAccount: "00000000-0000-4000-8000-000000000001",
+			limit: 10,
+			cursor: null,
+		},
+	},
+	{
+		operation: "core.revokeServiceAccountApiToken",
+		input: {
+			serviceAccount: "00000000-0000-4000-8000-000000000001",
+			id: "00000000-0000-4000-8000-000000000002",
 		},
 	},
 ];

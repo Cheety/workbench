@@ -8,13 +8,17 @@ export type PageRequest = {
 	readonly cursor: string | null;
 };
 
+function pageRequestFields(maxCursorLength: number) {
+	return {
+		limit: z.number().int().min(1).max(MAX_PAGE_SIZE),
+		cursor: z.string().max(maxCursorLength).nullable(),
+	};
+}
+
 export function pageRequestSchema(
 	maxCursorLength: number,
 ): z.ZodType<PageRequest> {
-	return z.object({
-		limit: z.number().int().min(1).max(MAX_PAGE_SIZE),
-		cursor: z.string().max(maxCursorLength).nullable(),
-	});
+	return z.object(pageRequestFields(maxCursorLength));
 }
 
 export type Page<Row> = {
@@ -42,8 +46,12 @@ export const PAST_THE_NEWEST: NewestFirstPosition = {
 
 const MAX_NEWEST_FIRST_CURSOR_LENGTH = 200;
 
-export const newestFirstPageRequest = pageRequestSchema(
+export const newestFirstPageRequestFields = pageRequestFields(
 	MAX_NEWEST_FIRST_CURSOR_LENGTH,
+);
+
+export const newestFirstPageRequest: z.ZodType<PageRequest> = z.object(
+	newestFirstPageRequestFields,
 );
 
 export function newestFirstKeyset<Row extends { readonly id: string }>(

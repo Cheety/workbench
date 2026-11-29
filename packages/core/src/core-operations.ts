@@ -3,7 +3,9 @@ import {
 	createApiTokenOperation,
 	createServiceAccountApiTokenOperation,
 	listApiTokensOperation,
+	listServiceAccountApiTokensOperation,
 	revokeApiTokenOperation,
+	revokeServiceAccountApiTokenOperation,
 } from "./api-token-operations.ts";
 import {
 	auditRead,
@@ -101,6 +103,16 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 				createServiceAccountApiTokenOperation,
 				INSTANCE_ADMIN,
 			),
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			listServiceAccountApiTokensOperation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			revokeServiceAccountApiTokenOperation,
+			INSTANCE_ADMIN,
 		),
 		instanceOperationOf(
 			CORE_OWNER,

@@ -190,7 +190,7 @@ const INSTANCE_ADMIN_SERVICE_ACCOUNT: OperationFailure = {
 	code: "core.instance_admin_service_account",
 	kind: "rejected",
 	detail:
-		"a service account that is an instance admin creates its own tokens with core.createApiToken, within the scope of the token of the call",
+		"a service account that is an instance admin is not managed through this operation; it creates and revokes its own tokens with core.createApiToken and core.revokeApiToken",
 	issues: [],
 };
 

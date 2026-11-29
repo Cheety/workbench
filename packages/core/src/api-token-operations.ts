@@ -12,6 +12,9 @@ import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
 	newestFirstKeyset,
 	newestFirstPageRequest,
+	newestFirstPageRequestFields,
+	PAST_THE_NEWEST,
+	type PageRequest,
 	pageOf,
 } from "./keyset-pages.ts";
 import {
@@ -228,87 +231,130 @@ const listedTokens = newestFirstKeyset(
 	(row) => row.created_at,
 );
 
+const listedTokensOutput = z.object({
+	apiTokens: z.array(
+		z.object({
+			id: z.string(),
+			createdAt: z.iso.datetime(),
+			expiresAt: z.iso.datetime(),
+			revokedAt: z.iso.datetime().nullable(),
+			...listedScope,
+		}),
+	),
+	nextCursor: z.string().nullable(),
+});
+
+async function listApiTokensOf(
+	ctx: InstanceContext,
+	holder: string,
+	request: PageRequest,
+): Promise<z.infer<typeof listedTokensOutput>> {
+	const page = await pageOf(listedTokens, request, (after, upTo) => {
+		const { at, id } = after ?? PAST_THE_NEWEST;
+		return ctx.sql`
+			SELECT id, created_at, expires_at, revoked_at, operations, workspaces
+			FROM core.api_tokens
+			WHERE service_account_id = ${holder}
+				AND (created_at, id) < (${at}, ${id})
+			ORDER BY created_at DESC, id DESC
+			LIMIT ${upTo}`;
+	});
+	return {
+		apiTokens: page.rows.map((row) => ({
+			id: row.id,
+			createdAt: row.created_at.toISOString(),
+			expiresAt: row.expires_at.toISOString(),
+			revokedAt: row.revoked_at?.toISOString() ?? null,
+			operations: row.operations.toList(),
+			workspaces: row.workspaces.toList(),
+		})),
+		nextCursor: page.nextCursor,
+	};
+}
+
 export const listApiTokensOperation = defineInstanceOperation({
 	name: "listApiTokens",
 	kind: "query",
 	right: apiTokenManage.name,
 	input: newestFirstPageRequest,
-	output: z.object({
-		apiTokens: z.array(
-			z.object({
-				id: z.string(),
-				createdAt: z.iso.datetime(),
-				expiresAt: z.iso.datetime(),
-				revokedAt: z.iso.datetime().nullable(),
-				...listedScope,
-			}),
-		),
-		nextCursor: z.string().nullable(),
+	output: listedTokensOutput,
+	execute: (request, ctx) => listApiTokensOf(ctx, holderOf(ctx), request),
+});
+
+export const listServiceAccountApiTokensOperation = defineInstanceOperation({
+	name: "listServiceAccountApiTokens",
+	kind: "query",
+	right: serviceAccountManage.name,
+	input: z.object({
+		serviceAccount: z.uuid(),
+		...newestFirstPageRequestFields,
 	}),
-	execute: async (request, ctx) => {
-		const holder = holderOf(ctx);
-		const page = await pageOf(listedTokens, request, (after, upTo) =>
-			after === null
-				? ctx.sql`
-					SELECT id, created_at, expires_at, revoked_at, operations, workspaces
-					FROM core.api_tokens
-					WHERE service_account_id = ${holder}
-					ORDER BY created_at DESC, id DESC
-					LIMIT ${upTo}`
-				: ctx.sql`
-					SELECT id, created_at, expires_at, revoked_at, operations, workspaces
-					FROM core.api_tokens
-					WHERE service_account_id = ${holder}
-						AND (created_at, id) < (${after.at}, ${after.id})
-					ORDER BY created_at DESC, id DESC
-					LIMIT ${upTo}`,
-		);
-		return {
-			apiTokens: page.rows.map((row) => ({
-				id: row.id,
-				createdAt: row.created_at.toISOString(),
-				expiresAt: row.expires_at.toISOString(),
-				revokedAt: row.revoked_at?.toISOString() ?? null,
-				operations: row.operations.toList(),
-				workspaces: row.workspaces.toList(),
-			})),
-			nextCursor: page.nextCursor,
-		};
+	output: listedTokensOutput,
+	execute: async ({ serviceAccount, ...request }, ctx) => {
+		const holder = await getServiceAccount(ctx.sql, serviceAccount);
+		return listApiTokensOf(ctx, holder.id, request);
 	},
 });
 
 const revokedRow = z.object({ id: z.string(), revoked_at: z.date() });
+
+const revokedTokenOutput = { id: z.string(), revokedAt: z.iso.datetime() };
+
+async function revokeApiTokenOf(
+	ctx: InstanceContext,
+	holder: string,
+	id: string,
+) {
+	const rows = await ctx.sql`
+		WITH RECURSIVE descendants AS (
+			SELECT id FROM core.api_tokens WHERE id = ${id} AND service_account_id = ${holder}
+			UNION ALL
+			SELECT created.id FROM core.api_tokens created
+			JOIN descendants ON created.created_by_api_token_id = descendants.id
+		)
+		UPDATE core.api_tokens
+		SET revoked_at = COALESCE(revoked_at, ${ctx.now()})
+		WHERE id IN (SELECT id FROM descendants)
+		RETURNING id, revoked_at`;
+	const revoked = z
+		.array(revokedRow)
+		.parse(rows)
+		.find((row) => row.id === id);
+	if (revoked === undefined)
+		throw new OperationError(
+			"not_found",
+			"api_token_not_found",
+			"the service account holds no API token with this id",
+		);
+	return { id, revokedAt: revoked.revoked_at.toISOString() };
+}
 
 export const revokeApiTokenOperation = defineInstanceOperation({
 	name: "revokeApiToken",
 	kind: "mutation",
 	right: apiTokenManage.name,
 	input: z.object({ id: z.uuid() }),
-	output: z.object({ id: z.string(), revokedAt: z.iso.datetime() }),
-	execute: async ({ id }, ctx) => {
-		const holder = holderOf(ctx);
-		const rows = await ctx.sql`
-			WITH RECURSIVE descendants AS (
-				SELECT id FROM core.api_tokens WHERE id = ${id} AND service_account_id = ${holder}
-				UNION ALL
-				SELECT created.id FROM core.api_tokens created
-				JOIN descendants ON created.created_by_api_token_id = descendants.id
-			)
-			UPDATE core.api_tokens
-			SET revoked_at = COALESCE(revoked_at, ${ctx.now()})
-			WHERE id IN (SELECT id FROM descendants)
-			RETURNING id, revoked_at`;
-		const revoked = z
-			.array(revokedRow)
-			.parse(rows)
-			.find((row) => row.id === id);
-		if (revoked === undefined)
-			throw new OperationError(
-				"not_found",
-				"api_token_not_found",
-				"the actor holds no API token with this id",
-			);
-		return { id, revokedAt: revoked.revoked_at.toISOString() };
-	},
+	output: z.object(revokedTokenOutput),
+	execute: ({ id }, ctx) => revokeApiTokenOf(ctx, holderOf(ctx), id),
 	auditSubject: ({ id }) => ({ ...NO_AUDIT_SUBJECT, apiToken: id }),
+});
+
+export const revokeServiceAccountApiTokenOperation = defineInstanceOperation({
+	name: "revokeServiceAccountApiToken",
+	kind: "mutation",
+	right: serviceAccountManage.name,
+	input: z.object({ serviceAccount: z.uuid(), id: z.uuid() }),
+	output: z.object({ serviceAccount: z.string(), ...revokedTokenOutput }),
+	execute: async ({ serviceAccount, id }, ctx) => {
+		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
+			ctx.deny("instance_admin_service_account");
+		const holder = await getServiceAccount(ctx.sql, serviceAccount);
+		const revoked = await revokeApiTokenOf(ctx, holder.id, id);
+		return { serviceAccount: holder.id, ...revoked };
+	},
+	auditSubject: (_input, { serviceAccount, id }) => ({
+		...NO_AUDIT_SUBJECT,
+		member: { kind: "service_account", id: serviceAccount },
+		apiToken: id,
+	}),
 });

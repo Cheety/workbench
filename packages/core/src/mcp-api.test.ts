@@ -159,11 +159,13 @@ describe("the operations listed as MCP tools", () => {
 			"core_listAuditEntries",
 			"core_listInstanceAuditEntries",
 			"core_listInvitations",
+			"core_listServiceAccountApiTokens",
 			"core_listServiceAccounts",
 			"core_listWorkspaces",
 			"core_revokeApiToken",
 			"core_revokeInvitation",
 			"core_revokeMembership",
+			"core_revokeServiceAccountApiToken",
 			"ledger_addEntry",
 			"ledger_listEntries",
 		]);
