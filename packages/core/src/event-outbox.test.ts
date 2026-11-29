@@ -1362,18 +1362,20 @@ describe("a delivery whose handler keeps failing", () => {
 			subscribing("search", labelRenamedWithBrokenSchema, async () => {}),
 		);
 		await publishLabelRenamed(database.sql, events, EVENT);
-		await database.sql`
-			UPDATE core.event_deliveries SET attempts = ${MOST_ATTEMPTS - 1}
-			WHERE event_id = ${EVENT}`;
+		const clock = adjustableClock(NOW);
 		const { delivery, entries } = deliveryOf({
 			sql: database.sql,
 			cancellation: database.cancellation,
 			events,
+			now: clock.now,
 		});
 
-		await delivery.deliverDue(NOT_STOPPED);
+		for (let run = 0; run <= MOST_ATTEMPTS; run += 1) {
+			await delivery.deliverDue(NOT_STOPPED);
+			clock.advanceBy(ONE_HOUR_MS);
+		}
 
-		expect(failuresIn(entries)).toEqual([]);
+		expect(failuresIn(entries)).toHaveLength(MOST_ATTEMPTS - 1);
 		expect(deadLettersIn(entries)).toEqual([
 			expect.objectContaining({
 				eventId: EVENT,
@@ -1385,7 +1387,9 @@ describe("a delivery whose handler keeps failing", () => {
 		expect(await deliveriesOf(database.sql, EVENT)).toEqual([
 			expect.objectContaining({
 				attempts: MOST_ATTEMPTS,
-				dead_lettered_at: NOW,
+				dead_lettered_at: new Date(
+					NOW.getTime() + (MOST_ATTEMPTS - 1) * ONE_HOUR_MS,
+				),
 				failure_reason: "delivery_failed",
 			}),
 		]);
