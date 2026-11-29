@@ -40,6 +40,7 @@ export type InstanceContext = {
 	now(): Date;
 	newId(): string;
 	newApiToken(): Secret;
+	newInvitationToken(): Secret;
 };
 
 type DescribedOperation = {

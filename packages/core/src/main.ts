@@ -90,6 +90,7 @@ const logger = createLogger({
 const checkDatabase = createPostgresCheck({
 	url: config.databaseUrl,
 	timeoutMs: config.readinessTimeoutMs,
+	setTimer: setSystemTimer,
 });
 const migrationRunner: MigrationRunner = {
 	databaseUrl: config.databaseUrl,

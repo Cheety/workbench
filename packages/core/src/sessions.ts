@@ -7,8 +7,15 @@ import {
 	recordLoginAuditEntry,
 } from "./audit.ts";
 import { Secret } from "./config.ts";
+import {
+	findRedeemableInvitation,
+	type InvitationRefusal,
+	markInvitationRedeemed,
+	reserveRedemptionAttempt,
+} from "./invitations.ts";
 import type { Logger } from "./logger.ts";
 import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
+import { grantMembership } from "./memberships.ts";
 import {
 	createUserForOidcIdentity,
 	findUserByOidcIdentity,
@@ -16,7 +23,12 @@ import {
 	type OidcIdentity,
 	type OidcProfile,
 } from "./oidc-identities.ts";
-import { findUserByName, PASSWORD_ALGORITHM } from "./users.ts";
+import {
+	checkPassword,
+	findUserByName,
+	hashPassword,
+	insertHashedUser,
+} from "./users.ts";
 
 export const SESSION_TOKEN_PREFIX = "wbs_";
 
@@ -39,11 +51,13 @@ export type PasswordCheckLimits = {
 
 export type PasswordChecks = {
 	readonly verify: (password: string, hash: string) => Promise<boolean>;
+	readonly hash: (password: string) => Promise<string>;
 	readonly limits: PasswordCheckLimits;
 };
 
 const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
 	verify: (password, hash) => Bun.password.verify(password, hash),
+	hash: hashPassword,
 	limits: { running: 4, waiting: 64 },
 };
 
@@ -90,8 +104,10 @@ export type OidcUserRefusal = "user_name_taken" | "no_user_name";
 export type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
 
 type LoggedLoginFailure =
-	| Exclude<LoginFailure, "invalid_oidc_response">
-	| UntrustedOidcResponse;
+	| Exclude<LoginFailure, "invalid_oidc_response" | "invalid_invitation">
+	| UntrustedOidcResponse
+	| InvitationRefusal
+	| "redemption_throttled";
 
 const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	unknown_user: "unknown_user",
@@ -101,7 +117,34 @@ const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	invalid_token_response: "invalid_oidc_response",
 	user_name_taken: "user_name_taken",
 	no_user_name: "no_user_name",
+	unknown_invitation: "invalid_invitation",
+	invitation_redeemed: "invalid_invitation",
+	invitation_revoked: "invalid_invitation",
+	invitation_expired: "invalid_invitation",
+	redemption_throttled: "throttled",
 };
+
+export type InvitedUser = {
+	readonly token: Secret;
+	readonly name: string;
+	readonly password: Secret;
+};
+
+export type InvitationRedemptionRefusal =
+	| "invalid_invitation"
+	| "user_name_taken";
+
+export type InvitationRedemptionResult =
+	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
+	| {
+			readonly loggedIn: false;
+			readonly reason: InvitationRedemptionRefusal;
+	  }
+	| {
+			readonly loggedIn: false;
+			readonly reason: "redemption_throttled" | "too_many_password_checks";
+			readonly retryAfterMs: number;
+	  };
 
 export type RejectedSessionReason = "unknown_session" | "expired_session";
 
@@ -120,6 +163,10 @@ export type Sessions = {
 		reason: UntrustedOidcResponse,
 		logger: Logger,
 	): Promise<void>;
+	redeemInvitation(
+		invited: InvitedUser,
+		logger: Logger,
+	): Promise<InvitationRedemptionResult>;
 	authenticate(sessionToken: string): Promise<SessionAuthentication>;
 	logOut(sessionToken: string): Promise<void>;
 };
@@ -155,14 +202,15 @@ function csrfTokenOf(sessionToken: string): string {
 		.digest("base64url");
 }
 
-type PasswordCheck =
-	| { readonly checked: true; readonly matches: boolean }
-	| { readonly checked: false };
+type BoundedPasswordWork<Value> =
+	| { readonly done: true; readonly value: Value }
+	| { readonly done: false };
 
-function boundedPasswordChecks({
-	verify,
-	limits,
-}: PasswordChecks): (password: Secret, hash: string) => Promise<PasswordCheck> {
+type PasswordWorkBound = <Value>(
+	work: () => Promise<Value>,
+) => Promise<BoundedPasswordWork<Value>>;
+
+function boundedPasswordWork(limits: PasswordCheckLimits): PasswordWorkBound {
 	let running = 0;
 	const waiting: (() => void)[] = [];
 	const release = () => {
@@ -170,13 +218,13 @@ function boundedPasswordChecks({
 		if (next === undefined) running -= 1;
 		else next();
 	};
-	return async (password, hash) => {
+	return async (work) => {
 		if (running < limits.running) running += 1;
 		else if (waiting.length < limits.waiting)
 			await new Promise<void>((resolve) => waiting.push(resolve));
-		else return { checked: false };
+		else return { done: false };
 		try {
-			return { checked: true, matches: await verify(password.reveal(), hash) };
+			return { done: true, value: await work() };
 		} finally {
 			release();
 		}
@@ -191,10 +239,8 @@ export async function createSessionsWithPasswordChecks(
 	options: SessionsOptions,
 	passwordChecks: PasswordChecks,
 ): Promise<Sessions> {
-	const hashOfNoUser = await Bun.password.hash(PASSWORD_OF_NO_USER, {
-		algorithm: PASSWORD_ALGORITHM,
-	});
-	const checkPassword = boundedPasswordChecks(passwordChecks);
+	const hashOfNoUser = await hashPassword(PASSWORD_OF_NO_USER);
+	const bounded = boundedPasswordWork(passwordChecks.limits);
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
 	const recordFailedLogin = async (
@@ -311,11 +357,13 @@ export async function createSessionsWithPasswordChecks(
 					retryAfterMs: attempt.retryAfterMs,
 				};
 			}
-			const check = await checkPassword(
-				credentials.password,
-				user?.passwordHash ?? hashOfNoUser,
+			const check = await bounded(() =>
+				passwordChecks.verify(
+					credentials.password.reveal(),
+					user?.passwordHash ?? hashOfNoUser,
+				),
 			);
-			if (!check.checked) {
+			if (!check.done) {
 				logger.warn("login failed", {
 					reason: "too_many_password_checks",
 					...(user === undefined ? {} : { user: user.id }),
@@ -328,7 +376,7 @@ export async function createSessionsWithPasswordChecks(
 			}
 			if (user === undefined)
 				return refuseCredentials(null, "unknown_user", logger);
-			if (user.passwordHash === null || !check.matches)
+			if (user.passwordHash === null || !check.value)
 				return refuseCredentials(user.id, "wrong_password", logger);
 			const opened = await openSession(logger, async (transaction) => {
 				await forgetFailedLogins(transaction, credentials.name);
@@ -354,6 +402,89 @@ export async function createSessionsWithPasswordChecks(
 		},
 		refuseOidcResponse: (reason, logger) =>
 			recordFailedLogin(null, reason, logger),
+		redeemInvitation: async (invited, logger) => {
+			checkPassword(invited.password);
+			const found = await findRedeemableInvitation(
+				options.sql,
+				invited.token,
+				options.now(),
+				"none",
+			);
+			if (!found.redeemable) {
+				await recordFailedLogin(null, found.reason, logger);
+				return { loggedIn: false, reason: "invalid_invitation" };
+			}
+			const attempt = await reserveRedemptionAttempt(
+				options.sql,
+				found.invitation.id,
+				options.now(),
+			);
+			if (!attempt.allowed) {
+				await recordFailedLogin(null, "redemption_throttled", logger);
+				return {
+					loggedIn: false,
+					reason: "redemption_throttled",
+					retryAfterMs: attempt.retryAfterMs,
+				};
+			}
+			const hashed = await bounded(() =>
+				passwordChecks.hash(invited.password.reveal()),
+			);
+			if (!hashed.done) {
+				logger.warn("login failed", { reason: "too_many_password_checks" });
+				return {
+					loggedIn: false,
+					reason: "too_many_password_checks",
+					retryAfterMs: PASSWORD_CHECKS_RETRY_AFTER_MS,
+				};
+			}
+			const passwordHash = hashed.value;
+			const opened = await openSession<InvitationRefusal | "user_name_taken">(
+				logger,
+				async (transaction, redeemedAt) => {
+					const locked = await findRedeemableInvitation(
+						transaction,
+						invited.token,
+						redeemedAt,
+						"update",
+					);
+					if (!locked.redeemable) return locked.reason;
+					const { invitation } = locked;
+					const user = { id: options.newId(), name: invited.name };
+					const creation = await insertHashedUser(transaction, {
+						...user,
+						passwordHash,
+						createdAt: redeemedAt,
+					});
+					if (creation === "user_name_taken") return creation;
+					await markInvitationRedeemed(transaction, {
+						invitation: invitation.id,
+						user: user.id,
+						redeemedAt,
+					});
+					await grantMembership(transaction, {
+						workspace: invitation.workspace,
+						actor: { kind: "user", id: user.id },
+						role: invitation.role,
+						createdAt: redeemedAt,
+					});
+					await audit(
+						transaction,
+						{ result: "user_created", user: user.id },
+						redeemedAt,
+					);
+					return { user, isNewUser: true };
+				},
+			);
+			if (typeof opened === "string") {
+				await recordFailedLogin(null, opened, logger);
+				return {
+					loggedIn: false,
+					reason: opened === "user_name_taken" ? opened : "invalid_invitation",
+				};
+			}
+			return { loggedIn: true, ...opened };
+		},
 		authenticate: async (sessionToken) => {
 			const [row] = await options.sql`
 				SELECT session.user_id, users.name, session.expires_at

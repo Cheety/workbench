@@ -15,7 +15,8 @@ import {
 	type InstanceContext,
 } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
-import { expiryAfter, MAX_VALID_DAYS } from "./service-accounts.ts";
+import { MAX_VALID_DAYS } from "./service-accounts.ts";
+import { expiryAfter } from "./valid-days.ts";
 
 const MAX_SCOPE_ENTRIES = 100;
 

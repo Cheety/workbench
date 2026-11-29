@@ -11,6 +11,7 @@ import {
 	OPERATION_PATH_TEMPLATE,
 } from "./http-api.ts";
 import { IDEMPOTENCY_KEY_PATTERN } from "./idempotency-keys.ts";
+import { INVITATION_PATH, invitedUserSchema } from "./invitation-api.ts";
 import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { OIDC_LOGIN_COOKIE } from "./oidc-api.ts";
@@ -371,6 +372,86 @@ const SESSION_ITEM: OpenApiSessionItem = {
 	},
 };
 
+const INVITATION_REDEMPTION: OpenApiOperation & {
+	readonly security: Security;
+} = {
+	operationId: "redeemInvitation",
+	security: [],
+	parameters: [],
+	requestBody: {
+		required: true,
+		content: {
+			[JSON_CONTENT_TYPE]: {
+				schema: jsonSchemaReaderOf(invitedUserSchema, "input")(),
+			},
+		},
+	},
+	responses: {
+		"200": {
+			description:
+				"the invitation created the user with its membership and logged it in; Set-Cookie carries the session cookie, the body its CSRF token",
+			headers: {
+				...RESPONSE_HEADERS,
+				"Set-Cookie": {
+					description: `the session cookie ${SESSION_COOKIE}, Secure, HttpOnly and SameSite=Strict`,
+					required: true,
+					schema: { type: "string" },
+				},
+			},
+			content: SESSION_CONTENT,
+		},
+		"400": {
+			description:
+				"the body names no token, no valid user name or a password outside 15 to 256 characters: invalid_input",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+		"401": {
+			description:
+				"the token names no invitation, or one redeemed, revoked or expired, without telling which: invalid_invitation",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+		"409": {
+			description:
+				"another user has the name already; the invitation stays redeemable: user_name_taken",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+		"429": {
+			description:
+				"more than five redemptions of this invitation within 15 minutes: redemption_throttled",
+			headers: {
+				...RESPONSE_HEADERS,
+				"Retry-After": {
+					description: "the seconds until the invitation may be redeemed again",
+					required: true,
+					schema: { type: "integer", minimum: 1 },
+				},
+			},
+			content: PROBLEM_CONTENT,
+		},
+		"503": {
+			description:
+				"the instance is checking or hashing too many passwords at once: too_many_password_checks",
+			headers: {
+				...RESPONSE_HEADERS,
+				"Retry-After": {
+					description: "the seconds until the redemption may be tried again",
+					required: true,
+					schema: { type: "integer", minimum: 1 },
+				},
+			},
+			content: PROBLEM_CONTENT,
+		},
+		default: {
+			description: "the redemption failed",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+	},
+};
+
 const OIDC_NOT_CONFIGURED_RESPONSE = {
 	description:
 		"the instance has no OIDC configuration and only offers the local login: route_not_found",
@@ -516,6 +597,7 @@ export async function describeHttpApi(
 		paths: {
 			[OPERATION_LIST_PATH]: { get: OPERATION_LISTING },
 			[SESSION_PATH]: SESSION_ITEM,
+			[INVITATION_PATH]: { post: INVITATION_REDEMPTION },
 			[OIDC_LOGIN_PATH]: { get: OIDC_LOGIN_START },
 			[OIDC_CALLBACK_PATH]: { get: OIDC_LOGIN_CALLBACK },
 			...Object.fromEntries(

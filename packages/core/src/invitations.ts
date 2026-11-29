@@ -1,0 +1,380 @@
+import {
+	defineCronJob,
+	defineRight,
+	OperationError,
+	type Sql,
+} from "@workbench/sdk";
+import { z } from "zod";
+import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { Secret } from "./config.ts";
+import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import { defineInstanceOperation } from "./operation-registry.ts";
+import { quote } from "./quote.ts";
+import { type RoleName, roleNameSchema } from "./role-name.ts";
+import { shareRole } from "./roles.ts";
+import { expiryAfter } from "./valid-days.ts";
+
+export const INVITATION_TOKEN_PREFIX = "wbi_";
+
+const INVITATION_TOKEN_BYTES = 32;
+
+export const MAX_INVITATION_VALID_DAYS = 30;
+
+export const MOST_REDEMPTION_ATTEMPTS = 5;
+
+export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
+
+const MAX_CURSOR_LENGTH = 200;
+
+const RETENTION_MS = 30 * 86_400_000;
+
+const MOST_REMOVED_PER_RUN = 1000;
+
+export type RedemptionAttempt =
+	| { readonly allowed: true }
+	| { readonly allowed: false; readonly retryAfterMs: number };
+
+export type InvitationRefusal =
+	| "unknown_invitation"
+	| "invitation_redeemed"
+	| "invitation_revoked"
+	| "invitation_expired";
+
+export type RedeemableInvitation = {
+	readonly id: string;
+	readonly workspace: string;
+	readonly role: RoleName;
+};
+
+export type FoundInvitation =
+	| { readonly redeemable: true; readonly invitation: RedeemableInvitation }
+	| { readonly redeemable: false; readonly reason: InvitationRefusal };
+
+export type InvitationLock = "update" | "none";
+
+export type InvitationRedemption = {
+	readonly invitation: string;
+	readonly user: string;
+	readonly redeemedAt: Date;
+};
+
+const storedInvitationRow = z.object({
+	id: z.string(),
+	workspace_id: z.string(),
+	role: roleNameSchema,
+	expires_at: z.date(),
+	revoked_at: z.date().nullable(),
+	redeemed_at: z.date().nullable(),
+});
+
+export function newInvitationToken(
+	randomBytes: (length: number) => Uint8Array,
+): Secret {
+	return new Secret(
+		`${INVITATION_TOKEN_PREFIX}${Buffer.from(randomBytes(INVITATION_TOKEN_BYTES)).toString("base64url")}`,
+	);
+}
+
+function invitationTokenHash(token: string): string {
+	return new Bun.CryptoHasher("sha256").update(token).digest("hex");
+}
+
+export const invitationManage = defineRight({
+	name: "core.invitation.manage",
+	defaultRoles: [],
+});
+
+export const createInvitationOperation = defineInstanceOperation({
+	name: "createInvitation",
+	kind: "mutation",
+	right: invitationManage.name,
+	input: z.object({
+		workspace: z.uuid(),
+		role: roleNameSchema,
+		validDays: z.number().int().min(1).max(MAX_INVITATION_VALID_DAYS),
+	}),
+	output: z.object({
+		id: z.string(),
+		token: z.string(),
+		workspace: z.string(),
+		role: roleNameSchema,
+		expiresAt: z.iso.datetime(),
+	}),
+	execute: async ({ workspace, role, validDays }, ctx) => {
+		const workspaces = await ctx.sql`
+			SELECT id FROM core.workspaces WHERE id = ${workspace} FOR SHARE`;
+		if (workspaces.length === 0)
+			throw new OperationError(
+				"not_found",
+				"workspace_not_found",
+				"no workspace has this id",
+			);
+		if ((await shareRole(ctx.sql, role)) === "no_role")
+			throw new OperationError(
+				"not_found",
+				"unknown_role",
+				`no role is named ${quote(role)}`,
+			);
+		const id = ctx.newId();
+		const token = ctx.newInvitationToken();
+		const createdAt = ctx.now();
+		const expiresAt = expiryAfter(createdAt, validDays);
+		await ctx.sql`
+			INSERT INTO core.invitations (id, token_hash, workspace_id, role, created_at, expires_at)
+			VALUES (${id}, ${invitationTokenHash(token.reveal())}, ${workspace}, ${role}, ${createdAt}, ${expiresAt})`;
+		return {
+			id,
+			token: token.reveal(),
+			workspace,
+			role,
+			expiresAt: expiresAt.toISOString(),
+		};
+	},
+	auditSubject: ({ workspace, role }) => ({
+		...NO_AUDIT_SUBJECT,
+		workspace,
+		role,
+	}),
+});
+
+const revokedRow = z.object({
+	workspace_id: z.string(),
+	role: roleNameSchema,
+	revoked_at: z.date(),
+});
+
+export const revokeInvitationOperation = defineInstanceOperation({
+	name: "revokeInvitation",
+	kind: "mutation",
+	right: invitationManage.name,
+	input: z.object({ id: z.uuid() }),
+	output: z.object({
+		id: z.string(),
+		workspace: z.string(),
+		role: roleNameSchema,
+		revokedAt: z.iso.datetime(),
+	}),
+	execute: async ({ id }, ctx) => {
+		const rows = await ctx.sql`
+			UPDATE core.invitations
+			SET revoked_at = COALESCE(revoked_at, ${ctx.now()})
+			WHERE id = ${id} AND redeemed_at IS NULL
+			RETURNING workspace_id, role, revoked_at`;
+		const [revoked] = z.array(revokedRow).max(1).parse(rows);
+		if (revoked === undefined) {
+			const existing = await ctx.sql`
+				SELECT 1 FROM core.invitations WHERE id = ${id}`;
+			throw existing.length === 0
+				? new OperationError(
+						"not_found",
+						"invitation_not_found",
+						"no invitation has this id",
+					)
+				: new OperationError(
+						"rejected",
+						"invitation_redeemed",
+						"the invitation was redeemed already and cannot be revoked",
+					);
+		}
+		return {
+			id,
+			workspace: revoked.workspace_id,
+			role: revoked.role,
+			revokedAt: revoked.revoked_at.toISOString(),
+		};
+	},
+	auditSubject: (_input, { workspace, role }) => ({
+		...NO_AUDIT_SUBJECT,
+		workspace,
+		role,
+	}),
+});
+
+const listedInvitationRow = z.object({
+	id: z.string(),
+	workspace_id: z.string(),
+	role: roleNameSchema,
+	created_at: z.date(),
+	expires_at: z.date(),
+	redeemed_at: z.date().nullable(),
+	revoked_at: z.date().nullable(),
+});
+
+type InvitationPosition = {
+	readonly createdAt: Date;
+	readonly id: string;
+};
+
+const listedInvitations: Keyset<
+	z.infer<typeof listedInvitationRow>,
+	InvitationPosition
+> = {
+	list: "the list of invitations",
+	row: listedInvitationRow,
+	position: z
+		.tuple([z.iso.datetime(), z.guid()])
+		.transform(([createdAt, id]) => ({ createdAt: new Date(createdAt), id })),
+	positionOf: (row) => ({ createdAt: row.created_at, id: row.id }),
+	encode: ({ createdAt, id }) => [createdAt.toISOString(), id],
+};
+
+const PAST_THE_NEWEST_INVITATION: InvitationPosition = {
+	createdAt: new Date(8_640_000_000_000_000),
+	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+};
+
+export const listInvitationsOperation = defineInstanceOperation({
+	name: "listInvitations",
+	kind: "query",
+	right: invitationManage.name,
+	input: pageRequestSchema(MAX_CURSOR_LENGTH),
+	output: z.object({
+		invitations: z.array(
+			z.object({
+				id: z.string(),
+				workspace: z.string(),
+				role: roleNameSchema,
+				createdAt: z.iso.datetime(),
+				expiresAt: z.iso.datetime(),
+				redeemedAt: z.iso.datetime().nullable(),
+				revokedAt: z.iso.datetime().nullable(),
+			}),
+		),
+		nextCursor: z.string().nullable(),
+	}),
+	execute: async (request, ctx) => {
+		const page = await pageOf(listedInvitations, request, (after, upTo) => {
+			const { createdAt, id } = after ?? PAST_THE_NEWEST_INVITATION;
+			return ctx.sql`
+				SELECT id, workspace_id, role, created_at, expires_at, redeemed_at, revoked_at
+				FROM core.invitations
+				WHERE (created_at, id) < (${createdAt}, ${id})
+				ORDER BY created_at DESC, id DESC
+				LIMIT ${upTo}`;
+		});
+		return {
+			invitations: page.rows.map((row) => ({
+				id: row.id,
+				workspace: row.workspace_id,
+				role: row.role,
+				createdAt: row.created_at.toISOString(),
+				expiresAt: row.expires_at.toISOString(),
+				redeemedAt: row.redeemed_at?.toISOString() ?? null,
+				revokedAt: row.revoked_at?.toISOString() ?? null,
+			})),
+			nextCursor: page.nextCursor,
+		};
+	},
+});
+
+async function findStoredInvitation(
+	sql: Sql,
+	tokenHash: string,
+	lock: InvitationLock,
+): Promise<z.infer<typeof storedInvitationRow> | undefined> {
+	const rows = await sql`
+		SELECT id, workspace_id, role, expires_at, revoked_at, redeemed_at
+		FROM core.invitations WHERE token_hash = ${tokenHash}
+		${lock === "update" ? sql`FOR UPDATE` : sql``}`;
+	const [row] = z.array(storedInvitationRow).max(1).parse(rows);
+	return row;
+}
+
+export async function findRedeemableInvitation(
+	sql: Sql,
+	token: Secret,
+	now: Date,
+	lock: InvitationLock,
+): Promise<FoundInvitation> {
+	const row = await findStoredInvitation(
+		sql,
+		invitationTokenHash(token.reveal()),
+		lock,
+	);
+	if (row === undefined)
+		return { redeemable: false, reason: "unknown_invitation" };
+	if (row.redeemed_at !== null)
+		return { redeemable: false, reason: "invitation_redeemed" };
+	if (row.revoked_at !== null)
+		return { redeemable: false, reason: "invitation_revoked" };
+	if (row.expires_at <= now)
+		return { redeemable: false, reason: "invitation_expired" };
+	return {
+		redeemable: true,
+		invitation: { id: row.id, workspace: row.workspace_id, role: row.role },
+	};
+}
+
+export class InvitationNotRedeemedError extends Error {
+	constructor(invitation: string) {
+		super(
+			`the invitation ${quote(invitation)} was redeemed or revoked during its redemption`,
+		);
+		this.name = "InvitationNotRedeemedError";
+	}
+}
+
+export async function markInvitationRedeemed(
+	transaction: Sql,
+	redemption: InvitationRedemption,
+): Promise<void> {
+	const updated = await transaction`
+		UPDATE core.invitations
+		SET redeemed_at = ${redemption.redeemedAt}, user_id = ${redemption.user}
+		WHERE id = ${redemption.invitation} AND redeemed_at IS NULL AND revoked_at IS NULL
+		RETURNING id`;
+	if (updated.length !== 1)
+		throw new InvitationNotRedeemedError(redemption.invitation);
+}
+
+const reservedRedemptionRow = z.object({
+	redemption_window_started_at: z.date(),
+	redemption_attempts: z.number(),
+});
+
+export async function reserveRedemptionAttempt(
+	sql: Sql,
+	invitation: string,
+	now: Date,
+): Promise<RedemptionAttempt> {
+	const elapsedBy = new Date(now.getTime() - REDEMPTION_THROTTLE_WINDOW_MS);
+	const rows = await sql`
+		UPDATE core.invitations SET
+			redemption_window_started_at = CASE
+				WHEN redemption_window_started_at IS NULL OR redemption_window_started_at <= ${elapsedBy} THEN ${now}
+				ELSE redemption_window_started_at
+			END,
+			redemption_attempts = CASE
+				WHEN redemption_window_started_at IS NULL OR redemption_window_started_at <= ${elapsedBy} THEN 1
+				ELSE LEAST(redemption_attempts + 1, ${MOST_REDEMPTION_ATTEMPTS + 1})
+			END
+		WHERE id = ${invitation}
+		RETURNING redemption_window_started_at, redemption_attempts`;
+	const [reserved] = z.tuple([reservedRedemptionRow]).parse(rows);
+	if (reserved.redemption_attempts <= MOST_REDEMPTION_ATTEMPTS)
+		return { allowed: true };
+	return {
+		allowed: false,
+		retryAfterMs:
+			reserved.redemption_window_started_at.getTime() +
+			REDEMPTION_THROTTLE_WINDOW_MS -
+			now.getTime(),
+	};
+}
+
+export const removeRedeemedRevokedAndExpiredInvitations = defineCronJob({
+	name: "removeRedeemedRevokedAndExpiredInvitations",
+	schedule: "0 * * * *",
+	maxAttempts: 3,
+	run: async (_job, ctx) => {
+		const endedBy = new Date(ctx.now().getTime() - RETENTION_MS);
+		await ctx.sql`
+			DELETE FROM core.invitations
+			WHERE id IN (
+				SELECT id FROM core.invitations
+				WHERE expires_at <= ${endedBy} OR redeemed_at <= ${endedBy} OR revoked_at <= ${endedBy}
+				LIMIT ${MOST_REMOVED_PER_RUN}
+				FOR UPDATE SKIP LOCKED
+			)`;
+	},
+});

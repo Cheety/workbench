@@ -32,6 +32,7 @@ export const LOGIN_FAILURES = [
 	"invalid_oidc_response",
 	"user_name_taken",
 	"no_user_name",
+	"invalid_invitation",
 ] as const;
 
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];
@@ -407,6 +408,11 @@ const auditEntries: Keyset<z.infer<typeof auditEntryRow>, AuditPosition> = {
 	encode: ({ occurredAt, id }) => [occurredAt.toISOString(), id],
 };
 
+const PAST_THE_NEWEST_ENTRY: AuditPosition = {
+	occurredAt: new Date(8_640_000_000_000_000),
+	id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+};
+
 export const auditRead = defineRight({
 	name: "core.audit.read",
 	defaultRoles: ["owner"],
@@ -466,20 +472,15 @@ export const listInstanceAuditEntries = defineInstanceOperation({
 		nextCursor: z.string().nullable(),
 	}),
 	execute: async (request, ctx) => {
-		const page = await pageOf(auditEntries, request, (after, upTo) =>
-			after === null
-				? ctx.sql`
-					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
-					FROM core.audit_entries
-					ORDER BY occurred_at DESC, id DESC
-					LIMIT ${upTo}`
-				: ctx.sql`
-					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
-					FROM core.audit_entries
-					WHERE (occurred_at, id) < (${after.occurredAt}, ${after.id})
-					ORDER BY occurred_at DESC, id DESC
-					LIMIT ${upTo}`,
-		);
+		const page = await pageOf(auditEntries, request, (after, upTo) => {
+			const { occurredAt, id } = after ?? PAST_THE_NEWEST_ENTRY;
+			return ctx.sql`
+				SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id
+				FROM core.audit_entries
+				WHERE (occurred_at, id) < (${occurredAt}, ${id})
+				ORDER BY occurred_at DESC, id DESC
+				LIMIT ${upTo}`;
+		});
 		return {
 			entries: page.rows.map(instanceAuditEntryOf),
 			nextCursor: page.nextCursor,

@@ -21,11 +21,11 @@ const passwordText = z.string().max(PASSWORD_LENGTH.max);
 
 export const loginPasswordSchema = passwordText.min(1);
 
-const newPasswordSchema = passwordText.min(PASSWORD_LENGTH.min);
+export const newPasswordSchema = passwordText.min(PASSWORD_LENGTH.min);
 
 export const PASSWORD_RULE = `the password must have ${PASSWORD_LENGTH.min} to ${PASSWORD_LENGTH.max} characters`;
 
-export const PASSWORD_ALGORITHM = "argon2id";
+const PASSWORD_ALGORITHM = "argon2id";
 
 export class InvalidPasswordError extends Error {
 	constructor() {
@@ -51,18 +51,34 @@ export type UserSources = {
 	readonly newId: () => string;
 };
 
-const createdRow = z.object({ id: z.string() });
-
 export function checkPassword(password: Secret): void {
 	if (!newPasswordSchema.safeParse(password.reveal()).success)
 		throw new InvalidPasswordError();
 }
 
-function hashPassword(password: Secret): Promise<string> {
-	checkPassword(password);
-	return Bun.password.hash(password.reveal(), {
-		algorithm: PASSWORD_ALGORITHM,
-	});
+export function hashPassword(password: string): Promise<string> {
+	return Bun.password.hash(password, { algorithm: PASSWORD_ALGORITHM });
+}
+
+export type NewHashedUser = {
+	readonly id: string;
+	readonly name: string;
+	readonly passwordHash: string;
+	readonly createdAt: Date;
+};
+
+export type HashedUserCreation = "created" | "user_name_taken";
+
+export async function insertHashedUser(
+	sql: SQL,
+	user: NewHashedUser,
+): Promise<HashedUserCreation> {
+	const created = await sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${user.id}, ${user.name}, ${user.passwordHash}, ${user.createdAt})
+		ON CONFLICT (name) DO NOTHING
+		RETURNING id`;
+	return created.length === 0 ? "user_name_taken" : "created";
 }
 
 export async function createUser(
@@ -70,14 +86,16 @@ export async function createUser(
 	user: NewUser,
 	sources: UserSources,
 ): Promise<string> {
-	const passwordHash = await hashPassword(user.password);
-	const [created] = await sql`
-		INSERT INTO core.users (id, name, password_hash, created_at)
-		VALUES (${sources.newId()}, ${user.name}, ${passwordHash}, ${sources.now()})
-		ON CONFLICT (name) DO NOTHING
-		RETURNING id`;
-	if (created === undefined) throw new UserNameTakenError();
-	return createdRow.parse(created).id;
+	checkPassword(user.password);
+	const id = sources.newId();
+	const creation = await insertHashedUser(sql, {
+		id,
+		name: user.name,
+		passwordHash: await hashPassword(user.password.reveal()),
+		createdAt: sources.now(),
+	});
+	if (creation === "user_name_taken") throw new UserNameTakenError();
+	return id;
 }
 
 export type StoredUser = {

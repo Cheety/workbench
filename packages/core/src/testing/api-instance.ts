@@ -154,6 +154,8 @@ async function startedApiInstance(
 		await authenticationSql.close();
 		authenticationGate.close();
 	});
+	const sessionsSql = new SQL(database.url, { max: 2 });
+	cleanups.push(() => sessionsSql.close());
 	const runner: MigrationRunner = {
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
@@ -189,12 +191,13 @@ async function startedApiInstance(
 	const isInstanceAdmin = isInstanceAdminOf(instanceAdmins);
 	let issuedTokens = 0;
 	let createdTokens = 0;
+	let createdInvitations = 0;
 	let issuedSessions = 0;
 	let issuedCorrelationIds = 0;
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(authenticationSql, token, clock),
 		sessions: await createSessions({
-			sql: database.sql,
+			sql: sessionsSql,
 			now: () => clock,
 			newId,
 			newSessionToken: () => {
@@ -220,6 +223,10 @@ async function startedApiInstance(
 			newApiToken: () => {
 				createdTokens += 1;
 				return new Secret(`wbt_created-token-${createdTokens}`);
+			},
+			newInvitationToken: () => {
+				createdInvitations += 1;
+				return new Secret(`wbi_created-invitation-${createdInvitations}`);
 			},
 			isInstanceAdmin,
 			logger,

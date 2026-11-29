@@ -26,8 +26,39 @@ const storedNotesAfter: RowsAfter<number> = async (after, upTo) =>
 		upTo,
 	);
 
-function encoded(content: unknown): string {
-	return Buffer.from(JSON.stringify(content)).toString("base64url");
+const notesByTitle: Keyset<Note, string> = {
+	list: "the notes by title",
+	row: note,
+	position: z.tuple([z.string()]).transform(([title]) => title),
+	positionOf: (row) => row.title,
+	encode: (title) => [title],
+};
+
+const notesByTitleField: Keyset<Note, string> = {
+	list: "the notes by title field",
+	row: note,
+	position: z.object({ title: z.string() }).transform(({ title }) => title),
+	positionOf: (row) => row.title,
+	encode: (title) => ({ title }),
+};
+
+class NoNextCursorError extends Error {
+	constructor(list: string) {
+		super(`the first page of ${list} has no next cursor`);
+		this.name = "NoNextCursorError";
+	}
+}
+
+async function cursorAfterTheFirstNote<Position>(
+	keyset: Keyset<Note, Position>,
+): Promise<string> {
+	const page = await pageOf(
+		keyset,
+		{ limit: 1, cursor: null },
+		async () => STORED,
+	);
+	if (page.nextCursor === null) throw new NoNextCursorError(keyset.list);
+	return page.nextCursor;
 }
 
 describe("a page of a keyset", () => {
@@ -52,15 +83,30 @@ describe("a page of a keyset", () => {
 	});
 
 	test.each([
-		["that is no base64url JSON", "not a cursor"],
-		["that encodes something else than a position", encoded({ page: 2 })],
-		["whose position the keyset does not accept", encoded(["second"])],
+		["that is no base64url JSON", async () => "not a cursor"],
+		[
+			"of a list that encodes something else than a position",
+			() => cursorAfterTheFirstNote(notesByTitleField),
+		],
+		[
+			"of a list whose position the keyset does not accept",
+			() => cursorAfterTheFirstNote(notesByTitle),
+		],
+		[
+			"that was cut short",
+			async () => (await cursorAfterTheFirstNote(notes)).slice(0, -1),
+		],
 		[
 			"that encodes its position differently than the keyset",
-			Buffer.from(" [2]").toString("base64url"),
+			async () => `${await cursorAfterTheFirstNote(notes)}=`,
 		],
-		["that carries more than its position", `${encoded([2])}~~`],
-	])("is refused for a cursor %s", async (_case, cursor) => {
+		[
+			"that carries more than its position",
+			async () => `${await cursorAfterTheFirstNote(notes)}~~`,
+		],
+	])("is refused for a cursor %s", async (_case, tampered) => {
+		const cursor = await tampered();
+
 		const paging = pageOf(notes, { limit: 2, cursor }, storedNotesAfter);
 
 		expect(await paging.catch((error: unknown) => error)).toMatchObject({
@@ -69,15 +115,5 @@ describe("a page of a keyset", () => {
 			code: "invalid_cursor",
 			message: "the cursor does not name a position in the notes",
 		});
-	});
-
-	test("accepts the cursor it encoded for a position", async () => {
-		const page = await pageOf(
-			notes,
-			{ limit: 2, cursor: encoded([1]) },
-			storedNotesAfter,
-		);
-
-		expect(page.rows.map((row) => row.title)).toEqual(["second", "third"]);
 	});
 });

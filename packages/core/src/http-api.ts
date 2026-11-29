@@ -4,6 +4,7 @@ import type {
 	Authentication,
 	CallingToken,
 } from "./api-tokens.ts";
+import { answerInvitationRequest, INVITATION_PATH } from "./invitation-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
 import {
@@ -139,6 +140,12 @@ export async function answerApiRequest(
 ): Promise<Response> {
 	if (path === SESSION_PATH)
 		return answerSessionRequest(api.sessions, {
+			request,
+			correlationId,
+			logger,
+		});
+	if (path === INVITATION_PATH)
+		return answerInvitationRequest(api.sessions, {
 			request,
 			correlationId,
 			logger,

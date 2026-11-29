@@ -11,6 +11,12 @@ import {
 	listInstanceAuditEntries,
 } from "./audit.ts";
 import {
+	createInvitationOperation,
+	invitationManage,
+	listInvitationsOperation,
+	revokeInvitationOperation,
+} from "./invitations.ts";
+import {
 	grantMembershipOperation,
 	membershipManage,
 	revokeMembershipOperation,
@@ -48,6 +54,7 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		apiTokenManage,
 		auditRead,
 		instanceAuditRead,
+		invitationManage,
 		membershipManage,
 		roleDefine,
 		workspaceCreate,
@@ -67,6 +74,15 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		instanceOperationOf(CORE_OWNER, createWorkspaceOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, defineRoleOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, listInstanceAuditEntries, INSTANCE_ADMIN),
+		withoutIdempotencyKey(
+			instanceOperationOf(
+				CORE_OWNER,
+				createInvitationOperation,
+				INSTANCE_ADMIN,
+			),
+		),
+		instanceOperationOf(CORE_OWNER, revokeInvitationOperation, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, listInvitationsOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),

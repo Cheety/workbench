@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { authenticateToken } from "./api-tokens.ts";
 import { Secret } from "./config.ts";
 import { registerEvents } from "./event-registry.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
 import type { HttpApi } from "./http-api.ts";
 import { registerJobs } from "./job-registry.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
@@ -68,6 +69,7 @@ async function startTestServer(startupStatus: StartupStatus = "started") {
 			jobsCommitted: () => {},
 			random: () => 0.5,
 			newApiToken: () => new Secret("wbt_unused-token"),
+			newInvitationToken: () => new Secret("wbi_unused-token"),
 			isInstanceAdmin: () => false,
 			logger,
 		}),
@@ -79,6 +81,7 @@ async function startTestServer(startupStatus: StartupStatus = "started") {
 		checkDatabase: createPostgresCheck({
 			url: new Secret(gate.url),
 			timeoutMs: 5000,
+			setTimer: setSystemTimer,
 		}),
 		newCorrelationId: () => `generated-${nextId++}`,
 		startupStatus: () => startupStatus,

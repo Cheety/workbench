@@ -40,6 +40,14 @@ const NO_VALID_SESSION: Problem = {
 	detail: "the request needs a valid session cookie",
 };
 
+type RefusedLogin = Extract<LogInResult, { readonly loggedIn: false }>;
+
+const REFUSED_LOGINS: Record<RefusedLogin["reason"], Problem> = {
+	invalid_credentials: REQUEST_PROBLEMS.invalid_credentials,
+	throttled: REQUEST_PROBLEMS.login_throttled,
+	too_many_password_checks: REQUEST_PROBLEMS.too_many_password_checks,
+};
+
 export const credentialsSchema = z.object({
 	name: userNameSchema,
 	password: loginPasswordSchema,
@@ -184,7 +192,7 @@ function isCsrfTokenOf(session: OpenedSession, given: string | null): boolean {
 	);
 }
 
-function isJson(request: Request): boolean {
+export function isJson(request: Request): boolean {
 	const contentType = request.headers.get("Content-Type");
 	if (contentType === null) return false;
 	const [mediaType = ""] = contentType.split(";");
@@ -219,40 +227,32 @@ async function logIn(
 	return response;
 }
 
-function refusedLogin(
-	result: Extract<LogInResult, { readonly loggedIn: false }>,
-	correlationId: string,
-): Response {
-	switch (result.reason) {
-		case "invalid_credentials":
-			return problemResponse(
-				REQUEST_PROBLEMS.invalid_credentials,
-				correlationId,
-			);
-		case "throttled":
-		case "too_many_password_checks": {
-			const response = problemResponse(
-				REQUEST_PROBLEMS[
-					result.reason === "throttled"
-						? "login_throttled"
-						: "too_many_password_checks"
-				],
-				correlationId,
-			);
-			response.headers.set(
-				"Retry-After",
-				String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))),
-			);
-			return response;
-		}
-	}
+function refusedLogin(result: RefusedLogin, correlationId: string): Response {
+	const response = problemResponse(
+		REFUSED_LOGINS[result.reason],
+		correlationId,
+	);
+	return "retryAfterMs" in result
+		? withRetryAfter(response, result.retryAfterMs)
+		: response;
 }
 
-function sessionResponse(session: OpenedSession): Response {
+export function sessionResponse(session: OpenedSession): Response {
 	const body: z.infer<typeof openedSessionSchema> = {
 		user: session.user,
 		csrfToken: session.csrfToken,
 		expiresAt: session.expiresAt.toISOString(),
 	};
 	return Response.json(body, { headers: { "Cache-Control": "no-store" } });
+}
+
+export function withRetryAfter(
+	response: Response,
+	retryAfterMs: number,
+): Response {
+	response.headers.set(
+		"Retry-After",
+		String(Math.max(1, Math.ceil(retryAfterMs / 1000))),
+	);
+	return response;
 }

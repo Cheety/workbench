@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { apiTokenHash } from "./api-tokens.ts";
 import type { Secret } from "./config.ts";
+import { expiryAfter } from "./valid-days.ts";
 
 export type NewServiceAccount = {
 	readonly name: string;
@@ -18,8 +19,6 @@ export type IssuedToken = {
 	readonly token: Secret;
 	readonly expiresAt: Date;
 };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const MAX_VALID_DAYS = 3650;
 
@@ -39,10 +38,6 @@ export function checkValidDays(validDays: number): void {
 		validDays > MAX_VALID_DAYS
 	)
 		throw new InvalidValidDaysError(validDays);
-}
-
-export function expiryAfter(createdAt: Date, validDays: number): Date {
-	return new Date(createdAt.getTime() + validDays * DAY_MS);
 }
 
 export async function createServiceAccount(

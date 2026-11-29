@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Secret } from "./config.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
 import { createLogger } from "./logger.ts";
 import { createPostgresCheck } from "./postgres.ts";
+import { manualTimer } from "./testing/manual-timer.ts";
 import { PostgresGate, TEST_DATABASE_URL } from "./testing/postgres.ts";
 
 const PARALLEL_CHECKS = 20;
@@ -29,6 +31,7 @@ describe("createPostgresCheck", () => {
 		const check = createPostgresCheck({
 			url: new Secret(TEST_DATABASE_URL),
 			timeoutMs: 5000,
+			setTimer: setSystemTimer,
 		});
 
 		expect(await check(logger)).toEqual({ reachable: true });
@@ -37,14 +40,20 @@ describe("createPostgresCheck", () => {
 	test("reports a timeout when Postgres accepts the connection but never answers", async () => {
 		const gate = openGate();
 		gate.goSilent();
+		const timer = manualTimer();
 		const check = createPostgresCheck({
 			url: new Secret(gate.url),
-			timeoutMs: 50,
+			timeoutMs: 2000,
+			setTimer: timer.setTimer,
 		});
+		const timerSet = timer.set();
 
-		const status = await check(logger);
+		const checked = check(logger);
+		await timerSet;
+		timer.expire();
 
-		expect(status).toEqual({ reachable: false, reason: "timeout" });
+		expect(await checked).toEqual({ reachable: false, reason: "timeout" });
+		expect(timer.delaysMs).toEqual([2000]);
 	});
 
 	test("shares one connection among checks that run at the same time", async () => {
@@ -53,6 +62,7 @@ describe("createPostgresCheck", () => {
 		const check = createPostgresCheck({
 			url: new Secret(gate.url),
 			timeoutMs: 5000,
+			setTimer: setSystemTimer,
 		});
 
 		const statuses = await Promise.all(
@@ -68,17 +78,24 @@ describe("createPostgresCheck", () => {
 	test("checks again after a hung check has reached its deadline", async () => {
 		const gate = openGate();
 		gate.goSilent();
+		const timer = manualTimer();
 		const check = createPostgresCheck({
 			url: new Secret(gate.url),
-			timeoutMs: 500,
+			timeoutMs: 2000,
+			setTimer: timer.setTimer,
 		});
-		const hung = await check(logger);
+		const timerSet = timer.set();
+		const hanging = check(logger);
+		await timerSet;
+		timer.expire();
+		const hung = await hanging;
 		gate.forward();
 
 		const status = await check(logger);
 
 		expect(hung).toEqual({ reachable: false, reason: "timeout" });
 		expect(status).toEqual({ reachable: true });
+		expect(timer.pendingCount()).toBe(0);
 	});
 
 	test("reports wrong credentials as unreachable instead of failing", async () => {
@@ -87,6 +104,7 @@ describe("createPostgresCheck", () => {
 		const check = createPostgresCheck({
 			url: new Secret(url.href),
 			timeoutMs: 5000,
+			setTimer: setSystemTimer,
 		});
 
 		expect(await check(logger)).toEqual({ reachable: false, reason: "28P01" });

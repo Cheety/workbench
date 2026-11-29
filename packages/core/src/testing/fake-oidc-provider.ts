@@ -300,7 +300,7 @@ export async function startFakeOidcProvider(
 				});
 			if (url === TOKEN_ENDPOINT && init.method === "POST")
 				return tokenResponse(init);
-			throw new UnexpectedOidcRequestError(url);
+			return new Response(null, { status: 404 });
 		},
 		tokenRequests: () => tokenRequests,
 		signIn: (authorizationUrl, signIn) =>

@@ -135,6 +135,7 @@ async function startBellPipeline(
 		jobsCommitted: () => {},
 		random: () => 0.5,
 		newApiToken: () => new Secret("wbt_unused-token"),
+		newInvitationToken: () => new Secret("wbi_unused-token"),
 		isInstanceAdmin: isInstanceAdminOf([ADMIN]),
 		logger,
 	});

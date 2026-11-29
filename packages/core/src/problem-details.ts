@@ -46,6 +46,9 @@ type RequestProblemCode =
 	| "oidc_user_name_taken"
 	| "oidc_user_name_missing"
 	| "oidc_provider_failed"
+	| "invalid_invitation"
+	| "user_name_taken"
+	| "redemption_throttled"
 	| "unsupported_media_type"
 	| "malformed_path"
 	| "invalid_workspace_id"
@@ -132,6 +135,21 @@ export const REQUEST_PROBLEMS = {
 		"oidc_provider_failed",
 		"bad_gateway",
 		"the OIDC provider could not be reached or refused the login",
+	),
+	invalid_invitation: requestProblem(
+		"invalid_invitation",
+		"unauthenticated",
+		"the invitation is unknown, redeemed, revoked or expired",
+	),
+	user_name_taken: requestProblem(
+		"user_name_taken",
+		"conflict",
+		"another user of the instance has the name already",
+	),
+	redemption_throttled: requestProblem(
+		"redemption_throttled",
+		"too_many_requests",
+		"too many redemptions of this invitation, try again after the time in Retry-After",
 	),
 	unsupported_media_type: requestProblem(
 		"unsupported_media_type",

@@ -564,6 +564,7 @@ describe("the password checks of logins", () => {
 					checks += 1;
 					return held.promise;
 				},
+				hash: (password) => Bun.password.hash(password),
 				limits: { running: 1, waiting: 1 },
 			},
 		);

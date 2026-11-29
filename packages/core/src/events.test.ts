@@ -421,6 +421,7 @@ async function startInstanceOn(
 		newJobId: () => crypto.randomUUID(),
 		jobsCommitted: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
+		newInvitationToken: () => new Secret("wbi_unused-token"),
 		isInstanceAdmin: () => false,
 	});
 	const delivery = createEventDelivery({

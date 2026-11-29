@@ -6,6 +6,7 @@ import type { SetTimer } from "./hook-timeout.ts";
 import type { HttpApi } from "./http-api.ts";
 import { isInstanceAdminOf } from "./instance-admins.ts";
 import type { InstanceStart } from "./instance-start.ts";
+import { newInvitationToken } from "./invitations.ts";
 import { createJobQueue } from "./job-queue.ts";
 import type { Logger } from "./logger.ts";
 import { newOidcLoginChecks } from "./oidc-api.ts";
@@ -120,6 +121,7 @@ export async function composeInstance(
 			jobsCommitted: jobQueue.wake,
 			random,
 			newApiToken: () => newApiToken(options.randomBytes),
+			newInvitationToken: () => newInvitationToken(options.randomBytes),
 			isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
 			logger,
 		}),

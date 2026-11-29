@@ -454,11 +454,13 @@ describe("instance shutdown", () => {
 		]);
 	});
 
-	test("stops the server and exits with 1 when the plugins failed to start", async () => {
-		const { logger } = recordingLogger();
+	test("stops the server and exits with 1 when the plugins it waits for fail to start", async () => {
+		const { logger, entries } = recordingLogger();
 		const journal: string[] = [];
+		const starting =
+			Promise.withResolvers<Pick<RunningPlugins, "deactivate">>();
 
-		const exitCode = await shutDownInstance(
+		const shuttingDown = shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
 				eventDelivery: { stop: async () => {} },
@@ -469,13 +471,24 @@ describe("instance shutdown", () => {
 						journal.push("server stopped");
 					},
 				},
-				plugins: Promise.reject(new TypeError("kernel defect")),
+				plugins: reportFailedStart(starting.promise, logger),
 			},
 			logger,
 		);
+		await laterTurn();
+		journal.push("start failed");
+		starting.reject(new TypeError("kernel defect"));
+		const exitCode = await shuttingDown;
 
 		expect(exitCode).toBe(1);
-		expect(journal).toEqual(["server stopped"]);
+		expect(journal).toEqual(["start failed", "server stopped"]);
+		expect(entries).toEqual([
+			expect.objectContaining({
+				level: "error",
+				message: "plugins failed to start",
+				error: expect.objectContaining({ message: "kernel defect" }),
+			}),
+		]);
 	});
 
 	test("reports a defect in the kernel that makes deactivating the plugins fail as a whole and exits with 1", async () => {
