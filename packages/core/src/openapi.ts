@@ -18,7 +18,12 @@ import type {
 	RegisteredOperation,
 } from "./operation-registry.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
-import { PROBLEM_CONTENT_TYPE, statusOf } from "./problem-details.ts";
+import {
+	PROBLEM_CONTENT_TYPE,
+	type Problem,
+	REQUEST_PROBLEMS,
+	statusOf,
+} from "./problem-details.ts";
 import { CORRELATION_ID_HEADER, VALID_CORRELATION_ID } from "./server.ts";
 import {
 	CSRF_TOKEN_HEADER,
@@ -171,7 +176,8 @@ const PROBLEM_CONTENT: Content = {
 };
 
 const UNAUTHENTICATED_RESPONSE = {
-	description: "the request carries no valid API token",
+	description:
+		"the request carries neither a valid API token nor a valid session cookie",
 	headers: RESPONSE_HEADERS,
 	content: PROBLEM_CONTENT,
 };
@@ -226,13 +232,21 @@ const NO_SESSION_RESPONSE = {
 	content: PROBLEM_CONTENT,
 };
 
+const CSRF_TOKEN_DESCRIPTION =
+	"the CSRF token of the session, which every request with the session cookie needs except GET and HEAD";
+
 const CSRF_TOKEN_PARAMETER: JsonSchema = {
 	name: CSRF_TOKEN_HEADER,
 	in: "header",
 	required: true,
-	description:
-		"the CSRF token of the session, which every request with the session cookie needs except GET",
+	description: CSRF_TOKEN_DESCRIPTION,
 	schema: { type: "string" },
+};
+
+const OPERATION_CSRF_TOKEN_PARAMETER: JsonSchema = {
+	...CSRF_TOKEN_PARAMETER,
+	required: false,
+	description: `${CSRF_TOKEN_DESCRIPTION}; a call with a bearer token needs none`,
 };
 
 const SESSION_ITEM: OpenApiSessionItem = {
@@ -348,7 +362,7 @@ export async function describeHttpApi(
 	return {
 		openapi: OPENAPI_VERSION,
 		info: { title: "Workbench HTTP API", version: API_VERSION },
-		security: [{ apiToken: [] }],
+		security: [{ apiToken: [] }, { session: [] }],
 		components: {
 			securitySchemes: {
 				apiToken: { type: "http", scheme: "bearer" },
@@ -398,6 +412,7 @@ function describeOperation(operation: RegisteredOperation): OpenApiOperation {
 		parameters: [
 			...SCOPE_PARAMETERS[operation.scope],
 			...(operation.takesIdempotencyKey ? [IDEMPOTENCY_KEY_PARAMETER] : []),
+			OPERATION_CSRF_TOKEN_PARAMETER,
 		],
 		requestBody: {
 			required: true,
@@ -423,7 +438,11 @@ function describeOperation(operation: RegisteredOperation): OpenApiOperation {
 }
 
 function deniedResponsesOf(operation: RegisteredOperation): Responses {
-	const codesByStatus = Map.groupBy(denialsOf(operation), (failure) =>
+	const refusals: readonly Pick<Problem, "code" | "kind">[] = [
+		...denialsOf(operation),
+		REQUEST_PROBLEMS.invalid_csrf_token,
+	];
+	const codesByStatus = Map.groupBy(refusals, (failure) =>
 		String(statusOf(failure.kind)),
 	);
 	return Object.fromEntries(

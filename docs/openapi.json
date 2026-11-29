@@ -1,7 +1,7 @@
 {
 	"openapi": "3.1.1",
 	"info": { "title": "Workbench HTTP API", "version": "1" },
-	"security": [{ "apiToken": [] }],
+	"security": [{ "apiToken": [] }, { "session": [] }],
 	"components": {
 		"securitySchemes": {
 			"apiToken": { "type": "http", "scheme": "bearer" },
@@ -90,7 +90,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -306,7 +306,7 @@
 						"name": "X-CSRF-Token",
 						"in": "header",
 						"required": true,
-						"description": "the CSRF token of the session, which every request with the session cookie needs except GET",
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD",
 						"schema": { "type": "string" }
 					}
 				],
@@ -364,7 +364,15 @@
 		"/api/operations/core.createApiToken": {
 			"post": {
 				"operationId": "core.createApiToken",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -459,7 +467,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -472,7 +480,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope",
+						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -488,7 +496,8 @@
 												"code": {
 													"enum": [
 														"instance_outside_token_scope",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -524,6 +533,13 @@
 						"required": false,
 						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
 						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -563,7 +579,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -576,7 +592,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope",
+						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -593,7 +609,8 @@
 													"enum": [
 														"not_instance_admin",
 														"instance_outside_token_scope",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -629,6 +646,13 @@
 						"required": false,
 						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
 						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -683,7 +707,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -696,7 +720,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope",
+						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -713,7 +737,8 @@
 													"enum": [
 														"not_instance_admin",
 														"instance_outside_token_scope",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -755,6 +780,13 @@
 						"required": false,
 						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
 						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -831,7 +863,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -844,7 +876,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: not_instance_admin, operation_outside_token_scope",
+						"description": "the call was denied: not_instance_admin, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -860,7 +892,8 @@
 												"code": {
 													"enum": [
 														"not_instance_admin",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -911,7 +944,15 @@
 		"/api/operations/core.listApiTokens": {
 			"post": {
 				"operationId": "core.listApiTokens",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -1010,7 +1051,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1023,7 +1064,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope",
+						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1039,7 +1080,8 @@
 												"code": {
 													"enum": [
 														"instance_outside_token_scope",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -1074,6 +1116,13 @@
 						"in": "path",
 						"required": true,
 						"schema": { "type": "string", "format": "uuid" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -1249,7 +1298,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1262,7 +1311,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: missing_right, operation_outside_token_scope",
+						"description": "the call was denied: missing_right, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1278,7 +1327,8 @@
 												"code": {
 													"enum": [
 														"missing_right",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -1329,7 +1379,15 @@
 		"/api/operations/core.listInstanceAuditEntries": {
 			"post": {
 				"operationId": "core.listInstanceAuditEntries",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -1604,7 +1662,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1617,7 +1675,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope",
+						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1634,7 +1692,8 @@
 													"enum": [
 														"not_instance_admin",
 														"instance_outside_token_scope",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -1663,7 +1722,15 @@
 		"/api/operations/core.listWorkspaces": {
 			"post": {
 				"operationId": "core.listWorkspaces",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -1722,7 +1789,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1735,7 +1802,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope",
+						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1751,7 +1818,8 @@
 												"code": {
 													"enum": [
 														"instance_outside_token_scope",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -1787,6 +1855,13 @@
 						"required": false,
 						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
 						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -1834,7 +1909,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1847,7 +1922,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope",
+						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1863,7 +1938,8 @@
 												"code": {
 													"enum": [
 														"instance_outside_token_scope",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -1905,6 +1981,13 @@
 						"required": false,
 						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
 						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -1966,7 +2049,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1979,7 +2062,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: not_instance_admin, operation_outside_token_scope",
+						"description": "the call was denied: not_instance_admin, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -1995,7 +2078,8 @@
 												"code": {
 													"enum": [
 														"not_instance_admin",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -2059,6 +2143,13 @@
 						"required": false,
 						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
 						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -2103,7 +2194,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -2116,7 +2207,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: missing_right, operation_outside_token_scope",
+						"description": "the call was denied: missing_right, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -2132,7 +2223,8 @@
 												"code": {
 													"enum": [
 														"missing_right",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -2189,6 +2281,13 @@
 						"in": "path",
 						"required": true,
 						"schema": { "type": "string", "format": "uuid" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -2239,7 +2338,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -2252,7 +2351,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: missing_right, operation_outside_token_scope",
+						"description": "the call was denied: missing_right, operation_outside_token_scope, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -2268,7 +2367,8 @@
 												"code": {
 													"enum": [
 														"missing_right",
-														"operation_outside_token_scope"
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
 													]
 												}
 											}
@@ -2332,6 +2432,13 @@
 						"required": false,
 						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
 						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
 					}
 				],
 				"requestBody": {
@@ -2381,7 +2488,7 @@
 						}
 					},
 					"401": {
-						"description": "the request carries no valid API token",
+						"description": "the request carries neither a valid API token nor a valid session cookie",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -2394,7 +2501,7 @@
 						}
 					},
 					"403": {
-						"description": "the call was denied: missing_right, operation_outside_token_scope, not_object_holder",
+						"description": "the call was denied: missing_right, operation_outside_token_scope, not_object_holder, invalid_csrf_token",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -2411,7 +2518,8 @@
 													"enum": [
 														"missing_right",
 														"operation_outside_token_scope",
-														"not_object_holder"
+														"not_object_holder",
+														"invalid_csrf_token"
 													]
 												}
 											}
