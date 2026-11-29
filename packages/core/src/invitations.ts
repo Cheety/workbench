@@ -183,15 +183,10 @@ async function findStoredInvitation(
 	tokenHash: string,
 	lock: InvitationLock,
 ): Promise<z.infer<typeof storedInvitationRow> | undefined> {
-	const rows =
-		lock === "update"
-			? await sql`
-				SELECT id, workspace_id, role, expires_at, revoked_at, redeemed_at
-				FROM core.invitations WHERE token_hash = ${tokenHash}
-				FOR UPDATE`
-			: await sql`
-				SELECT id, workspace_id, role, expires_at, revoked_at, redeemed_at
-				FROM core.invitations WHERE token_hash = ${tokenHash}`;
+	const rows = await sql`
+		SELECT id, workspace_id, role, expires_at, revoked_at, redeemed_at
+		FROM core.invitations WHERE token_hash = ${tokenHash}
+		${lock === "update" ? sql`FOR UPDATE` : sql``}`;
 	const [row] = z.array(storedInvitationRow).max(1).parse(rows);
 	return row;
 }
