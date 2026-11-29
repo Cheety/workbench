@@ -13,8 +13,13 @@ import {
 	openedSessionCookie,
 	SESSION_PATH,
 	sessionResponse,
+	withRetryAfter,
 } from "./session-api.ts";
-import type { InvitationRedemptionRefusal, Sessions } from "./sessions.ts";
+import type {
+	InvitationRedemptionRefusal,
+	InvitationRedemptionResult,
+	Sessions,
+} from "./sessions.ts";
 import { newPasswordSchema, userNameSchema } from "./users.ts";
 
 export const INVITATION_PATH = `${SESSION_PATH}/invitation`;
@@ -73,9 +78,27 @@ export async function answerInvitationRequest(
 		},
 		logger,
 	);
-	if (!result.loggedIn)
-		return problemResponse(REFUSED_REDEMPTIONS[result.reason], correlationId);
+	if (!result.loggedIn) return refusedRedemption(result, correlationId);
 	const response = sessionResponse(result);
 	response.headers.set("Set-Cookie", openedSessionCookie(result.sessionToken));
 	return response;
+}
+
+function refusedRedemption(
+	result: Extract<InvitationRedemptionResult, { readonly loggedIn: false }>,
+	correlationId: string,
+): Response {
+	switch (result.reason) {
+		case "invalid_invitation":
+		case "user_name_taken":
+			return problemResponse(REFUSED_REDEMPTIONS[result.reason], correlationId);
+		case "too_many_password_checks":
+			return withRetryAfter(
+				problemResponse(
+					REQUEST_PROBLEMS.too_many_password_checks,
+					correlationId,
+				),
+				result.retryAfterMs,
+			);
+	}
 }

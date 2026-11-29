@@ -23,7 +23,7 @@ Die Einlösung liest die Einladung in ihrer Transaktion mit `SELECT … FOR UPDA
 
 Erwogen wurde, nur das bedingte `UPDATE` zu nutzen. Es verhindert den zweiten Nutzer ebenso, aber die zweite Einlösung hätte ihren Nutzer schon angelegt und scheiterte mit einem internen Fehler statt mit `invalid_invitation`.
 
-Vor der Transaktion prüft die Einlösung das Token ohne Sperre, damit ein ungültiges Token kein Argon2id-Hashing auslöst; das Passwort hasht sie außerhalb der Transaktion, damit die Sperre nicht für die Dauer des Hashings gehalten wird.
+Vor der Transaktion prüft die Einlösung das Token ohne Sperre, damit ein ungültiges Token kein Argon2id-Hashing auslöst; das Passwort hasht sie außerhalb der Transaktion, damit die Sperre nicht für die Dauer des Hashings gehalten wird. Das Hashen teilt sich die Grenze gleichzeitiger Passwortprüfungen der Anmeldung (ADR-0025), denn ein Argon2id-Hash kostet so viel wie eine Prüfung; wer ein gültiges Token hat, kann die Einlösung mit besetzten Namen wiederholen und so sonst beliebig viele Hashes anstoßen.
 
 ## Gleiche Antwort für jede ungültige Einladung
 

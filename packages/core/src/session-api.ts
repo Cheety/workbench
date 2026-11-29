@@ -230,21 +230,18 @@ function refusedLogin(
 				correlationId,
 			);
 		case "throttled":
-		case "too_many_password_checks": {
-			const response = problemResponse(
-				REQUEST_PROBLEMS[
-					result.reason === "throttled"
-						? "login_throttled"
-						: "too_many_password_checks"
-				],
-				correlationId,
+		case "too_many_password_checks":
+			return withRetryAfter(
+				problemResponse(
+					REQUEST_PROBLEMS[
+						result.reason === "throttled"
+							? "login_throttled"
+							: "too_many_password_checks"
+					],
+					correlationId,
+				),
+				result.retryAfterMs,
 			);
-			response.headers.set(
-				"Retry-After",
-				String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))),
-			);
-			return response;
-		}
 	}
 }
 
@@ -255,4 +252,15 @@ export function sessionResponse(session: OpenedSession): Response {
 		expiresAt: session.expiresAt.toISOString(),
 	};
 	return Response.json(body, { headers: { "Cache-Control": "no-store" } });
+}
+
+export function withRetryAfter(
+	response: Response,
+	retryAfterMs: number,
+): Response {
+	response.headers.set(
+		"Retry-After",
+		String(Math.max(1, Math.ceil(retryAfterMs / 1000))),
+	);
+	return response;
 }

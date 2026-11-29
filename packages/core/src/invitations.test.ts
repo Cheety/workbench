@@ -2,7 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { createSessions, type Sessions } from "./sessions.ts";
+import {
+	createSessionsWithPasswordChecks,
+	type PasswordChecks,
+	type Sessions,
+} from "./sessions.ts";
 import {
 	API_INSTANCE_WORKSPACE,
 	type ApiInstance,
@@ -241,20 +245,87 @@ describe("redeeming an invitation that cannot be redeemed", () => {
 	});
 });
 
-async function sessionsOnTwoConnections(api: ApiInstance): Promise<Sessions> {
+const PASSWORD_HASH = await Bun.password.hash(PASSWORD, {
+	algorithm: "argon2id",
+});
+
+const INSTANT_PASSWORD_CHECKS: PasswordChecks = {
+	verify: async () => false,
+	hash: async () => PASSWORD_HASH,
+	limits: { running: 4, waiting: 64 },
+};
+
+async function sessionsOnTwoConnections(
+	api: ApiInstance,
+	passwordChecks: PasswordChecks,
+): Promise<Sessions> {
 	const pool = new SQL(api.database.url, { max: 2 });
 	cleanups.push(() => pool.close());
 	let issuedSessions = 0;
-	return createSessions({
-		sql: pool,
-		now: () => new Date("2026-11-26T09:00:00.000Z"),
-		newId: () => crypto.randomUUID(),
-		newSessionToken: () => {
-			issuedSessions += 1;
-			return new Secret(`wbs_concurrent-session-${issuedSessions}`);
+	return createSessionsWithPasswordChecks(
+		{
+			sql: pool,
+			now: () => new Date("2026-11-26T09:00:00.000Z"),
+			newId: () => crypto.randomUUID(),
+			newSessionToken: () => {
+				issuedSessions += 1;
+				return new Secret(`wbs_concurrent-session-${issuedSessions}`);
+			},
 		},
-	});
+		passwordChecks,
+	);
 }
+
+function redeemThrough(
+	sessions: Sessions,
+	token: string,
+	name: string,
+): ReturnType<Sessions["redeemInvitation"]> {
+	return sessions.redeemInvitation(
+		{ token: new Secret(token), name, password: new Secret(PASSWORD) },
+		recordingLogger().logger,
+	);
+}
+
+describe("the password hashing of redemptions", () => {
+	test("refuses a redemption without hashing its password while one password check runs and another waits", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token, "editor");
+		const held = Promise.withResolvers<string>();
+		let hashes = 0;
+		const sessions = await sessionsOnTwoConnections(api, {
+			...INSTANT_PASSWORD_CHECKS,
+			hash: () => {
+				hashes += 1;
+				return held.promise;
+			},
+			limits: { running: 1, waiting: 1 },
+		});
+		const redemptions = ["carol", "dave", "erin"].map((name) =>
+			redeemThrough(sessions, invitation.token, name),
+		);
+
+		const refused = await Promise.race(redemptions);
+
+		expect({ refused, hashes }).toEqual({
+			refused: {
+				loggedIn: false,
+				reason: "too_many_password_checks",
+				retryAfterMs: 1000,
+			},
+			hashes: 1,
+		});
+		held.resolve(PASSWORD_HASH);
+		const settled = await Promise.all(redemptions);
+		expect(settled.map((result) => result.loggedIn).toSorted()).toEqual([
+			false,
+			false,
+			true,
+		]);
+		expect(hashes).toBe(2);
+	});
+});
 
 async function lockInvitations(api: ApiInstance): Promise<() => Promise<void>> {
 	const blocker = new SQL(api.database.url, { max: 1 });
@@ -301,7 +372,10 @@ describe("simultaneous redemptions of one invitation", () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
 		const invitation = await createInvitation(api, admin.token, "editor");
-		const sessions = await sessionsOnTwoConnections(api);
+		const sessions = await sessionsOnTwoConnections(
+			api,
+			INSTANT_PASSWORD_CHECKS,
+		);
 		const { logger } = recordingLogger();
 		const unlockInvitations = await lockInvitations(api);
 		const redemptions = names.map((name) =>

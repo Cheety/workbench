@@ -622,6 +622,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 			"400",
 			"401",
 			"409",
+			"503",
 			"default",
 		]);
 		expect(redemption?.post?.requestBody.content["application/json"]).toEqual({

@@ -56,7 +56,7 @@ export function checkPassword(password: Secret): void {
 		throw new InvalidPasswordError();
 }
 
-export function hashPassword(password: Secret): Promise<string> {
+function hashPassword(password: Secret): Promise<string> {
 	checkPassword(password);
 	return Bun.password.hash(password.reveal(), {
 		algorithm: PASSWORD_ALGORITHM,
