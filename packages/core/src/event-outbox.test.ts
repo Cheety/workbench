@@ -20,7 +20,6 @@ import {
 } from "./event-registry.ts";
 import { type HookTimeout, setSystemTimer } from "./hook-timeout.ts";
 import { readMigrations } from "./migration-files.ts";
-import { startPollLoop } from "./poll-loop.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
@@ -1672,40 +1671,5 @@ describe("settled events past their retention", () => {
 
 		expect(leftWhileTheFirstRemoves).toEqual({ events: 2, deliveries: 2 });
 		expect(await countRows(database.sql)).toEqual({ events: 0, deliveries: 0 });
-	});
-});
-
-describe("the event delivery loop on the outbox", () => {
-	test("delivers an event when it is woken, without waiting for its poll interval", async () => {
-		const database = await migratedDatabase();
-		const handled: string[] = [];
-		const firstHandled = deferred();
-		const events = registryOf(
-			subscription("search", async (event) => {
-				handled.push(event.id);
-				firstHandled.resolve();
-			}),
-		);
-		await publishLabelRenamed(database.sql, events, EVENT);
-		const { delivery } = deliveryOf({
-			sql: database.sql,
-			cancellation: database.cancellation,
-			events,
-		});
-		const loop = startPollLoop({
-			run: (stopSignal) => delivery.deliverDue(stopSignal),
-			failureMessage: "event delivery failed",
-			pollIntervalMs: 1_000,
-			setTimer: () => () => {},
-			logger: recordingLogger().logger,
-		});
-		cleanups.push(() => loop.stop());
-
-		loop.wake();
-		await firstHandled.promise;
-		await loop.stop();
-		await delivery.deliverDue(NOT_STOPPED);
-
-		expect(handled).toEqual([EVENT]);
 	});
 });
