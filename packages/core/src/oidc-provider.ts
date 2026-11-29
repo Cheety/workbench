@@ -6,6 +6,8 @@ const PROVIDER_TIMEOUT_S = 10;
 
 const SCOPE = "openid profile email";
 
+const CODE_CHALLENGE_METHOD = "S256";
+
 const UNTRUSTED_TOKEN_RESPONSE_CODES: ReadonlySet<string> = new Set([
 	"OAUTH_JWT_CLAIM_COMPARISON_FAILED",
 	"OAUTH_JWT_TIMESTAMP_CHECK_FAILED",
@@ -25,6 +27,8 @@ export type OidcLoginChecks = {
 
 export type OidcProviderFailure = "provider_unreachable" | "provider_error";
 
+type OidcIdentificationFailure = "invalid_token_response" | OidcProviderFailure;
+
 export type AuthorizationRedirect =
 	| { readonly found: true; readonly url: URL }
 	| { readonly found: false; readonly reason: OidcProviderFailure };
@@ -37,7 +41,7 @@ export type OidcIdentification =
 	  }
 	| {
 			readonly identified: false;
-			readonly reason: "invalid_token_response" | OidcProviderFailure;
+			readonly reason: OidcIdentificationFailure;
 	  };
 
 export type OidcProvider = {
@@ -81,9 +85,7 @@ function textClaim(value: unknown): string | null {
 	return typeof value === "string" ? value : null;
 }
 
-function identificationFailureOf(
-	error: unknown,
-): "invalid_token_response" | OidcProviderFailure {
+function identificationFailureOf(error: unknown): OidcIdentificationFailure {
 	if (
 		error instanceof client.ClientError &&
 		!isUnreachable(error) &&
@@ -133,7 +135,7 @@ export function connectOidcProvider(
 					code_challenge: await client.calculatePKCECodeChallenge(
 						checks.codeVerifier,
 					),
-					code_challenge_method: "S256",
+					code_challenge_method: CODE_CHALLENGE_METHOD,
 				});
 				return { found: true, url };
 			} catch (error) {
