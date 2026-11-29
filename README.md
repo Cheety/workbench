@@ -370,6 +370,19 @@ Der Instanz-Admin holt einen neuen Nutzer per Einladung in die Instanz: ein einm
 
 Wie der Mensch die Einladung einlöst, steht unter [Über eine Einladung beitreten](#über-eine-einladung-beitreten).
 
+#### Service-Accounts verwalten
+
+Ein Service-Account ist ein Akteur ohne Login, etwa ein Agent: Er handelt nur über API-Tokens und hat weder Passwort noch Session. Der Instanz-Admin verwaltet Service-Accounts über diese Operationen des Cores auf der Instanz:
+
+| Operation                   | Art        | Wer           | Eingabe                    | Ausgabe                   |
+| --------------------------- | ---------- | ------------- | -------------------------- | ------------------------- |
+| `core.createServiceAccount` | `mutation` | Instanz-Admin | `name` (1 bis 200 Zeichen) | `id`, `name`, `createdAt` |
+
+- `core.createServiceAccount` legt einen Service-Account ohne Mitgliedschaft und ohne API-Token an. Leerraum am Anfang und Ende von `name` entfällt; der Name beschreibt den Service-Account nur und muss nicht eindeutig sein, eindeutig ist die `id`. Eine Mitgliedschaft gibt ihm der Instanz-Admin mit `core.grantMembership` und `"actor":{"kind":"service_account","id":"…"}`.
+- Ein Akteur, der kein Instanz-Admin ist, erhält `not_instance_admin` (403), und der Aufruf hinterlässt einen Audit-Eintrag `denied`.
+
+Der Audit-Eintrag von `core.createServiceAccount` hat `workspace` `null` und nennt in `member` den angelegten Service-Account (`"kind":"service_account"`), mit `role` `null`.
+
 #### API-Tokens verwalten
 
 Ein API-Token gehört genau einem Akteur und handelt nur in dessen Namen; sein Scope schränkt die Rechte des Akteurs ein, erweitert sie nie (ADR-0023). Jeder Akteur verwaltet seine eigenen Tokens über diese Operationen des Cores auf der Instanz:
@@ -430,7 +443,7 @@ Die Query `core.listAuditEntries` liefert die Einträge des Workspaces im Pfad, 
 
 - `actor` nennt Art (`user`, `service_account`) und ID des Akteurs, `apiTokenId` die ID des API-Tokens, mit dem der Aufruf kam, oder `null` für einen Aufruf ohne Token (etwa über das Test-Harness). So lässt sich unterscheiden, ob ein Mensch oder ein Agent gehandelt hat. Ein Eintrag enthält nie ein Token oder seinen Hash und von der Eingabe einer Mutation höchstens `member`, `role` und `rights`.
 - `occurredAt` ist der Zeitpunkt in UTC, auf Millisekunden genau, `workspace` das Ziel des Aufrufs, `result` `succeeded` für eine gelungene Mutation oder `denied` für einen verweigerten Zugriff.
-- Nur ein Eintrag mit `result` `succeeded` hat `member` und `role`: das Mitglied und die Rolle, die eine Mutation des Cores geändert hat (siehe [Workspaces, Mitgliedschaften und Rollen verwalten](#workspaces-mitgliedschaften-und-rollen-verwalten)), sonst `null`. Nur der Eintrag von `core.defineRole` hat zusätzlich `rights`, die Rechte, die die Definition der Rolle gab; jedem anderen Eintrag fehlt das Feld. Ebenso haben nur die Einträge von `core.createApiToken` und `core.revokeApiToken` `subjectApiTokenId`, die ID des angelegten oder widerrufenen Tokens (siehe [API-Tokens verwalten](#api-tokens-verwalten)).
+- Nur ein Eintrag mit `result` `succeeded` hat `member` und `role`: das Mitglied und die Rolle, die eine Mutation des Cores geändert hat (siehe [Workspaces, Mitgliedschaften und Rollen verwalten](#workspaces-mitgliedschaften-und-rollen-verwalten)), oder in `member` den Service-Account, den sie angelegt hat (siehe [Service-Accounts verwalten](#service-accounts-verwalten)), sonst `null`. Nur der Eintrag von `core.defineRole` hat zusätzlich `rights`, die Rechte, die die Definition der Rolle gab; jedem anderen Eintrag fehlt das Feld. Ebenso haben nur die Einträge von `core.createApiToken` und `core.revokeApiToken` `subjectApiTokenId`, die ID des angelegten oder widerrufenen Tokens (siehe [API-Tokens verwalten](#api-tokens-verwalten)).
 - Nur ein Eintrag mit `result` `denied` hat `reason`, den Code, mit dem der Aufruf scheiterte: `workspace_not_found` (der Akteur hat keine Mitgliedschaft), `missing_right`, `object_not_found` (ein Objekt eines anderen Workspace), `not_object_holder`, `not_instance_admin`, `operation_outside_token_scope` oder `instance_outside_token_scope`. Nur `workspace_outside_token_scope` ist kein Code: Der Aufrufer erhielt `workspace_not_found`, der Eintrag nennt, dass der Scope des Tokens den Workspace ausschloss (siehe [API-Tokens verwalten](#api-tokens-verwalten)).
 - `nextCursor` ist `null`, wenn keine älteren Einträge folgen. Ein Cursor ist undurchsichtig und gilt nur als Ganzes, Zeichen für Zeichen so, wie eine Seite ihn nennt; einen, der keine Position im Audit nennt, lehnt die Operation mit `core.invalid_cursor` ab (Art `rejected`, per HTTP 422). Einträge desselben Zeitpunkts ordnet ihre ID, sodass keine Seite einen Eintrag wiederholt oder auslässt, auch wenn inzwischen neue entstehen.
 - Die Operation verweist auf das Recht `core.audit.read`, das nur die Startrolle `owner` hat: Nur ein Owner des Workspace liest dessen Audit (ADR-0021). Der Instanz-Admin liest das ganze Audit unabhängig von Mitgliedschaften über `core.listInstanceAuditEntries`, mit derselben Eingabe und Ausgabe, auch die Einträge mit `workspace` `null` (ADR-0022).

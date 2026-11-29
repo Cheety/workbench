@@ -150,6 +150,7 @@ describe("the operations listed as MCP tools", () => {
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
 			"core_createApiToken",
 			"core_createInvitation",
+			"core_createServiceAccount",
 			"core_createWorkspace",
 			"core_defineRole",
 			"core_grantMembership",

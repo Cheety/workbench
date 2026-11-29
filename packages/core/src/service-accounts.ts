@@ -1,6 +1,10 @@
+import { defineRight } from "@workbench/sdk";
 import type { SQL } from "bun";
+import { z } from "zod";
 import { apiTokenHash } from "./api-tokens.ts";
+import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
+import { defineInstanceOperation } from "./operation-registry.ts";
 import { expiryAfter } from "./valid-days.ts";
 
 export type NewServiceAccount = {
@@ -21,6 +25,14 @@ export type IssuedToken = {
 };
 
 export const MAX_VALID_DAYS = 3650;
+
+export const MAX_SERVICE_ACCOUNT_NAME_LENGTH = 200;
+
+export const serviceAccountNameSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(MAX_SERVICE_ACCOUNT_NAME_LENGTH);
 
 export class InvalidValidDaysError extends Error {
 	constructor(validDays: number) {
@@ -57,3 +69,32 @@ export async function createServiceAccount(
 	});
 	return { serviceAccountId, token, expiresAt };
 }
+
+export const serviceAccountManage = defineRight({
+	name: "core.service-account.manage",
+	defaultRoles: [],
+});
+
+export const createServiceAccountOperation = defineInstanceOperation({
+	name: "createServiceAccount",
+	kind: "mutation",
+	right: serviceAccountManage.name,
+	input: z.object({ name: serviceAccountNameSchema }),
+	output: z.object({
+		id: z.string(),
+		name: z.string(),
+		createdAt: z.iso.datetime(),
+	}),
+	execute: async ({ name }, ctx) => {
+		const id = ctx.newId();
+		const createdAt = ctx.now();
+		await ctx.sql`
+			INSERT INTO core.service_accounts (id, name, created_at)
+			VALUES (${id}, ${name}, ${createdAt})`;
+		return { id, name, createdAt: createdAt.toISOString() };
+	},
+	auditSubject: (_input, { id }) => ({
+		...NO_AUDIT_SUBJECT,
+		member: { kind: "service_account", id },
+	}),
+});

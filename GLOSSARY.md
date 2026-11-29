@@ -218,7 +218,7 @@ Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline l
 _Avoid_: Owner (das ist die Startrolle), Ersteller, Autor
 
 **Instanz-Admin**:
-Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer und Instanz-Einstellungen verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Er ist ein Nutzer oder ein Service-Account, den die Instanz-Config nennt.
+Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer, Service-Accounts und Instanz-Einstellungen verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Er ist ein Nutzer oder ein Service-Account, den die Instanz-Config nennt.
 _Avoid_: Superuser, Root
 
 **Einladung**:

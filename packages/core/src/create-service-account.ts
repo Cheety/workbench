@@ -19,6 +19,7 @@ import {
 	createServiceAccount,
 	InvalidValidDaysError,
 	MAX_VALID_DAYS,
+	serviceAccountNameSchema,
 } from "./service-accounts.ts";
 
 const USAGE = `usage: create-service-account --name <name> --valid-days <1-${MAX_VALID_DAYS}>`;
@@ -34,7 +35,7 @@ const NOT_STOPPED = new AbortController().signal;
 const now = (): Date => new Date();
 
 const request = z.object({
-	name: z.string().trim().min(1).max(200),
+	name: serviceAccountNameSchema,
 	validDays: z
 		.string()
 		.regex(/^[1-9][0-9]*$/)

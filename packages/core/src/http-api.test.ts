@@ -762,6 +762,7 @@ describe("the operations listed over HTTP", () => {
 			operations: [
 				{ name: "core.createApiToken", kind: "mutation" },
 				{ name: "core.createInvitation", kind: "mutation" },
+				{ name: "core.createServiceAccount", kind: "mutation" },
 				{ name: "core.createWorkspace", kind: "mutation" },
 				{ name: "core.defineRole", kind: "mutation" },
 				{ name: "core.grantMembership", kind: "mutation" },
