@@ -108,3 +108,32 @@ describe("a request with the cookie of a session that no longer authenticates", 
 		},
 	);
 });
+
+describe("the answer to a request without a valid session", () => {
+	test.each([
+		{ case: "without a cookie", path: SESSION_PATH, headers: {} },
+		{
+			case: "with the cookie of an unknown session",
+			path: SESSION_PATH,
+			headers: { Cookie: `${SESSION_COOKIE}=wbs_never-issued` },
+		},
+		{
+			case: "with the cookie of an unknown session on the list of operations",
+			path: "/api/operations",
+			headers: { Cookie: `${SESSION_COOKIE}=wbs_never-issued` },
+		},
+	])(
+		"names the session cookie instead of an API token as what the request needs $case",
+		async ({ path, headers }) => {
+			const api = await startInstance();
+
+			const response = await fetch(`${api.url}${path}`, { headers });
+
+			expect(response.status).toBe(401);
+			expect(await response.json()).toMatchObject({
+				code: "unauthenticated",
+				detail: "the request needs a valid session cookie",
+			});
+		},
+	);
+});

@@ -35,6 +35,11 @@ const SESSION_METHOD_NOT_ALLOWED: Problem = {
 	detail: `the session only accepts ${SESSION_METHODS.join(", ")}`,
 };
 
+const NO_VALID_SESSION: Problem = {
+	...REQUEST_PROBLEMS.unauthenticated,
+	detail: "the request needs a valid session cookie",
+};
+
 export const credentialsSchema = z.object({
 	name: userNameSchema,
 	password: loginPasswordSchema,
@@ -99,10 +104,7 @@ export async function authenticateSession(
 		logger.warn("request not authenticated", {
 			reason: authentication.reason,
 		});
-		const response = problemResponse(
-			REQUEST_PROBLEMS.unauthenticated,
-			correlationId,
-		);
+		const response = problemResponse(NO_VALID_SESSION, correlationId);
 		response.headers.set("Set-Cookie", removedSessionCookie());
 		return { authenticated: false, response };
 	}
@@ -128,7 +130,7 @@ export async function authenticateSession(
 
 function missingSession({ correlationId, logger }: SessionRequest): Response {
 	logger.warn("request not authenticated", { reason: "missing_session" });
-	return problemResponse(REQUEST_PROBLEMS.unauthenticated, correlationId);
+	return problemResponse(NO_VALID_SESSION, correlationId);
 }
 
 async function showSession(
