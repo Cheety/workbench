@@ -764,6 +764,7 @@ describe("the operations listed over HTTP", () => {
 		expect(await response.json()).toEqual({
 			operations: [
 				{ name: "core.createApiToken", kind: "mutation" },
+				{ name: "core.createInvitation", kind: "mutation" },
 				{ name: "core.createWorkspace", kind: "mutation" },
 				{ name: "core.defineRole", kind: "mutation" },
 				{ name: "core.grantMembership", kind: "mutation" },
@@ -772,6 +773,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listInstanceAuditEntries", kind: "query" },
 				{ name: "core.listWorkspaces", kind: "query" },
 				{ name: "core.revokeApiToken", kind: "mutation" },
+				{ name: "core.revokeInvitation", kind: "mutation" },
 				{ name: "core.revokeMembership", kind: "mutation" },
 				{ name: "ledger.addEntry", kind: "mutation" },
 				{ name: "ledger.listEntries", kind: "query" },

@@ -90,6 +90,7 @@ export type OperationPipelineOptions = {
 	readonly jobsCommitted: () => void;
 	readonly random: () => number;
 	readonly newApiToken: () => Secret;
+	readonly newInvitationToken: () => Secret;
 	readonly isInstanceAdmin: (actor: Actor) => boolean;
 	readonly logger: Logger;
 };
@@ -492,6 +493,7 @@ async function executeScoped(
 				now: options.now,
 				newId: options.newId,
 				newApiToken: options.newApiToken,
+				newInvitationToken: options.newInvitationToken,
 			});
 	}
 }

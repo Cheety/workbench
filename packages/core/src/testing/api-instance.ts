@@ -189,6 +189,7 @@ async function startedApiInstance(
 	const isInstanceAdmin = isInstanceAdminOf(instanceAdmins);
 	let issuedTokens = 0;
 	let createdTokens = 0;
+	let createdInvitations = 0;
 	let issuedSessions = 0;
 	let issuedCorrelationIds = 0;
 	const api: HttpApi = {
@@ -220,6 +221,10 @@ async function startedApiInstance(
 			newApiToken: () => {
 				createdTokens += 1;
 				return new Secret(`wbt_created-token-${createdTokens}`);
+			},
+			newInvitationToken: () => {
+				createdInvitations += 1;
+				return new Secret(`wbi_created-invitation-${createdInvitations}`);
 			},
 			isInstanceAdmin,
 			logger,

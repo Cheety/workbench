@@ -186,7 +186,8 @@ function harnessOf(
 		newJobId,
 		jobsCommitted: () => {},
 		random,
-		newApiToken: sequentialTokens(),
+		newApiToken: sequentialTokens("wbt_harness-token"),
+		newInvitationToken: sequentialTokens("wbi_harness-token"),
 		isInstanceAdmin: isInstanceAdminOf(options.instanceAdmins ?? []),
 		logger,
 	});
@@ -259,11 +260,11 @@ function sequentialIds(group: string): () => string {
 	};
 }
 
-function sequentialTokens(): () => Secret {
+function sequentialTokens(prefix: string): () => Secret {
 	let issued = 0;
 	return () => {
 		issued += 1;
-		return new Secret(`wbt_harness-token-${issued}`);
+		return new Secret(`${prefix}-${issued}`);
 	};
 }
 

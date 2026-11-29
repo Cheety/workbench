@@ -46,6 +46,8 @@ type RequestProblemCode =
 	| "oidc_user_name_taken"
 	| "oidc_user_name_missing"
 	| "oidc_provider_failed"
+	| "invalid_invitation"
+	| "user_name_taken"
 	| "unsupported_media_type"
 	| "malformed_path"
 	| "invalid_workspace_id"
@@ -132,6 +134,16 @@ export const REQUEST_PROBLEMS = {
 		"oidc_provider_failed",
 		"bad_gateway",
 		"the OIDC provider could not be reached or refused the login",
+	),
+	invalid_invitation: requestProblem(
+		"invalid_invitation",
+		"unauthenticated",
+		"the invitation is unknown, redeemed, revoked or expired",
+	),
+	user_name_taken: requestProblem(
+		"user_name_taken",
+		"conflict",
+		"another user of the instance has the name already",
 	),
 	unsupported_media_type: requestProblem(
 		"unsupported_media_type",

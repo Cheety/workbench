@@ -7,8 +7,14 @@ import {
 	recordLoginAuditEntry,
 } from "./audit.ts";
 import { Secret } from "./config.ts";
+import {
+	findRedeemableInvitation,
+	type InvitationRefusal,
+	markInvitationRedeemed,
+} from "./invitations.ts";
 import type { Logger } from "./logger.ts";
 import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
+import { grantMembership } from "./memberships.ts";
 import {
 	createUserForOidcIdentity,
 	findUserByOidcIdentity,
@@ -16,7 +22,12 @@ import {
 	type OidcIdentity,
 	type OidcProfile,
 } from "./oidc-identities.ts";
-import { findUserByName, PASSWORD_ALGORITHM } from "./users.ts";
+import {
+	findUserByName,
+	hashPassword,
+	insertHashedUser,
+	PASSWORD_ALGORITHM,
+} from "./users.ts";
 
 export const SESSION_TOKEN_PREFIX = "wbs_";
 
@@ -90,8 +101,9 @@ export type OidcUserRefusal = "user_name_taken" | "no_user_name";
 export type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
 
 type LoggedLoginFailure =
-	| Exclude<LoginFailure, "invalid_oidc_response">
-	| UntrustedOidcResponse;
+	| Exclude<LoginFailure, "invalid_oidc_response" | "invalid_invitation">
+	| UntrustedOidcResponse
+	| InvitationRefusal;
 
 const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	unknown_user: "unknown_user",
@@ -101,7 +113,28 @@ const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	invalid_token_response: "invalid_oidc_response",
 	user_name_taken: "user_name_taken",
 	no_user_name: "no_user_name",
+	unknown_invitation: "invalid_invitation",
+	invitation_redeemed: "invalid_invitation",
+	invitation_revoked: "invalid_invitation",
+	invitation_expired: "invalid_invitation",
 };
+
+export type InvitedUser = {
+	readonly token: Secret;
+	readonly name: string;
+	readonly password: Secret;
+};
+
+export type InvitationRedemptionRefusal =
+	| "invalid_invitation"
+	| "user_name_taken";
+
+export type InvitationLogInResult =
+	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
+	| {
+			readonly loggedIn: false;
+			readonly reason: InvitationRedemptionRefusal;
+	  };
 
 export type RejectedSessionReason = "unknown_session" | "expired_session";
 
@@ -120,6 +153,10 @@ export type Sessions = {
 		reason: UntrustedOidcResponse,
 		logger: Logger,
 	): Promise<void>;
+	logInWithInvitation(
+		invited: InvitedUser,
+		logger: Logger,
+	): Promise<InvitationLogInResult>;
 	authenticate(sessionToken: string): Promise<SessionAuthentication>;
 	logOut(sessionToken: string): Promise<void>;
 };
@@ -354,6 +391,64 @@ export async function createSessionsWithPasswordChecks(
 		},
 		refuseOidcResponse: (reason, logger) =>
 			recordFailedLogin(null, reason, logger),
+		logInWithInvitation: async (invited, logger) => {
+			const found = await findRedeemableInvitation(
+				options.sql,
+				invited.token,
+				options.now(),
+				"none",
+			);
+			if (!found.redeemable) {
+				await recordFailedLogin(null, found.reason, logger);
+				return { loggedIn: false, reason: "invalid_invitation" };
+			}
+			const passwordHash = await hashPassword(invited.password);
+			const opened = await openSession<InvitationRefusal | "user_name_taken">(
+				logger,
+				async (transaction, redeemedAt) => {
+					const locked = await findRedeemableInvitation(
+						transaction,
+						invited.token,
+						redeemedAt,
+						"update",
+					);
+					if (!locked.redeemable) return locked.reason;
+					const { invitation } = locked;
+					const user = { id: options.newId(), name: invited.name };
+					const creation = await insertHashedUser(transaction, {
+						...user,
+						passwordHash,
+						createdAt: redeemedAt,
+					});
+					if (creation === "user_name_taken") return creation;
+					await markInvitationRedeemed(transaction, {
+						invitation: invitation.id,
+						user: user.id,
+						redeemedAt,
+					});
+					await grantMembership(transaction, {
+						workspace: invitation.workspace,
+						actor: { kind: "user", id: user.id },
+						role: invitation.role,
+						createdAt: redeemedAt,
+					});
+					await audit(
+						transaction,
+						{ result: "user_created", user: user.id },
+						redeemedAt,
+					);
+					return { user, isNewUser: true };
+				},
+			);
+			if (typeof opened === "string") {
+				await recordFailedLogin(null, opened, logger);
+				return {
+					loggedIn: false,
+					reason: opened === "user_name_taken" ? opened : "invalid_invitation",
+				};
+			}
+			return { loggedIn: true, ...opened };
+		},
 		authenticate: async (sessionToken) => {
 			const [row] = await options.sql`
 				SELECT session.user_id, users.name, session.expires_at

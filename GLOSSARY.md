@@ -222,8 +222,12 @@ Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer und
 _Avoid_: Superuser, Root
 
 **Einladung**:
-Ein einmaliger, befristeter Link, über den ein neuer Nutzer mit einer festgelegten Mitgliedschaft in die Instanz kommt.
+Ein einmaliger, befristeter Link, über den ein neuer Nutzer mit einer festgelegten Mitgliedschaft in die Instanz kommt. Der Instanz-Admin legt sie an und kann sie widerrufen; der Core gibt ihr Token zurück und verschickt keine Mail.
 _Avoid_: Invite-Code, Registrierung
+
+**Einlösung**:
+Das einmalige Verwenden einer Einladung, das den Nutzer mit Namen und lokalem Passwort anlegt, ihm die Mitgliedschaft der Einladung gibt und seine Session öffnet; eine eingelöste, widerrufene oder abgelaufene Einladung lässt sich nicht einlösen.
+_Avoid_: Annahme, Aktivierung, Registrierung
 
 **Audit**:
 Der Nachweis der Instanz, welcher Akteur mit welchem API-Token welche Operation auf welchem Workspace ausgeführt hat.

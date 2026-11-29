@@ -240,6 +240,27 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 
 Die Abmeldung antwortet `204` und setzt das Cookie mit `Max-Age=0`, die Session danach `401`. `core.users` zeigt nur einen Hash, der mit `$argon2id$` beginnt; `core.login_throttles` hält eine Zeile mit dem SHA-256-Hash von `admin` in `name_hash` (nicht den Namen) und `attempts` `6`, bis `core.removeElapsedLoginThrottles` die Zeile nach dem Fenster von 15 Minuten löscht.
 
+## Über eine Einladung beitreten
+
+Den Server und den Admin wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) starten und den Workspace dort anlegen. Der Admin legt eine Einladung als `editor` an; ihr Token und ihre ID liegen danach in Dateien:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)"
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.createInvitation -H "Authorization: Bearer $ADMIN" -d "{\"workspace\":\"$(cat /tmp/workbench-verify.workspace)\",\"role\":\"editor\",\"validDays\":7}" > /tmp/workbench-verify-invitation.json
+sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-invitation.json > /tmp/workbench-verify-invitation.token
+cat /tmp/workbench-verify-invitation.json; echo
+```
+
+Die Antwort nennt `id`, `token` (`wbi_…`), den Workspace, `"role":"editor"` und `expiresAt` sieben Tage später. Einlösen, dann ein zweites Mal mit anderem Namen:
+
+```sh
+for name in carol dave; do curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/session/invitation -H 'Content-Type: application/json' -d "{\"token\":\"$(cat /tmp/workbench-verify-invitation.token)\",\"name\":\"$name\",\"password\":\"correct horse battery staple\"}"; done
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT left(token_hash, 12), role, redeemed_at IS NOT NULL AS redeemed, user_id FROM core.invitations' -c "SELECT actor_kind, role FROM core.memberships WHERE actor_kind = 'user'" -c "SELECT result, login_failure FROM core.audit_entries WHERE operation IS NULL ORDER BY occurred_at"
+grep -c "$(cat /tmp/workbench-verify-invitation.token)" /tmp/workbench-verify.log
+```
+
+Die Einlösungen antworten `200` und `401`; das Log nennt für die zweite `login failed` mit `reason` `invitation_redeemed`. `core.invitations` zeigt nur den Hash, die Einladung als eingelöst und die ID von `carol`, `core.memberships` eine Mitgliedschaft `user | editor`, das Audit `user_created`, `logged_in` und `login_failed | invalid_invitation`, und `grep -c` zählt `0`. Widerruf, Ablauf und gleichzeitige Einlösungen zeigen die Tests in `packages/core/src/invitations.test.ts`.
+
 ## Über den OIDC-Provider anmelden
 
 Einen echten OIDC-Provider braucht die Verifikation nicht: Den ganzen Ablauf mit State, Nonce, Signatur, Zuordnung und dem Nutzer, den die erste Anmeldung einer OIDC-Identität anlegt (Name aus den Claims, besetzter Name, gleichzeitige erste Anmeldungen, kein lokales Passwort), zeigen die Tests in `packages/core/src/oidc-login.test.ts` gegen den Fake-Provider aus `packages/core/src/testing/fake-oidc-provider.ts`, ohne Netz. Von Hand lässt sich zeigen, wie die Konfiguration den Start bestimmt. Ohne OIDC-Variablen, mit dem Server wie unter [Server starten](#server-starten):

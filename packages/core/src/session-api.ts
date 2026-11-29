@@ -184,7 +184,7 @@ function isCsrfTokenOf(session: OpenedSession, given: string | null): boolean {
 	);
 }
 
-function isJson(request: Request): boolean {
+export function isJson(request: Request): boolean {
 	const contentType = request.headers.get("Content-Type");
 	if (contentType === null) return false;
 	const [mediaType = ""] = contentType.split(";");
@@ -248,7 +248,7 @@ function refusedLogin(
 	}
 }
 
-function sessionResponse(session: OpenedSession): Response {
+export function sessionResponse(session: OpenedSession): Response {
 	const body: z.infer<typeof openedSessionSchema> = {
 		user: session.user,
 		csrfToken: session.csrfToken,

@@ -609,6 +609,28 @@ describe("the OpenAPI document of the HTTP API", () => {
 		});
 	});
 
+	test("describes the redemption of an invitation as a POST without a token that answers like a login", async () => {
+		const document = await describeHttpApi([], setSystemTimer);
+
+		const redemption = document.paths["/api/session/invitation"];
+
+		expect(redemption).toMatchObject({
+			post: { operationId: "redeemInvitation", security: [] },
+		});
+		expect(redemption?.post?.responses).toContainAllKeys([
+			"200",
+			"400",
+			"401",
+			"409",
+			"default",
+		]);
+		expect(redemption?.post?.requestBody.content["application/json"]).toEqual({
+			schema: expect.objectContaining({
+				required: ["token", "name", "password"],
+			}),
+		});
+	});
+
 	test("describes the login through the OIDC provider as two GETs without a token that answer with redirects", async () => {
 		const document = await describeHttpApi([], setSystemTimer);
 

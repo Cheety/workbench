@@ -496,6 +496,7 @@ async function startLedgerPipeline(
 		eventsCommitted: () => {},
 		jobsCommitted: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
+		newInvitationToken: () => new Secret("wbi_unused-token"),
 		isInstanceAdmin: () => false,
 		random: () => 0.5,
 		logger,
