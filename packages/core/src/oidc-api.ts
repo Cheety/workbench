@@ -1,7 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { OIDC_CALLBACK_PATH } from "./config.ts";
 import type { ApiRequest } from "./http-api.ts";
-import type { OidcLoginChecks, OidcProvider } from "./oidc-provider.ts";
+import type {
+	OidcLoginChecks,
+	OidcProvider,
+	OidcProviderFailure,
+} from "./oidc-provider.ts";
 import {
 	type Problem,
 	problemResponse,
@@ -18,8 +22,11 @@ const LOGIN_LIFETIME_S = 10 * 60;
 
 const LOGIN_SECRET_BYTES = 32;
 
-const LOGIN_COOKIE_VALUE =
-	/^([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/;
+const LOGIN_SECRET = `([A-Za-z0-9_-]{${Math.ceil((LOGIN_SECRET_BYTES * 4) / 3)}})`;
+
+const LOGIN_COOKIE_VALUE = new RegExp(
+	`^${LOGIN_SECRET}\\.${LOGIN_SECRET}\\.${LOGIN_SECRET}$`,
+);
 
 const LOGGED_IN_LOCATION = "/";
 
@@ -30,7 +37,7 @@ const OIDC_METHOD_NOT_ALLOWED: Problem = {
 	detail: "the login through the OIDC provider only accepts GET",
 };
 
-export type OidcLogin = {
+export type OidcLogInSetup = {
 	readonly provider: OidcProvider;
 	readonly newLoginChecks: () => OidcLoginChecks;
 };
@@ -48,7 +55,7 @@ export function isOidcPath(path: string): boolean {
 }
 
 export async function answerOidcRequest(
-	oidc: OidcLogin,
+	oidc: OidcLogInSetup,
 	sessions: Sessions,
 	incoming: ApiRequest,
 ): Promise<Response> {
@@ -85,17 +92,13 @@ function redirect(location: string, cookies: readonly string[]): Response {
 }
 
 async function startLogin(
-	oidc: OidcLogin,
+	oidc: OidcLogInSetup,
 	{ correlationId, logger }: ApiRequest,
 ): Promise<Response> {
 	const checks = oidc.newLoginChecks();
 	const redirection = await oidc.provider.authorizationRedirect(checks);
 	if (!redirection.found) {
-		logger.warn("oidc provider failed", { reason: redirection.reason });
-		return problemResponse(
-			REQUEST_PROBLEMS.oidc_provider_failed,
-			correlationId,
-		);
+		return providerFailed(redirection.reason, { correlationId, logger });
 	}
 	return redirect(redirection.url.href, [
 		loginCookie(
@@ -122,13 +125,28 @@ function isSameText(expected: string, given: string | null): boolean {
 	return left.byteLength === right.byteLength && timingSafeEqual(left, right);
 }
 
+function providerFailed(
+	reason: OidcProviderFailure,
+	{ correlationId, logger }: Pick<ApiRequest, "correlationId" | "logger">,
+): Response {
+	logger.warn("oidc provider failed", { reason });
+	return problemResponse(REQUEST_PROBLEMS.oidc_provider_failed, correlationId);
+}
+
 function withLoginCookieRemoved(response: Response): Response {
 	response.headers.append("Set-Cookie", loginCookie("", 0));
 	return response;
 }
 
+function loginRefused(
+	problem: Problem,
+	correlationId: ApiRequest["correlationId"],
+): Response {
+	return withLoginCookieRemoved(problemResponse(problem, correlationId));
+}
+
 async function completeLogin(
-	oidc: OidcLogin,
+	oidc: OidcLogInSetup,
 	sessions: Sessions,
 	{ request, correlationId, logger }: ApiRequest,
 ): Promise<Response> {
@@ -139,21 +157,19 @@ async function completeLogin(
 		!isSameText(checks.state, parameters.get("state"))
 	) {
 		await sessions.refuseOidcResponse("invalid_state", logger);
-		return withLoginCookieRemoved(
-			problemResponse(REQUEST_PROBLEMS.invalid_oidc_response, correlationId),
-		);
+		return loginRefused(REQUEST_PROBLEMS.invalid_oidc_response, correlationId);
 	}
 	const identification = await oidc.provider.identify(parameters, checks);
 	if (!identification.identified) {
 		if (identification.reason === "invalid_token_response") {
 			await sessions.refuseOidcResponse("invalid_token_response", logger);
-			return withLoginCookieRemoved(
-				problemResponse(REQUEST_PROBLEMS.invalid_oidc_response, correlationId),
+			return loginRefused(
+				REQUEST_PROBLEMS.invalid_oidc_response,
+				correlationId,
 			);
 		}
-		logger.warn("oidc provider failed", { reason: identification.reason });
 		return withLoginCookieRemoved(
-			problemResponse(REQUEST_PROBLEMS.oidc_provider_failed, correlationId),
+			providerFailed(identification.reason, { correlationId, logger }),
 		);
 	}
 	const result = await sessions.logInWithOidcIdentity(
@@ -161,8 +177,9 @@ async function completeLogin(
 		logger,
 	);
 	if (!result.loggedIn)
-		return withLoginCookieRemoved(
-			problemResponse(REQUEST_PROBLEMS.oidc_identity_not_linked, correlationId),
+		return loginRefused(
+			REQUEST_PROBLEMS.oidc_identity_not_linked,
+			correlationId,
 		);
 	return redirect(LOGGED_IN_LOCATION, [
 		openedSessionCookie(result.sessionToken),

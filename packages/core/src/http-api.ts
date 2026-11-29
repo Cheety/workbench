@@ -6,7 +6,11 @@ import type {
 } from "./api-tokens.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
-import { answerOidcRequest, isOidcPath, type OidcLogin } from "./oidc-api.ts";
+import {
+	answerOidcRequest,
+	isOidcPath,
+	type OidcLogInSetup,
+} from "./oidc-api.ts";
 import type { OperationPipeline } from "./operation-pipeline.ts";
 import type { OperationRegistry } from "./operation-registry.ts";
 import {
@@ -60,7 +64,7 @@ const STRUCTURED_FIELD_ESCAPE = /\\(["\\])/g;
 export type HttpApi = {
 	readonly authenticate: (token: string) => Promise<Authentication>;
 	readonly sessions: Sessions;
-	readonly oidc: OidcLogin | null;
+	readonly oidc: OidcLogInSetup | null;
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
 };

@@ -8,7 +8,7 @@ import type { HttpApi } from "../http-api.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
 import { type PluginPackage, startPlugins } from "../kernel.ts";
 import { grantMembership } from "../memberships.ts";
-import type { OidcLogin } from "../oidc-api.ts";
+import type { OidcLogInSetup } from "../oidc-api.ts";
 import { linkOidcIdentity } from "../oidc-identities.ts";
 import { connectOidcProvider, type OidcFetch } from "../oidc-provider.ts";
 import {
@@ -115,7 +115,7 @@ export async function startApiInstance(
 	}
 }
 
-function testOidcLogin(fetch: OidcFetch): OidcLogin {
+function testOidcLogInSetup(fetch: OidcFetch): OidcLogInSetup {
 	let issuedLogins = 0;
 	const loginSecret = (kind: string) =>
 		`${kind}-${issuedLogins}-`.padEnd(LOGIN_SECRET_LENGTH, "x");
@@ -207,7 +207,8 @@ async function startedApiInstance(
 				return new Secret(`wbs_test-session-${issuedSessions}`);
 			},
 		}),
-		oidc: options.oidcFetch === null ? null : testOidcLogin(options.oidcFetch),
+		oidc:
+			options.oidcFetch === null ? null : testOidcLogInSetup(options.oidcFetch),
 		pipeline: createOperationPipeline({
 			sql: database.sql,
 			registry: running.operations,
