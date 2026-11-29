@@ -279,7 +279,7 @@ describe("simultaneous redemptions of one invitation", () => {
 		const { logger } = recordingLogger();
 		const unlockInvitations = await lockInvitations(api);
 		const redemptions = names.map((name) =>
-			sessions.logInWithInvitation(
+			sessions.redeemInvitation(
 				{
 					token: new Secret(invitation.token),
 					name,

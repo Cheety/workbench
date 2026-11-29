@@ -129,7 +129,7 @@ export type InvitationRedemptionRefusal =
 	| "invalid_invitation"
 	| "user_name_taken";
 
-export type InvitationLogInResult =
+export type InvitationRedemptionResult =
 	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
 	| {
 			readonly loggedIn: false;
@@ -153,10 +153,10 @@ export type Sessions = {
 		reason: UntrustedOidcResponse,
 		logger: Logger,
 	): Promise<void>;
-	logInWithInvitation(
+	redeemInvitation(
 		invited: InvitedUser,
 		logger: Logger,
-	): Promise<InvitationLogInResult>;
+	): Promise<InvitationRedemptionResult>;
 	authenticate(sessionToken: string): Promise<SessionAuthentication>;
 	logOut(sessionToken: string): Promise<void>;
 };
@@ -391,7 +391,7 @@ export async function createSessionsWithPasswordChecks(
 		},
 		refuseOidcResponse: (reason, logger) =>
 			recordFailedLogin(null, reason, logger),
-		logInWithInvitation: async (invited, logger) => {
+		redeemInvitation: async (invited, logger) => {
 			const found = await findRedeemableInvitation(
 				options.sql,
 				invited.token,

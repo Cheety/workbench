@@ -25,7 +25,7 @@ const UNREACHED_SESSIONS: Sessions = {
 	logInWithOidcIdentity: () =>
 		Promise.reject(new UnexpectedSessionsCallError()),
 	refuseOidcResponse: () => Promise.reject(new UnexpectedSessionsCallError()),
-	logInWithInvitation: () => Promise.reject(new UnexpectedSessionsCallError()),
+	redeemInvitation: () => Promise.reject(new UnexpectedSessionsCallError()),
 	authenticate: () => Promise.reject(new UnexpectedSessionsCallError()),
 	logOut: () => Promise.reject(new UnexpectedSessionsCallError()),
 };

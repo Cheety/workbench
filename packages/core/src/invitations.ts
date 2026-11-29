@@ -142,9 +142,9 @@ export const revokeInvitationOperation = defineInstanceOperation({
 			RETURNING workspace_id, role, revoked_at`;
 		const [revoked] = z.array(revokedRow).max(1).parse(rows);
 		if (revoked === undefined) {
-			const redeemed = await ctx.sql`
+			const existing = await ctx.sql`
 				SELECT 1 FROM core.invitations WHERE id = ${id}`;
-			throw redeemed.length === 0
+			throw existing.length === 0
 				? new OperationError(
 						"not_found",
 						"invitation_not_found",
@@ -215,7 +215,9 @@ export async function findRedeemableInvitation(
 
 export class InvitationNotRedeemedError extends Error {
 	constructor(invitation: string) {
-		super(`the invitation ${quote(invitation)} was settled while redeeming it`);
+		super(
+			`the invitation ${quote(invitation)} was redeemed or revoked during its redemption`,
+		);
 		this.name = "InvitationNotRedeemedError";
 	}
 }

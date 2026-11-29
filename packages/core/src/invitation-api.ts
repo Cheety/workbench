@@ -65,7 +65,7 @@ export async function answerInvitationRequest(
 	);
 	if (!given.success)
 		return problemResponse(REQUEST_PROBLEMS.invalid_input, correlationId);
-	const result = await sessions.logInWithInvitation(
+	const result = await sessions.redeemInvitation(
 		{
 			token: new Secret(given.data.token),
 			name: given.data.name,
