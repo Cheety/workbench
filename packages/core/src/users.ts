@@ -297,6 +297,8 @@ export const deleteUserOperation = defineInstanceOperation({
 	input: z.object({ user: z.uuid() }),
 	output: deletedUser,
 	execute: async ({ user }, ctx) => {
+		const member: Actor = { kind: "user", id: user };
+		if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
 		const held = await holdUser(ctx.sql, user);
 		if (held.deactivated_at === null)
 			throw new OperationError(

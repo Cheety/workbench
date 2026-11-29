@@ -522,6 +522,35 @@ describe("deleting a deactivated user for good", () => {
 		});
 	});
 
+	test("denies a deactivated user that the instance config names as an instance admin, and keeps the user", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const carol = await api.createInstanceAdminUser("carol", PASSWORD);
+		await api.database
+			.sql`UPDATE core.users SET deactivated_at = created_at WHERE id = ${carol}`;
+
+		const response = await deleteUser(api, admin.token, carol);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.instance_admin_user",
+		});
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					operation: "core.deleteUser",
+					result: "denied",
+					reason: "instance_admin_user",
+					member: { kind: "user", id: carol },
+				},
+			],
+		});
+		expect(
+			await api.database.sql`SELECT name FROM core.users WHERE id = ${carol}`,
+		).toEqual([{ name: "carol" }]);
+	});
+
 	test("rejects a user that does not exist", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
