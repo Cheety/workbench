@@ -42,7 +42,9 @@ export type OidcResponseForgery =
 			readonly issuedAtOffsetS: number;
 			readonly expiresAtOffsetS: number;
 	  }
-	| { readonly kind: "callback_issuer"; readonly issuer: string };
+	| { readonly kind: "callback_issuer"; readonly issuer: string }
+	| { readonly kind: "token_response_not_json" }
+	| { readonly kind: "token_response_without_id_token" };
 
 export type FakeOidcProvider = {
 	readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -54,6 +56,7 @@ export type FakeOidcProvider = {
 		forgery: OidcResponseForgery,
 	): Promise<string>;
 	refuse(authorizationUrl: string, error: string): string;
+	failDiscovery(): void;
 };
 
 export class UnexpectedOidcRequestError extends Error {
@@ -62,6 +65,8 @@ export class UnexpectedOidcRequestError extends Error {
 		this.name = "UnexpectedOidcRequestError";
 	}
 }
+
+type TokenResponseBody = "tokens" | "not_json" | "tokens_without_id_token";
 
 type SignedResponse = {
 	readonly keyId: string;
@@ -72,12 +77,14 @@ type SignedResponse = {
 	readonly issuedAtS: number;
 	readonly expiresAtS: number;
 	readonly callbackIssuer: string;
+	readonly tokenResponseBody: TokenResponseBody;
 };
 
 type IssuedCode = {
 	readonly redirectUri: string;
 	readonly codeChallenge: string;
 	readonly idToken: string;
+	readonly tokenResponseBody: TokenResponseBody;
 };
 
 const authorizationRequest = z.object({
@@ -155,6 +162,10 @@ function forged(
 			};
 		case "callback_issuer":
 			return { ...response, callbackIssuer: forgery.issuer };
+		case "token_response_not_json":
+			return { ...response, tokenResponseBody: "not_json" };
+		case "token_response_without_id_token":
+			return { ...response, tokenResponseBody: "tokens_without_id_token" };
 	}
 }
 
@@ -174,6 +185,24 @@ function hasClientCredentials(headers: Headers): boolean {
 	);
 }
 
+function tokenResponseOf(issued: IssuedCode): Response {
+	const tokens = {
+		access_token: "fake-access-token",
+		token_type: "Bearer",
+		expires_in: ID_TOKEN_LIFETIME_S,
+	};
+	switch (issued.tokenResponseBody) {
+		case "tokens":
+			return Response.json({ ...tokens, id_token: issued.idToken });
+		case "tokens_without_id_token":
+			return Response.json(tokens);
+		case "not_json":
+			return new Response("<html>", {
+				headers: { "Content-Type": "application/json" },
+			});
+	}
+}
+
 export async function startFakeOidcProvider(
 	now: () => Date,
 ): Promise<FakeOidcProvider> {
@@ -189,6 +218,7 @@ export async function startFakeOidcProvider(
 	const codes = new Map<string, IssuedCode>();
 	let issuedCodes = 0;
 	let tokenRequests = 0;
+	let isDiscoveryFailing = false;
 
 	const authorizationRequestOf = (
 		authorizationUrl: string,
@@ -230,12 +260,7 @@ export async function startFakeOidcProvider(
 			issued.codeChallenge !== (await challengeOf(body.data.code_verifier))
 		)
 			return Response.json({ error: "invalid_grant" }, { status: 400 });
-		return Response.json({
-			access_token: "fake-access-token",
-			token_type: "Bearer",
-			expires_in: ID_TOKEN_LIFETIME_S,
-			id_token: issued.idToken,
-		});
+		return tokenResponseOf(issued);
 	};
 
 	const issueCode = async (
@@ -254,6 +279,7 @@ export async function startFakeOidcProvider(
 			issuedAtS,
 			expiresAtS: issuedAtS + ID_TOKEN_LIFETIME_S,
 			callbackIssuer: FAKE_OIDC_ISSUER,
+			tokenResponseBody: "tokens",
 		});
 		issuedCodes += 1;
 		const code = `code-${issuedCodes}`;
@@ -273,12 +299,15 @@ export async function startFakeOidcProvider(
 			redirectUri: request.redirect_uri,
 			codeChallenge: request.code_challenge,
 			idToken,
+			tokenResponseBody: response.tokenResponseBody,
 		});
 		return redirectTo(request, { code, iss: response.callbackIssuer });
 	};
 
 	return {
 		fetch: async (url, init) => {
+			if (url === DISCOVERY_URL && isDiscoveryFailing)
+				return Response.json({ error: "server_error" }, { status: 500 });
 			if (url === DISCOVERY_URL)
 				return Response.json({
 					issuer: FAKE_OIDC_ISSUER,
@@ -314,5 +343,8 @@ export async function startFakeOidcProvider(
 				error,
 				iss: FAKE_OIDC_ISSUER,
 			}),
+		failDiscovery: () => {
+			isDiscoveryFailing = true;
+		},
 	};
 }

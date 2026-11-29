@@ -148,14 +148,20 @@ const instanceAuditPage = z.object({
 	nextCursor: z.null(),
 });
 
-async function auditedLogins(api: ApiInstance) {
+async function instanceAuditOf(api: ApiInstance): Promise<unknown> {
 	const admin = await api.issueInstanceAdminToken();
 	const response = await api.post(
 		"/api/operations/core.listInstanceAuditEntries",
 		JSON.stringify({ limit: 100, cursor: null }),
 		{ Authorization: `Bearer ${admin.token}` },
 	);
-	return instanceAuditPage.parse(await response.json()).entries.toReversed();
+	return response.json();
+}
+
+async function auditedLogins(api: ApiInstance) {
+	return instanceAuditPage
+		.parse(await instanceAuditOf(api))
+		.entries.toReversed();
 }
 
 async function lockUsers(api: ApiInstance): Promise<() => Promise<void>> {
@@ -257,10 +263,23 @@ describe("logging in through the OIDC provider", () => {
 		const session = await sessionOf(instance.api, response);
 		const { user } = shownSession.parse(await session.json());
 		expect(user.name).toBe("bob");
-		expect(await auditedLogins(instance.api)).toEqual([
-			{ result: "user_created", actor: { kind: "user", id: user.id } },
-			{ result: "logged_in", actor: { kind: "user", id: user.id } },
-		]);
+		expect(await instanceAuditOf(instance.api)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "user", id: user.id },
+					apiTokenId: null,
+					workspace: null,
+					result: "logged_in",
+				},
+				{
+					actor: { kind: "user", id: user.id },
+					apiTokenId: null,
+					workspace: null,
+					result: "user_created",
+				},
+			],
+			nextCursor: null,
+		});
 		expect(instance.api.logEntries).toContainEqual(
 			expect.objectContaining({ message: "user created", user: user.id }),
 		);
@@ -409,44 +428,6 @@ describe("logging in through the OIDC provider", () => {
 	);
 });
 
-describe("the instance audit of a first login through the OIDC provider", () => {
-	test("names the creation of the user before its login", async () => {
-		const instance = await startOidcInstance();
-		const bob = await userOf(
-			instance.api,
-			await logInThroughProvider(instance, {
-				subject: SUBJECT,
-				preferredUsername: "bob",
-			}),
-		);
-		const admin = await instance.api.issueInstanceAdminToken();
-
-		const response = await instance.api.post(
-			"/api/operations/core.listInstanceAuditEntries",
-			JSON.stringify({ limit: 10, cursor: null }),
-			{ Authorization: `Bearer ${admin.token}` },
-		);
-
-		expect(await response.json()).toMatchObject({
-			entries: [
-				{
-					actor: { kind: "user", id: bob.id },
-					apiTokenId: null,
-					workspace: null,
-					result: "logged_in",
-				},
-				{
-					actor: { kind: "user", id: bob.id },
-					apiTokenId: null,
-					workspace: null,
-					result: "user_created",
-				},
-			],
-			nextCursor: null,
-		});
-	});
-});
-
 describe("logging in with a local password as a user the OIDC login created", () => {
 	test.each([
 		{ case: "any password", password: PASSWORD },
@@ -559,6 +540,14 @@ describe("a response of the OIDC provider the instance cannot trust", () => {
 				issuer: "https://idp.example/realms/other",
 			},
 		},
+		{
+			case: "a token response that is not JSON",
+			forgery: { kind: "token_response_not_json" },
+		},
+		{
+			case: "a token response without an ID token",
+			forgery: { kind: "token_response_without_id_token" },
+		},
 	])("is rejected with $case", async ({ forgery }) => {
 		const instance = await startOidcInstance();
 		const alice = await instance.api.createUser("alice", PASSWORD);
@@ -598,6 +587,26 @@ describe("a login through an OIDC provider that does not cooperate", () => {
 			code: "oidc_provider_failed",
 		});
 		expect(cookieOf(response, SESSION_COOKIE)).toBeUndefined();
+	});
+
+	test("ends with 502 when the provider answers the request for its discovery document with an error", async () => {
+		const { api, provider } = await startOidcInstance();
+		provider.failDiscovery();
+
+		const response = await fetch(`${api.url}${START_PATH}`, {
+			redirect: "manual",
+		});
+
+		expect(response.status).toBe(502);
+		expect(await response.json()).toMatchObject({
+			code: "oidc_provider_failed",
+		});
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "oidc provider failed",
+				reason: "provider_error",
+			}),
+		);
 	});
 
 	test("ends with 502 when the provider refuses a code it has exchanged already", async () => {

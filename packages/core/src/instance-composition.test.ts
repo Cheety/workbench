@@ -1,16 +1,36 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
+import {
+	OIDC_CALLBACK_PATH,
+	OIDC_LOGIN_PATH,
+	type OidcConfig,
+	Secret,
+} from "./config.ts";
 import { CORE_OPERATIONS } from "./core-operations.ts";
 import { registerEvents } from "./event-registry.ts";
+import type { SetTimer } from "./hook-timeout.ts";
+import { answerApiRequest, type HttpApi } from "./http-api.ts";
 import {
 	type ComposedInstance,
 	composeInstance,
 } from "./instance-composition.ts";
 import { registerJobs } from "./job-registry.ts";
+import type { Logger } from "./logger.ts";
+import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
-import { type ManualTimer, manualTimer } from "./testing/manual-timer.ts";
+import {
+	FAKE_OIDC_CLIENT_ID,
+	FAKE_OIDC_CLIENT_SECRET,
+	FAKE_OIDC_ISSUER,
+	startFakeOidcProvider,
+} from "./testing/fake-oidc-provider.ts";
+import { manualTimer } from "./testing/manual-timer.ts";
 import { PostgresGate } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
+
+const NOW = new Date("2026-11-27T09:00:00.000Z");
+
+const INSTANCE_URL = "https://workbench.example";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -34,9 +54,25 @@ function unreachablePostgres(): {
 	return { sql, cancellation };
 }
 
-async function composedWithoutPostgres(
-	timer: ManualTimer,
-): Promise<{ readonly entries: LogEntry[] }> {
+type Composition = {
+	readonly setTimer: SetTimer;
+	readonly oidc: OidcConfig | null;
+	readonly oidcFetch: OidcFetch;
+};
+
+function countingRandomBytes(): (length: number) => Uint8Array {
+	let draws = 0;
+	return (length) => {
+		draws += 1;
+		return new Uint8Array(length).fill(draws);
+	};
+}
+
+async function composedWithoutPostgres(composition: Composition): Promise<{
+	readonly api: HttpApi;
+	readonly logger: Logger;
+	readonly entries: LogEntry[];
+}> {
 	const { sql, cancellation } = unreachablePostgres();
 	const { logger, entries } = recordingLogger();
 	const composed: ComposedInstance = await composeInstance({
@@ -48,26 +84,34 @@ async function composedWithoutPostgres(
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,
 		},
-		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [], oidc: null },
-		now: () => new Date("2026-11-27T09:00:00.000Z"),
+		config: {
+			pluginHookTimeoutMs: 10_000,
+			instanceAdmins: [],
+			oidc: composition.oidc,
+		},
+		now: () => NOW,
 		newId: () => "00000000-0000-4000-a000-000000000001",
 		random: () => 0.5,
-		randomBytes: (length) => new Uint8Array(length),
-		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
-		setTimer: timer.setTimer,
+		randomBytes: countingRandomBytes(),
+		oidcFetch: composition.oidcFetch,
+		setTimer: composition.setTimer,
 		logger,
 	});
 	cleanups.push(async () => {
 		await composed.eventDelivery.stop();
 		await composed.jobQueue.stop();
 	});
-	return { entries };
+	return { api: composed.api, logger, entries };
 }
 
 describe("an instance whose Postgres does not answer", () => {
 	test("tells the operator each second that event delivery and the job queue failed as a whole", async () => {
 		const timer = manualTimer();
-		const { entries } = await composedWithoutPostgres(timer);
+		const { entries } = await composedWithoutPostgres({
+			setTimer: timer.setTimer,
+			oidc: null,
+			oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
+		});
 
 		const firstPollFailed = timer.set();
 		timer.expire();
@@ -93,5 +137,40 @@ describe("an instance whose Postgres does not answer", () => {
 		);
 		expect(new Set(timer.delaysMs)).toEqual(new Set([1_000]));
 		expect(timer.pendingCount()).toBe(2);
+	});
+});
+
+describe("the logins an instance starts through its OIDC provider", () => {
+	test("each carry a state, a nonce and a code challenge of their own", async () => {
+		const provider = await startFakeOidcProvider(() => NOW);
+		const { api, logger } = await composedWithoutPostgres({
+			setTimer: manualTimer().setTimer,
+			oidc: {
+				issuer: FAKE_OIDC_ISSUER,
+				clientId: FAKE_OIDC_CLIENT_ID,
+				clientSecret: new Secret(FAKE_OIDC_CLIENT_SECRET),
+				redirectUrl: new URL(`${INSTANCE_URL}${OIDC_CALLBACK_PATH}`),
+			},
+			oidcFetch: provider.fetch,
+		});
+		const startLogin = () =>
+			answerApiRequest(api, {
+				request: new Request(`${INSTANCE_URL}${OIDC_LOGIN_PATH}`),
+				path: OIDC_LOGIN_PATH,
+				correlationId: "request-1",
+				logger,
+			});
+
+		const logins = [await startLogin(), await startLogin()];
+
+		const checks = logins
+			.map((login) => new URL(login.headers.get("Location") ?? ""))
+			.flatMap(({ searchParams }) => [
+				searchParams.get("state"),
+				searchParams.get("nonce"),
+				searchParams.get("code_challenge"),
+			]);
+		expect(logins.map((login) => login.status)).toEqual([303, 303]);
+		expect(new Set(checks).size).toBe(6);
 	});
 });
