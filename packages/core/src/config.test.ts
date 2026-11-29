@@ -494,6 +494,33 @@ describe("loadConfig with OIDC", () => {
 		},
 	);
 
+	test("rejects an issuer longer than 2048 characters", () => {
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			...OIDC,
+			OIDC_ISSUER: `https://idp.example/${"a".repeat(2029)}`,
+		});
+
+		expect(error.issues).toEqual([
+			{
+				variable: "OIDC_ISSUER",
+				problem:
+					"must be an https:// URL with a host and without query or fragment, with at most 2048 characters",
+			},
+		]);
+	});
+
+	test("accepts an issuer of 2048 characters", () => {
+		const issuer = `https://idp.example/${"a".repeat(2028)}`;
+
+		const config = loadConfig({
+			env: { DATABASE_URL, ...OIDC, OIDC_ISSUER: issuer },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.oidc?.issuer).toBe(issuer);
+	});
+
 	test("never exposes the client secret through the config", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, ...OIDC },

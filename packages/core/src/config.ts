@@ -83,6 +83,7 @@ const DEFAULT_READINESS_TIMEOUT_MS = 2000;
 const PLUGIN_HOOK_TIMEOUT_MS_RANGE: IntegerRange = { min: 1, max: 600_000 };
 const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 10_000;
 const MAX_OIDC_CLIENT_ID_LENGTH = 255;
+const MAX_OIDC_ISSUER_LENGTH = 2048;
 
 function isPostgresUrl(value: string): boolean {
 	if (!URL.canParse(value)) return false;
@@ -144,7 +145,11 @@ const schema = z.object({
 	PLUGINS: pluginNames.default([]),
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS: actorIds.default([]),
 	INSTANCE_ADMIN_USERS: actorIds.default([]),
-	OIDC_ISSUER: z.string().refine(isHttpsUrl).optional(),
+	OIDC_ISSUER: z
+		.string()
+		.max(MAX_OIDC_ISSUER_LENGTH)
+		.refine(isHttpsUrl)
+		.optional(),
 	OIDC_CLIENT_ID: z.string().max(MAX_OIDC_CLIENT_ID_LENGTH).optional(),
 	OIDC_CLIENT_SECRET: z.string().optional(),
 	OIDC_REDIRECT_URL: z.string().refine(isOidcRedirectUrl).optional(),
@@ -172,8 +177,7 @@ const EXPECTATIONS: Record<Variable, string> = {
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 		"must be a comma-separated list of service account IDs (UUIDs)",
 	INSTANCE_ADMIN_USERS: "must be a comma-separated list of user IDs (UUIDs)",
-	OIDC_ISSUER:
-		"must be an https:// URL with a host and without query or fragment",
+	OIDC_ISSUER: `must be an https:// URL with a host and without query or fragment, with at most ${MAX_OIDC_ISSUER_LENGTH} characters`,
 	OIDC_CLIENT_ID: `must have at most ${MAX_OIDC_CLIENT_ID_LENGTH} characters`,
 	OIDC_CLIENT_SECRET: "must be the client secret of the OIDC provider",
 	OIDC_REDIRECT_URL: `must be an https:// URL with a host and the path ${OIDC_CALLBACK_PATH}, without query or fragment`,
