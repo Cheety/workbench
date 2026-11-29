@@ -8,7 +8,7 @@ import type { HttpApi } from "../http-api.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
 import { type PluginPackage, startPlugins } from "../kernel.ts";
 import { grantMembership } from "../memberships.ts";
-import type { OidcLogInSetup } from "../oidc-api.ts";
+import { newOidcLoginChecks, type OidcLogInSetup } from "../oidc-api.ts";
 import { linkOidcIdentity } from "../oidc-identities.ts";
 import { connectOidcProvider, type OidcFetch } from "../oidc-provider.ts";
 import {
@@ -48,8 +48,6 @@ const NOT_STOPPED = new AbortController().signal;
 const OIDC_REDIRECT_URL = new URL(
 	"https://workbench.example/api/session/oidc/callback",
 );
-
-const LOGIN_SECRET_LENGTH = 43;
 
 export type ApiInstanceOptions = {
 	readonly oidcFetch: OidcFetch | null;
@@ -116,9 +114,11 @@ export async function startApiInstance(
 }
 
 function testOidcLogInSetup(fetch: OidcFetch): OidcLogInSetup {
-	let issuedLogins = 0;
-	const loginSecret = (kind: string) =>
-		`${kind}-${issuedLogins}-`.padEnd(LOGIN_SECRET_LENGTH, "x");
+	let draws = 0;
+	const randomBytes = (length: number) => {
+		draws += 1;
+		return new Uint8Array(length).fill(draws);
+	};
 	return {
 		provider: connectOidcProvider(
 			{
@@ -129,14 +129,7 @@ function testOidcLogInSetup(fetch: OidcFetch): OidcLogInSetup {
 			},
 			fetch,
 		),
-		newLoginChecks: () => {
-			issuedLogins += 1;
-			return {
-				state: loginSecret("state"),
-				nonce: loginSecret("nonce"),
-				codeVerifier: loginSecret("verifier"),
-			};
-		},
+		newLoginChecks: () => newOidcLoginChecks(randomBytes),
 	};
 }
 
