@@ -15,7 +15,6 @@ import {
 	findUserNameOfOidcIdentity,
 	type OidcIdentity,
 	type OidcProfile,
-	type OidcUser,
 } from "./oidc-identities.ts";
 import { findUserByName, PASSWORD_ALGORITHM } from "./users.ts";
 
@@ -66,6 +65,11 @@ export type OpenedSession = {
 
 type OpenedSessionWithToken = OpenedSession & {
 	readonly sessionToken: Secret;
+};
+
+type SessionEntry = {
+	readonly user: SessionUser;
+	readonly isNewUser: boolean;
 };
 
 export type LogInResult =
@@ -234,58 +238,57 @@ export async function createSessionsWithPasswordChecks(
 			expiresAt,
 		};
 	};
-	const openSession = async (
-		user: SessionUser,
+	const openSession = async <Refusal extends string = never>(
 		logger: Logger,
-		alongside: (transaction: SQL) => Promise<void>,
-	): Promise<OpenedSessionWithToken> => {
+		enter: (
+			transaction: SQL,
+			enteredAt: Date,
+		) => Promise<SessionEntry | NoInfer<Refusal>>,
+	): Promise<OpenedSessionWithToken | Refusal> => {
 		const opened = await options.sql.begin(async (transaction) => {
-			await alongside(transaction);
-			return startSession(transaction, user, options.now());
+			const enteredAt = options.now();
+			const entry = await enter(transaction, enteredAt);
+			if (typeof entry === "string") return entry;
+			return {
+				entry,
+				session: await startSession(transaction, entry.user, enteredAt),
+			};
 		});
-		logger.info("user logged in", { user: user.id });
-		return opened;
+		if (typeof opened === "string") return opened;
+		const { entry, session } = opened;
+		if (entry.isNewUser) logger.info("user created", { user: entry.user.id });
+		logger.info("user logged in", { user: entry.user.id });
+		return session;
 	};
 	const openSessionForNewOidcUser = async (
 		identity: OidcIdentity,
 		name: string,
 		logger: Logger,
 	): Promise<OidcLogInResult> => {
-		const opened = await options.sql.begin(async (transaction) => {
-			const createdAt = options.now();
-			const creation = await createUserForOidcIdentity(transaction, {
-				identity,
-				name,
-				id: options.newId(),
-				createdAt,
-			});
-			if (creation.outcome === "user_name_taken") return undefined;
-			if (creation.outcome === "created")
-				await audit(
-					transaction,
-					{ result: "user_created", user: creation.user.id },
+		const opened = await openSession<"user_name_taken">(
+			logger,
+			async (transaction, createdAt) => {
+				const creation = await createUserForOidcIdentity(transaction, {
+					identity,
+					name,
+					id: options.newId(),
 					createdAt,
-				);
-			return {
-				creation,
-				session: await startSession(transaction, creation.user, createdAt),
-			};
-		});
-		if (opened === undefined) {
-			await recordFailedLogin(null, "user_name_taken", logger);
-			return { loggedIn: false, reason: "user_name_taken" };
+				});
+				if (creation.outcome === "user_name_taken") return creation.outcome;
+				const isNewUser = creation.outcome === "created";
+				if (isNewUser)
+					await audit(
+						transaction,
+						{ result: "user_created", user: creation.user.id },
+						createdAt,
+					);
+				return { user: creation.user, isNewUser };
+			},
+		);
+		if (typeof opened === "string") {
+			await recordFailedLogin(null, opened, logger);
+			return { loggedIn: false, reason: opened };
 		}
-		const { creation, session } = opened;
-		if (creation.outcome === "created")
-			logger.info("user created", { user: creation.user.id });
-		logger.info("user logged in", { user: creation.user.id });
-		return { loggedIn: true, ...session };
-	};
-	const openSessionForOidcUser = async (
-		user: OidcUser,
-		logger: Logger,
-	): Promise<OidcLogInResult> => {
-		const opened = await openSession(user, logger, async () => {});
 		return { loggedIn: true, ...opened };
 	};
 	return {
@@ -327,14 +330,21 @@ export async function createSessionsWithPasswordChecks(
 				return refuseCredentials(null, "unknown_user", logger);
 			if (user.passwordHash === null || !check.matches)
 				return refuseCredentials(user.id, "wrong_password", logger);
-			const opened = await openSession(user, logger, (transaction) =>
-				forgetFailedLogins(transaction, credentials.name),
-			);
+			const opened = await openSession(logger, async (transaction) => {
+				await forgetFailedLogins(transaction, credentials.name);
+				return { user, isNewUser: false };
+			});
 			return { loggedIn: true, ...opened };
 		},
 		logInWithOidcIdentity: async (identity, profile, logger) => {
 			const user = await findUserByOidcIdentity(options.sql, identity);
-			if (user !== undefined) return openSessionForOidcUser(user, logger);
+			if (user !== undefined) {
+				const opened = await openSession(logger, async () => ({
+					user,
+					isNewUser: false,
+				}));
+				return { loggedIn: true, ...opened };
+			}
 			const name = findUserNameOfOidcIdentity(identity, profile);
 			if (name === undefined) {
 				await recordFailedLogin(null, "no_user_name", logger);
