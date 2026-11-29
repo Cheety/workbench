@@ -97,6 +97,37 @@ describe("creating a service account", () => {
 	});
 });
 
+describe("creating a service account again with the same Idempotency-Key", () => {
+	test("answers with the first service account and creates no second one", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const create = async () => {
+			const response = await api.post(
+				"/api/operations/core.createServiceAccount",
+				JSON.stringify({ name: "triage agent" }),
+				{
+					Authorization: `Bearer ${admin.token}`,
+					"Idempotency-Key": "create-triage-agent",
+				},
+			);
+			return response.json();
+		};
+		const first = await create();
+
+		const repeated = await create();
+
+		expect(repeated).toEqual(first);
+		expect(
+			await api.database
+				.sql`SELECT name FROM core.service_accounts WHERE id <> ${admin.serviceAccountId}`,
+		).toEqual([{ name: "triage agent" }]);
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [{ operation: "core.createServiceAccount" }],
+			nextCursor: null,
+		});
+	});
+});
+
 async function createServiceAccount(
 	api: ApiInstance,
 	adminToken: string,
@@ -744,30 +775,120 @@ describe("managing service accounts with a token of the instance admin", () => {
 			});
 		},
 	);
+
+	test.each(MANAGING_OPERATIONS)(
+		"denies $operation to a token that is limited to workspaces",
+		async ({ operation, input }) => {
+			const api = await startInstance();
+			const admin = await api.issueInstanceAdminToken();
+			const created = await callOnInstance(
+				api,
+				admin.token,
+				"core.createApiToken",
+				{
+					validDays: 7,
+					operations: null,
+					workspaces: [API_INSTANCE_WORKSPACE],
+				},
+			);
+			const scoped = createdApiToken.parse(await created.json());
+
+			const response = await callOnInstance(
+				api,
+				scoped.token,
+				operation,
+				input,
+			);
+
+			expect(response.status).toBe(403);
+			expect(await response.json()).toMatchObject({
+				code: "instance_outside_token_scope",
+			});
+			expect(await countAccountsAndTokens(api)).toEqual([
+				{ service_accounts: 1, api_tokens: 2 },
+			]);
+			expect(await instanceAudit(api, admin.token)).toMatchObject({
+				entries: [
+					{
+						actor: { kind: "service_account", id: admin.serviceAccountId },
+						apiTokenId: scoped.id,
+						operation,
+						result: "denied",
+						reason: "instance_outside_token_scope",
+					},
+					{ operation: "core.createApiToken" },
+				],
+			});
+		},
+	);
 });
 
 describe("a service account", () => {
-	test("cannot log in with its name and its API token as the password", async () => {
+	test.each([
+		{
+			case: "its API token",
+			password: (token: string) => token,
+		},
+		{
+			case: "the password of a user",
+			password: () => PASSWORD,
+		},
+	])(
+		"is no user the login finds under its name, with $case as the password",
+		async ({ password }) => {
+			const api = await startInstance();
+			const admin = await api.issueInstanceAdminToken();
+			await api.createUser("alice", PASSWORD);
+			const agent = await createServiceAccount(
+				api,
+				admin.token,
+				"triage agent",
+			);
+			const created = await createApiTokenOf(api, admin.token, agent);
+			const { token } = createdApiToken.parse(await created.json());
+
+			const response = await api.post(
+				SESSION_PATH,
+				JSON.stringify({ name: "triage agent", password: password(token) }),
+				JSON_BODY,
+			);
+
+			expect(response.status).toBe(401);
+			expect(response.headers.has("Set-Cookie")).toBe(false);
+			expect(await instanceAudit(api, admin.token)).toMatchObject({
+				entries: [
+					{ actor: null, result: "login_failed", reason: "unknown_user" },
+					{ operation: "core.createServiceAccountApiToken" },
+					{ operation: "core.createServiceAccount" },
+				],
+				nextCursor: null,
+			});
+		},
+	);
+
+	test("leaves its name to a user, who logs in as the user and not as the service account", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
-		const agent = await createServiceAccount(api, admin.token, "triage agent");
-		const created = await createApiTokenOf(api, admin.token, agent);
-		const { token } = createdApiToken.parse(await created.json());
+		const agent = await createServiceAccount(api, admin.token, "alice");
+		const user = await api.createUser("alice", PASSWORD);
 
 		const response = await api.post(
 			SESSION_PATH,
-			JSON.stringify({ name: "triage agent", password: token }),
+			JSON.stringify({ name: "alice", password: PASSWORD }),
 			JSON_BODY,
 		);
 
-		expect(response.status).toBe(401);
-		expect(response.headers.has("Set-Cookie")).toBe(false);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			user: { id: user, name: "alice" },
+		});
+		expect(user).not.toBe(agent);
 		expect(await instanceAudit(api, admin.token)).toMatchObject({
 			entries: [
-				{ actor: null, result: "login_failed", reason: "unknown_user" },
-				{ operation: "core.createServiceAccountApiToken" },
+				{ actor: { kind: "user", id: user }, result: "logged_in" },
 				{ operation: "core.createServiceAccount" },
 			],
+			nextCursor: null,
 		});
 	});
 
