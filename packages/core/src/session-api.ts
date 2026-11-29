@@ -99,13 +99,12 @@ export async function authenticateSession(
 		logger.warn("request not authenticated", {
 			reason: authentication.reason,
 		});
-		return {
-			authenticated: false,
-			response: problemResponse(
-				REQUEST_PROBLEMS.unauthenticated,
-				correlationId,
-			),
-		};
+		const response = problemResponse(
+			REQUEST_PROBLEMS.unauthenticated,
+			correlationId,
+		);
+		response.headers.set("Set-Cookie", removedSessionCookie());
+		return { authenticated: false, response };
 	}
 	if (
 		!SAFE_METHODS.has(request.method) &&
@@ -155,7 +154,7 @@ async function logOut(
 	incoming.logger.info("user logged out", { user: caller.session.user.id });
 	return new Response(null, {
 		status: 204,
-		headers: { "Set-Cookie": sessionCookie("", 0) },
+		headers: { "Set-Cookie": removedSessionCookie() },
 	});
 }
 
@@ -167,6 +166,10 @@ function sessionCookie(value: string, maxAgeS: number): string {
 		httpOnly: true,
 		sameSite: "strict",
 	}).serialize();
+}
+
+function removedSessionCookie(): string {
+	return sessionCookie("", 0);
 }
 
 function isCsrfTokenOf(session: OpenedSession, given: string | null): boolean {
