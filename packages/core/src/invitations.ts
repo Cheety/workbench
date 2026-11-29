@@ -178,7 +178,7 @@ export const revokeInvitationOperation = defineInstanceOperation({
 	}),
 });
 
-async function storedInvitationOf(
+async function findStoredInvitation(
 	sql: Sql,
 	tokenHash: string,
 	lock: InvitationLock,
@@ -202,7 +202,7 @@ export async function findRedeemableInvitation(
 	now: Date,
 	lock: InvitationLock,
 ): Promise<FoundInvitation> {
-	const row = await storedInvitationOf(
+	const row = await findStoredInvitation(
 		sql,
 		invitationTokenHash(token.reveal()),
 		lock,
