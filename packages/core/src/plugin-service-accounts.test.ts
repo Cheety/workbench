@@ -14,19 +14,30 @@ import {
 import { z } from "zod";
 import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
+import { createJobQueue } from "./job-queue.ts";
+import type { RunningPlugins } from "./kernel.ts";
+import { grantMembership } from "./memberships.ts";
+import { readMigrations } from "./migration-files.ts";
+import { createOperationPipeline } from "./operation-pipeline.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
+import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
+	type MigrationRunner,
 	migrateCoreSchema,
+	migrateSchemas,
 } from "./schema-migrations.ts";
+import { CORE_SCHEMA } from "./schema-name.ts";
+import { startInstancePlugins } from "./testing/instance-plugins.ts";
 import {
 	type OperationHarness,
 	type OperationResult,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
-import { createFreshDatabase } from "./testing/postgres.ts";
+import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { createWorkspace } from "./workspaces.ts";
 
 const ADMIN: Actor = {
 	kind: "service_account",
@@ -246,9 +257,14 @@ const mirror: PluginPackage = {
 
 const harnesses: OperationHarness[] = [];
 
+const cleanups: (() => Promise<void>)[] = [];
+
 afterEach(async () => {
 	for (const harness of harnesses.splice(0)) await harness.stop();
+	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+
+const NOT_STOPPED = new AbortController().signal;
 
 const OWNER: Actor = { kind: "user", id: "owner" };
 
@@ -1207,5 +1223,134 @@ describe("providing plugin service accounts", () => {
 		} finally {
 			await database.drop();
 		}
+	});
+});
+
+const QUEUED_AT = new Date("2026-11-26T08:00:00.000Z");
+
+function migrationRunnerOf(database: FreshDatabase): MigrationRunner {
+	return {
+		databaseUrl: new Secret(database.url),
+		connectionTimeoutMs: 10_000,
+		statementTimeoutMs: 60_000,
+		lockRetryDelayMs: () => 0,
+		setTimer: setSystemTimer,
+		logger: recordingLogger().logger,
+	};
+}
+
+async function migrateCoreSchemaBefore(
+	database: FreshDatabase,
+	migration: string,
+): Promise<void> {
+	const migrations = await readMigrations(CORE_MIGRATIONS_DIRECTORY);
+	await migrateSchemas(
+		migrationRunnerOf(database),
+		[
+			{
+				schema: CORE_SCHEMA,
+				migrations: migrations.filter(({ name }) => name < migration),
+			},
+		],
+		NOT_STOPPED,
+	);
+}
+
+function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
+	const { logger } = recordingLogger();
+	const sources = {
+		sql: database.sql,
+		now: () => QUEUED_AT,
+		newId: () => crypto.randomUUID(),
+		random: () => 0.5,
+		logger,
+	};
+	const pipeline = createOperationPipeline({
+		...sources,
+		registry: plugins.operations,
+		events: plugins.events,
+		newAuditEntryId: () => crypto.randomUUID(),
+		newEventId: () => crypto.randomUUID(),
+		eventsCommitted: () => {},
+		jobs: plugins.jobs,
+		newJobId: () => crypto.randomUUID(),
+		jobsCommitted: () => {},
+		newApiToken: () => new Secret("wbt_unused-token"),
+		newInvitationToken: () => new Secret("wbi_unused-token"),
+		isInstanceAdmin: () => false,
+	});
+	return createJobQueue({
+		...sources,
+		cancellation: database.cancellation,
+		jobs: plugins.jobs,
+		hasCoreSchema: () => true,
+		newJobId: () => crypto.randomUUID(),
+		runTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline,
+	});
+}
+
+describe("a job queued before migration 0044", () => {
+	test("runs as the plugin service account of its plugin, which the audit names", async () => {
+		const database = await createFreshDatabase();
+		cleanups.push(() => database.drop());
+		await migrateCoreSchemaBefore(
+			database,
+			"0044_name_triggering_actor_of_jobs.sql",
+		);
+		const workspace = "00000000-0000-4000-8000-00000000aaaa";
+		await createWorkspace(database.sql, {
+			id: workspace,
+			name: "Team",
+			createdAt: QUEUED_AT,
+		});
+		await database.sql`
+			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at)
+			VALUES ('00000000-0000-4000-b000-000000000001', 'digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT})`;
+		await migrateCoreSchema(
+			migrationRunnerOf(database),
+			CORE_MIGRATIONS_DIRECTORY,
+			NOT_STOPPED,
+		);
+		const plugins = await startInstancePlugins({
+			sql: database.sql,
+			runner: migrationRunnerOf(database),
+			packages: [digests({ workspaces: [] })],
+			now: () => QUEUED_AT,
+			newId: () => "00000000-0000-4000-9000-000000000001",
+			logger: recordingLogger().logger,
+		});
+		cleanups.push(async () => {
+			await plugins.deactivate();
+		});
+		const pluginServiceAccount: Actor = {
+			kind: "service_account",
+			id: "00000000-0000-4000-9000-000000000001",
+		};
+		await grantMembership(database.sql, {
+			workspace,
+			actor: pluginServiceAccount,
+			role: roleName("editor"),
+			createdAt: QUEUED_AT,
+		});
+
+		await jobQueueOf(database, plugins).runDue(NOT_STOPPED);
+
+		expect({
+			digests: await database.sql`SELECT title FROM plugin_digests.digests`,
+			audit:
+				await database.sql`SELECT actor_kind, actor_id, operation, workspace_id, result FROM core.audit_entries`,
+		}).toEqual({
+			digests: [{ title: "monthly" }],
+			audit: [
+				{
+					actor_kind: "service_account",
+					actor_id: pluginServiceAccount.id,
+					operation: "digests.createDigest",
+					workspace_id: workspace,
+					result: "succeeded",
+				},
+			],
+		});
 	});
 });
