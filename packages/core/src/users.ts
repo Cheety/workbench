@@ -142,12 +142,11 @@ export async function isDeactivatedOrDeletedUser(
 	sql: Sql,
 	id: string,
 ): Promise<boolean> {
-	if (!userId.safeParse(id).success) return false;
 	const found = onlyUserOf(
 		await sql`
 			SELECT id, name, created_at, deactivated_at
 			FROM core.users
-			WHERE id = ${id}
+			WHERE id::text = ${id}
 			FOR SHARE`,
 	);
 	return found === undefined || found.deactivated_at !== null;

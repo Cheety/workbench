@@ -892,6 +892,35 @@ describe("jobs from an operation", () => {
 			}),
 		]);
 	});
+	test("fail without retry when they name a user whose id is no user id at all", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const nobody: Actor = { kind: "user", id: "nobody" };
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+			{ actor: nobody, role: "editor" },
+		]);
+		await harness.call({
+			actor: nobody,
+			workspace,
+			operation: "digests.scheduleDigest",
+			input: { title: "monthly" },
+		});
+
+		await harness.runJobs();
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
+		expect(jobOutcomesIn(harness)).toEqual([
+			expect.objectContaining({
+				message: "job dead-lettered",
+				reason: "access_denied",
+				code: "deactivated_user",
+			}),
+		]);
+	});
+
 	test("fail without retry once the user that triggered them is deleted, like a deactivated one", async () => {
 		const harness = await start([digests({ workspaces: [] })]);
 		await harness.createUser({ id: EDITOR_ID, name: "editor" });
