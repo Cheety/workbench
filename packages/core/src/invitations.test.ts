@@ -13,6 +13,7 @@ import {
 	startApiInstance,
 } from "./testing/api-instance.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { hashPassword } from "./users.ts";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -245,9 +246,7 @@ describe("redeeming an invitation that cannot be redeemed", () => {
 	});
 });
 
-const PASSWORD_HASH = await Bun.password.hash(PASSWORD, {
-	algorithm: "argon2id",
-});
+const PASSWORD_HASH = await hashPassword(PASSWORD);
 
 const INSTANT_PASSWORD_CHECKS: PasswordChecks = {
 	verify: async () => false,

@@ -25,7 +25,7 @@ export const newPasswordSchema = passwordText.min(PASSWORD_LENGTH.min);
 
 export const PASSWORD_RULE = `the password must have ${PASSWORD_LENGTH.min} to ${PASSWORD_LENGTH.max} characters`;
 
-export const PASSWORD_ALGORITHM = "argon2id";
+const PASSWORD_ALGORITHM = "argon2id";
 
 export class InvalidPasswordError extends Error {
 	constructor() {
@@ -56,11 +56,8 @@ export function checkPassword(password: Secret): void {
 		throw new InvalidPasswordError();
 }
 
-function hashPassword(password: Secret): Promise<string> {
-	checkPassword(password);
-	return Bun.password.hash(password.reveal(), {
-		algorithm: PASSWORD_ALGORITHM,
-	});
+export function hashPassword(password: string): Promise<string> {
+	return Bun.password.hash(password, { algorithm: PASSWORD_ALGORITHM });
 }
 
 export type NewHashedUser = {
@@ -89,11 +86,12 @@ export async function createUser(
 	user: NewUser,
 	sources: UserSources,
 ): Promise<string> {
+	checkPassword(user.password);
 	const id = sources.newId();
 	const creation = await insertHashedUser(sql, {
 		id,
 		name: user.name,
-		passwordHash: await hashPassword(user.password),
+		passwordHash: await hashPassword(user.password.reveal()),
 		createdAt: sources.now(),
 	});
 	if (creation === "user_name_taken") throw new UserNameTakenError();

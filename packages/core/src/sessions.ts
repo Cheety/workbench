@@ -26,8 +26,8 @@ import {
 import {
 	checkPassword,
 	findUserByName,
+	hashPassword,
 	insertHashedUser,
-	PASSWORD_ALGORITHM,
 } from "./users.ts";
 
 export const SESSION_TOKEN_PREFIX = "wbs_";
@@ -57,8 +57,7 @@ export type PasswordChecks = {
 
 const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
 	verify: (password, hash) => Bun.password.verify(password, hash),
-	hash: (password) =>
-		Bun.password.hash(password, { algorithm: PASSWORD_ALGORITHM }),
+	hash: hashPassword,
 	limits: { running: 4, waiting: 64 },
 };
 
@@ -240,9 +239,7 @@ export async function createSessionsWithPasswordChecks(
 	options: SessionsOptions,
 	passwordChecks: PasswordChecks,
 ): Promise<Sessions> {
-	const hashOfNoUser = await Bun.password.hash(PASSWORD_OF_NO_USER, {
-		algorithm: PASSWORD_ALGORITHM,
-	});
+	const hashOfNoUser = await hashPassword(PASSWORD_OF_NO_USER);
 	const bounded = boundedPasswordWork(passwordChecks.limits);
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
