@@ -6,7 +6,7 @@ import { loadConfig, Secret } from "../config.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
 import type { HttpApi } from "../http-api.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
-import { type PluginPackage, startPlugins } from "../kernel.ts";
+import type { PluginPackage } from "../kernel.ts";
 import { grantMembership } from "../memberships.ts";
 import { newOidcLoginChecks, type OidcLogInSetup } from "../oidc-api.ts";
 import { linkOidcIdentity } from "../oidc-identities.ts";
@@ -20,7 +20,6 @@ import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
-	migrateSchemas,
 } from "../schema-migrations.ts";
 import { startServer } from "../server.ts";
 import { createServiceAccount } from "../service-accounts.ts";
@@ -32,6 +31,7 @@ import {
 	FAKE_OIDC_CLIENT_SECRET,
 	FAKE_OIDC_ISSUER,
 } from "./fake-oidc-provider.ts";
+import { startInstancePlugins } from "./instance-plugins.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -165,12 +165,16 @@ async function startedApiInstance(
 		logger,
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
-	const running = await startPlugins({
-		discover: async () => ({ packages: plugins, unreadable: [] }),
-		enabledPlugins: plugins.map((plugin) => plugin.pluginName),
-		capabilityProviders: {},
-		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
-		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+	let issuedPluginServiceAccountIds = 0;
+	const running = await startInstancePlugins({
+		sql: database.sql,
+		runner,
+		packages: plugins,
+		now: () => NOW,
+		newId: () => {
+			issuedPluginServiceAccountIds += 1;
+			return `00000000-0000-4000-9000-${String(issuedPluginServiceAccountIds).padStart(12, "0")}`;
+		},
 		logger,
 	});
 	cleanups.push(async () => {

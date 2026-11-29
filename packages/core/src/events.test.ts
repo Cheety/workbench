@@ -16,7 +16,7 @@ import { Secret } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
 import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
-import { type PluginPackage, startPlugins } from "./kernel.ts";
+import type { PluginPackage } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
 import { roleName } from "./role-name.ts";
@@ -24,8 +24,8 @@ import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
-	migrateSchemas,
 } from "./schema-migrations.ts";
+import { startInstancePlugins } from "./testing/instance-plugins.ts";
 import {
 	type OperationHarness,
 	type OperationHarnessOptions,
@@ -303,16 +303,12 @@ async function startLedgerComposedAsInstance() {
 	const database = await migratedDatabase();
 	const { logger } = recordingLogger();
 	const statistics = recordingAwaitable("statistics");
-	const plugins = await startPlugins({
-		discover: async () => ({
-			packages: [ledger, statistics.plugin],
-			unreadable: [],
-		}),
-		enabledPlugins: ["ledger", "statistics"],
-		capabilityProviders: {},
-		migrateSchemas: (schemas) =>
-			migrateSchemas(migrationRunner(database), schemas, NOT_STOPPED),
-		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+	const plugins = await startInstancePlugins({
+		sql: database.sql,
+		runner: migrationRunner(database),
+		packages: [ledger, statistics.plugin],
+		now: () => new Date("2026-11-27T09:00:00.000Z"),
+		newId: () => crypto.randomUUID(),
 		logger,
 	});
 	cleanups.push(async () => {
@@ -394,13 +390,12 @@ async function startInstanceOn(
 	packages: readonly PluginPackage[],
 ) {
 	const { logger } = recordingLogger();
-	const plugins = await startPlugins({
-		discover: async () => ({ packages, unreadable: [] }),
-		enabledPlugins: packages.map((plugin) => plugin.pluginName),
-		capabilityProviders: {},
-		migrateSchemas: (schemas) =>
-			migrateSchemas(migrationRunner(database), schemas, NOT_STOPPED),
-		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+	const plugins = await startInstancePlugins({
+		sql: database.sql,
+		runner: migrationRunner(database),
+		packages,
+		now: () => new Date("2026-11-27T09:00:00.000Z"),
+		newId: () => crypto.randomUUID(),
 		logger,
 	});
 	const sources = {

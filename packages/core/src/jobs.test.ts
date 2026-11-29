@@ -15,7 +15,6 @@ import { z } from "zod";
 import { Secret } from "./config.ts";
 import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
-import { startPlugins } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
 import type { OperationResult } from "./operation-pipeline.ts";
 import { roleName } from "./role-name.ts";
@@ -23,8 +22,8 @@ import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
-	migrateSchemas,
 } from "./schema-migrations.ts";
+import { startInstancePlugins } from "./testing/instance-plugins.ts";
 import {
 	type OperationHarness,
 	type OperationHarnessOptions,
@@ -331,12 +330,12 @@ async function startBillingComposedAsInstance() {
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
 	const deliveries = recordingAwaitableDeliveries();
-	const plugins = await startPlugins({
-		discover: async () => ({ packages: [deliveries.plugin], unreadable: [] }),
-		enabledPlugins: ["billing"],
-		capabilityProviders: {},
-		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
-		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+	const plugins = await startInstancePlugins({
+		sql: database.sql,
+		runner,
+		packages: [deliveries.plugin],
+		now: () => new Date("2026-11-27T09:00:00.000Z"),
+		newId: () => crypto.randomUUID(),
 		logger,
 	});
 	cleanups.push(async () => {

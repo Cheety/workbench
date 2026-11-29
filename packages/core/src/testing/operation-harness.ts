@@ -4,11 +4,7 @@ import { createEventDelivery } from "../event-outbox.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
 import { createJobQueue } from "../job-queue.ts";
-import {
-	type PluginPackage,
-	type RunningPlugins,
-	startPlugins,
-} from "../kernel.ts";
+import type { PluginPackage, RunningPlugins } from "../kernel.ts";
 import type { Logger } from "../logger.ts";
 import { grantMembership } from "../memberships.ts";
 import {
@@ -17,15 +13,14 @@ import {
 	type OperationResult,
 } from "../operation-pipeline.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
-import { providePluginServiceAccounts } from "../plugin-service-accounts.ts";
 import { roleName } from "../role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
-	migrateSchemas,
 } from "../schema-migrations.ts";
 import { createWorkspace } from "../workspaces.ts";
+import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
 
@@ -144,12 +139,12 @@ export async function startOperationHarness(
 		);
 		if (core !== "migrated")
 			throw new HarnessStartError("the core schema was not migrated");
-		const plugins = await startPlugins({
-			discover: async () => ({ packages: options.plugins, unreadable: [] }),
-			enabledPlugins: options.plugins.map((plugin) => plugin.pluginName),
-			capabilityProviders: {},
-			migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
-			hookTimeout: { ms: HOOK_TIMEOUT_MS, setTimer: setSystemTimer },
+		const plugins = await startInstancePlugins({
+			sql: database.sql,
+			runner,
+			packages: options.plugins,
+			now,
+			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
 			logger,
 		});
 		const [failure] = plugins.failures;
@@ -157,10 +152,6 @@ export async function startOperationHarness(
 			await plugins.deactivate();
 			throw new HarnessStartError(failure.detail);
 		}
-		await providePluginServiceAccounts(database.sql, plugins.active, {
-			now,
-			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
-		});
 		return harnessOf(database, plugins, options, { now, logger, entries });
 	} catch (error) {
 		await database.drop();
