@@ -1,0 +1,522 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+	type Actor,
+	DATABASE_CAPABILITY,
+	defineCronJob,
+	defineEvent,
+	defineEventSubscription,
+	defineOperation,
+	definePlugin,
+	eventSubscriptionCapability,
+} from "@workbench/sdk";
+import { z } from "zod";
+import { Secret } from "./config.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
+import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	migrateCoreSchema,
+} from "./schema-migrations.ts";
+import {
+	type OperationHarness,
+	type OperationResult,
+	type PluginPackage,
+	startOperationHarness,
+} from "./testing/operation-harness.ts";
+import { createFreshDatabase } from "./testing/postgres.ts";
+import { recordingLogger } from "./testing/recording-logger.ts";
+
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: "00000000-0000-4000-9000-00000000a001",
+};
+
+const createDigest = defineOperation({
+	name: "createDigest",
+	kind: "mutation",
+	target: "workspace",
+	right: "digests.digest.write",
+	input: z.object({ title: z.string() }),
+	output: z.object({ id: z.string() }),
+	execute: async ({ title }, ctx) => {
+		const id = ctx.newId();
+		await ctx.sql`INSERT INTO digests (id, workspace_id, title) VALUES (${id}, ${ctx.workspace}, ${title})`;
+		return { id };
+	},
+});
+
+const countDigests = defineOperation({
+	name: "countDigests",
+	kind: "query",
+	target: "workspace",
+	right: "digests.digest.read",
+	input: z.object({}),
+	output: z.object({ digests: z.number() }),
+	execute: async (_input, ctx) => {
+		const [row] =
+			await ctx.sql`SELECT count(*)::int AS digests FROM digests WHERE workspace_id = ${ctx.workspace}`;
+		return z.object({ digests: z.number() }).parse(row);
+	},
+});
+
+const digestRequested = defineEvent({
+	plugin: "digests",
+	name: "DigestRequested",
+	version: 1,
+	payload: z.object({ title: z.string() }),
+});
+
+const requestDigest = defineOperation({
+	name: "requestDigest",
+	kind: "mutation",
+	target: "workspace",
+	right: "digests.digest.write",
+	input: z.object({ title: z.string() }),
+	output: z.object({}),
+	execute: async ({ title }, ctx) => {
+		await ctx.publish(digestRequested, { title });
+		return {};
+	},
+});
+
+type DigestTargets = { workspaces: string[] };
+
+function digests(targets: DigestTargets): PluginPackage {
+	return {
+		packageName: "@workbench/plugin-digests",
+		pluginName: "digests",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: { name: "digests", capabilities: [DATABASE_CAPABILITY] },
+				rights: [
+					{ name: "digests.digest.read", defaultRoles: ["owner", "viewer"] },
+					{ name: "digests.digest.write", defaultRoles: ["owner", "editor"] },
+				],
+				operations: [createDigest, countDigests, requestDigest],
+				events: [digestRequested],
+				cronJobs: [
+					defineCronJob({
+						name: "compileDigests",
+						schedule: "* * * * *",
+						maxAttempts: 3,
+						run: async (_job, ctx) => {
+							for (const workspace of targets.workspaces)
+								await ctx.invoke("digests.createDigest", {
+									workspace,
+									input: { title: "daily" },
+								});
+						},
+					}),
+				],
+			}),
+		loadMigrations: async () => [
+			{
+				name: "0001_create_digests.sql",
+				sql: "CREATE TABLE digests (id uuid PRIMARY KEY, workspace_id uuid NOT NULL, title text NOT NULL);",
+			},
+		],
+	};
+}
+
+const countMirrored = defineOperation({
+	name: "countMirrored",
+	kind: "query",
+	target: "workspace",
+	right: "mirror.digest.read",
+	input: z.object({}),
+	output: z.object({ mirrored: z.number() }),
+	execute: async (_input, ctx) => {
+		const [row] = await ctx.sql`SELECT count(*)::int AS mirrored FROM mirrored`;
+		return z.object({ mirrored: z.number() }).parse(row);
+	},
+});
+
+const mirror: PluginPackage = {
+	packageName: "@workbench/plugin-mirror",
+	pluginName: "mirror",
+	version: "1.0.0",
+	loadDefinition: async () =>
+		definePlugin({
+			manifest: {
+				name: "mirror",
+				capabilities: [
+					DATABASE_CAPABILITY,
+					eventSubscriptionCapability(digestRequested),
+				],
+			},
+			rights: [{ name: "mirror.digest.read", defaultRoles: ["owner"] }],
+			operations: [countMirrored],
+			subscriptions: [
+				defineEventSubscription({
+					event: digestRequested,
+					handle: async (event, ctx) => {
+						await ctx.invoke("digests.createDigest", {
+							workspace: event.workspace,
+							input: { title: event.payload.title },
+						});
+						await ctx.sql`INSERT INTO mirrored (event_id) VALUES (${event.id})`;
+					},
+				}),
+			],
+		}),
+	loadMigrations: async () => [
+		{
+			name: "0001_create_mirrored.sql",
+			sql: "CREATE TABLE mirrored (event_id uuid PRIMARY KEY);",
+		},
+	],
+};
+
+const harnesses: OperationHarness[] = [];
+
+afterEach(async () => {
+	for (const harness of harnesses.splice(0)) await harness.stop();
+});
+
+const OWNER: Actor = { kind: "user", id: "owner" };
+
+const ONE_MINUTE_MS = 60_000;
+
+function adjustableClock() {
+	let current = new Date("2026-11-26T08:00:30.000Z");
+	return {
+		now: () => current,
+		advanceBy: (ms: number) => {
+			current = new Date(current.getTime() + ms);
+		},
+	};
+}
+
+const clocks = new WeakMap<
+	OperationHarness,
+	ReturnType<typeof adjustableClock>
+>();
+
+async function start(plugins: readonly PluginPackage[]) {
+	const clock = adjustableClock();
+	const harness = await startOperationHarness({
+		plugins,
+		instanceAdmins: [ADMIN],
+		now: clock.now,
+	});
+	clocks.set(harness, clock);
+	harnesses.push(harness);
+	return harness;
+}
+
+const listedServiceAccounts = z.object({
+	ok: z.literal(true),
+	output: z.object({
+		serviceAccounts: z.array(
+			z.object({
+				id: z.string(),
+				name: z.string(),
+				plugin: z.string().nullable(),
+			}),
+		),
+	}),
+});
+
+async function pluginServiceAccountOf(
+	harness: OperationHarness,
+	plugin: string,
+): Promise<Actor> {
+	const listed = listedServiceAccounts.parse(
+		await harness.call({
+			actor: ADMIN,
+			workspace: null,
+			operation: "core.listServiceAccounts",
+			input: { limit: 100, cursor: null },
+		}),
+	);
+	const found = listed.output.serviceAccounts.find(
+		(account) => account.plugin === plugin,
+	);
+	if (found === undefined) throw new Error(`no service account of ${plugin}`);
+	return { kind: "service_account", id: found.id };
+}
+
+async function runCronJobsOnce(harness: OperationHarness): Promise<void> {
+	await harness.runJobs();
+	clocks.get(harness)?.advanceBy(ONE_MINUTE_MS);
+	await harness.runJobs();
+}
+
+function digestsIn(harness: OperationHarness, workspace: string) {
+	return harness.call({
+		actor: OWNER,
+		workspace,
+		operation: "digests.countDigests",
+		input: {},
+	});
+}
+
+function instanceAuditOf(harness: OperationHarness): Promise<OperationResult> {
+	return harness.call({
+		actor: ADMIN,
+		workspace: null,
+		operation: "core.listInstanceAuditEntries",
+		input: { limit: 100, cursor: null },
+	});
+}
+
+describe("plugin service accounts", () => {
+	test("gives every active plugin a service account that the instance admin lists", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+
+		const listed = await harness.call({
+			actor: ADMIN,
+			workspace: null,
+			operation: "core.listServiceAccounts",
+			input: { limit: 100, cursor: null },
+		});
+
+		expect(listed).toMatchObject({
+			ok: true,
+			output: {
+				serviceAccounts: [
+					{ name: "digests", plugin: "digests", deactivatedAt: null },
+				],
+			},
+		});
+	});
+
+	test("lets a cron job change nothing in a workspace where its plugin service account has no role", async () => {
+		const targets: DigestTargets = { workspaces: [] };
+		const harness = await start([digests(targets)]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		targets.workspaces.push(workspace);
+		const pluginServiceAccount = await pluginServiceAccountOf(
+			harness,
+			"digests",
+		);
+
+		await runCronJobsOnce(harness);
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: pluginServiceAccount,
+						apiTokenId: null,
+						operation: "digests.createDigest",
+						workspace,
+						result: "denied",
+						reason: "workspace_not_found",
+					},
+				],
+			},
+		});
+	});
+
+	test("lets a cron job change a workspace once the instance admin gives its plugin service account a role there", async () => {
+		const targets: DigestTargets = { workspaces: [] };
+		const harness = await start([digests(targets)]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		targets.workspaces.push(workspace);
+		const pluginServiceAccount = await pluginServiceAccountOf(
+			harness,
+			"digests",
+		);
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: pluginServiceAccount, role: "editor" },
+		});
+
+		await runCronJobsOnce(harness);
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 1 },
+		});
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: pluginServiceAccount,
+						apiTokenId: null,
+						operation: "digests.createDigest",
+						workspace,
+						result: "succeeded",
+					},
+					{ actor: ADMIN, operation: "core.grantMembership" },
+				],
+			},
+		});
+	});
+
+	test("runs an event handler as the plugin service account of its plugin, which the audit names", async () => {
+		const harness = await start([digests({ workspaces: [] }), mirror]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		const mirrorServiceAccount = await pluginServiceAccountOf(
+			harness,
+			"mirror",
+		);
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.grantMembership",
+			input: { actor: mirrorServiceAccount, role: "editor" },
+		});
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "digests.requestDigest",
+			input: { title: "weekly" },
+		});
+
+		await harness.deliverEvents();
+
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 1 },
+		});
+		expect(
+			await harness.call({
+				actor: OWNER,
+				workspace,
+				operation: "mirror.countMirrored",
+				input: {},
+			}),
+		).toEqual({ ok: true, output: { mirrored: 1 } });
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						actor: mirrorServiceAccount,
+						apiTokenId: null,
+						operation: "digests.createDigest",
+						workspace,
+						result: "succeeded",
+					},
+					{ actor: OWNER, operation: "digests.requestDigest" },
+					{ actor: ADMIN, operation: "core.grantMembership" },
+				],
+			},
+		});
+	});
+
+	test.each([
+		[
+			"an API token",
+			"core.createServiceAccountApiToken",
+			{ validDays: 7, operations: null, workspaces: null },
+		],
+		["a deactivation", "core.deactivateServiceAccount", {}],
+	])(
+		"refuses %s for a plugin service account and leaves it as it is",
+		async (_, operation, input) => {
+			const harness = await start([digests({ workspaces: [] })]);
+			const pluginServiceAccount = await pluginServiceAccountOf(
+				harness,
+				"digests",
+			);
+
+			const result = await harness.call({
+				actor: ADMIN,
+				workspace: null,
+				operation,
+				input: { serviceAccount: pluginServiceAccount.id, ...input },
+			});
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { code: "core.plugin_service_account", kind: "rejected" },
+			});
+			expect(
+				await harness.call({
+					actor: ADMIN,
+					workspace: null,
+					operation: "core.listServiceAccountApiTokens",
+					input: {
+						serviceAccount: pluginServiceAccount.id,
+						limit: 10,
+						cursor: null,
+					},
+				}),
+			).toMatchObject({ ok: true, output: { apiTokens: [] } });
+			expect(
+				await harness.call({
+					actor: ADMIN,
+					workspace: null,
+					operation: "core.listServiceAccounts",
+					input: { limit: 10, cursor: null },
+				}),
+			).toMatchObject({
+				ok: true,
+				output: {
+					serviceAccounts: [{ plugin: "digests", deactivatedAt: null }],
+				},
+			});
+		},
+	);
+});
+
+describe("providing plugin service accounts", () => {
+	test("keeps the service account a plugin already has when the instance starts again", async () => {
+		const database = await createFreshDatabase();
+		try {
+			await migrateCoreSchema(
+				{
+					databaseUrl: new Secret(database.url),
+					connectionTimeoutMs: 10_000,
+					statementTimeoutMs: 60_000,
+					lockRetryDelayMs: () => 0,
+					setTimer: setSystemTimer,
+					logger: recordingLogger().logger,
+				},
+				CORE_MIGRATIONS_DIRECTORY,
+				new AbortController().signal,
+			);
+			const now = () => new Date("2026-11-26T08:00:00.000Z");
+			await providePluginServiceAccounts(database.sql, ["digests"], {
+				now,
+				newId: () => "00000000-0000-4000-9000-000000000001",
+			});
+
+			await providePluginServiceAccounts(database.sql, ["digests", "mirror"], {
+				now,
+				newId: (() => {
+					let issued = 1;
+					return () => {
+						issued += 1;
+						return `00000000-0000-4000-9000-00000000000${issued}`;
+					};
+				})(),
+			});
+
+			expect(
+				await database.sql`SELECT id, name, plugin FROM core.service_accounts ORDER BY plugin`,
+			).toEqual([
+				{
+					id: "00000000-0000-4000-9000-000000000001",
+					name: "digests",
+					plugin: "digests",
+				},
+				{
+					id: "00000000-0000-4000-9000-000000000003",
+					name: "mirror",
+					plugin: "mirror",
+				},
+			]);
+		} finally {
+			await database.drop();
+		}
+	});
+});

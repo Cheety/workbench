@@ -1,0 +1,44 @@
+import {
+	type Actor,
+	InvokedOperationFailedError,
+	type OperationInvoker,
+} from "@workbench/sdk";
+import type { TransactionSQL } from "bun";
+import type { NestedCalls, OperationPipeline } from "./operation-pipeline.ts";
+import { StatementRefusedError } from "./transaction-deadline.ts";
+
+export type NestedPipeline = Pick<OperationPipeline, "nestedCalls">;
+
+export type InvokingHook = {
+	readonly transaction: TransactionSQL;
+	readonly actor: () => Promise<Actor>;
+	readonly correlationId: string;
+	readonly expired: AbortSignal;
+};
+
+export function invokerWithin(
+	calls: NestedCalls,
+	hook: InvokingHook,
+): OperationInvoker["invoke"] {
+	let actor: Promise<Actor> | undefined;
+	return async (operation, { workspace, input }) => {
+		if (hook.expired.aborted) throw new StatementRefusedError();
+		actor ??= hook.actor();
+		const result = await calls.invokeWithin(hook.transaction, {
+			operation,
+			actor: await actor,
+			apiToken: null,
+			idempotencyKey: null,
+			workspace,
+			input,
+			correlationId: hook.correlationId,
+		});
+		if (!result.ok)
+			throw new InvokedOperationFailedError(
+				operation,
+				result.failure.code,
+				result.failure.detail,
+			);
+		return result.output;
+	};
+}

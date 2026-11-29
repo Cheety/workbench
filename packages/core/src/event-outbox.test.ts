@@ -28,6 +28,7 @@ import {
 } from "./schema-migrations.ts";
 import { CORE_SCHEMA } from "./schema-name.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
+import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -359,6 +360,7 @@ function deliveryOf(scenario: DeliveryScenario) {
 		newId: () => "00000000-0000-4000-8000-000000000001",
 		random: scenario.random ?? (() => 0.5),
 		handlerTimeout: scenario.handlerTimeout ?? NEVER_EXPIRING,
+		pipeline: pipelineWithoutOperations(scenario.sql, logger),
 		logger,
 	});
 	return { delivery, entries };

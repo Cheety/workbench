@@ -1082,6 +1082,7 @@
 									"properties": {
 										"id": { "type": "string" },
 										"name": { "type": "string" },
+										"plugin": { "type": ["string", "null"] },
 										"createdAt": {
 											"type": "string",
 											"format": "date-time",
@@ -1098,7 +1099,13 @@
 											]
 										}
 									},
-									"required": ["id", "name", "createdAt", "deactivatedAt"],
+									"required": [
+										"id",
+										"name",
+										"plugin",
+										"createdAt",
+										"deactivatedAt"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -1502,6 +1509,7 @@
 									"properties": {
 										"id": { "type": "string" },
 										"name": { "type": "string" },
+										"plugin": { "type": ["string", "null"] },
 										"createdAt": {
 											"type": "string",
 											"format": "date-time",
@@ -1518,7 +1526,13 @@
 											]
 										}
 									},
-									"required": ["id", "name", "createdAt", "deactivatedAt"],
+									"required": [
+										"id",
+										"name",
+										"plugin",
+										"createdAt",
+										"deactivatedAt"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -3154,6 +3168,7 @@
 												"properties": {
 													"id": { "type": "string" },
 													"name": { "type": "string" },
+													"plugin": { "type": ["string", "null"] },
 													"createdAt": {
 														"type": "string",
 														"format": "date-time",
@@ -3173,6 +3188,7 @@
 												"required": [
 													"id",
 													"name",
+													"plugin",
 													"createdAt",
 													"deactivatedAt"
 												],
@@ -3424,6 +3440,7 @@
 									"properties": {
 										"id": { "type": "string" },
 										"name": { "type": "string" },
+										"plugin": { "type": ["string", "null"] },
 										"createdAt": {
 											"type": "string",
 											"format": "date-time",
@@ -3440,7 +3457,13 @@
 											]
 										}
 									},
-									"required": ["id", "name", "createdAt", "deactivatedAt"],
+									"required": [
+										"id",
+										"name",
+										"plugin",
+										"createdAt",
+										"deactivatedAt"
+									],
 									"additionalProperties": false
 								}
 							}

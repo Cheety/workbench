@@ -4,7 +4,7 @@ import {
 	jobName,
 	type Sql,
 } from "@workbench/sdk";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import { fullJitterBackoff } from "./database-wait.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
@@ -16,7 +16,10 @@ import {
 	type RegisteredJob,
 } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
+import { invokerWithin, type NestedPipeline } from "./operation-invoker.ts";
+import type { NestedCalls } from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
+import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
@@ -82,6 +85,7 @@ export type JobQueueOptions = {
 	readonly newJobId: () => string;
 	readonly random: () => number;
 	readonly runTimeout: HookTimeout;
+	readonly pipeline: NestedPipeline;
 	readonly logger: Logger;
 };
 
@@ -376,9 +380,21 @@ async function runAttempt(
 	job: RegisteredJob,
 	options: AttemptOptions,
 ): Promise<AttemptOutcome> {
+	const calls = options.pipeline.nestedCalls();
+	const outcome = await attemptWith(calls, claimed, job, options);
+	await calls.recordDenials();
+	return outcome;
+}
+
+async function attemptWith(
+	calls: NestedCalls,
+	claimed: ClaimedJob,
+	job: RegisteredJob,
+	options: AttemptOptions,
+): Promise<AttemptOutcome> {
 	try {
 		await options.sql.begin(async (transaction) => {
-			await run(transaction, claimed, job, options);
+			await run({ transaction, calls }, claimed, job, options);
 			await complete(transaction, claimed, options.now());
 		});
 		return { outcome: "completed" };
@@ -395,8 +411,13 @@ async function runAttempt(
 	}
 }
 
+type AttemptTransaction = {
+	readonly transaction: TransactionSQL;
+	readonly calls: NestedCalls;
+};
+
 async function run(
-	transaction: SQL,
+	{ transaction, calls }: AttemptTransaction,
 	claimed: ClaimedJob,
 	job: RegisteredJob,
 	options: Pick<
@@ -410,7 +431,13 @@ async function run(
 		async ({ sql, expired }) => {
 			const call = await callOf(job, claimed);
 			if (expired.aborted) return;
-			await callRun(call, contextOf(sql, options));
+			const invoke = invokerWithin(calls, {
+				transaction,
+				actor: () => getPluginServiceAccount(transaction, job.owner),
+				correlationId: claimed.id,
+				expired,
+			});
+			await callRun(call, contextOf(sql, invoke, options));
 		},
 		{
 			timeout: options.runTimeout,
@@ -604,10 +631,12 @@ function report(
 
 function contextOf(
 	sql: Sql,
+	invoke: JobContext["invoke"],
 	sources: Pick<JobQueueOptions, "now" | "newId" | "random">,
 ): JobContext {
 	return {
 		sql,
+		invoke,
 		now: sources.now,
 		newId: sources.newId,
 		random: sources.random,

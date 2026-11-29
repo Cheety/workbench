@@ -1,6 +1,6 @@
-import type { Schema, Sql } from "./operation.ts";
+import type { OperationInvoker, Schema, Sql } from "./operation.ts";
 
-export type JobContext = {
+export type JobContext = OperationInvoker & {
 	readonly sql: Sql;
 	now(): Date;
 	newId(): string;

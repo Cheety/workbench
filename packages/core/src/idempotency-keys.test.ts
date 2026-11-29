@@ -32,6 +32,7 @@ import {
 	type OperationHarnessOptions,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { createWorkspace } from "./workspaces.ts";
@@ -519,6 +520,7 @@ async function startCoreJobQueue(
 		newJobId: () => crypto.randomUUID(),
 		random: () => 0.5,
 		runTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline: pipelineWithoutOperations(database.sql, logger),
 		logger,
 	});
 }

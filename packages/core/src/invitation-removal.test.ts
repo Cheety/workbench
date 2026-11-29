@@ -10,6 +10,7 @@ import {
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
 import { startOperationHarness } from "./testing/operation-harness.ts";
+import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
@@ -65,6 +66,7 @@ async function startCoreJobs(): Promise<CoreJobs> {
 		newJobId: () => crypto.randomUUID(),
 		random: () => 0.5,
 		runTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline: pipelineWithoutOperations(database.sql, logger),
 		logger,
 	});
 	await jobs.runDue(NOT_STOPPED);

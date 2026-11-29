@@ -13,7 +13,7 @@ import type { StartupStatus } from "./server.ts";
 
 export type StartedPlugins = Pick<
 	RunningPlugins,
-	"failures" | "operations" | "events" | "jobs" | "deactivate"
+	"active" | "failures" | "operations" | "events" | "jobs" | "deactivate"
 >;
 
 export type InstanceStartSteps = {
@@ -24,6 +24,9 @@ export type InstanceStartSteps = {
 		stopSignal: AbortSignal,
 	) => Promise<CoreSchemaMigration>;
 	readonly startPlugins: (stopSignal: AbortSignal) => Promise<StartedPlugins>;
+	readonly providePluginServiceAccounts: (
+		plugins: readonly string[],
+	) => Promise<void>;
 };
 
 export type InstanceStart = {
@@ -36,9 +39,13 @@ export type InstanceStart = {
 	stop(): void;
 };
 
-type StartFailure = "core_schema_not_migrated" | "plugin_schema_not_migrated";
+type StartFailure =
+	| "core_schema_not_migrated"
+	| "plugin_schema_not_migrated"
+	| "plugin_service_accounts_not_provided";
 
 const NO_PLUGINS: StartedPlugins = {
+	active: [],
 	failures: [],
 	operations: registerOperations([]),
 	events: registerEvents({ active: [], notActive: [] }),
@@ -80,6 +87,14 @@ export function createInstanceStart(
 		if (coreSchema === "not_migrated") return fail("core_schema_not_migrated");
 		hasCoreSchema = true;
 		const plugins = await steps.startPlugins(signal);
+		try {
+			await steps.providePluginServiceAccounts(plugins.active);
+		} catch (error) {
+			fail("plugin_service_accounts_not_provided", {
+				error: describeThrown(error),
+			});
+			return plugins;
+		}
 		operations = plugins.operations;
 		events = plugins.events;
 		jobs = plugins.jobs;

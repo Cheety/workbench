@@ -16,6 +16,7 @@ import {
 	pageOf,
 } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
+import { quote } from "./quote.ts";
 import { expiryAfter } from "./valid-days.ts";
 
 export type NewServiceAccount = {
@@ -108,6 +109,7 @@ export const serviceAccountManage = defineRight({
 const describedServiceAccount = z.object({
 	id: z.string(),
 	name: z.string(),
+	plugin: z.string().nullable(),
 	createdAt: z.iso.datetime(),
 	deactivatedAt: z.iso.datetime().nullable(),
 });
@@ -117,6 +119,7 @@ type DescribedServiceAccount = z.infer<typeof describedServiceAccount>;
 const storedServiceAccount = z.object({
 	id: z.string(),
 	name: z.string(),
+	plugin: z.string().nullable(),
 	created_at: z.date(),
 	deactivated_at: z.date().nullable(),
 });
@@ -129,6 +132,7 @@ function describeServiceAccount(
 	return {
 		id: stored.id,
 		name: stored.name,
+		plugin: stored.plugin,
 		createdAt: stored.created_at.toISOString(),
 		deactivatedAt: stored.deactivated_at?.toISOString() ?? null,
 	};
@@ -156,7 +160,7 @@ export async function getServiceAccount(
 ): Promise<StoredServiceAccount> {
 	return onlyServiceAccountOf(
 		await sql`
-			SELECT id, name, created_at, deactivated_at
+			SELECT id, name, plugin, created_at, deactivated_at
 			FROM core.service_accounts
 			WHERE id = ${id}`,
 	);
@@ -169,7 +173,7 @@ export async function holdActiveServiceAccount(
 	if (!serviceAccountId.safeParse(id).success) throw serviceAccountNotFound();
 	const held = onlyServiceAccountOf(
 		await sql`
-			SELECT id, name, created_at, deactivated_at
+			SELECT id, name, plugin, created_at, deactivated_at
 			FROM core.service_accounts
 			WHERE id = ${id}
 			FOR SHARE`,
@@ -181,6 +185,17 @@ export async function holdActiveServiceAccount(
 			"the service account is deactivated and gets no further API token or membership",
 		);
 	return held;
+}
+
+export function refusePluginServiceAccount(
+	account: Pick<StoredServiceAccount, "plugin">,
+): void {
+	if (account.plugin !== null)
+		throw new OperationError(
+			"rejected",
+			"plugin_service_account",
+			`the service account belongs to the plugin ${quote(account.plugin)}; it gets no API token and is not deactivated, and the instance admin manages only its memberships`,
+		);
 }
 
 const affectedServiceAccount = (
@@ -204,6 +219,7 @@ export const createServiceAccountOperation = defineInstanceOperation({
 		return {
 			id,
 			name,
+			plugin: null,
 			createdAt: createdAt.toISOString(),
 			deactivatedAt: null,
 		};
@@ -224,7 +240,7 @@ export const renameServiceAccountOperation = defineInstanceOperation({
 					UPDATE core.service_accounts
 					SET name = ${name}
 					WHERE id = ${serviceAccount}
-					RETURNING id, name, created_at, deactivated_at`,
+					RETURNING id, name, plugin, created_at, deactivated_at`,
 			),
 		),
 	auditSubject: affectedServiceAccount,
@@ -240,12 +256,15 @@ export const deactivateServiceAccountOperation = defineInstanceOperation({
 		const member: Actor = { kind: "service_account", id: serviceAccount };
 		if (ctx.isInstanceAdmin(member))
 			ctx.deny("instance_admin_service_account", member);
+		refusePluginServiceAccount(
+			await getServiceAccount(ctx.sql, serviceAccount),
+		);
 		const deactivated = onlyServiceAccountOf(
 			await ctx.sql`
 				UPDATE core.service_accounts
 				SET deactivated_at = COALESCE(deactivated_at, ${ctx.now()})
 				WHERE id = ${serviceAccount}
-				RETURNING id, name, created_at, deactivated_at`,
+				RETURNING id, name, plugin, created_at, deactivated_at`,
 		);
 		await ctx.sql`
 			UPDATE core.api_tokens
@@ -279,7 +298,7 @@ export const listServiceAccountsOperation = defineInstanceOperation({
 		const page = await pageOf(listedServiceAccounts, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
-				SELECT id, name, created_at, deactivated_at
+				SELECT id, name, plugin, created_at, deactivated_at
 				FROM core.service_accounts
 				WHERE (created_at, id) < (${at}, ${id})
 				ORDER BY created_at DESC, id DESC

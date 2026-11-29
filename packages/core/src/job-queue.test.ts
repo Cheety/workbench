@@ -18,6 +18,7 @@ import {
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
+import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -141,6 +142,7 @@ function queueOf(scenario: QueueScenario) {
 		random: scenario.random ?? (() => 0.5),
 		newJobId: scenario.newJobId ?? (() => crypto.randomUUID()),
 		runTimeout: scenario.runTimeout ?? NEVER_EXPIRING,
+		pipeline: pipelineWithoutOperations(scenario.sql, logger),
 		logger,
 	});
 	return { queue, entries };

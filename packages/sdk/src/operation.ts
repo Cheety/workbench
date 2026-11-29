@@ -98,6 +98,27 @@ export function defineOperation<Input, Output>(
 	return definition;
 }
 
+export type OperationInvocation = {
+	readonly workspace: string;
+	readonly input: unknown;
+};
+
+export type OperationInvoker = {
+	invoke(operation: string, invocation: OperationInvocation): Promise<unknown>;
+};
+
+export class InvokedOperationFailedError extends Error {
+	readonly operation: string;
+	readonly code: string;
+
+	constructor(operation: string, code: string, detail: string) {
+		super(`the operation "${operation}" failed with ${code}: ${detail}`);
+		this.name = "InvokedOperationFailedError";
+		this.operation = operation;
+		this.code = code;
+	}
+}
+
 export type OperationErrorKind = "not_found" | "conflict" | "rejected";
 
 const ERROR_CODE = /^[a-z][a-z0-9_]*$/;

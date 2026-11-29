@@ -52,6 +52,24 @@ export async function composeInstance(
 ): Promise<ComposedInstance> {
 	const { sql, cancellation, instance, config, now, newId, random } = options;
 	const { setTimer, logger } = options;
+	const pipeline = createOperationPipeline({
+		sql,
+		registry: instance.operations,
+		events: instance.events,
+		now,
+		newId,
+		newAuditEntryId: newId,
+		newEventId: newId,
+		eventsCommitted: () => eventDelivery.wake(),
+		jobs: instance.jobs,
+		newJobId: newId,
+		jobsCommitted: () => jobQueue.wake(),
+		random,
+		newApiToken: () => newApiToken(options.randomBytes),
+		newInvitationToken: () => newInvitationToken(options.randomBytes),
+		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
+		logger,
+	});
 	const dueDeliveries = createEventDelivery({
 		sql,
 		cancellation,
@@ -61,6 +79,7 @@ export async function composeInstance(
 		newId,
 		random,
 		handlerTimeout: { ms: config.pluginHookTimeoutMs, setTimer },
+		pipeline,
 		logger,
 	});
 	const eventDelivery = startPollLoop({
@@ -80,6 +99,7 @@ export async function composeInstance(
 		newJobId: newId,
 		random,
 		runTimeout: { ms: config.pluginHookTimeoutMs, setTimer },
+		pipeline,
 		logger,
 	});
 	const jobQueue = startPollLoop({
@@ -107,24 +127,7 @@ export async function composeInstance(
 						}),
 						newLoginChecks: () => newOidcLoginChecks(options.randomBytes),
 					},
-		pipeline: createOperationPipeline({
-			sql,
-			registry: instance.operations,
-			events: instance.events,
-			now,
-			newId,
-			newAuditEntryId: newId,
-			newEventId: newId,
-			eventsCommitted: eventDelivery.wake,
-			jobs: instance.jobs,
-			newJobId: newId,
-			jobsCommitted: jobQueue.wake,
-			random,
-			newApiToken: () => newApiToken(options.randomBytes),
-			newInvitationToken: () => newInvitationToken(options.randomBytes),
-			isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
-			logger,
-		}),
+		pipeline,
 		operations: instance.operations,
 	};
 	return { api, eventDelivery, jobQueue };

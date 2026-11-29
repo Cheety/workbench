@@ -429,6 +429,7 @@ async function startInstanceOn(
 		cancellation: database.cancellation,
 		hasCoreSchema: () => true,
 		handlerTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline,
 	});
 	return {
 		failures: plugins.failures,

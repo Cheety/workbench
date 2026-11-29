@@ -7,7 +7,8 @@ import {
 	type OperationKind,
 	type OperationTarget,
 } from "@workbench/sdk";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
+import { z } from "zod";
 import { isSameActor } from "./actor.ts";
 import {
 	type CallingToken,
@@ -97,9 +98,27 @@ export type OperationPipelineOptions = {
 	readonly logger: Logger;
 };
 
+export type NestedCalls = {
+	invokeWithin(
+		transaction: TransactionSQL,
+		call: OperationCall,
+	): Promise<OperationResult>;
+	recordDenials(): Promise<void>;
+};
+
 export type OperationPipeline = {
 	invoke(call: OperationCall): Promise<OperationResult>;
+	nestedCalls(): NestedCalls;
 };
+
+function unknownOperation(name: string): OperationFailure {
+	return {
+		code: "unknown_operation",
+		kind: "not_found",
+		detail: `no operation is named ${quote(name)}`,
+		issues: [],
+	};
+}
 
 const INTERNAL_ERROR: OperationFailure = {
 	code: "internal_error",
@@ -400,8 +419,44 @@ class ExecuteThrewError extends Error {
 export function createOperationPipeline(
 	options: OperationPipelineOptions,
 ): OperationPipeline {
-	return { invoke: (call) => invoke(call, options) };
+	const recordNow = async (entry: NewAuditEntry): Promise<void> => {
+		await options.sql.begin((transaction) =>
+			recordAuditEntry(transaction, entry),
+		);
+	};
+	return {
+		invoke: (call) =>
+			invoke(call, options, {
+				begin: inOwnTransaction(options.sql),
+				recordDenial: recordNow,
+			}),
+		nestedCalls: () => {
+			const denials: NewAuditEntry[] = [];
+			return {
+				invokeWithin: (transaction, call) =>
+					invoke(call, options, {
+						begin: inSavepointOf(transaction),
+						recordDenial: async (entry) => {
+							denials.push(entry);
+						},
+					}),
+				recordDenials: async () => {
+					const pending = denials.splice(0);
+					if (pending.length === 0) return;
+					await options.sql.begin(async (transaction) => {
+						for (const entry of pending)
+							await recordAuditEntry(transaction, entry);
+					});
+				},
+			};
+		},
+	};
 }
+
+type CallMode = {
+	readonly begin: BeginCall;
+	recordDenial(entry: NewAuditEntry): Promise<void>;
+};
 
 type ScopedCall =
 	| {
@@ -434,15 +489,10 @@ function scopedCallOf(
 async function invoke(
 	call: OperationCall,
 	options: OperationPipelineOptions,
+	mode: CallMode,
 ): Promise<OperationResult> {
 	const operation = options.registry.find(call.operation);
-	if (operation === undefined)
-		return failed({
-			code: "unknown_operation",
-			kind: "not_found",
-			detail: `no operation is named ${quote(call.operation)}`,
-			issues: [],
-		});
+	if (operation === undefined) return failed(unknownOperation(call.operation));
 	const scoped = scopedCallOf(operation, call.workspace);
 	if (!scoped.ok) return failed(scoped.failure);
 	const logger = loggerOf(call, operation, options.logger);
@@ -451,50 +501,46 @@ async function invoke(
 	try {
 		const publisher = publisherOf(operation, options);
 		const enqueuer = enqueuerOf(operation, options);
-		const output = await inTransaction(
-			operation,
-			options.sql,
-			async (transaction) => {
-				await authorize(
-					transaction,
-					call,
+		const output = await mode.begin(operation, async (transaction) => {
+			await authorize(
+				transaction,
+				callerOf(call),
+				scoped.call,
+				options.isInstanceAdmin,
+			);
+			const input = await operation.validateInput(call.input);
+			if (!input.valid) throw failedCall(invalidInput(input.issues));
+			const run = async (): Promise<unknown> => {
+				const executed = await executeScoped(
 					scoped.call,
-					options.isInstanceAdmin,
+					input.value,
+					{ call, transaction },
+					{ options, publisher, enqueuer },
 				);
-				const input = await operation.validateInput(call.input);
-				if (!input.valid) throw failedCall(invalidInput(input.issues));
-				const run = async (): Promise<unknown> => {
-					const executed = await executeScoped(
-						scoped.call,
-						input.value,
-						{ call, transaction },
-						{ options, publisher, enqueuer },
+				if (IS_AUDITED[operation.kind])
+					await recordAuditEntry(
+						transaction,
+						newAuditEntryOf(call, operation, options, {
+							result: "succeeded",
+							subject: operation.auditSubjectOf(input.value, executed),
+						}),
 					);
-					if (IS_AUDITED[operation.kind])
-						await recordAuditEntry(
-							transaction,
-							newAuditEntryOf(call, operation, options, {
-								result: "succeeded",
-								subject: operation.auditSubjectOf(input.value, executed),
-							}),
-						);
-					return executed;
-				};
-				if (key.key === null) return run();
-				return runIdempotently(
-					transaction,
-					{
-						actor: call.actor,
-						key: key.key,
-						operation: operation.name,
-						workspace: call.workspace,
-						input: call.input,
-						calledAt: options.now(),
-					},
-					run,
-				);
-			},
-		);
+				return executed;
+			};
+			if (key.key === null) return run();
+			return runIdempotently(
+				transaction,
+				{
+					actor: call.actor,
+					key: key.key,
+					operation: operation.name,
+					workspace: call.workspace,
+					input: call.input,
+					calledAt: options.now(),
+				},
+				run,
+			);
+		});
 		if (publisher.hasPublished()) options.eventsCommitted();
 		if (enqueuer.hasEnqueued()) options.jobsCommitted();
 		return { ok: true, output };
@@ -503,6 +549,7 @@ async function invoke(
 			return deny(call, operation, options, {
 				denial: error.denial,
 				failure: error.failure,
+				mode,
 			});
 		return failed(logAndMapFailure(error, logger, operation.owner));
 	}
@@ -568,18 +615,20 @@ async function deny(
 	{
 		denial: { reason, member },
 		failure,
-	}: { readonly denial: AuditedDenial; readonly failure: OperationFailure },
+		mode,
+	}: {
+		readonly denial: AuditedDenial;
+		readonly failure: OperationFailure;
+		readonly mode: CallMode;
+	},
 ): Promise<OperationResult> {
 	try {
-		await options.sql.begin((transaction) =>
-			recordAuditEntry(
-				transaction,
-				newAuditEntryOf(call, operation, options, {
-					result: "denied",
-					reason,
-					member,
-				}),
-			),
+		await mode.recordDenial(
+			newAuditEntryOf(call, operation, options, {
+				result: "denied",
+				reason,
+				member,
+			}),
 		);
 	} catch (error) {
 		return failed(
@@ -645,17 +694,37 @@ const CAN_ENQUEUE: Record<OperationKind, boolean> = {
 	mutation: true,
 };
 
-function inTransaction(
+type CallBody = (transaction: SQL) => Promise<unknown>;
+
+type BeginCall = (
 	operation: RegisteredOperation,
-	sql: SQL,
-	run: (transaction: SQL) => Promise<unknown>,
-): Promise<unknown> {
+	run: CallBody,
+) => Promise<unknown>;
+
+function inSchemaOf(operation: RegisteredOperation, run: CallBody): CallBody {
 	const schema = schemaOf(operation.owner);
-	const body = async (transaction: SQL): Promise<unknown> => {
+	return async (transaction) => {
 		await transaction.unsafe(`SET LOCAL search_path TO "${schema}"`);
 		return run(transaction);
 	};
-	return BEGIN_TRANSACTION[operation.kind](sql, body);
+}
+
+function inOwnTransaction(sql: SQL): BeginCall {
+	return (operation, run) =>
+		BEGIN_TRANSACTION[operation.kind](sql, inSchemaOf(operation, run));
+}
+
+const searchPathRow = z.object({ search_path: z.string() });
+
+function inSavepointOf(transaction: TransactionSQL): BeginCall {
+	return async (operation, run) => {
+		const [row]: unknown[] = await transaction`
+			SELECT current_setting('search_path') AS search_path`;
+		const { search_path } = searchPathRow.parse(row);
+		const output = await transaction.savepoint(inSchemaOf(operation, run));
+		await transaction`SELECT set_config('search_path', ${search_path}, true)`;
+		return output;
+	};
 }
 
 type AuthorizedCaller = {
@@ -663,16 +732,19 @@ type AuthorizedCaller = {
 	readonly scope: TokenScope;
 };
 
-async function authorize(
-	transaction: SQL,
-	call: OperationCall,
-	scoped: ScopedCall,
-	isInstanceAdmin: (actor: Actor) => boolean,
-): Promise<void> {
-	const caller: AuthorizedCaller = {
+function callerOf(call: OperationCall): AuthorizedCaller {
+	return {
 		actor: call.actor,
 		scope: call.apiToken?.scope ?? UNLIMITED_TOKEN_SCOPE,
 	};
+}
+
+async function authorize(
+	transaction: SQL,
+	caller: AuthorizedCaller,
+	scoped: ScopedCall,
+	isInstanceAdmin: (actor: Actor) => boolean,
+): Promise<void> {
 	switch (scoped.scope) {
 		case "instance":
 			return authorizeOnInstance(caller, scoped.operation, isInstanceAdmin);
