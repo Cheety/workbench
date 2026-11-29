@@ -58,6 +58,21 @@ export function checkValidDays(validDays: number): void {
 		throw new InvalidValidDaysError(validDays);
 }
 
+type InsertedServiceAccount = {
+	readonly id: string;
+	readonly name: string;
+	readonly createdAt: Date;
+};
+
+async function insertServiceAccount(
+	sql: Sql,
+	account: InsertedServiceAccount,
+): Promise<void> {
+	await sql`
+		INSERT INTO core.service_accounts (id, name, created_at)
+		VALUES (${account.id}, ${account.name}, ${account.createdAt})`;
+}
+
 export async function createServiceAccount(
 	sql: SQL,
 	account: NewServiceAccount,
@@ -70,7 +85,11 @@ export async function createServiceAccount(
 	const createdAt = sources.now();
 	const expiresAt = expiryAfter(createdAt, account.validDays);
 	await sql.begin(async (transaction) => {
-		await transaction`INSERT INTO core.service_accounts (id, name, created_at) VALUES (${serviceAccountId}, ${account.name}, ${createdAt})`;
+		await insertServiceAccount(transaction, {
+			id: serviceAccountId,
+			name: account.name,
+			createdAt,
+		});
 		await transaction`INSERT INTO core.api_tokens (id, service_account_id, token_hash, created_at, expires_at) VALUES (${tokenId}, ${serviceAccountId}, ${apiTokenHash(token.reveal())}, ${createdAt}, ${expiresAt})`;
 	});
 	return { serviceAccountId, token, expiresAt };
@@ -115,9 +134,7 @@ export const createServiceAccountOperation = defineInstanceOperation({
 	execute: async ({ name }, ctx) => {
 		const id = ctx.newId();
 		const createdAt = ctx.now();
-		await ctx.sql`
-			INSERT INTO core.service_accounts (id, name, created_at)
-			VALUES (${id}, ${name}, ${createdAt})`;
+		await insertServiceAccount(ctx.sql, { id, name, createdAt });
 		return { id, name, createdAt: createdAt.toISOString() };
 	},
 	auditSubject: (_input, { id }) => ({
