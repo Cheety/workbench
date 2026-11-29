@@ -339,13 +339,21 @@ describe("a hook whose time is up while a statement of it cannot be cancelled", 
 		const pool = poolWithTheStatementTimeoutOfAnInstance(database);
 		const { logger, entries } = recordingLogger();
 		const timer = manualTimer();
+		const limit = Promise.withResolvers<string>();
+		const statementEnded = Promise.withResolvers<unknown>();
 
 		const timerSet = timer.set();
 		const running = pool.begin(async (transaction) => {
 			const outcome = await runInTransactionWithin(
 				transaction,
 				async ({ sql }) => {
-					await sql`SELECT pg_advisory_xact_lock(${HOOK_LOCK})`;
+					limit.resolve(await statementTimeoutIn(sql));
+					statementEnded.resolve(
+						await sql`SELECT pg_advisory_xact_lock(${HOOK_LOCK})`.then(
+							() => "finished",
+							(error: unknown) => error,
+						),
+					);
 				},
 				{
 					timeout: { ms: 50, setTimer: timer.setTimer },
@@ -361,6 +369,10 @@ describe("a hook whose time is up while a statement of it cannot be cancelled", 
 		const givenUp = await running.catch((error: unknown) => error);
 
 		expect(givenUp).toBeInstanceOf(TimeIsUpError);
+		expect(await limit.promise).toBe("1050ms");
+		expect(await statementEnded.promise).toMatchObject({
+			message: "canceling statement due to statement timeout",
+		});
 		expect(entries).toEqual([
 			expect.objectContaining({ message: "statement not cancelled" }),
 		]);
