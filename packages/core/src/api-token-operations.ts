@@ -187,11 +187,7 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 	output: z.object({ serviceAccount: z.string(), ...createdTokenOutput }),
 	execute: async ({ serviceAccount, ...requested }, ctx) => {
 		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
-			throw new OperationError(
-				"rejected",
-				"instance_admin_service_account",
-				"a service account that is an instance admin creates its own tokens with core.createApiToken, within the scope of the token of the call",
-			);
+			ctx.deny("instance_admin_service_account");
 		const holder = await getServiceAccount(ctx.sql, serviceAccount);
 		const scope = scopeOf(ctx, requested);
 		const createdAt = ctx.now();

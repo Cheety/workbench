@@ -2074,7 +2074,8 @@
 																	"not_instance_admin",
 																	"operation_outside_token_scope",
 																	"workspace_outside_token_scope",
-																	"instance_outside_token_scope"
+																	"instance_outside_token_scope",
+																	"instance_admin_service_account"
 																]
 															}
 														},
@@ -2342,7 +2343,8 @@
 																			"not_instance_admin",
 																			"operation_outside_token_scope",
 																			"workspace_outside_token_scope",
-																			"instance_outside_token_scope"
+																			"instance_outside_token_scope",
+																			"instance_admin_service_account"
 																		]
 																	}
 																},

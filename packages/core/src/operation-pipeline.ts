@@ -186,6 +186,14 @@ const INSTANCE_OUTSIDE_TOKEN_SCOPE: OperationFailure = {
 	issues: [],
 };
 
+const INSTANCE_ADMIN_SERVICE_ACCOUNT: OperationFailure = {
+	code: "core.instance_admin_service_account",
+	kind: "rejected",
+	detail:
+		"a service account that is an instance admin creates its own tokens with core.createApiToken, within the scope of the token of the call",
+	issues: [],
+};
+
 const DENIALS: Record<DenialReason, OperationFailure> = {
 	workspace_not_found: WORKSPACE_NOT_FOUND,
 	missing_right: MISSING_RIGHT,
@@ -195,6 +203,7 @@ const DENIALS: Record<DenialReason, OperationFailure> = {
 	operation_outside_token_scope: OPERATION_OUTSIDE_TOKEN_SCOPE,
 	workspace_outside_token_scope: WORKSPACE_NOT_FOUND,
 	instance_outside_token_scope: INSTANCE_OUTSIDE_TOKEN_SCOPE,
+	instance_admin_service_account: INSTANCE_ADMIN_SERVICE_ACCOUNT,
 };
 
 const INSTANCE_DENIALS: Record<
@@ -491,6 +500,9 @@ async function executeScoped(
 				grantableRights: options.registry.grantableRights(),
 				operationNames: options.registry.operationNames(),
 				isInstanceAdmin: options.isInstanceAdmin,
+				deny: (reason) => {
+					throw deniedCall(reason);
+				},
 				now: options.now,
 				newId: options.newId,
 				newApiToken: options.newApiToken,

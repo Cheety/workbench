@@ -21,6 +21,7 @@ export const DENIAL_REASONS = [
 	"operation_outside_token_scope",
 	"workspace_outside_token_scope",
 	"instance_outside_token_scope",
+	"instance_admin_service_account",
 ] as const;
 
 export type DenialReason = (typeof DENIAL_REASONS)[number];

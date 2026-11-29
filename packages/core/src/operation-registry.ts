@@ -31,6 +31,8 @@ export type InstanceAdminGrant = { readonly by: "instance_admin" };
 
 export type EveryActorGrant = { readonly by: "every_actor" };
 
+export type ExecutionDenial = "instance_admin_service_account";
+
 export type InstanceContext = {
 	readonly actor: Actor;
 	readonly sql: Sql;
@@ -38,6 +40,7 @@ export type InstanceContext = {
 	readonly grantableRights: ReadonlySet<string>;
 	readonly operationNames: ReadonlySet<string>;
 	isInstanceAdmin(actor: Actor): boolean;
+	deny(reason: ExecutionDenial): never;
 	now(): Date;
 	newId(): string;
 	newApiToken(): Secret;

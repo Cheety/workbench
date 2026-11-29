@@ -351,6 +351,37 @@ describe("creating an API token of a service account", () => {
 	});
 });
 
+describe("creating an API token of a service account that is an instance admin", () => {
+	test("leaves a denied audit entry of the instance admin who tried", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const secondAdmin = await api.issueInstanceAdminToken();
+
+		const response = await createApiTokenOf(
+			api,
+			admin.token,
+			secondAdmin.serviceAccountId,
+		);
+
+		expect(response.status).toBe(422);
+		expect(await instanceAudit(api, admin.token)).toEqual({
+			entries: [
+				{
+					id: expect.any(String),
+					occurredAt: "2026-11-26T08:00:00.000Z",
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					apiTokenId: admin.apiTokenId,
+					operation: "core.createServiceAccountApiToken",
+					workspace: null,
+					result: "denied",
+					reason: "instance_admin_service_account",
+				},
+			],
+			nextCursor: null,
+		});
+	});
+});
+
 async function createScopedAdminToken(
 	api: ApiInstance,
 	adminToken: string,
