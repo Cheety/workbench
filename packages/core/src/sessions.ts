@@ -403,6 +403,7 @@ export async function createSessionsWithPasswordChecks(
 		refuseOidcResponse: (reason, logger) =>
 			recordFailedLogin(null, reason, logger),
 		redeemInvitation: async (invited, logger) => {
+			checkPassword(invited.password);
 			const found = await findRedeemableInvitation(
 				options.sql,
 				invited.token,
@@ -426,7 +427,6 @@ export async function createSessionsWithPasswordChecks(
 					retryAfterMs: attempt.retryAfterMs,
 				};
 			}
-			checkPassword(invited.password);
 			const hashed = await bounded(() =>
 				passwordChecks.hash(invited.password.reveal()),
 			);

@@ -13,7 +13,7 @@ import {
 	startApiInstance,
 } from "./testing/api-instance.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
-import { hashPassword } from "./users.ts";
+import { hashPassword, InvalidPasswordError } from "./users.ts";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -393,6 +393,31 @@ describe("repeated redemptions of one invitation", () => {
 		api.setClock(new Date("2026-11-26T08:15:00.000Z"));
 		const afterwards = await redeem(api, invitation.token, "caroline");
 		expect(afterwards.status).toBe(200);
+	});
+
+	test("do not count an attempt whose password breaks the rule", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token, "viewer");
+		const sessions = await sessionsOnTwoConnections(
+			api,
+			INSTANT_PASSWORD_CHECKS,
+		);
+		for (const _ of [1, 2, 3, 4, 5])
+			await expect(
+				sessions.redeemInvitation(
+					{
+						token: new Secret(invitation.token),
+						name: "carol",
+						password: new Secret("too short"),
+					},
+					recordingLogger().logger,
+				),
+			).rejects.toBeInstanceOf(InvalidPasswordError);
+
+		const redeemed = await redeemThrough(sessions, invitation.token, "carol");
+
+		expect(redeemed).toMatchObject({ loggedIn: true });
 	});
 });
 
