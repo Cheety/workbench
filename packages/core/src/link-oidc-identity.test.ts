@@ -101,6 +101,19 @@ describe("linking an OIDC identity to a user by command", () => {
 		expect(linked.stderr).toContain('"reason":"identity_linked_already"');
 	});
 
+	test("reports the subject as linked already when the user has another subject too", async () => {
+		const database = await freshDatabase();
+		const alice = await createUser(database, "alice");
+		const bob = await createUser(database, "bob");
+		await link(database, ["--user", bob, "--subject", "1"]);
+		await link(database, ["--user", alice, "--subject", SUBJECT]);
+
+		const linked = await link(database, ["--user", bob, "--subject", SUBJECT]);
+
+		expect(linked.exitCode).toBe(1);
+		expect(linked.stderr).toContain('"reason":"identity_linked_already"');
+	});
+
 	test("aborts with exit code 1 when no user has the ID", async () => {
 		const database = await freshDatabase();
 		await createUser(database, "alice");

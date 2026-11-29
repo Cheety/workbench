@@ -45,7 +45,9 @@ export async function linkOidcIdentity(
 	const [existing] = await sql`
 		SELECT subject, user_id FROM core.oidc_identities
 		WHERE issuer = ${identity.issuer}
-			AND (subject = ${identity.subject} OR user_id = ${user})`;
+			AND (subject = ${identity.subject} OR user_id = ${user})
+		ORDER BY subject = ${identity.subject} DESC
+		LIMIT 1`;
 	if (existing === undefined) return { linked: false, reason: "unknown_user" };
 	const conflict = conflictingLink.parse(existing);
 	if (conflict.subject === identity.subject && conflict.user_id === user)
