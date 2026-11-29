@@ -89,57 +89,88 @@ async function holdCallingToken(
 		);
 }
 
+const requestedToken = {
+	validDays: z.number().int().min(1).max(MAX_VALID_DAYS),
+	operations: nullableUniqueList(
+		z.string().min(1).max(MAX_OPERATION_NAME_LENGTH),
+	),
+	workspaces: nullableUniqueList(z.uuid()),
+};
+
+const issuedToken = {
+	id: z.string(),
+	token: z.string(),
+	expiresAt: z.iso.datetime(),
+	...listedScope,
+};
+
+type RequestedScope = {
+	readonly operations: readonly string[] | null;
+	readonly workspaces: readonly string[] | null;
+};
+
+type NewApiToken = {
+	readonly holder: string;
+	readonly scope: TokenScope;
+	readonly createdAt: Date;
+	readonly expiresAt: Date;
+	readonly createdByApiToken: string | null;
+};
+
+function scopeOf(ctx: InstanceContext, requested: RequestedScope): TokenScope {
+	const unknown = (requested.operations ?? []).filter(
+		(operation) => !ctx.operationNames.has(operation),
+	);
+	if (unknown.length > 0)
+		throw new OperationError(
+			"rejected",
+			"unknown_scope_operation",
+			`neither the core nor an active plugin has an operation named ${unknown.map(quote).join(", ")}`,
+		);
+	return {
+		operations: ScopeList.of(requested.operations),
+		workspaces: ScopeList.of(requested.workspaces),
+	};
+}
+
+async function issueApiToken(ctx: InstanceContext, issued: NewApiToken) {
+	const id = ctx.newId();
+	const token = ctx.newApiToken();
+	await ctx.sql`
+		INSERT INTO core.api_tokens (id, service_account_id, token_hash, created_at, expires_at, operations, workspaces, created_by_api_token_id)
+		VALUES (${id}, ${issued.holder}, ${apiTokenHash(token.reveal())}, ${issued.createdAt}, ${issued.expiresAt}, ${issued.scope.operations.toJson()}::text::jsonb, ${issued.scope.workspaces.toJson()}::text::jsonb, ${issued.createdByApiToken})`;
+	return {
+		id,
+		token: token.reveal(),
+		expiresAt: issued.expiresAt.toISOString(),
+		operations: issued.scope.operations.toList(),
+		workspaces: issued.scope.workspaces.toList(),
+	};
+}
+
 export const createApiTokenOperation = defineInstanceOperation({
 	name: "createApiToken",
 	kind: "mutation",
 	right: apiTokenManage.name,
-	input: z.object({
-		validDays: z.number().int().min(1).max(MAX_VALID_DAYS),
-		operations: nullableUniqueList(
-			z.string().min(1).max(MAX_OPERATION_NAME_LENGTH),
-		),
-		workspaces: nullableUniqueList(z.uuid()),
-	}),
-	output: z.object({
-		id: z.string(),
-		token: z.string(),
-		expiresAt: z.iso.datetime(),
-		...listedScope,
-	}),
+	input: z.object(requestedToken),
+	output: z.object(issuedToken),
 	execute: async ({ validDays, operations, workspaces }, ctx) => {
 		const holder = holderOf(ctx);
-		const unknown = (operations ?? []).filter(
-			(operation) => !ctx.operationNames.has(operation),
-		);
-		if (unknown.length > 0)
-			throw new OperationError(
-				"rejected",
-				"unknown_scope_operation",
-				`neither the core nor an active plugin has an operation named ${unknown.map(quote).join(", ")}`,
-			);
+		const scope = scopeOf(ctx, { operations, workspaces });
 		const createdAt = ctx.now();
 		const expiresAt = expiryAfter(createdAt, validDays);
-		const scope: TokenScope = {
-			operations: ScopeList.of(operations),
-			workspaces: ScopeList.of(workspaces),
-		};
 		const calling = ctx.apiToken;
 		if (calling !== null) {
 			checkWithinCallingToken(calling, { scope, expiresAt });
 			await holdCallingToken(ctx, calling, createdAt);
 		}
-		const id = ctx.newId();
-		const token = ctx.newApiToken();
-		await ctx.sql`
-			INSERT INTO core.api_tokens (id, service_account_id, token_hash, created_at, expires_at, operations, workspaces, created_by_api_token_id)
-			VALUES (${id}, ${holder}, ${apiTokenHash(token.reveal())}, ${createdAt}, ${expiresAt}, ${scope.operations.toJson()}::text::jsonb, ${scope.workspaces.toJson()}::text::jsonb, ${calling?.id ?? null})`;
-		return {
-			id,
-			token: token.reveal(),
-			expiresAt: expiresAt.toISOString(),
-			operations: scope.operations.toList(),
-			workspaces: scope.workspaces.toList(),
-		};
+		return issueApiToken(ctx, {
+			holder,
+			scope,
+			createdAt,
+			expiresAt,
+			createdByApiToken: calling?.id ?? null,
+		});
 	},
 	auditSubject: (_input, { id }) => ({ ...NO_AUDIT_SUBJECT, apiToken: id }),
 });
