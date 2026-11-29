@@ -1591,6 +1591,57 @@ describe("a cron job whose due times are all past their retention", () => {
 	});
 });
 
+describe("a cron job that a later version of its plugin declares as a job", () => {
+	test("keeps its latest due time past its retention after the job dead-lettered it, and catches up from it once it is a cron job again", async () => {
+		const database = await migratedDatabase();
+		await queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs: everyMinute([]),
+			now: () => new Date("2026-10-01T12:00:30.000Z"),
+		}).queue.runDue(NOT_STOPPED);
+		const asAJob = registryOf(
+			defineJob({
+				name: "sendDigest",
+				payload: z.object({ cardId: z.string() }),
+				maxAttempts: 1,
+				run: async () => {},
+			}),
+		);
+		await queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs: asAJob,
+			now: () => new Date("2026-10-01T12:01:00.000Z"),
+		}).queue.runDue(NOT_STOPPED);
+		const run: Date[] = [];
+		const pastItsRetention = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs: asAJob,
+			now: () => new Date("2026-11-27T09:00:30.000Z"),
+		});
+		const asACronJobAgain = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs: everyMinute(run),
+			now: () => new Date("2026-11-27T09:00:30.000Z"),
+		});
+
+		await pastItsRetention.queue.runDue(NOT_STOPPED);
+		const keptDueTimes: unknown[] =
+			await database.sql`SELECT due_at, state FROM core.jobs`;
+		await asACronJobAgain.queue.runDue(NOT_STOPPED);
+
+		expect([...keptDueTimes]).toEqual([
+			{ due_at: new Date("2026-10-01T12:01:00.000Z"), state: "dead" },
+		]);
+		expect(run).toHaveLength(10);
+		expect(run.at(0)).toEqual(new Date("2026-11-27T08:51:00.000Z"));
+		expect(run.at(-1)).toEqual(new Date("2026-11-27T09:00:00.000Z"));
+	});
+});
+
 describe("the job queue", () => {
 	test("asks Postgres for nothing until the core schema exists", async () => {
 		const database = await freshDatabase();
