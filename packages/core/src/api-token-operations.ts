@@ -24,6 +24,7 @@ import {
 import { quote } from "./quote.ts";
 import {
 	getServiceAccount,
+	holdActiveServiceAccount,
 	MAX_VALID_DAYS,
 	serviceAccountManage,
 } from "./service-accounts.ts";
@@ -173,6 +174,7 @@ export const createApiTokenOperation = defineInstanceOperation({
 			checkWithinCallingToken(calling, { scope, expiresAt });
 			await holdCallingToken(ctx, calling, createdAt);
 		}
+		await holdActiveServiceAccount(ctx.sql, holder);
 		return issueApiToken(ctx, {
 			holder,
 			scope,
@@ -193,7 +195,7 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 	execute: async ({ serviceAccount, ...requested }, ctx) => {
 		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
 			ctx.deny("instance_admin_service_account");
-		const holder = await getServiceAccount(ctx.sql, serviceAccount);
+		const holder = await holdActiveServiceAccount(ctx.sql, serviceAccount);
 		const scope = scopeOf(ctx, requested);
 		const createdAt = ctx.now();
 		const expiresAt = expiryAfter(createdAt, requested.validDays);

@@ -62,6 +62,7 @@ describe("creating a service account", () => {
 			id: expect.any(String),
 			name: "triage agent",
 			createdAt: "2026-11-26T08:00:00.000Z",
+			deactivatedAt: null,
 		});
 		const { id } = createdServiceAccount.parse(created);
 		expect(id).not.toBe(admin.serviceAccountId);
@@ -833,6 +834,239 @@ describe("listing the API tokens of a service account", () => {
 	});
 });
 
+describe("renaming a service account", () => {
+	test("answers with the new name, lists it and audits the service account as the subject", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.renameServiceAccount",
+			{ serviceAccount: agent, name: "  intake agent " },
+		);
+
+		expect(response.status).toBe(200);
+		const renamed = {
+			id: agent,
+			name: "intake agent",
+			createdAt: "2026-11-26T08:00:00.000Z",
+			deactivatedAt: null,
+		};
+		expect(await response.json()).toEqual(renamed);
+		const listed = await listServiceAccounts(api, admin.token, null);
+		expect(listed.serviceAccounts).toContainEqual(renamed);
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					operation: "core.renameServiceAccount",
+					workspace: null,
+					result: "succeeded",
+					member: { kind: "service_account", id: agent },
+				},
+				{ operation: "core.createServiceAccount" },
+			],
+		});
+	});
+
+	test.each([
+		{
+			case: "an empty name",
+			serviceAccount: (agent: string) => agent,
+			name: "  ",
+			status: 400,
+			code: "invalid_input",
+		},
+		{
+			case: "a service account that does not exist",
+			serviceAccount: () => "00000000-0000-4000-8000-00000000ffff",
+			name: "intake agent",
+			status: 404,
+			code: "core.service_account_not_found",
+		},
+	])("rejects $case", async ({ serviceAccount, name, status, code }) => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.renameServiceAccount",
+			{ serviceAccount: serviceAccount(agent), name },
+		);
+
+		expect(response.status).toBe(status);
+		expect(await response.json()).toMatchObject({ code });
+		expect(
+			await api.database
+				.sql`SELECT name FROM core.service_accounts WHERE id = ${agent}`,
+		).toEqual([{ name: "triage agent" }]);
+	});
+});
+
+function deactivate(
+	api: ApiInstance,
+	adminToken: string,
+	serviceAccount: string,
+): Promise<Response> {
+	return callOnInstance(api, adminToken, "core.deactivateServiceAccount", {
+		serviceAccount,
+	});
+}
+
+describe("deactivating a service account", () => {
+	test("ends its tokens at once, keeps it in the list as deactivated and keeps what it did in the audit", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const token = await createTokenOf(api, admin.token, agent);
+		await callOnInstance(api, token.token, "core.createApiToken", {
+			validDays: 1,
+			operations: null,
+			workspaces: null,
+		});
+		api.setClock(new Date("2026-11-27T08:00:00.000Z"));
+
+		const response = await deactivate(api, admin.token, agent);
+
+		expect(response.status).toBe(200);
+		const deactivated = {
+			id: agent,
+			name: "triage agent",
+			createdAt: "2026-11-26T08:00:00.000Z",
+			deactivatedAt: "2026-11-27T08:00:00.000Z",
+		};
+		expect(await response.json()).toEqual(deactivated);
+		expect((await listWorkspacesWith(api, token.token)).status).toBe(401);
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "request not authenticated",
+				reason: "deactivated_service_account",
+			}),
+		);
+		const listed = await listServiceAccounts(api, admin.token, null);
+		expect(listed.serviceAccounts).toContainEqual(deactivated);
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					operation: "core.deactivateServiceAccount",
+					workspace: null,
+					result: "succeeded",
+					member: { kind: "service_account", id: agent },
+				},
+				{
+					actor: { kind: "service_account", id: agent },
+					operation: "core.createApiToken",
+				},
+				{ operation: "core.createServiceAccountApiToken" },
+				{ operation: "core.createServiceAccount" },
+			],
+		});
+	});
+
+	test("answers a second deactivation with the time of the first", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		await deactivate(api, admin.token, agent);
+		api.setClock(new Date("2026-11-27T08:00:00.000Z"));
+
+		const response = await deactivate(api, admin.token, agent);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			deactivatedAt: "2026-11-26T08:00:00.000Z",
+		});
+	});
+
+	test("lets the instance admin create no further token for it", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		await deactivate(api, admin.token, agent);
+
+		const response = await createApiTokenOf(api, admin.token, agent);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.service_account_deactivated",
+		});
+		expect(await countApiTokensOf(api, agent)).toEqual([{ count: 0 }]);
+	});
+
+	test("lets a call of the service account that was accepted before create no further token", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		await deactivate(api, admin.token, agent);
+
+		const result = await api.invoke({
+			operation: "core.createApiToken",
+			actor: { kind: "service_account", id: agent },
+			apiToken: null,
+			idempotencyKey: null,
+			workspace: null,
+			input: { validDays: 1, operations: null, workspaces: null },
+			correlationId: "accepted-before-the-deactivation",
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.service_account_deactivated" },
+		});
+		expect(await countApiTokensOf(api, agent)).toEqual([{ count: 0 }]);
+	});
+
+	test("rejects a service account that does not exist", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+
+		const response = await deactivate(
+			api,
+			admin.token,
+			"00000000-0000-4000-8000-00000000ffff",
+		);
+
+		expect(response.status).toBe(404);
+		expect(await response.json()).toMatchObject({
+			code: "core.service_account_not_found",
+		});
+	});
+
+	test("denies a service account that is an instance admin, so that no limited token locks an instance admin out", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const secondAdmin = await api.issueInstanceAdminToken();
+
+		const response = await deactivate(
+			api,
+			admin.token,
+			secondAdmin.serviceAccountId,
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.instance_admin_service_account",
+		});
+		expect((await listWorkspacesWith(api, secondAdmin.token)).status).toBe(200);
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: admin.serviceAccountId },
+					operation: "core.deactivateServiceAccount",
+					result: "denied",
+					reason: "instance_admin_service_account",
+				},
+			],
+			nextCursor: null,
+		});
+	});
+});
+
 const listedServiceAccounts = z.object({
 	serviceAccounts: z.array(z.unknown()),
 	nextCursor: z.string().nullable(),
@@ -870,16 +1104,32 @@ describe("listing service accounts", () => {
 		);
 
 		expect(first.serviceAccounts).toEqual([
-			{ id: deploy, name: "deploy", createdAt: "2026-11-26T10:00:00.000Z" },
-			{ id: review, name: "review", createdAt: "2026-11-26T09:00:00.000Z" },
+			{
+				id: deploy,
+				name: "deploy",
+				createdAt: "2026-11-26T10:00:00.000Z",
+				deactivatedAt: null,
+			},
+			{
+				id: review,
+				name: "review",
+				createdAt: "2026-11-26T09:00:00.000Z",
+				deactivatedAt: null,
+			},
 		]);
 		expect(second).toEqual({
 			serviceAccounts: [
-				{ id: triage, name: "triage", createdAt: "2026-11-26T09:00:00.000Z" },
+				{
+					id: triage,
+					name: "triage",
+					createdAt: "2026-11-26T09:00:00.000Z",
+					deactivatedAt: null,
+				},
 				{
 					id: admin.serviceAccountId,
 					name: "agent 1",
 					createdAt: "2026-11-26T08:00:00.000Z",
+					deactivatedAt: null,
 				},
 			],
 			nextCursor: null,
@@ -956,6 +1206,17 @@ const MANAGING_OPERATIONS = [
 			operations: null,
 			workspaces: null,
 		},
+	},
+	{
+		operation: "core.renameServiceAccount",
+		input: {
+			serviceAccount: "00000000-0000-4000-8000-000000000001",
+			name: "intruder",
+		},
+	},
+	{
+		operation: "core.deactivateServiceAccount",
+		input: { serviceAccount: "00000000-0000-4000-8000-000000000001" },
 	},
 	{
 		operation: "core.listServiceAccountApiTokens",

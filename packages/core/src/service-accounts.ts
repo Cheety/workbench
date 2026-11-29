@@ -2,7 +2,7 @@ import { defineRight, OperationError, type Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { apiTokenHash } from "./api-tokens.ts";
-import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
 import {
 	newestFirstKeyset,
@@ -104,18 +104,33 @@ const describedServiceAccount = z.object({
 	id: z.string(),
 	name: z.string(),
 	createdAt: z.iso.datetime(),
+	deactivatedAt: z.iso.datetime().nullable(),
 });
 
-const storedServiceAccount = z.object({ id: z.string() });
+type DescribedServiceAccount = z.infer<typeof describedServiceAccount>;
 
-export async function getServiceAccount(
-	sql: Sql,
-	id: string,
-): Promise<z.infer<typeof storedServiceAccount>> {
-	const [found] = z
-		.array(storedServiceAccount)
-		.max(1)
-		.parse(await sql`SELECT id FROM core.service_accounts WHERE id = ${id}`);
+const storedServiceAccount = z.object({
+	id: z.string(),
+	name: z.string(),
+	created_at: z.date(),
+	deactivated_at: z.date().nullable(),
+});
+
+type StoredServiceAccount = z.infer<typeof storedServiceAccount>;
+
+function describeServiceAccount(
+	stored: StoredServiceAccount,
+): DescribedServiceAccount {
+	return {
+		id: stored.id,
+		name: stored.name,
+		createdAt: stored.created_at.toISOString(),
+		deactivatedAt: stored.deactivated_at?.toISOString() ?? null,
+	};
+}
+
+function onlyServiceAccountOf(rows: readonly unknown[]): StoredServiceAccount {
+	const [found] = z.array(storedServiceAccount).max(1).parse(rows);
 	if (found === undefined)
 		throw new OperationError(
 			"not_found",
@@ -124,6 +139,46 @@ export async function getServiceAccount(
 		);
 	return found;
 }
+
+export async function getServiceAccount(
+	sql: Sql,
+	id: string,
+): Promise<StoredServiceAccount> {
+	return onlyServiceAccountOf(
+		await sql`
+			SELECT id, name, created_at, deactivated_at
+			FROM core.service_accounts
+			WHERE id = ${id}`,
+	);
+}
+
+export async function holdActiveServiceAccount(
+	sql: Sql,
+	id: string,
+): Promise<StoredServiceAccount> {
+	const held = onlyServiceAccountOf(
+		await sql`
+			SELECT id, name, created_at, deactivated_at
+			FROM core.service_accounts
+			WHERE id = ${id}
+			FOR SHARE`,
+	);
+	if (held.deactivated_at !== null)
+		throw new OperationError(
+			"rejected",
+			"service_account_deactivated",
+			"the service account is deactivated and gets no further API token",
+		);
+	return held;
+}
+
+const affectedServiceAccount = (
+	_input: unknown,
+	{ id }: DescribedServiceAccount,
+): AuditSubject => ({
+	...NO_AUDIT_SUBJECT,
+	member: { kind: "service_account", id },
+});
 
 export const createServiceAccountOperation = defineInstanceOperation({
 	name: "createServiceAccount",
@@ -135,23 +190,60 @@ export const createServiceAccountOperation = defineInstanceOperation({
 		const id = ctx.newId();
 		const createdAt = ctx.now();
 		await insertServiceAccount(ctx.sql, { id, name, createdAt });
-		return { id, name, createdAt: createdAt.toISOString() };
+		return {
+			id,
+			name,
+			createdAt: createdAt.toISOString(),
+			deactivatedAt: null,
+		};
 	},
-	auditSubject: (_input, { id }) => ({
-		...NO_AUDIT_SUBJECT,
-		member: { kind: "service_account", id },
-	}),
+	auditSubject: affectedServiceAccount,
 });
 
-const listedServiceAccountRow = z.object({
-	id: z.string(),
-	name: z.string(),
-	created_at: z.date(),
+export const renameServiceAccountOperation = defineInstanceOperation({
+	name: "renameServiceAccount",
+	kind: "mutation",
+	right: serviceAccountManage.name,
+	input: z.object({ serviceAccount: z.uuid(), name: serviceAccountNameSchema }),
+	output: describedServiceAccount,
+	execute: async ({ serviceAccount, name }, ctx) =>
+		describeServiceAccount(
+			onlyServiceAccountOf(
+				await ctx.sql`
+					UPDATE core.service_accounts
+					SET name = ${name}
+					WHERE id = ${serviceAccount}
+					RETURNING id, name, created_at, deactivated_at`,
+			),
+		),
+	auditSubject: affectedServiceAccount,
+});
+
+export const deactivateServiceAccountOperation = defineInstanceOperation({
+	name: "deactivateServiceAccount",
+	kind: "mutation",
+	right: serviceAccountManage.name,
+	input: z.object({ serviceAccount: z.uuid() }),
+	output: describedServiceAccount,
+	execute: async ({ serviceAccount }, ctx) => {
+		if (ctx.isInstanceAdmin({ kind: "service_account", id: serviceAccount }))
+			ctx.deny("instance_admin_service_account");
+		return describeServiceAccount(
+			onlyServiceAccountOf(
+				await ctx.sql`
+					UPDATE core.service_accounts
+					SET deactivated_at = COALESCE(deactivated_at, ${ctx.now()})
+					WHERE id = ${serviceAccount}
+					RETURNING id, name, created_at, deactivated_at`,
+			),
+		);
+	},
+	auditSubject: affectedServiceAccount,
 });
 
 const listedServiceAccounts = newestFirstKeyset(
 	"the list of service accounts",
-	listedServiceAccountRow,
+	storedServiceAccount,
 	(row) => row.created_at,
 );
 
@@ -168,18 +260,14 @@ export const listServiceAccountsOperation = defineInstanceOperation({
 		const page = await pageOf(listedServiceAccounts, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
-				SELECT id, name, created_at
+				SELECT id, name, created_at, deactivated_at
 				FROM core.service_accounts
 				WHERE (created_at, id) < (${at}, ${id})
 				ORDER BY created_at DESC, id DESC
 				LIMIT ${upTo}`;
 		});
 		return {
-			serviceAccounts: page.rows.map((row) => ({
-				id: row.id,
-				name: row.name,
-				createdAt: row.created_at.toISOString(),
-			})),
+			serviceAccounts: page.rows.map(describeServiceAccount),
 			nextCursor: page.nextCursor,
 		};
 	},

@@ -181,6 +181,10 @@ _Avoid_: Sitzung, Login, Cookie (das trägt die Session nur)
 Ein Akteur ohne Login, z. B. ein Agent, der nur über API-Tokens handelt.
 _Avoid_: Bot, Technischer Nutzer, Agent-User
 
+**Deaktivierung**:
+Das endgültige Stilllegen eines Service-Accounts durch den Instanz-Admin: Seine API-Tokens gelten nicht mehr, und er erhält kein neues; er selbst, seine Mitgliedschaften und seine Audit-Einträge bleiben stehen.
+_Avoid_: Löschen, Sperren, Widerruf (das ist der eines einzelnen API-Tokens)
+
 **Plugin-Service-Account**:
 Der Service-Account, den jedes Plugin automatisch erhält und unter dem seine Jobs und Event-Handler ohne auslösenden Akteur laufen.
 _Avoid_: System, System-User

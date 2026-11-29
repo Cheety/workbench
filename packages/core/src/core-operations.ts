@@ -36,7 +36,9 @@ import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
 	createServiceAccountOperation,
+	deactivateServiceAccountOperation,
 	listServiceAccountsOperation,
+	renameServiceAccountOperation,
 	serviceAccountManage,
 } from "./service-accounts.ts";
 import {
@@ -95,6 +97,16 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		instanceOperationOf(
 			CORE_OWNER,
 			createServiceAccountOperation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			renameServiceAccountOperation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			deactivateServiceAccountOperation,
 			INSTANCE_ADMIN,
 		),
 		withoutIdempotencyKey(
