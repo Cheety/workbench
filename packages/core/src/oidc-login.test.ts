@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { SQL } from "bun";
 import { z } from "zod";
 import { type ApiInstance, startApiInstance } from "./testing/api-instance.ts";
 import {
@@ -146,6 +147,43 @@ async function auditedLogins(api: ApiInstance) {
 	const rows = await api.database.sql`
 		SELECT result, actor_id, login_failure FROM core.audit_entries ORDER BY occurred_at, id`;
 	return z.array(auditedLogin).parse(rows);
+}
+
+async function lockUsers(api: ApiInstance): Promise<() => Promise<void>> {
+	const blocker = new SQL(api.database.url, { max: 1 });
+	const connection = await blocker.reserve();
+	await connection`BEGIN`;
+	await connection`LOCK TABLE core.users IN SHARE ROW EXCLUSIVE MODE`;
+	return async () => {
+		await connection`COMMIT`;
+		connection.release();
+		await blocker.close();
+	};
+}
+
+const MOST_LOCK_POLLS = 1000;
+
+class SessionsNotWaitingError extends Error {
+	constructor(expected: number, waiting: number) {
+		super(
+			`expected ${expected} sessions to wait for a lock, but ${waiting} did after ${MOST_LOCK_POLLS} polls`,
+		);
+		this.name = "SessionsNotWaitingError";
+	}
+}
+
+async function untilSessionsWaitForALock(
+	observer: SQL,
+	count: number,
+): Promise<void> {
+	let waiting: unknown[] = [];
+	for (let polls = 0; polls < MOST_LOCK_POLLS; polls += 1) {
+		waiting = await observer`
+			SELECT FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+		if (waiting.length >= count) return;
+	}
+	throw new SessionsNotWaitingError(count, waiting.length);
 }
 
 describe("logging in through the OIDC provider", () => {
@@ -346,11 +384,16 @@ describe("logging in through the OIDC provider", () => {
 				}),
 			);
 
-			const responses = await Promise.all(
-				callbacks.map(({ callbackUrl, loginCookie }) =>
-					callBack(instance.api, callbackUrl, loginCookie),
-				),
+			const unlockUsers = await lockUsers(instance.api);
+			const answers = callbacks.map(({ callbackUrl, loginCookie }) =>
+				callBack(instance.api, callbackUrl, loginCookie),
 			);
+			try {
+				await untilSessionsWaitForALock(instance.api.database.sql, 2);
+			} finally {
+				await unlockUsers();
+			}
+			const responses = await Promise.all(answers);
 
 			const [first, second] = await Promise.all(
 				responses.map((response) => userOf(instance.api, response)),

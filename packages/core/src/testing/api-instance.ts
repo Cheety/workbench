@@ -154,6 +154,8 @@ async function startedApiInstance(
 		await authenticationSql.close();
 		authenticationGate.close();
 	});
+	const sessionsSql = new SQL(database.url, { max: 2 });
+	cleanups.push(() => sessionsSql.close());
 	const runner: MigrationRunner = {
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
@@ -195,7 +197,7 @@ async function startedApiInstance(
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(authenticationSql, token, clock),
 		sessions: await createSessions({
-			sql: database.sql,
+			sql: sessionsSql,
 			now: () => clock,
 			newId,
 			newSessionToken: () => {
