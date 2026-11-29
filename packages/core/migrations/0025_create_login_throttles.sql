@@ -1,5 +1,5 @@
 CREATE TABLE login_throttles (
-	name text PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 200),
+	name_hash text PRIMARY KEY CHECK (name_hash ~ '^[0-9a-f]{64}$'),
 	window_started_at timestamptz NOT NULL,
 	attempts integer NOT NULL CHECK (attempts >= 1)
 );

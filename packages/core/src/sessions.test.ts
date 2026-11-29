@@ -427,6 +427,17 @@ describe("the rate limit of logins", () => {
 		expect(failed).toEqual([401, 401, 401, 401, 401]);
 	});
 
+	test("keeps no attempted name in plain text, since it is often a mistyped password", async () => {
+		const api = await startInstance();
+		await logIn(api, " my secret password\t", PASSWORD);
+
+		const throttles = await api.database
+			.sql`SELECT * FROM core.login_throttles`;
+
+		expect(throttles).toHaveLength(1);
+		expect(JSON.stringify(throttles)).not.toContain("my secret password");
+	});
+
 	test("lets no more than five of many simultaneous attempts check the password", async () => {
 		const api = await startInstance();
 		await api.createUser("alice", PASSWORD);

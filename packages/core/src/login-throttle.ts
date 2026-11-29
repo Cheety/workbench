@@ -12,6 +12,10 @@ export type LoginAttempt =
 	| { readonly allowed: true }
 	| { readonly allowed: false; readonly retryAfterMs: number };
 
+function nameHash(name: string): string {
+	return new Bun.CryptoHasher("sha256").update(name).digest("hex");
+}
+
 function latestStartOfElapsedWindow(now: Date): Date {
 	return new Date(now.getTime() - LOGIN_THROTTLE_WINDOW_MS);
 }
@@ -28,9 +32,9 @@ export async function reserveLoginAttempt(
 ): Promise<LoginAttempt> {
 	const elapsedBy = latestStartOfElapsedWindow(now);
 	const [row] = await sql`
-		INSERT INTO core.login_throttles AS throttle (name, window_started_at, attempts)
-		VALUES (${name}, ${now}, 1)
-		ON CONFLICT (name) DO UPDATE SET
+		INSERT INTO core.login_throttles AS throttle (name_hash, window_started_at, attempts)
+		VALUES (${nameHash(name)}, ${now}, 1)
+		ON CONFLICT (name_hash) DO UPDATE SET
 			window_started_at = CASE
 				WHEN throttle.window_started_at <= ${elapsedBy} THEN EXCLUDED.window_started_at
 				ELSE throttle.window_started_at
@@ -55,7 +59,7 @@ export async function forgetFailedLogins(
 	sql: SQL,
 	name: string,
 ): Promise<void> {
-	await sql`DELETE FROM core.login_throttles WHERE name = ${name}`;
+	await sql`DELETE FROM core.login_throttles WHERE name_hash = ${nameHash(name)}`;
 }
 
 export const removeElapsedLoginThrottles = defineCronJob({
@@ -66,8 +70,8 @@ export const removeElapsedLoginThrottles = defineCronJob({
 		const elapsedBy = latestStartOfElapsedWindow(ctx.now());
 		await ctx.sql`
 			DELETE FROM core.login_throttles
-			WHERE name IN (
-				SELECT name FROM core.login_throttles
+			WHERE name_hash IN (
+				SELECT name_hash FROM core.login_throttles
 				WHERE window_started_at <= ${elapsedBy}
 				ORDER BY window_started_at
 				LIMIT ${MOST_REMOVED_PER_RUN}

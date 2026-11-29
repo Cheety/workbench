@@ -238,7 +238,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3123/api/session -H "C
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, left(password_hash, 10) FROM core.users' -c 'TABLE core.login_throttles'
 ```
 
-Die Abmeldung antwortet `204` und setzt das Cookie mit `Max-Age=0`, die Session danach `401`. `core.users` zeigt nur einen Hash, der mit `$argon2id$` beginnt; `core.login_throttles` hält `admin` mit `attempts` `6`, bis `core.removeElapsedLoginThrottles` die Zeile nach dem Fenster von 15 Minuten löscht.
+Die Abmeldung antwortet `204` und setzt das Cookie mit `Max-Age=0`, die Session danach `401`. `core.users` zeigt nur einen Hash, der mit `$argon2id$` beginnt; `core.login_throttles` hält eine Zeile mit dem SHA-256-Hash von `admin` in `name_hash` (nicht den Namen) und `attempts` `6`, bis `core.removeElapsedLoginThrottles` die Zeile nach dem Fenster von 15 Minuten löscht.
 
 ## Image und Compose prüfen
 
