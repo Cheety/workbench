@@ -618,7 +618,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 		expect(start).toMatchObject({
 			get: { operationId: "startOidcLogin", security: [] },
 		});
-		expect(Object.keys(start?.get?.responses ?? {})).toEqual([
+		expect(start?.get?.responses).toContainAllKeys([
 			"303",
 			"404",
 			"502",
@@ -628,18 +628,22 @@ describe("the OpenAPI document of the HTTP API", () => {
 			get: {
 				operationId: "completeOidcLogin",
 				security: [],
-				parameters: [
-					expect.objectContaining({ name: "state", in: "query" }),
-					expect.objectContaining({ name: "code", in: "query" }),
-					expect.objectContaining({ name: "error", in: "query" }),
-					expect.objectContaining({
-						name: "__Host-workbench-oidc-login",
-						in: "cookie",
-					}),
-				],
 			},
 		});
-		expect(Object.keys(callback?.get?.responses ?? {})).toEqual([
+		expect(callback).toHaveProperty("get.parameters.length", 4);
+		expect(callback).toHaveProperty(
+			"get.parameters",
+			expect.arrayContaining([
+				expect.objectContaining({ name: "state", in: "query" }),
+				expect.objectContaining({ name: "code", in: "query" }),
+				expect.objectContaining({ name: "error", in: "query" }),
+				expect.objectContaining({
+					name: "__Host-workbench-oidc-login",
+					in: "cookie",
+				}),
+			]),
+		);
+		expect(callback?.get?.responses).toContainAllKeys([
 			"303",
 			"400",
 			"404",
