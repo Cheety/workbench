@@ -2,7 +2,7 @@ import { type Actor, defineCronJob } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import {
-	type FailedLogin,
+	type LoginFailure,
 	type LoginOutcome,
 	recordLoginAuditEntry,
 } from "./audit.ts";
@@ -10,10 +10,13 @@ import { Secret } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import { forgetFailedLogins, reserveLoginAttempt } from "./login-throttle.ts";
 import {
-	findUserByName,
-	PASSWORD_ALGORITHM,
-	type StoredUser,
-} from "./users.ts";
+	createUserForOidcIdentity,
+	findUserByOidcIdentity,
+	findUserNameOfOidcIdentity,
+	type OidcIdentity,
+	type OidcProfile,
+} from "./oidc-identities.ts";
+import { findUserByName, PASSWORD_ALGORITHM } from "./users.ts";
 
 export const SESSION_TOKEN_PREFIX = "wbs_";
 
@@ -60,14 +63,45 @@ export type OpenedSession = {
 	readonly expiresAt: Date;
 };
 
+type OpenedSessionWithToken = OpenedSession & {
+	readonly sessionToken: Secret;
+};
+
+type SessionEntry = {
+	readonly user: SessionUser;
+	readonly isNewUser: boolean;
+};
+
 export type LogInResult =
-	| ({ readonly loggedIn: true; readonly sessionToken: Secret } & OpenedSession)
+	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
 	| { readonly loggedIn: false; readonly reason: "invalid_credentials" }
 	| {
 			readonly loggedIn: false;
 			readonly reason: "throttled" | "too_many_password_checks";
 			readonly retryAfterMs: number;
 	  };
+
+export type OidcLogInResult =
+	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
+	| { readonly loggedIn: false; readonly reason: OidcUserRefusal };
+
+export type OidcUserRefusal = "user_name_taken" | "no_user_name";
+
+export type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
+
+type LoggedLoginFailure =
+	| Exclude<LoginFailure, "invalid_oidc_response">
+	| UntrustedOidcResponse;
+
+const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
+	unknown_user: "unknown_user",
+	wrong_password: "wrong_password",
+	throttled: "throttled",
+	invalid_state: "invalid_oidc_response",
+	invalid_token_response: "invalid_oidc_response",
+	user_name_taken: "user_name_taken",
+	no_user_name: "no_user_name",
+};
 
 export type RejectedSessionReason = "unknown_session" | "expired_session";
 
@@ -77,6 +111,15 @@ export type SessionAuthentication =
 
 export type Sessions = {
 	logIn(credentials: Credentials, logger: Logger): Promise<LogInResult>;
+	logInWithOidcIdentity(
+		identity: OidcIdentity,
+		profile: OidcProfile,
+		logger: Logger,
+	): Promise<OidcLogInResult>;
+	refuseOidcResponse(
+		reason: UntrustedOidcResponse,
+		logger: Logger,
+	): Promise<void>;
 	authenticate(sessionToken: string): Promise<SessionAuthentication>;
 	logOut(sessionToken: string): Promise<void>;
 };
@@ -155,49 +198,98 @@ export async function createSessionsWithPasswordChecks(
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
 	const recordFailedLogin = async (
-		outcome: FailedLogin,
+		user: string | null,
+		reason: LoggedLoginFailure,
 		logger: Logger,
 	): Promise<void> => {
-		await audit(options.sql, outcome, options.now());
+		await audit(
+			options.sql,
+			{ result: "login_failed", user, reason: AUDITED_LOGIN_FAILURES[reason] },
+			options.now(),
+		);
 		logger.warn("login failed", {
-			reason: outcome.reason,
-			...(outcome.user === null ? {} : { user: outcome.user }),
+			reason,
+			...(user === null ? {} : { user }),
 		});
 	};
 	const refuseCredentials = async (
-		outcome: FailedLogin,
+		user: string | null,
+		reason: "unknown_user" | "wrong_password",
 		logger: Logger,
 	): Promise<LogInResult> => {
-		await recordFailedLogin(outcome, logger);
+		await recordFailedLogin(user, reason, logger);
 		return { loggedIn: false, reason: "invalid_credentials" };
 	};
-	const openSession = async (
-		user: StoredUser,
-		attemptedName: string,
-		logger: Logger,
-	): Promise<LogInResult> => {
-		const createdAt = options.now();
+	const startSession = async (
+		transaction: SQL,
+		user: SessionUser,
+		createdAt: Date,
+	): Promise<OpenedSessionWithToken> => {
 		const expiresAt = new Date(createdAt.getTime() + SESSION_LIFETIME_MS);
 		const sessionToken = options.newSessionToken();
-		await options.sql.begin(async (transaction) => {
-			await transaction`
-				INSERT INTO core.sessions (id, user_id, token_hash, created_at, expires_at)
-				VALUES (${options.newId()}, ${user.id}, ${sessionTokenHash(sessionToken.reveal())}, ${createdAt}, ${expiresAt})`;
-			await forgetFailedLogins(transaction, attemptedName);
-			await audit(
-				transaction,
-				{ result: "logged_in", user: user.id },
-				createdAt,
-			);
-		});
-		logger.info("user logged in", { user: user.id });
+		await transaction`
+			INSERT INTO core.sessions (id, user_id, token_hash, created_at, expires_at)
+			VALUES (${options.newId()}, ${user.id}, ${sessionTokenHash(sessionToken.reveal())}, ${createdAt}, ${expiresAt})`;
+		await audit(transaction, { result: "logged_in", user: user.id }, createdAt);
 		return {
-			loggedIn: true,
 			sessionToken,
 			user: { id: user.id, name: user.name },
 			csrfToken: csrfTokenOf(sessionToken.reveal()),
 			expiresAt,
 		};
+	};
+	const openSession = async <Refusal extends string = never>(
+		logger: Logger,
+		enter: (
+			transaction: SQL,
+			enteredAt: Date,
+		) => Promise<SessionEntry | NoInfer<Refusal>>,
+	): Promise<OpenedSessionWithToken | Refusal> => {
+		const opened = await options.sql.begin(async (transaction) => {
+			const enteredAt = options.now();
+			const entry = await enter(transaction, enteredAt);
+			if (typeof entry === "string") return entry;
+			return {
+				entry,
+				session: await startSession(transaction, entry.user, enteredAt),
+			};
+		});
+		if (typeof opened === "string") return opened;
+		const { entry, session } = opened;
+		if (entry.isNewUser) logger.info("user created", { user: entry.user.id });
+		logger.info("user logged in", { user: entry.user.id });
+		return session;
+	};
+	const openSessionForNewOidcUser = async (
+		identity: OidcIdentity,
+		name: string,
+		logger: Logger,
+	): Promise<OidcLogInResult> => {
+		const opened = await openSession<"user_name_taken">(
+			logger,
+			async (transaction, createdAt) => {
+				const creation = await createUserForOidcIdentity(transaction, {
+					identity,
+					name,
+					id: options.newId(),
+					createdAt,
+				});
+				if (creation.outcome === "user_name_taken") return creation.outcome;
+				const isNewUser = creation.outcome === "created";
+				if (isNewUser)
+					await audit(
+						transaction,
+						{ result: "user_created", user: creation.user.id },
+						createdAt,
+					);
+				return { user: creation.user, isNewUser };
+			},
+		);
+		if (typeof opened === "string") {
+			await recordFailedLogin(null, opened, logger);
+			return { loggedIn: false, reason: opened };
+		}
+		return { loggedIn: true, ...opened };
 	};
 	return {
 		logIn: async (credentials, logger) => {
@@ -209,11 +301,8 @@ export async function createSessionsWithPasswordChecks(
 			);
 			if (!attempt.allowed) {
 				await recordFailedLogin(
-					{
-						result: "login_failed",
-						user: user === undefined ? null : user.id,
-						reason: "throttled",
-					},
+					user === undefined ? null : user.id,
+					"throttled",
 					logger,
 				);
 				return {
@@ -224,7 +313,7 @@ export async function createSessionsWithPasswordChecks(
 			}
 			const check = await checkPassword(
 				credentials.password,
-				user === undefined ? hashOfNoUser : user.passwordHash,
+				user?.passwordHash ?? hashOfNoUser,
 			);
 			if (!check.checked) {
 				logger.warn("login failed", {
@@ -238,17 +327,33 @@ export async function createSessionsWithPasswordChecks(
 				};
 			}
 			if (user === undefined)
-				return refuseCredentials(
-					{ result: "login_failed", user: null, reason: "unknown_user" },
-					logger,
-				);
-			if (!check.matches)
-				return refuseCredentials(
-					{ result: "login_failed", user: user.id, reason: "wrong_password" },
-					logger,
-				);
-			return openSession(user, credentials.name, logger);
+				return refuseCredentials(null, "unknown_user", logger);
+			if (user.passwordHash === null || !check.matches)
+				return refuseCredentials(user.id, "wrong_password", logger);
+			const opened = await openSession(logger, async (transaction) => {
+				await forgetFailedLogins(transaction, credentials.name);
+				return { user, isNewUser: false };
+			});
+			return { loggedIn: true, ...opened };
 		},
+		logInWithOidcIdentity: async (identity, profile, logger) => {
+			const user = await findUserByOidcIdentity(options.sql, identity);
+			if (user !== undefined) {
+				const opened = await openSession(logger, async () => ({
+					user,
+					isNewUser: false,
+				}));
+				return { loggedIn: true, ...opened };
+			}
+			const name = findUserNameOfOidcIdentity(identity, profile);
+			if (name === undefined) {
+				await recordFailedLogin(null, "no_user_name", logger);
+				return { loggedIn: false, reason: "no_user_name" };
+			}
+			return openSessionForNewOidcUser(identity, name, logger);
+		},
+		refuseOidcResponse: (reason, logger) =>
+			recordFailedLogin(null, reason, logger),
 		authenticate: async (sessionToken) => {
 			const [row] = await options.sql`
 				SELECT session.user_id, users.name, session.expires_at

@@ -609,6 +609,51 @@ describe("the OpenAPI document of the HTTP API", () => {
 		});
 	});
 
+	test("describes the login through the OIDC provider as two GETs without a token that answer with redirects", async () => {
+		const document = await describeHttpApi([], setSystemTimer);
+
+		const start = document.paths["/api/session/oidc"];
+		const callback = document.paths["/api/session/oidc/callback"];
+
+		expect(start).toMatchObject({
+			get: { operationId: "startOidcLogin", security: [] },
+		});
+		expect(start?.get?.responses).toContainAllKeys([
+			"303",
+			"404",
+			"502",
+			"default",
+		]);
+		expect(callback).toMatchObject({
+			get: {
+				operationId: "completeOidcLogin",
+				security: [],
+			},
+		});
+		expect(callback).toHaveProperty("get.parameters.length", 4);
+		expect(callback).toHaveProperty(
+			"get.parameters",
+			expect.arrayContaining([
+				expect.objectContaining({ name: "state", in: "query" }),
+				expect.objectContaining({ name: "code", in: "query" }),
+				expect.objectContaining({ name: "error", in: "query" }),
+				expect.objectContaining({
+					name: "__Host-workbench-oidc-login",
+					in: "cookie",
+				}),
+			]),
+		);
+		expect(callback?.get?.responses).toContainAllKeys([
+			"303",
+			"400",
+			"404",
+			"409",
+			"422",
+			"502",
+			"default",
+		]);
+	});
+
 	test("documents the answer to a call with the session cookie but without its CSRF token, as the instance gives it", async () => {
 		const api = await startInstance();
 		await api.createUser("alice", "correct horse battery staple");

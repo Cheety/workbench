@@ -363,11 +363,12 @@ async function startBillingComposedAsInstance() {
 			jobs: plugins.jobs,
 			hasCoreSchema: () => true,
 		},
-		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [] },
+		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [], oidc: null },
 		now: () => now,
 		newId: ascendingIds(),
 		random: () => 0.5,
 		randomBytes: (length) => new Uint8Array(length),
+		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		setTimer: NEVER_FIRING_TIMER,
 		logger,
 	});

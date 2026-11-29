@@ -30,6 +30,17 @@ export class Secret {
 	}
 }
 
+export type OidcConfig = {
+	readonly issuer: string;
+	readonly clientId: string;
+	readonly clientSecret: Secret;
+	readonly redirectUrl: URL;
+};
+
+export const OIDC_LOGIN_PATH = "/api/session/oidc";
+
+export const OIDC_CALLBACK_PATH = `${OIDC_LOGIN_PATH}/callback`;
+
 export type Config = {
 	readonly databaseUrl: Secret;
 	readonly port: number;
@@ -38,6 +49,7 @@ export type Config = {
 	readonly pluginHookTimeoutMs: number;
 	readonly enabledPlugins: readonly string[];
 	readonly instanceAdmins: readonly Actor[];
+	readonly oidc: OidcConfig | null;
 };
 
 export type ConfigSource = {
@@ -72,6 +84,8 @@ const READINESS_TIMEOUT_MS_RANGE: IntegerRange = { min: 1, max: 60_000 };
 const DEFAULT_READINESS_TIMEOUT_MS = 2000;
 const PLUGIN_HOOK_TIMEOUT_MS_RANGE: IntegerRange = { min: 1, max: 600_000 };
 const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 10_000;
+const MAX_OIDC_CLIENT_ID_LENGTH = 255;
+const MAX_OIDC_ISSUER_LENGTH = 2048;
 
 function isPostgresUrl(value: string): boolean {
 	if (!URL.canParse(value)) return false;
@@ -83,6 +97,18 @@ function isPostgresUrl(value: string): boolean {
 }
 
 const DECIMAL_INTEGER = /^(0|[1-9][0-9]*)$/;
+
+function isHttpsUrl(value: string): boolean {
+	if (!URL.canParse(value)) return false;
+	const { protocol, hostname, search, hash } = new URL(value);
+	return (
+		protocol === "https:" && hostname !== "" && search === "" && hash === ""
+	);
+}
+
+function isOidcRedirectUrl(value: string): boolean {
+	return isHttpsUrl(value) && new URL(value).pathname === OIDC_CALLBACK_PATH;
+}
 
 function integerIn(range: IntegerRange) {
 	return z
@@ -121,7 +147,24 @@ const schema = z.object({
 	PLUGINS: pluginNames.default([]),
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS: actorIds.default([]),
 	INSTANCE_ADMIN_USERS: actorIds.default([]),
+	OIDC_ISSUER: z
+		.string()
+		.max(MAX_OIDC_ISSUER_LENGTH)
+		.refine(isHttpsUrl)
+		.optional(),
+	OIDC_CLIENT_ID: z.string().max(MAX_OIDC_CLIENT_ID_LENGTH).optional(),
+	OIDC_CLIENT_SECRET: z.string().optional(),
+	OIDC_REDIRECT_URL: z.string().refine(isOidcRedirectUrl).optional(),
 });
+
+const OIDC_VARIABLES = [
+	"OIDC_ISSUER",
+	"OIDC_CLIENT_ID",
+	"OIDC_CLIENT_SECRET",
+	"OIDC_REDIRECT_URL",
+] as const;
+
+const INCOMPLETE_OIDC_PROBLEM = "is required when another OIDC variable is set";
 
 type Variable = keyof z.input<typeof schema>;
 
@@ -136,6 +179,10 @@ const EXPECTATIONS: Record<Variable, string> = {
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 		"must be a comma-separated list of service account IDs (UUIDs)",
 	INSTANCE_ADMIN_USERS: "must be a comma-separated list of user IDs (UUIDs)",
+	OIDC_ISSUER: `must be an https:// URL with a host and without query or fragment, with at most ${MAX_OIDC_ISSUER_LENGTH} characters`,
+	OIDC_CLIENT_ID: `must have at most ${MAX_OIDC_CLIENT_ID_LENGTH} characters`,
+	OIDC_CLIENT_SECRET: "must be the client secret of the OIDC provider",
+	OIDC_REDIRECT_URL: `must be an https:// URL with a host and the path ${OIDC_CALLBACK_PATH}, without query or fragment`,
 };
 
 type ValueOrigin = "variable" | "secretFile";
@@ -213,6 +260,10 @@ function resolveVariables(
 			"INSTANCE_ADMIN_SERVICE_ACCOUNTS",
 		),
 		INSTANCE_ADMIN_USERS: resolvePlain(source, "INSTANCE_ADMIN_USERS"),
+		OIDC_ISSUER: resolvePlain(source, "OIDC_ISSUER"),
+		OIDC_CLIENT_ID: resolvePlain(source, "OIDC_CLIENT_ID"),
+		OIDC_CLIENT_SECRET: resolveSecret(source, "OIDC_CLIENT_SECRET"),
+		OIDC_REDIRECT_URL: resolvePlain(source, "OIDC_REDIRECT_URL"),
 	};
 }
 
@@ -222,8 +273,24 @@ function isIssue(
 	return "problem" in resolved;
 }
 
+function incompleteOidcIssues(
+	variables: Record<Variable, ResolvedValue | ConfigIssue>,
+): ConfigIssue[] {
+	const missing = OIDC_VARIABLES.flatMap((variable) => {
+		const given = variables[variable];
+		return isIssue(given) || given.value !== undefined ? [] : [given];
+	});
+	if (missing.length === 0 || missing.length === OIDC_VARIABLES.length)
+		return [];
+	return missing.map((given) => ({
+		variable: given.reportedAs,
+		problem: INCOMPLETE_OIDC_PROBLEM,
+	}));
+}
+
 export function loadConfig(source: ConfigSource): Config {
-	const resolved = Object.entries(resolveVariables(source));
+	const variables = resolveVariables(source);
+	const resolved = Object.entries(variables);
 	const parsed = schema.safeParse(
 		Object.fromEntries(
 			resolved.map(([variable, given]) => [
@@ -248,8 +315,11 @@ export function loadConfig(source: ConfigSource): Config {
 			},
 		];
 	});
-	if (!parsed.success || issues.length > 0)
-		throw new InvalidConfigError(issues);
+	const allIssues = [...issues, ...incompleteOidcIssues(variables)];
+	if (!parsed.success || allIssues.length > 0)
+		throw new InvalidConfigError(allIssues);
+	const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_REDIRECT_URL } =
+		parsed.data;
 
 	return {
 		databaseUrl: new Secret(parsed.data.DATABASE_URL),
@@ -266,6 +336,18 @@ export function loadConfig(source: ConfigSource): Config {
 				(id): Actor => ({ kind: "user", id }),
 			),
 		],
+		oidc:
+			OIDC_ISSUER === undefined ||
+			OIDC_CLIENT_ID === undefined ||
+			OIDC_CLIENT_SECRET === undefined ||
+			OIDC_REDIRECT_URL === undefined
+				? null
+				: {
+						issuer: OIDC_ISSUER,
+						clientId: OIDC_CLIENT_ID,
+						clientSecret: new Secret(OIDC_CLIENT_SECRET),
+						redirectUrl: new URL(OIDC_REDIRECT_URL),
+					},
 	};
 }
 

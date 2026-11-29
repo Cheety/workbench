@@ -8,6 +8,8 @@ import { isInstanceAdminOf } from "./instance-admins.ts";
 import type { InstanceStart } from "./instance-start.ts";
 import { createJobQueue } from "./job-queue.ts";
 import type { Logger } from "./logger.ts";
+import { newOidcLoginChecks } from "./oidc-api.ts";
+import { connectOidcProvider, type OidcFetch } from "./oidc-provider.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
 import { createSessions, newSessionToken } from "./sessions.ts";
@@ -16,6 +18,8 @@ const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
 
 const JOB_QUEUE_POLL_INTERVAL_MS = 1_000;
 
+const OIDC_PROVIDER_TIMEOUT_MS = 10_000;
+
 export type InstanceCompositionOptions = {
 	readonly sql: SQL;
 	readonly cancellation: SQL;
@@ -23,7 +27,11 @@ export type InstanceCompositionOptions = {
 		InstanceStart,
 		"operations" | "events" | "jobs" | "hasCoreSchema"
 	>;
-	readonly config: Pick<Config, "pluginHookTimeoutMs" | "instanceAdmins">;
+	readonly config: Pick<
+		Config,
+		"pluginHookTimeoutMs" | "instanceAdmins" | "oidc"
+	>;
+	readonly oidcFetch: OidcFetch;
 	readonly now: () => Date;
 	readonly newId: () => string;
 	readonly random: () => number;
@@ -88,6 +96,16 @@ export async function composeInstance(
 			newId,
 			newSessionToken: () => newSessionToken(options.randomBytes),
 		}),
+		oidc:
+			config.oidc === null
+				? null
+				: {
+						provider: connectOidcProvider(config.oidc, {
+							fetch: options.oidcFetch,
+							timeoutMs: OIDC_PROVIDER_TIMEOUT_MS,
+						}),
+						newLoginChecks: () => newOidcLoginChecks(options.randomBytes),
+					},
 		pipeline: createOperationPipeline({
 			sql,
 			registry: instance.operations,

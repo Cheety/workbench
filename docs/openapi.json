@@ -379,6 +379,206 @@
 				}
 			}
 		},
+		"/api/session/oidc": {
+			"get": {
+				"operationId": "startOidcLogin",
+				"security": [],
+				"parameters": [],
+				"responses": {
+					"303": {
+						"description": "Location sends the browser to the OIDC provider; Set-Cookie carries the login cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							},
+							"Location": {
+								"description": "the authorization URL of the OIDC provider",
+								"required": true,
+								"schema": { "type": "string", "format": "uri" }
+							},
+							"Set-Cookie": {
+								"description": "the login cookie __Host-workbench-oidc-login, Secure, HttpOnly and SameSite=Lax, for ten minutes",
+								"required": true,
+								"schema": { "type": "string" }
+							}
+						}
+					},
+					"404": {
+						"description": "the instance has no OIDC configuration and only offers the local login: route_not_found",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"502": {
+						"description": "the OIDC provider could not be reached or refused the login: oidc_provider_failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"default": {
+						"description": "the login failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/session/oidc/callback": {
+			"get": {
+				"operationId": "completeOidcLogin",
+				"security": [],
+				"parameters": [
+					{
+						"name": "state",
+						"in": "query",
+						"required": false,
+						"description": "the state the OIDC provider returns",
+						"schema": { "type": "string" }
+					},
+					{
+						"name": "code",
+						"in": "query",
+						"required": false,
+						"description": "the authorization code of the OIDC provider",
+						"schema": { "type": "string" }
+					},
+					{
+						"name": "error",
+						"in": "query",
+						"required": false,
+						"description": "the error the OIDC provider answers with",
+						"schema": { "type": "string" }
+					},
+					{
+						"name": "__Host-workbench-oidc-login",
+						"in": "cookie",
+						"required": false,
+						"description": "the login cookie the start of the login set",
+						"schema": { "type": "string" }
+					}
+				],
+				"responses": {
+					"303": {
+						"description": "the user is logged in, created at the first login of the identity; Location is /, Set-Cookie carries the session cookie and removes the login cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							},
+							"Location": {
+								"description": "the start page of the instance",
+								"required": true,
+								"schema": { "type": "string" }
+							},
+							"Set-Cookie": {
+								"description": "the session cookie __Host-workbench-session, Secure, HttpOnly and SameSite=Strict, and the removed login cookie",
+								"required": true,
+								"schema": { "type": "string" }
+							}
+						}
+					},
+					"400": {
+						"description": "the state does not belong to the login cookie, or the ID token cannot be trusted: invalid_oidc_response",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"404": {
+						"description": "the instance has no OIDC configuration and only offers the local login: route_not_found",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"409": {
+						"description": "no user is linked to the identity at the OIDC provider, and another user has the name from its claims already: oidc_user_name_taken",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"422": {
+						"description": "no user is linked to the identity at the OIDC provider, and neither preferred_username, email nor sub is a valid user name: oidc_user_name_missing",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"502": {
+						"description": "the OIDC provider could not be reached or refused the login: oidc_provider_failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"default": {
+						"description": "the login failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/operations/core.createApiToken": {
 			"post": {
 				"operationId": "core.createApiToken",
@@ -1601,7 +1801,7 @@
 																	"workspace": { "type": "null" },
 																	"result": {
 																		"type": "string",
-																		"const": "logged_in"
+																		"enum": ["logged_in", "user_created"]
 																	}
 																},
 																"required": [
@@ -1651,7 +1851,10 @@
 																		"enum": [
 																			"unknown_user",
 																			"wrong_password",
-																			"throttled"
+																			"throttled",
+																			"invalid_oidc_response",
+																			"user_name_taken",
+																			"no_user_name"
 																		]
 																	}
 																},

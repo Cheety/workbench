@@ -389,6 +389,148 @@ describe("loadConfig", () => {
 	});
 });
 
+const OIDC = {
+	OIDC_ISSUER: "https://idp.example/realms/workbench",
+	OIDC_CLIENT_ID: "workbench",
+	OIDC_CLIENT_SECRET: "s3cr3t-client",
+	OIDC_REDIRECT_URL: "https://workbench.example/api/session/oidc/callback",
+} as const;
+
+describe("loadConfig with OIDC", () => {
+	test("leaves only the local login when no OIDC variable is set", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.oidc).toBeNull();
+	});
+
+	test("reads the provider, client and redirect URL when every OIDC variable is set", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL, ...OIDC },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.oidc?.issuer).toBe("https://idp.example/realms/workbench");
+		expect(config.oidc?.clientId).toBe("workbench");
+		expect(config.oidc?.clientSecret.reveal()).toBe("s3cr3t-client");
+		expect(config.oidc?.redirectUrl.href).toBe(
+			"https://workbench.example/api/session/oidc/callback",
+		);
+	});
+
+	test("reads the client secret from the file named by OIDC_CLIENT_SECRET_FILE", () => {
+		const { OIDC_CLIENT_SECRET: _, ...withoutSecret } = OIDC;
+
+		const config = loadConfig({
+			env: {
+				DATABASE_URL,
+				...withoutSecret,
+				OIDC_CLIENT_SECRET_FILE: "/run/secrets/oidc_client_secret",
+			},
+			readSecretFile: secretFilesOf({
+				"/run/secrets/oidc_client_secret": "s3cr3t-from-file\n",
+			}),
+		});
+
+		expect(config.oidc?.clientSecret.reveal()).toBe("s3cr3t-from-file");
+	});
+
+	test.each([
+		{
+			missing: ["OIDC_CLIENT_SECRET"],
+			given: ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_REDIRECT_URL"],
+		},
+		{
+			missing: ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_REDIRECT_URL"],
+			given: ["OIDC_CLIENT_SECRET"],
+		},
+		{
+			missing: ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL"],
+			given: ["OIDC_ISSUER"],
+		},
+	] as const)(
+		"refuses to start with only $given of the OIDC variables and names $missing",
+		({ missing, given }) => {
+			const error = captureInvalidConfig({
+				DATABASE_URL,
+				...Object.fromEntries(
+					given.map((variable) => [variable, OIDC[variable]]),
+				),
+			});
+
+			expect(error.issues).toEqual(
+				missing.map((variable) => ({
+					variable,
+					problem: "is required when another OIDC variable is set",
+				})),
+			);
+		},
+	);
+
+	test.each([
+		{ variable: "OIDC_ISSUER", value: "http://idp.example/realms/workbench" },
+		{ variable: "OIDC_ISSUER", value: "https://idp.example/realms?x=1" },
+		{
+			variable: "OIDC_REDIRECT_URL",
+			value: "http://workbench.example/api/session/oidc/callback",
+		},
+		{
+			variable: "OIDC_REDIRECT_URL",
+			value: "https://workbench.example/callback",
+		},
+	] as const)(
+		"rejects $variable $value and names the variable, not the value",
+		({ variable, value }) => {
+			const error = captureInvalidConfig({
+				DATABASE_URL,
+				...OIDC,
+				[variable]: value,
+			});
+
+			expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
+			expect(error.message).not.toContain(value);
+		},
+	);
+
+	test("rejects an issuer longer than 2048 characters", () => {
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			...OIDC,
+			OIDC_ISSUER: `https://idp.example/${"a".repeat(2029)}`,
+		});
+
+		expect(error.issues).toEqual([
+			{
+				variable: "OIDC_ISSUER",
+				problem:
+					"must be an https:// URL with a host and without query or fragment, with at most 2048 characters",
+			},
+		]);
+	});
+
+	test("accepts an issuer of 2048 characters", () => {
+		const issuer = `https://idp.example/${"a".repeat(2028)}`;
+
+		const config = loadConfig({
+			env: { DATABASE_URL, ...OIDC, OIDC_ISSUER: issuer },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.oidc?.issuer).toBe(issuer);
+	});
+
+	test("never exposes the client secret through the config", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL, ...OIDC },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(JSON.stringify(config)).not.toContain(OIDC.OIDC_CLIENT_SECRET);
+	});
+});
+
 const TOKEN = "wbt_s3cr3t-token";
 
 function filesOf(

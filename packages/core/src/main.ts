@@ -151,6 +151,7 @@ const { api, eventDelivery, jobQueue } = await composeInstance({
 	newId: () => crypto.randomUUID(),
 	random: Math.random,
 	randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+	oidcFetch: (url, init) => fetch(url, init),
 	setTimer: setSystemTimer,
 	logger,
 });

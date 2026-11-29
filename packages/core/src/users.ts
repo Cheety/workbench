@@ -83,11 +83,15 @@ export async function createUser(
 export type StoredUser = {
 	readonly id: string;
 	readonly name: string;
-	readonly passwordHash: string;
+	readonly passwordHash: string | null;
 };
 
 const storedUserRow = z
-	.object({ id: z.string(), name: z.string(), password_hash: z.string() })
+	.object({
+		id: z.string(),
+		name: z.string(),
+		password_hash: z.string().nullable(),
+	})
 	.transform(
 		({ id, name, password_hash }): StoredUser => ({
 			id,

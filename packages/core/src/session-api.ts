@@ -166,6 +166,10 @@ function sessionCookie(value: string, maxAgeS: number): string {
 	}).serialize();
 }
 
+export function openedSessionCookie(sessionToken: Secret): string {
+	return sessionCookie(sessionToken.reveal(), SESSION_LIFETIME_MS / 1000);
+}
+
 function removedSessionCookie(): string {
 	return sessionCookie("", 0);
 }
@@ -211,10 +215,7 @@ async function logIn(
 	);
 	if (!result.loggedIn) return refusedLogin(result, correlationId);
 	const response = sessionResponse(result);
-	response.headers.set(
-		"Set-Cookie",
-		sessionCookie(result.sessionToken.reveal(), SESSION_LIFETIME_MS / 1000),
-	);
+	response.headers.set("Set-Cookie", openedSessionCookie(result.sessionToken));
 	return response;
 }
 
