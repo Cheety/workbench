@@ -195,11 +195,15 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 		const holder = await getServiceAccount(ctx.sql, serviceAccount);
 		const scope = scopeOf(ctx, requested);
 		const createdAt = ctx.now();
+		const expiresAt = expiryAfter(createdAt, requested.validDays);
+		const calling = ctx.apiToken;
+		if (calling !== null && !calling.scope.operations.isUnlimited())
+			checkWithinCallingToken(calling, { scope, expiresAt });
 		const issued = await issueApiToken(ctx, {
 			holder: holder.id,
 			scope,
 			createdAt,
-			expiresAt: expiryAfter(createdAt, requested.validDays),
+			expiresAt,
 			createdByApiToken: null,
 		});
 		return { serviceAccount: holder.id, ...issued };

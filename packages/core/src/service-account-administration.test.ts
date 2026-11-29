@@ -351,6 +351,127 @@ describe("creating an API token of a service account", () => {
 	});
 });
 
+async function createScopedAdminToken(
+	api: ApiInstance,
+	adminToken: string,
+	operations: readonly string[],
+): Promise<z.infer<typeof createdApiToken>> {
+	const created = await callOnInstance(api, adminToken, "core.createApiToken", {
+		validDays: 7,
+		operations,
+		workspaces: null,
+	});
+	return createdApiToken.parse(await created.json());
+}
+
+async function countApiTokensOf(
+	api: ApiInstance,
+	serviceAccount: string,
+): Promise<unknown> {
+	return api.database
+		.sql`SELECT count(*)::int AS count FROM core.api_tokens WHERE service_account_id = ${serviceAccount}`;
+}
+
+describe("creating an API token of a service account with a token limited to operations", () => {
+	test.each([
+		{
+			case: "a token without a scope",
+			validDays: 7,
+			operations: null,
+			detail:
+				"a token cannot create a token for operations outside its own scope",
+		},
+		{
+			case: "a token for an operation outside its own scope",
+			validDays: 7,
+			operations: ["core.listWorkspaces", "core.listApiTokens"],
+			detail:
+				"a token cannot create a token for operations outside its own scope",
+		},
+		{
+			case: "a token that expires after itself",
+			validDays: 8,
+			operations: ["core.listWorkspaces"],
+			detail: "a token cannot create a token that expires after itself",
+		},
+	])("rejects $case", async ({ validDays, operations, detail }) => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const scoped = await createScopedAdminToken(api, admin.token, [
+			"core.createServiceAccountApiToken",
+			"core.listWorkspaces",
+		]);
+
+		const response = await callOnInstance(
+			api,
+			scoped.token,
+			"core.createServiceAccountApiToken",
+			{ serviceAccount: agent, validDays, operations, workspaces: null },
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.token_scope_exceeded",
+			detail,
+		});
+		expect(await countApiTokensOf(api, agent)).toEqual([{ count: 0 }]);
+	});
+
+	test("creates a token within the scope and the validity of the token of the call", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+		const scoped = await createScopedAdminToken(api, admin.token, [
+			"core.createServiceAccountApiToken",
+			"core.listWorkspaces",
+		]);
+
+		const response = await callOnInstance(
+			api,
+			scoped.token,
+			"core.createServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				validDays: 7,
+				operations: ["core.listWorkspaces"],
+				workspaces: null,
+			},
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			serviceAccount: agent,
+			expiresAt: "2026-12-03T08:00:00.000Z",
+			operations: ["core.listWorkspaces"],
+		});
+	});
+
+	test("leaves a token without a scope free to create a token that outlives it", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const agent = await createServiceAccount(api, admin.token, "triage agent");
+
+		const response = await callOnInstance(
+			api,
+			admin.token,
+			"core.createServiceAccountApiToken",
+			{
+				serviceAccount: agent,
+				validDays: 60,
+				operations: null,
+				workspaces: null,
+			},
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			expiresAt: "2027-01-25T08:00:00.000Z",
+			operations: null,
+		});
+	});
+});
+
 const listedServiceAccounts = z.object({
 	serviceAccounts: z.array(z.unknown()),
 	nextCursor: z.string().nullable(),
