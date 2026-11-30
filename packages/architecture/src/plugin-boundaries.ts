@@ -18,7 +18,8 @@ type ImportViolation = {
 	readonly rule:
 		| "foreign_plugin_internals"
 		| "contract_imports_plugin_code"
-		| "foreign_ui_library";
+		| "foreign_ui_library"
+		| "foreign_client_import";
 	readonly file: string;
 	readonly importPath: string;
 };
@@ -42,6 +43,8 @@ type PluginPackage = {
 	readonly root: string;
 	readonly packageName: string;
 	readonly contract: ContractExport;
+	/** The directory of the client part's entry, which holds all its files. */
+	readonly clientDirectory: string | undefined;
 };
 
 type ContractExport =
@@ -62,6 +65,16 @@ const PACKAGE_JSON = "package.json";
 const CONTRACT_SUBPATH = "contract";
 const DESIGN_SYSTEM = "@workbench/ui";
 const UI_RUNTIME = "react";
+/**
+ * The packages a client part may import besides its own files and the
+ * contracts of plugins; everything else could bring in UI of its own.
+ */
+const CLIENT_IMPORTS: ReadonlySet<string> = new Set([
+	DESIGN_SYSTEM,
+	"@workbench/sdk/client",
+	UI_RUNTIME,
+	"react/jsx-runtime",
+]);
 const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\n]*\n)*`;
 const MODULE_SPECIFIER = new RegExp(
 	String.raw`(?<![\w$.])(?:import\.meta\.resolve|require\.resolve|mock\.module|from|import|require)${GAP}\(?${GAP}(["'\x60])([^"'\x60\r\n]+)\1`,
@@ -110,9 +123,11 @@ export async function findPluginBoundaryViolations(
 			for (const { importPath, isPath } of imports) {
 				const rule =
 					violatedRule({ file, importPath, isPath }, plugin, plugins) ??
-					(isPath || isTestFile(file)
-						? undefined
-						: await uiLibraryRule(file, importPath, plugins));
+					(await importRuleOutsideTests(
+						{ file, importPath, isPath },
+						plugin,
+						plugins,
+					));
 				if (rule !== undefined)
 					violations.push({
 						rule,
@@ -145,6 +160,31 @@ function violatedRule(
 			!isContractFile(importedFile, plugin.contract))
 		? "contract_imports_plugin_code"
 		: undefined;
+}
+
+async function importRuleOutsideTests(
+	{ file, importPath, isPath }: Import,
+	plugin: PluginPackage,
+	plugins: readonly PluginPackage[],
+): Promise<ImportViolation["rule"] | undefined> {
+	if (isTestFile(file)) return undefined;
+	if (
+		plugin.clientDirectory !== undefined &&
+		isWithin(file, plugin.clientDirectory)
+	)
+		return clientImportRule({ file, importPath, isPath }, plugins);
+	return isPath ? undefined : uiLibraryRule(file, importPath, plugins);
+}
+
+function clientImportRule(
+	{ file, importPath, isPath }: Import,
+	plugins: readonly PluginPackage[],
+): "foreign_client_import" | undefined {
+	const isAllowed = isPath
+		? !isInstalledDependency(resolve(dirname(file), importPath))
+		: CLIENT_IMPORTS.has(importPath) ||
+			plugins.some((plugin) => isContractImport(plugin, importPath));
+	return isAllowed ? undefined : "foreign_client_import";
 }
 
 async function uiLibraryRule(
@@ -244,6 +284,10 @@ async function readPluginPackage(
 		isRecord(plugin) && typeof plugin.entry === "string"
 			? resolve(root, plugin.entry)
 			: undefined;
+	const clientEntry =
+		isRecord(plugin) && typeof plugin.client === "string"
+			? resolve(root, plugin.client)
+			: undefined;
 	const exported = isRecord(packageJson.exports)
 		? packageJson.exports[`./${CONTRACT_SUBPATH}`]
 		: undefined;
@@ -251,6 +295,8 @@ async function readPluginPackage(
 		root,
 		packageName: packageJson.name,
 		contract: contractExportOf(root, exported, entry),
+		clientDirectory:
+			clientEntry === undefined ? undefined : dirname(clientEntry),
 	};
 }
 

@@ -1054,6 +1054,7 @@ Die Architekturtests in `packages/architecture` lassen `bun run check` scheitern
 - ein Plugin außerhalb seiner Tests `defineEvent` in einer Datei nennt, die nicht zu seinem Contract gehört; die Prüfung sieht das Wort, nicht ein von Hand gebautes Objekt derselben Form (ADR-0015),
 - der Core oder das SDK außerhalb ihrer Tests Begriffe der fachlichen Plugins enthält, etwa `kanban`, `issue tracker` oder `note`; die Liste steht in `packages/architecture/src/domain-language.ts`.
 - ein Plugin außerhalb seiner Tests eine UI-Bibliothek außer `@workbench/ui` importiert (`foreign_ui_library`): ein Paket, das `react` in `dependencies` oder `peerDependencies` nennt, etwa `@radix-ui/react-dialog` oder `react-dom`; React selbst und Plugin-Pakete sind erlaubt (ADR-0032),
+- eine Datei im Client-Teil eines Plugins (im Verzeichnis der Datei aus `workbench.plugin.client`) außerhalb der Tests etwas anderes importiert als eigene Dateien über einen relativen Pfad (auch Texte als JSON, aber nichts unter `node_modules`), `@workbench/ui`, `@workbench/sdk/client`, `react`, `react/jsx-runtime` oder den Contract eines Plugins (`foreign_client_import`), etwa ein Stylesheet wie `bootstrap/dist/css/bootstrap.css` oder ein nicht installiertes Paket (ADR-0032),
 - der Core oder das SDK außerhalb ihrer Tests ein Plugin-Paket importiert, auch dessen Contract oder über einen relativen Pfad; der Kernel findet die Plugin-Pakete erst zur Laufzeit (ADR-0007).
 
 ## Umgebungsvariablen
