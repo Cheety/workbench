@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authenticateToken } from "./api-tokens.ts";
-import { type ClientAssets, loadClientAssets } from "./client-assets.ts";
+import {
+	type ClientAssets,
+	clientResponse,
+	loadClientAssets,
+} from "./client-assets.ts";
 import { Secret } from "./config.ts";
 import { registerEvents } from "./event-registry.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
@@ -106,6 +110,8 @@ async function startTestServer(
 		gate,
 		get: (path: string, headers: Record<string, string> = {}) =>
 			fetch(`http://127.0.0.1:${server.port}${path}`, { headers }),
+		head: (path: string) =>
+			fetch(`http://127.0.0.1:${server.port}${path}`, { method: "HEAD" }),
 		post: (path: string) =>
 			fetch(`http://127.0.0.1:${server.port}${path}`, {
 				method: "POST",
@@ -394,20 +400,46 @@ describe("the shell", () => {
 		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 	});
 
+	test("answers HEAD for an asset with its headers and no body", async () => {
+		const { head } = await startTestServer("started", await builtClient());
+
+		const response = await head("/assets/shell-1a2b.js");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("");
+		expect(response.headers.get("Content-Type")).toStartWith("text/javascript");
+		expect(response.headers.get("Cache-Control")).toBe(
+			"public, max-age=31536000, immutable",
+		);
+	});
+
 	test.each([
-		["/assets/shell-9z9z.js"],
 		["/assets/../secret.txt"],
 		["/assets/%2e%2e/secret.txt"],
-		["/secret.txt"],
-		["/index.html"],
-	])("answers 404 for %s, which is no asset of the bundle", async (path) => {
-		const { get } = await startTestServer("started", await builtClient());
+		["/assets/..%2fsecret.txt"],
+		["/assets/../index.html"],
+		["/assets/"],
+	])(
+		"finds no asset for %s, whose name leads out of the assets of the bundle",
+		async (path) => {
+			const client = await builtClient();
+			if (client === null) throw new Error("the bundle was not found");
 
-		const response = await get(path);
+			expect(clientResponse(client, path)).toBeUndefined();
+		},
+	);
 
-		expect(response.status).toBe(404);
-		expect(await response.json()).toMatchObject({ code: "route_not_found" });
-	});
+	test.each([["/assets/shell-9z9z.js"], ["/secret.txt"], ["/index.html"]])(
+		"answers 404 for %s, which is no asset of the bundle",
+		async (path) => {
+			const { get } = await startTestServer("started", await builtClient());
+
+			const response = await get(path);
+
+			expect(response.status).toBe(404);
+			expect(await response.json()).toMatchObject({ code: "route_not_found" });
+		},
+	);
 
 	test("answers 404 at the root when the instance has no client bundle", async () => {
 		const { get } = await startTestServer("started", null);
