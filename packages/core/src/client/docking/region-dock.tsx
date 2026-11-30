@@ -193,9 +193,10 @@ function LayoutActions({ activePanel }: IDockviewHeaderActionsProps) {
 	const [actions, setActions] = useState<readonly LayoutAction[]>([]);
 	if (activePanel === undefined) return null;
 	const viewId = activePanel.id;
+	// A function as replacement keeps `$&` and its kin in a title as they are.
 	const label = messages.layoutActionsFor.replace(
 		"{view}",
-		activePanel.title ?? viewId,
+		() => activePanel.title ?? viewId,
 	);
 	return (
 		<>
@@ -264,8 +265,7 @@ function actionKey(action: LayoutAction): string {
 function actionLabel(action: LayoutAction, messages: ShellMessages): string {
 	switch (action.kind) {
 		case "move":
-			return messages.moveTo.replace(
-				"{region}",
+			return messages.moveTo.replace("{region}", () =>
 				regionName(action.region, messages),
 			);
 		case "split":
