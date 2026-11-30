@@ -166,28 +166,22 @@ export async function getServiceAccount(
 	);
 }
 
-async function findHeldServiceAccount(
-	sql: Sql,
-	id: string,
-): Promise<StoredServiceAccount | undefined> {
-	const [found] = z
-		.array(storedServiceAccount)
-		.max(1)
-		.parse(
-			await sql`
-				SELECT id, name, plugin, created_at, deactivated_at
-				FROM core.service_accounts
-				WHERE id = ${id}
-				FOR SHARE`,
-		);
-	return found;
-}
+const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
 
 export async function isDeactivatedOrMissingServiceAccount(
 	sql: Sql,
 	id: string,
 ): Promise<boolean> {
-	const found = await findHeldServiceAccount(sql, id);
+	const [found] = z
+		.array(deactivationRow)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT deactivated_at
+				FROM core.service_accounts
+				WHERE id = ${id}
+				FOR SHARE`,
+		);
 	return found === undefined || found.deactivated_at !== null;
 }
 
@@ -196,8 +190,13 @@ export async function holdActiveServiceAccount(
 	id: string,
 ): Promise<StoredServiceAccount> {
 	if (!serviceAccountId.safeParse(id).success) throw serviceAccountNotFound();
-	const held = await findHeldServiceAccount(sql, id);
-	if (held === undefined) throw serviceAccountNotFound();
+	const held = onlyServiceAccountOf(
+		await sql`
+			SELECT id, name, plugin, created_at, deactivated_at
+			FROM core.service_accounts
+			WHERE id = ${id}
+			FOR SHARE`,
+	);
 	if (held.deactivated_at !== null)
 		throw new OperationError(
 			"rejected",

@@ -138,18 +138,23 @@ export async function isUser(sql: Sql, id: string): Promise<boolean> {
 	return found.length > 0;
 }
 
-export async function isDeactivatedOrDeletedUser(
+const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
+
+export async function isDeactivatedOrMissingUser(
 	sql: Sql,
 	id: string,
 ): Promise<boolean> {
 	if (!userId.safeParse(id).success) return true;
-	const found = onlyUserOf(
-		await sql`
-			SELECT id, name, created_at, deactivated_at
-			FROM core.users
-			WHERE id = ${id}
-			FOR SHARE`,
-	);
+	const [found] = z
+		.array(deactivationRow)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT deactivated_at
+				FROM core.users
+				WHERE id = ${id}
+				FOR SHARE`,
+		);
 	return found === undefined || found.deactivated_at !== null;
 }
 
