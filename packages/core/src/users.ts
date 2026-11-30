@@ -293,10 +293,7 @@ export const deactivateUserOperation = defineInstanceOperation({
 	auditSubject: affectedUser,
 });
 
-const deletedUser = z.object({
-	pseudonym: z.string(),
-	deletedAt: z.iso.datetime(),
-});
+const deletedUser = z.object({ deletedAt: z.iso.datetime() });
 
 export const deleteUserOperation = defineInstanceOperation({
 	name: "deleteUser",
@@ -328,10 +325,7 @@ export const deleteUserOperation = defineInstanceOperation({
 			WHERE actor_kind = 'user' AND actor_id = ${user}`;
 		await ctx.sql`DELETE FROM core.sessions WHERE user_id = ${user}`;
 		await ctx.sql`DELETE FROM core.users WHERE id = ${user}`;
-		return { pseudonym, deletedAt: ctx.now().toISOString() };
+		return { deletedAt: ctx.now().toISOString() };
 	},
-	auditSubject: (_input, { pseudonym }) => ({
-		...NO_AUDIT_SUBJECT,
-		member: { kind: "user", id: pseudonym },
-	}),
+	auditSubject: () => NO_AUDIT_SUBJECT,
 });

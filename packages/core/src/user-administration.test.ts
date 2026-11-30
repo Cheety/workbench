@@ -366,7 +366,54 @@ function deleteUser(
 	return callOnInstance(api, adminToken, "core.deleteUser", { user });
 }
 
-const deletedUser = z.object({ pseudonym: z.string() });
+const auditedMembers = z.object({
+	entries: z.array(
+		z.object({
+			operation: z.string().nullish(),
+			member: z.object({ kind: z.string(), id: z.string() }).nullish(),
+		}),
+	),
+});
+
+async function pseudonymOfDeactivatedUser(
+	api: ApiInstance,
+	adminToken: string,
+): Promise<string> {
+	const { entries } = auditedMembers.parse(
+		await instanceAudit(api, adminToken),
+	);
+	const deactivation = entries.find(
+		({ operation }) => operation === "core.deactivateUser",
+	);
+	return z.string().parse(deactivation?.member?.id);
+}
+
+const coreTableRow = z.object({ table_name: z.string() });
+
+async function coreRowsNaming(
+	api: ApiInstance,
+	text: string,
+): Promise<string[]> {
+	const tables = z.array(coreTableRow).parse(
+		await api.database.sql`
+				SELECT table_name FROM information_schema.tables
+				WHERE table_schema = 'core' AND table_type = 'BASE TABLE'
+				ORDER BY table_name`,
+	);
+	const naming: string[] = [];
+	for (const { table_name } of tables) {
+		const rows = z
+			.array(z.object({ row: z.string() }))
+			.parse(
+				await api.database.sql.unsafe(
+					`SELECT row_to_json(t)::text AS row FROM core."${table_name}" t`,
+				),
+			);
+		for (const { row } of rows)
+			if (row.includes(text)) naming.push(`${table_name}: ${row}`);
+	}
+	return naming;
+}
 
 describe("deleting a deactivated user for good", () => {
 	test("names only a pseudonym instead of the user in the audit and keeps the content of the user", async () => {
@@ -393,19 +440,17 @@ describe("deleting a deactivated user for good", () => {
 		const response = await deleteUser(api, admin.token, alice);
 
 		expect(response.status).toBe(200);
-		const deleted = await response.json();
-		expect(deleted).toEqual({
-			pseudonym: expect.any(String),
+		expect(await response.json()).toEqual({
 			deletedAt: "2026-11-26T09:00:00.000Z",
 		});
-		const { pseudonym } = deletedUser.parse(deleted);
+		const pseudonym = await pseudonymOfDeactivatedUser(api, admin.token);
 		expect(pseudonym).not.toBe(alice);
 		const pseudonymous = { kind: "user", id: pseudonym };
 		const audit = await instanceAudit(api, admin.token);
 		expect(JSON.stringify(audit)).not.toContain(alice);
 		expect(audit).toMatchObject({
 			entries: [
-				{ operation: "core.deleteUser", member: pseudonymous },
+				{ operation: "core.deleteUser", member: null },
 				{ operation: "core.deactivateUser", member: pseudonymous },
 				{ actor: pseudonymous, operation: "jottings.writeNote" },
 				{ actor: pseudonymous, result: "logged_in" },
@@ -426,6 +471,29 @@ describe("deleting a deactivated user for good", () => {
 				},
 			],
 		});
+	});
+
+	test("leaves the pseudonym in no record but the audit entries of the user, even under an Idempotency-Key", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const alice = await api.createUser("alice", PASSWORD);
+		await deactivate(api, admin.token, alice);
+
+		const response = await api.post(
+			"/api/operations/core.deleteUser",
+			JSON.stringify({ user: alice }),
+			{
+				Authorization: `Bearer ${admin.token}`,
+				"Idempotency-Key": "delete-alice",
+			},
+		);
+
+		expect(response.status).toBe(200);
+		const pseudonym = await pseudonymOfDeactivatedUser(api, admin.token);
+		expect(await response.text()).not.toContain(pseudonym);
+		expect(await coreRowsNaming(api, pseudonym)).toEqual([
+			expect.stringMatching(/^audit_entries: /),
+		]);
 	});
 
 	test("removes the user, so that the name logs in no more and is free again", async () => {
