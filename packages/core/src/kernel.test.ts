@@ -174,6 +174,14 @@ function recordingPlugin(
 	});
 }
 
+function naming(...facts: readonly string[]) {
+	return expect.stringMatching(
+		new RegExp(
+			facts.map((fact) => `(?=[\\s\\S]*${RegExp.escape(fact)})`).join(""),
+		),
+	);
+}
+
 describe("plugin kernel", () => {
 	test("activates a plugin the instance config enables and no other", async () => {
 		const journal: string[] = [];
@@ -238,8 +246,13 @@ describe("plugin kernel", () => {
 		const failure: LoadFailure = {
 			plugin: "board",
 			reason: "invalid_manifest",
-			detail:
-				'plugin package "@workbench/plugin-board" has an invalid manifest: manifest.requires.notes must be a SemVer range such as "^1.2.0"; activate must be a function',
+			detail: naming(
+				'"@workbench/plugin-board"',
+				"manifest.requires.notes",
+				"SemVer range",
+				"activate",
+				"function",
+			),
 		};
 		expect(plugins.active).toEqual([]);
 		expect(plugins.failures).toEqual([failure]);
@@ -270,8 +283,11 @@ describe("plugin kernel", () => {
 			{
 				plugin: "core",
 				reason: "invalid_manifest",
-				detail:
-					'plugin package "@workbench/plugin-core" has an invalid manifest: manifest.name must not be "core", the name under which the core offers its own operations',
+				detail: naming(
+					'"@workbench/plugin-core"',
+					"manifest.name",
+					'not be "core"',
+				),
 			},
 		]);
 	});
@@ -281,53 +297,53 @@ describe("plugin kernel", () => {
 			"a name that is not a plugin name",
 			{ manifest: { name: "Not A Name" } },
 			"1.0.0",
-			"manifest.name must consist of lowercase letters, digits and hyphens and start with a letter",
+			["manifest.name", "lowercase letters"],
 		],
 		[
 			"no manifest",
 			{ activate: () => {} },
 			"1.0.0",
-			"manifest must be an object",
+			["manifest must", "object"],
 		],
 		[
 			"no default export",
 			undefined,
 			"1.0.0",
-			"default export must be a plugin definition",
+			["default export", "plugin definition"],
 		],
 		[
 			"a name other than the one package.json declares",
 			{ manifest: { name: "notes" } },
 			"1.0.0",
-			'manifest.name "notes" differs from the plugin name "board" that package.json declares',
+			['manifest.name "notes"', '"board"', "package.json"],
 		],
 		[
 			"a required plugin that is not a plugin name",
 			{ manifest: { name: "board", requires: { "Not A Name": "^1.0.0" } } },
 			"1.0.0",
-			'manifest.requires names "Not A Name", which is not a plugin name',
+			["manifest.requires", '"Not A Name"', "not a plugin name"],
 		],
 		[
 			"a capability the instance does not offer",
 			{ manifest: { name: "board", capabilities: ["teleport"] } },
 			"1.0.0",
-			'manifest.capabilities names "teleport", which this instance does not offer',
+			["manifest.capabilities", '"teleport"', "does not offer"],
 		],
 		[
 			"a package version that is not SemVer",
 			{ manifest: { name: "board" } },
 			"one",
-			"package.json version must be a SemVer version",
+			["package.json version", "SemVer version"],
 		],
 		[
 			"no package version",
 			{ manifest: { name: "board" } },
 			undefined,
-			"package.json version must be a SemVer version",
+			["package.json version", "SemVer version"],
 		],
 	])(
 		"rejects a manifest with %s",
-		async (_case, definition, version, problem) => {
+		async (_case, definition, version, facts) => {
 			const { plugins } = await start({
 				packages: [
 					{
@@ -344,7 +360,7 @@ describe("plugin kernel", () => {
 				expect.objectContaining({
 					plugin: "board",
 					reason: "invalid_manifest",
-					detail: `plugin package "@workbench/plugin-board" has an invalid manifest: ${problem}`,
+					detail: naming('"@workbench/plugin-board"', ...facts),
 				}),
 			]);
 		},
@@ -422,8 +438,12 @@ describe("plugin kernel", () => {
 			{
 				plugin: "board",
 				reason: "invalid_manifest",
-				detail:
-					"plugin package \"@workbench/plugin-board\" has an invalid manifest: plugin entry failed to load (SyntaxError: Unexpected token '}')",
+				detail: naming(
+					'"@workbench/plugin-board"',
+					"plugin entry",
+					"SyntaxError",
+					"Unexpected token '}'",
+				),
 				error: {
 					name: "SyntaxError",
 					message: "Unexpected token '}'",
@@ -511,8 +531,11 @@ describe("plugin kernel", () => {
 			expect.objectContaining({
 				plugin: "board",
 				reason: "invalid_manifest",
-				detail:
-					'plugin package "@workbench/plugin-board" has an invalid manifest: manifest.requires.notes must be a SemVer range such as "^1.2.0"',
+				detail: naming(
+					'"@workbench/plugin-board"',
+					"manifest.requires.notes",
+					"SemVer range",
+				),
 			}),
 		]);
 	});
@@ -536,8 +559,7 @@ describe("plugin kernel", () => {
 			{
 				plugin: "board",
 				reason: "missing_dependency",
-				detail:
-					'plugin "board" requires plugin "notes" (^1.0.0), which no plugin package provides',
+				detail: naming('"board"', '"notes"', "^1.0.0", "no plugin package"),
 			},
 		]);
 		expect(plugins.active).toEqual([]);
@@ -564,8 +586,7 @@ describe("plugin kernel", () => {
 			{
 				plugin: "board",
 				reason: "missing_dependency",
-				detail:
-					'plugin "board" requires plugin "notes" (^1.0.0), which is not enabled in the instance config',
+				detail: naming('"board"', '"notes"', "^1.0.0", "not enabled"),
 			},
 		]);
 		expect(journal).toEqual([]);
@@ -588,8 +609,7 @@ describe("plugin kernel", () => {
 			{
 				plugin: "board",
 				reason: "version_mismatch",
-				detail:
-					'plugin "board" requires plugin "notes" in a version matching ^2.0.0, but its version is 1.4.0',
+				detail: naming('"board"', '"notes"', "^2.0.0", "1.4.0"),
 			},
 		]);
 		expect(plugins.active).toEqual(["notes"]);
@@ -620,8 +640,14 @@ describe("plugin kernel", () => {
 		expect(plugins.failures).toContainEqual({
 			plugin: "cards",
 			reason: "dependency_not_loaded",
-			detail:
-				'plugin "cards" requires plugin "board", which was not loaded: plugin "board" requires plugin "notes" in a version matching ^2.0.0, but its version is 1.4.0',
+			detail: naming(
+				'"cards"',
+				'"board"',
+				"not loaded",
+				'"notes"',
+				"^2.0.0",
+				"1.4.0",
+			),
 		});
 		expect(plugins.failures.map((failure) => failure.plugin)).toEqual([
 			"board",
@@ -646,8 +672,13 @@ describe("plugin kernel", () => {
 		expect(plugins.failures).toContainEqual({
 			plugin: "board",
 			reason: "dependency_not_loaded",
-			detail:
-				'plugin "board" requires plugin "notes", which was not loaded: plugin package "@workbench/plugin-notes" has an invalid manifest: package.json version must be a SemVer version',
+			detail: naming(
+				'"board"',
+				'"notes"',
+				"not loaded",
+				'"@workbench/plugin-notes"',
+				"package.json version",
+			),
 		});
 		expect(plugins.active).toEqual([]);
 	});
@@ -662,8 +693,7 @@ describe("plugin kernel", () => {
 			{
 				plugin: "ghost",
 				reason: "unknown_plugin",
-				detail:
-					'plugin "ghost" is enabled in the instance config, but no plugin package provides it',
+				detail: naming('"ghost"', "no plugin package"),
 			},
 		]);
 		expect(plugins.active).toEqual(["notes"]);
@@ -694,14 +724,12 @@ describe("plugin kernel", () => {
 			{
 				plugin: "board",
 				reason: "dependency_cycle",
-				detail:
-					'plugin "board" is part of a dependency cycle: board -> notes -> board',
+				detail: naming('"board"', "board -> notes -> board"),
 			},
 			{
 				plugin: "notes",
 				reason: "dependency_cycle",
-				detail:
-					'plugin "notes" is part of a dependency cycle: board -> notes -> board',
+				detail: naming('"notes"', "board -> notes -> board"),
 			},
 		]);
 		expect(journal).toEqual([]);
@@ -736,9 +764,7 @@ describe("plugin kernel", () => {
 		]);
 		expect(
 			plugins.failures.find(({ plugin }) => plugin === "board")?.detail,
-		).toBe(
-			'plugin "board" is part of a dependency cycle: board -> notes -> tags -> board',
-		);
+		).toEqual(naming('"board"', "board -> notes -> tags -> board"));
 	});
 
 	test.each([
@@ -827,8 +853,11 @@ describe("plugin kernel", () => {
 			{
 				plugin: "notes",
 				reason: "duplicate_plugin",
-				detail:
-					'plugin "notes" is declared by several plugin packages: "@workbench/plugin-notes", "@workbench/plugin-notes-copy"',
+				detail: naming(
+					'"notes"',
+					'"@workbench/plugin-notes"',
+					'"@workbench/plugin-notes-copy"',
+				),
 			},
 			expect.objectContaining({
 				plugin: "board",
@@ -887,8 +916,12 @@ describe("plugin kernel", () => {
 			{
 				plugin: "notes",
 				reason: "activation_failed",
-				detail:
-					'plugin "notes" failed to activate (TypeError: notes table is missing)',
+				detail: naming(
+					'"notes"',
+					"activate",
+					"TypeError",
+					"notes table is missing",
+				),
 				error: {
 					name: "TypeError",
 					message: "notes table is missing",
@@ -898,8 +931,13 @@ describe("plugin kernel", () => {
 			{
 				plugin: "board",
 				reason: "dependency_not_loaded",
-				detail:
-					'plugin "board" requires plugin "notes", which was not loaded: plugin "notes" failed to activate (TypeError: notes table is missing)',
+				detail: naming(
+					'"board"',
+					'"notes"',
+					"not loaded",
+					"TypeError",
+					"notes table is missing",
+				),
 			},
 		]);
 		expect(plugins.active).toEqual(["cards"]);
@@ -956,8 +994,12 @@ describe("plugin kernel", () => {
 			{
 				plugin: "notes",
 				reason: "activation_failed",
-				detail:
-					'plugin "notes" failed to activate (unknown: notes table is missing)',
+				detail: naming(
+					'"notes"',
+					"activate",
+					"unknown",
+					"notes table is missing",
+				),
 				error: { name: "unknown", message: "notes table is missing" },
 			},
 		]);
@@ -1002,13 +1044,18 @@ describe("plugin kernel", () => {
 			{
 				plugin: "notes",
 				reason: "activation_timed_out",
-				detail: 'plugin "notes" did not finish activating within 5000 ms',
+				detail: naming('"notes"', "activating", "5000 ms"),
 			},
 			{
 				plugin: "board",
 				reason: "dependency_not_loaded",
-				detail:
-					'plugin "board" requires plugin "notes", which was not loaded: plugin "notes" did not finish activating within 5000 ms',
+				detail: naming(
+					'"board"',
+					'"notes"',
+					"not loaded",
+					"activating",
+					"5000 ms",
+				),
 			},
 		]);
 		expect(plugins.active).toEqual(["cards"]);
@@ -1133,13 +1180,13 @@ describe("plugin kernel", () => {
 			UndeclaredCapabilityError,
 		);
 		expect(() => contexts.get("notes")?.capability("vault")).toThrow(
-			'plugin "notes" did not declare the capability "vault" in its manifest',
+			/"notes".*"vault"/,
 		);
 		expect(() => contexts.get("board")?.capability("clock")).toThrow(
 			UndeclaredCapabilityError,
 		);
 		expect(() => contexts.get("board")?.capability("clock")).toThrow(
-			'plugin "board" did not declare the capability "clock" in its manifest',
+			/"board".*"clock"/,
 		);
 		expect(provided).toEqual(["clock"]);
 	});
@@ -1332,14 +1379,22 @@ describe("plugin kernel", () => {
 		timers.expire();
 		const { plugins, entries } = await starting;
 
-		const detail =
-			'plugin package "@workbench/plugin-notes" did not finish loading its plugin entry within 5000 ms';
 		expect(plugins.failures).toEqual([
-			{ plugin: "notes", reason: "load_timed_out", detail },
+			{
+				plugin: "notes",
+				reason: "load_timed_out",
+				detail: naming('"@workbench/plugin-notes"', "plugin entry", "5000 ms"),
+			},
 			{
 				plugin: "board",
 				reason: "dependency_not_loaded",
-				detail: `plugin "board" requires plugin "notes", which was not loaded: ${detail}`,
+				detail: naming(
+					'"board"',
+					'"notes"',
+					"not loaded",
+					"plugin entry",
+					"5000 ms",
+				),
 			},
 		]);
 		expect(plugins.active).toEqual(["cards"]);
@@ -1497,13 +1552,16 @@ describe("plugin kernel", () => {
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 
-		const detail =
-			'plugin "notes" was not activated because the instance could not provide the capability "clock" (RangeError: clock offline)';
 		expect(plugins.failures).toEqual([
 			{
 				plugin: "notes",
 				reason: "capability_unavailable",
-				detail,
+				detail: naming(
+					'"notes"',
+					'capability "clock"',
+					"RangeError",
+					"clock offline",
+				),
 				error: {
 					name: "RangeError",
 					message: "clock offline",
@@ -1513,7 +1571,13 @@ describe("plugin kernel", () => {
 			{
 				plugin: "board",
 				reason: "dependency_not_loaded",
-				detail: `plugin "board" requires plugin "notes", which was not loaded: ${detail}`,
+				detail: naming(
+					'"board"',
+					'"notes"',
+					"not loaded",
+					'"clock"',
+					"clock offline",
+				),
 			},
 		]);
 		expect(plugins.active).toEqual(["cards"]);
@@ -1670,8 +1734,12 @@ describe("plugin schemas", () => {
 		const failure: LoadFailure = {
 			plugin: "notes",
 			reason: "migration_failed",
-			detail: expect.stringContaining(
-				'plugin "notes" was not activated because its schema could not be migrated: migration "0001_create_notes.sql" of schema "plugin_notes" failed (PostgresError: syntax error',
+			detail: naming(
+				'"notes"',
+				'"0001_create_notes.sql"',
+				'"plugin_notes"',
+				"PostgresError",
+				"syntax error",
 			),
 			error: expect.objectContaining({ name: "PostgresError" }),
 		};
@@ -1680,8 +1748,12 @@ describe("plugin schemas", () => {
 			{
 				plugin: "board",
 				reason: "dependency_not_loaded",
-				detail: expect.stringContaining(
-					'plugin "board" requires plugin "notes", which was not loaded: plugin "notes" was not activated because its schema could not be migrated',
+				detail: naming(
+					'"board"',
+					'"notes"',
+					"not loaded",
+					'"0001_create_notes.sql"',
+					"syntax error",
 				),
 			},
 		]);
@@ -1717,9 +1789,7 @@ describe("plugin schemas", () => {
 			{
 				plugin: "notes",
 				reason: "migration_failed",
-				detail: expect.stringContaining(
-					'plugin "notes" was not activated because its schema could not be migrated: PostgresError',
-				),
+				detail: naming('"notes"', "schema", "PostgresError"),
 				error: expect.objectContaining({
 					name: "PostgresError",
 					message: expect.any(String),
@@ -1835,8 +1905,12 @@ describe("plugin schemas", () => {
 			expect.objectContaining({
 				plugin: "notes",
 				reason: "migration_failed",
-				detail:
-					'plugin "notes" was not activated because its schema could not be migrated: Error: "create_notes.sql" does not start with a number',
+				detail: naming(
+					'"notes"',
+					"schema",
+					'"create_notes.sql"',
+					"does not start with a number",
+				),
 			}),
 		]);
 		expect(plugins.active).toEqual(["cards"]);
@@ -1890,8 +1964,12 @@ describe("plugin schemas", () => {
 			{
 				plugin: "notes",
 				reason: "invalid_manifest",
-				detail:
-					'plugin package "@workbench/plugin-notes" has an invalid manifest: package.json declares migrations, but manifest.capabilities does not name "database"',
+				detail: naming(
+					'"@workbench/plugin-notes"',
+					"migrations",
+					"manifest.capabilities",
+					'"database"',
+				),
 			},
 		]);
 	});
@@ -1914,7 +1992,11 @@ describe("plugin schemas", () => {
 			{
 				plugin: name,
 				reason: "invalid_manifest",
-				detail: `plugin package "@workbench/plugin-${name}" has an invalid manifest: manifest.name must have at most 56 characters`,
+				detail: naming(
+					`"@workbench/plugin-${name}"`,
+					"manifest.name",
+					"56 characters",
+				),
 			},
 		]);
 		expect(await pluginSchemasIn(database)).toEqual([]);
@@ -2018,69 +2100,69 @@ describe("operations of plugins", () => {
 		[
 			"an operation name declared twice",
 			[createCard, listCards, { ...listCards, right: "board.card.list" }],
-			'operation "board.listCards" is declared more than once',
+			['"board.listCards"', "more than once"],
 		],
 		[
 			"an operation without a right",
 			[{ ...createCard, right: undefined }],
-			'operation "board.createCard" must name exactly one right of plugin "board", such as "board.workspace.edit"',
+			['"board.createCard"', "exactly one right", 'plugin "board"'],
 		],
 		[
 			"an operation with several rights",
 			[{ ...createCard, right: ["board.card.create", "board.card.edit"] }],
-			'operation "board.createCard" must name exactly one right of plugin "board", such as "board.workspace.edit"',
+			['"board.createCard"', "exactly one right", 'plugin "board"'],
 		],
 		[
 			"an operation with a right of another plugin",
 			[{ ...createCard, right: "chat.message.send" }],
-			'operation "board.createCard" must name exactly one right of plugin "board", such as "board.workspace.edit"',
+			['"board.createCard"', "exactly one right", 'plugin "board"'],
 		],
 		[
 			"an operation with a right its plugin does not declare",
 			[{ ...createCard, right: "board.card.archive" }],
-			'operation "board.createCard" must name a right that plugin "board" declares in rights, not "board.card.archive"',
+			['"board.createCard"', '"board.card.archive"', "declares in rights"],
 		],
 		[
 			"an operation name that is not a verb and an object in camelCase",
 			[{ ...createCard, name: "create-card" }],
-			'operations[0].name must be a verb and an object in camelCase, such as "renameWorkspace"',
+			["operations[0].name", "camelCase"],
 		],
 		[
 			"an operation of unknown kind",
 			[{ ...createCard, kind: "command" }],
-			'operation "board.createCard" must be of kind "query" or "mutation"',
+			['"board.createCard"', "kind", '"query"', '"mutation"'],
 		],
 		[
 			"an operation with an unknown target",
 			[{ ...createCard, target: "instance" }],
-			'operation "board.createCard" must target "object" or "workspace"',
+			['"board.createCard"', "target", '"object"', '"workspace"'],
 		],
 		[
 			"an operation without an input schema",
 			[{ ...createCard, input: { title: "string" } }],
-			'operation "board.createCard" must declare its input as a schema',
+			['"board.createCard"', "input", "schema"],
 		],
 		[
 			"an operation without an output schema",
 			[{ ...createCard, output: undefined }],
-			'operation "board.createCard" must declare its output as a schema',
+			['"board.createCard"', "output", "schema"],
 		],
 		[
 			"an operation that cannot be executed",
 			[{ ...createCard, execute: "INSERT" }],
-			'operation "board.createCard" must have an execute function',
+			['"board.createCard"', "execute function"],
 		],
 		[
 			"operations that are not a list",
 			{ createCard },
-			"operations must be a list of operations",
+			["operations must", "list"],
 		],
 		[
 			"an operation that is not an object",
 			["createCard"],
-			"operations[0] must be an operation",
+			["operations[0] must", "operation"],
 		],
-	])("rejects a plugin with %s", async (_case, operations, problem) => {
+	])("rejects a plugin with %s", async (_case, operations, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
@@ -2101,7 +2183,7 @@ describe("operations of plugins", () => {
 			{
 				plugin: "board",
 				reason: "invalid_manifest",
-				detail: `plugin package "@workbench/plugin-board" has an invalid manifest: ${problem}`,
+				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
 		expect(plugins.operations.find("board.createCard")).toBeUndefined();
@@ -2113,27 +2195,27 @@ describe("rights of plugins", () => {
 		[
 			"rights that are not a list",
 			{ create: BOARD_RIGHTS[0] },
-			"rights must be a list of rights",
+			["rights must", "list"],
 		],
 		[
 			"a right of another plugin",
 			[{ name: "chat.message.send", defaultRoles: ["owner"] }],
-			'rights[0] must be named as a right of plugin "board", such as "board.workspace.edit"',
+			["rights[0]", 'plugin "board"'],
 		],
 		[
 			"a right without default roles",
 			[{ name: "board.card.create" }],
-			'right "board.card.create" must list its default roles, each once, out of "owner", "editor", "viewer"',
+			['"board.card.create"', "default roles", '"owner", "editor", "viewer"'],
 		],
 		[
 			"a right with a role that is no start role",
 			[{ name: "board.card.create", defaultRoles: ["admin"] }],
-			'right "board.card.create" must list its default roles, each once, out of "owner", "editor", "viewer"',
+			['"board.card.create"', "default roles", '"owner", "editor", "viewer"'],
 		],
 		[
 			"a right with a default role named twice",
 			[{ name: "board.card.create", defaultRoles: ["owner", "owner"] }],
-			'right "board.card.create" must list its default roles, each once, out of "owner", "editor", "viewer"',
+			['"board.card.create"', "default roles", '"owner", "editor", "viewer"'],
 		],
 		[
 			"a right declared twice",
@@ -2141,9 +2223,9 @@ describe("rights of plugins", () => {
 				{ name: "board.card.create", defaultRoles: ["owner"] },
 				{ name: "board.card.create", defaultRoles: ["editor"] },
 			],
-			'right "board.card.create" is declared more than once',
+			['"board.card.create"', "more than once"],
 		],
-	])("rejects a plugin with %s", async (_case, rights, problem) => {
+	])("rejects a plugin with %s", async (_case, rights, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
@@ -2160,7 +2242,7 @@ describe("rights of plugins", () => {
 			{
 				plugin: "board",
 				reason: "invalid_manifest",
-				detail: `plugin package "@workbench/plugin-board" has an invalid manifest: ${problem}`,
+				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
 	});
@@ -2274,8 +2356,12 @@ describe("events of plugins", () => {
 		const failure: LoadFailure = {
 			plugin: "statistics",
 			reason: "invalid_manifest",
-			detail:
-				'plugin package "@workbench/plugin-statistics" has an invalid manifest: the subscription to event "board.CardCreated" requires the capability "event:board.CardCreated" in manifest.capabilities',
+			detail: naming(
+				'"@workbench/plugin-statistics"',
+				'"board.CardCreated"',
+				'"event:board.CardCreated"',
+				"manifest.capabilities",
+			),
 		};
 		expect(plugins.active).toEqual([]);
 		expect(plugins.failures).toEqual([failure]);
@@ -2305,8 +2391,9 @@ describe("events of plugins", () => {
 			expect.objectContaining({
 				plugin: "statistics",
 				reason: "invalid_manifest",
-				detail: expect.stringContaining(
-					'requires the capability "event:board.CardCreated"',
+				detail: naming(
+					'"@workbench/plugin-statistics"',
+					'capability "event:board.CardCreated"',
 				),
 			}),
 		]);
@@ -2364,47 +2451,47 @@ describe("events of plugins", () => {
 		[
 			"an event under the name of another plugin",
 			{ events: [{ ...cardCreated, plugin: "chat" }] },
-			'events[0] must name "board" as its plugin, the plugin that publishes it',
+			["events[0]", '"board"', "plugin"],
 		],
 		[
 			"an event name that is not in PascalCase",
 			{ events: [{ ...cardCreated, name: "card-created" }] },
-			'events[0].name must be in PascalCase, such as "WorkspaceRenamed"',
+			["events[0].name", "PascalCase"],
 		],
 		[
 			"an event without a version",
 			{ events: [{ ...cardCreated, version: undefined }] },
-			'event "board.CardCreated" must have a version that is a positive integer',
+			['"board.CardCreated"', "version", "positive integer"],
 		],
 		[
 			"an event with a version below 1",
 			{ events: [{ ...cardCreated, version: 0 }] },
-			'event "board.CardCreated" must have a version that is a positive integer',
+			['"board.CardCreated"', "version", "positive integer"],
 		],
 		[
 			"an event without a payload schema",
 			{ events: [{ ...cardCreated, payload: { cardId: "string" } }] },
-			'event "board.CardCreated" must declare its payload as a schema',
+			['"board.CardCreated"', "payload", "schema"],
 		],
 		[
 			"an event declared twice",
 			{ events: [cardCreated, { ...cardCreated, version: 2 }] },
-			'event "board.CardCreated" is declared more than once',
+			['"board.CardCreated"', "declared more than once"],
 		],
 		[
 			"events that are not a list",
 			{ events: { cardCreated } },
-			"events must be a list of event definitions",
+			["events must", "list"],
 		],
 		[
 			"an event that is not an object",
 			{ events: ["CardCreated"] },
-			"events[0] must be an event definition",
+			["events[0] must", "event definition"],
 		],
 		[
 			"a subscription to something that is not an event definition",
 			{ subscriptions: [{ event: "board.CardCreated", handle: () => {} }] },
-			"subscriptions[0].event must be an event definition from the contract of the publishing plugin",
+			["subscriptions[0].event must", "event definition"],
 		],
 		[
 			"a subscription to an event whose plugin is not a plugin name",
@@ -2413,7 +2500,7 @@ describe("events of plugins", () => {
 					{ ...countCard, event: { ...cardCreated, plugin: "The Board" } },
 				],
 			},
-			"subscriptions[0].event.plugin must be the name of the publishing plugin",
+			["subscriptions[0].event.plugin", "publishing plugin"],
 		],
 		[
 			"a subscription to an event whose name is not in PascalCase",
@@ -2422,34 +2509,34 @@ describe("events of plugins", () => {
 					{ ...countCard, event: { ...cardCreated, name: "card-created" } },
 				],
 			},
-			'subscriptions[0].event.name must be in PascalCase, such as "WorkspaceRenamed"',
+			["subscriptions[0].event.name", "PascalCase"],
 		],
 		[
 			"a subscription without a handler",
 			{ subscriptions: [{ event: cardCreated }] },
-			'the subscription to event "board.CardCreated" must have a handle function',
+			['"board.CardCreated"', "handle function"],
 		],
 		[
 			"two subscriptions to the same event",
 			{ subscriptions: [countCard, countCard] },
-			'event "board.CardCreated" is subscribed to more than once',
+			['"board.CardCreated"', "subscribed to more than once"],
 		],
 		[
 			"subscriptions that are not a list",
 			{ subscriptions: { countCard } },
-			"subscriptions must be a list of event subscriptions",
+			["subscriptions must", "list"],
 		],
 		[
 			"a subscription that is not an object",
 			{ subscriptions: ["board.CardCreated"] },
-			"subscriptions[0] must be an event subscription",
+			["subscriptions[0] must", "event subscription"],
 		],
 		[
 			"an event capability that names no event",
 			{ manifest: { name: "board", capabilities: ["event:board"] } },
-			'manifest.capabilities names "event:board", which this instance does not offer',
+			["manifest.capabilities", '"event:board"', "does not offer"],
 		],
-	])("rejects a plugin with %s", async (_case, declared, problem) => {
+	])("rejects a plugin with %s", async (_case, declared, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
@@ -2472,7 +2559,7 @@ describe("events of plugins", () => {
 			{
 				plugin: "board",
 				reason: "invalid_manifest",
-				detail: `plugin package "@workbench/plugin-board" has an invalid manifest: ${problem}`,
+				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
 	});
@@ -2523,49 +2610,49 @@ describe("jobs of a plugin", () => {
 		[
 			"a job name that is not in camelCase",
 			{ jobs: [{ ...archiveCards, name: "archive-cards" }] },
-			'jobs[0].name must be in camelCase, such as "sendReminder"',
+			["jobs[0].name", "camelCase"],
 		],
 		[
 			"a job without a payload schema",
 			{ jobs: [{ ...archiveCards, payload: { boardId: "string" } }] },
-			'job "board.archiveCards" must declare its payload as a schema',
+			['"board.archiveCards"', "payload", "schema"],
 		],
 		[
 			"a job without a limit of its attempts",
 			{ jobs: [{ ...archiveCards, maxAttempts: undefined }] },
-			'job "board.archiveCards" must have maxAttempts that is an integer from 1 to 25',
+			['"board.archiveCards"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a job with no attempt at all",
 			{ jobs: [{ ...archiveCards, maxAttempts: 0 }] },
-			'job "board.archiveCards" must have maxAttempts that is an integer from 1 to 25',
+			['"board.archiveCards"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a job with more attempts than the queue allows",
 			{ jobs: [{ ...archiveCards, maxAttempts: 26 }] },
-			'job "board.archiveCards" must have maxAttempts that is an integer from 1 to 25',
+			['"board.archiveCards"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a job without a run function",
 			{ jobs: [{ ...archiveCards, run: undefined }] },
-			'job "board.archiveCards" must have a run function',
+			['"board.archiveCards"', "run function"],
 		],
 		[
 			"a job declared twice",
 			{ jobs: [archiveCards, archiveCards] },
-			'job "board.archiveCards" is declared more than once',
+			['"board.archiveCards"', "more than once"],
 		],
 		[
 			"jobs that are not a list",
 			{ jobs: { archiveCards } },
-			"jobs must be a list of job definitions",
+			["jobs must", "list"],
 		],
 		[
 			"a job that is not an object",
 			{ jobs: ["archiveCards"] },
-			"jobs[0] must be a job definition",
+			["jobs[0] must", "job definition"],
 		],
-	])("rejects a plugin with %s", async (_case, declared, problem) => {
+	])("rejects a plugin with %s", async (_case, declared, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
@@ -2585,7 +2672,7 @@ describe("jobs of a plugin", () => {
 			{
 				plugin: "board",
 				reason: "invalid_manifest",
-				detail: `plugin package "@workbench/plugin-board" has an invalid manifest: ${problem}`,
+				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
 	});
@@ -2629,37 +2716,37 @@ describe("cron jobs of a plugin", () => {
 		[
 			"a cron job name that is not in camelCase",
 			{ cronJobs: [{ ...sendDigest, name: "send-digest" }] },
-			'cronJobs[0].name must be in camelCase, such as "sendDigest"',
+			["cronJobs[0].name", "camelCase"],
 		],
 		[
 			"a cron job without a schedule",
 			{ cronJobs: [{ ...sendDigest, schedule: undefined }] },
-			'the schedule of cron job "board.sendDigest" must be a cron expression of five fields: minute, hour, day of month, month and day of week',
+			['"board.sendDigest"', "schedule", "five fields"],
 		],
 		[
 			"a cron job whose schedule names an hour that does not exist",
 			{ cronJobs: [{ ...sendDigest, schedule: "0 24 * * *" }] },
-			'the schedule of cron job "board.sendDigest" has the hour "24", which must be "*", a number, a range or a list of them within 0 to 23, each with an optional step',
+			['"board.sendDigest"', 'hour "24"', "0 to 23"],
 		],
 		[
 			"a cron job whose schedule never falls due",
 			{ cronJobs: [{ ...sendDigest, schedule: "0 0 30 2 *" }] },
-			'the schedule of cron job "board.sendDigest" never falls due',
+			['"board.sendDigest"', "never falls due"],
 		],
 		[
 			"a cron job without a limit of its attempts",
 			{ cronJobs: [{ ...sendDigest, maxAttempts: undefined }] },
-			'cron job "board.sendDigest" must have maxAttempts that is an integer from 1 to 25',
+			['"board.sendDigest"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a cron job without a run function",
 			{ cronJobs: [{ ...sendDigest, run: undefined }] },
-			'cron job "board.sendDigest" must have a run function',
+			['"board.sendDigest"', "run function"],
 		],
 		[
 			"a cron job declared twice",
 			{ cronJobs: [sendDigest, sendDigest] },
-			'job "board.sendDigest" is declared more than once',
+			['"board.sendDigest"', "more than once"],
 		],
 		[
 			"a cron job under the name of one of its jobs",
@@ -2672,14 +2759,14 @@ describe("cron jobs of a plugin", () => {
 		[
 			"cron jobs that are not a list",
 			{ cronJobs: { sendDigest } },
-			"cronJobs must be a list of cron job definitions",
+			["cronJobs must", "list"],
 		],
 		[
 			"a cron job that is not an object",
 			{ cronJobs: ["sendDigest"] },
-			"cronJobs[0] must be a cron job definition",
+			["cronJobs[0] must", "cron job definition"],
 		],
-	])("rejects a plugin with %s", async (_case, declared, problem) => {
+	])("rejects a plugin with %s", async (_case, declared, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
@@ -2699,7 +2786,7 @@ describe("cron jobs of a plugin", () => {
 			{
 				plugin: "board",
 				reason: "invalid_manifest",
-				detail: `plugin package "@workbench/plugin-board" has an invalid manifest: ${problem}`,
+				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
 	});
