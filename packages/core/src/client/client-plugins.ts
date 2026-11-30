@@ -1,11 +1,11 @@
-import type {
-	ClientPluginDefinition,
-	LayoutProps,
-	Locale,
-	Messages,
-	ShellView,
+import {
+	type LayoutProps,
+	LOCALES,
+	type Locale,
+	type ShellView,
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
+import { z } from "zod";
 import { isRecord } from "../is-record.ts";
 
 /** The import of each client part in the bundle, by the name of its plugin. */
@@ -55,9 +55,39 @@ export async function loadClientPlugins(
 	};
 }
 
+/**
+ * A function component, or an object React renders as one, such as the
+ * result of `memo()` or `forwardRef()`.
+ */
+function isComponent(value: unknown): boolean {
+	return (
+		typeof value === "function" || (isRecord(value) && "$$typeof" in value)
+	);
+}
+
+function component<Props>() {
+	return z.custom<ComponentType<Props>>(isComponent);
+}
+
+const clientPluginSchema = z.object({
+	messages: z.record(z.enum(LOCALES), z.record(z.string(), z.string())),
+	views: z
+		.array(
+			z.object({
+				id: z.string(),
+				title: z.string(),
+				component: component<Record<string, never>>(),
+			}),
+		)
+		.optional(),
+	layout: component<LayoutProps>().optional(),
+});
+
+type ClientPluginDefinition = z.infer<typeof clientPluginSchema>;
+
 type LoadedClientPlugin = {
 	readonly plugin: string;
-	readonly definition: ClientPluginDefinition<Messages>;
+	readonly definition: ClientPluginDefinition;
 };
 
 async function loadClientPlugin(
@@ -65,13 +95,9 @@ async function loadClientPlugin(
 	load: () => Promise<unknown>,
 ): Promise<LoadedClientPlugin> {
 	const module = await load();
-	const definition = isRecord(module) ? module.default : undefined;
-	if (!isClientPlugin(definition)) throw new InvalidClientPluginError(plugin);
-	return { plugin, definition };
-}
-
-function isClientPlugin(
-	value: unknown,
-): value is ClientPluginDefinition<Messages> {
-	return isRecord(value) && isRecord(value.messages);
+	const definition = clientPluginSchema.safeParse(
+		isRecord(module) ? module.default : undefined,
+	);
+	if (!definition.success) throw new InvalidClientPluginError(plugin);
+	return { plugin, definition: definition.data };
 }

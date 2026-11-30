@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type ClientPluginLoaders,
+	InvalidClientPluginError,
 	loadClientPlugins,
 } from "./client-plugins.ts";
 
@@ -39,5 +40,31 @@ describe("loading the client parts of the active plugins", () => {
 		const plugins = await loadClientPlugins({}, ["constructor"], "en");
 
 		expect(plugins).toEqual({ layout: null, views: [] });
+	});
+
+	test.each([
+		["no messages", { views: [] }],
+		["messages without German", { messages: { en: {} } }],
+		["views that are no list", { messages: MESSAGES, views: "list" }],
+		[
+			"a view without a component",
+			{ messages: MESSAGES, views: [{ id: "list", title: "notes" }] },
+		],
+		[
+			"a view whose title is no key",
+			{
+				messages: MESSAGES,
+				views: [{ id: "list", title: 1, component: NotesView }],
+			},
+		],
+		["a layout that is no component", { messages: MESSAGES, layout: "grid" }],
+	])("rejects a client part with %s", async (_, definition) => {
+		const loading = loadClientPlugins(
+			{ notes: loaderOf(definition) },
+			["notes"],
+			"en",
+		);
+
+		await expect(loading).rejects.toBeInstanceOf(InvalidClientPluginError);
 	});
 });
