@@ -1,0 +1,17 @@
+{
+	"name": "@workbench/plugin-default-layout",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"workbench": {
+		"plugin": {
+			"name": "default-layout",
+			"entry": "./src/plugin.ts"
+		}
+	},
+	"dependencies": {
+		"@workbench/sdk": "workspace:*",
+		"@workbench/ui": "workspace:*",
+		"react": "19.3.1"
+	}
+}

@@ -275,7 +275,7 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
-	test("discovers the reference plugin but leaves it inactive when the instance config does not enable it", async () => {
+	test("discovers the plugins of the repository but leaves them inactive when the instance config does not enable them", async () => {
 		const database = await freshDatabase();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
@@ -287,7 +287,10 @@ describe("plugins of an instance", () => {
 		expect(startup).toContainEqual(
 			expect.objectContaining({
 				message: "plugins discovered",
-				packages: ["@workbench/plugin-reference"],
+				packages: [
+					"@workbench/plugin-default-layout",
+					"@workbench/plugin-reference",
+				],
 			}),
 		);
 		expect(startup.map((entry) => entry.message)).not.toContain(

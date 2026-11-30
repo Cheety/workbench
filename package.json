@@ -9,8 +9,9 @@
 		"check": "bun run style && bun run typecheck && bun run test",
 		"style": "biome ci .",
 		"format": "biome check --write .",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsc --noEmit && tsc --noEmit --project tsconfig.client.json",
 		"test": "bun test",
+		"build": "bun packages/core/src/build-client.ts",
 		"create-service-account": "bun packages/core/src/create-service-account.ts",
 		"create-user": "bun packages/core/src/create-user.ts",
 		"link-oidc-identity": "bun packages/core/src/link-oidc-identity.ts",
@@ -20,6 +21,8 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
 		"@types/bun": "1.4.5",
+		"@types/react": "19.3.3",
+		"@types/react-dom": "19.3.0",
 		"typescript": "7.0.2"
 	}
 }

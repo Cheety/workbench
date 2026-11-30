@@ -15,6 +15,8 @@
 	},
 	"dependencies": {
 		"@workbench/sdk": "workspace:*",
+		"@workbench/ui": "workspace:*",
+		"react": "19.3.1",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
