@@ -10,6 +10,12 @@ import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
 import {
+	newestFirstKeyset,
+	newestFirstPageRequest,
+	PAST_THE_NEWEST,
+	pageOf,
+} from "./keyset-pages.ts";
+import {
 	defineInstanceOperation,
 	type InstanceContext,
 } from "./operation-registry.ts";
@@ -344,4 +350,36 @@ export const deleteUserOperation = defineInstanceOperation({
 		return { deletedAt: ctx.now().toISOString() };
 	},
 	auditSubject: () => NO_AUDIT_SUBJECT,
+});
+
+const listedUsers = newestFirstKeyset(
+	"the list of users",
+	managedUserRow,
+	(row) => row.created_at,
+);
+
+export const listUsersOperation = defineInstanceOperation({
+	name: "listUsers",
+	kind: "query",
+	right: userManage.name,
+	input: newestFirstPageRequest,
+	output: z.object({
+		users: z.array(describedUser),
+		nextCursor: z.string().nullable(),
+	}),
+	execute: async (request, ctx) => {
+		const page = await pageOf(listedUsers, request, (after, upTo) => {
+			const { at, id } = after ?? PAST_THE_NEWEST;
+			return ctx.sql`
+				SELECT id, name, created_at, deactivated_at
+				FROM core.users
+				WHERE (created_at, id) < (${at}, ${id})
+				ORDER BY created_at DESC, id DESC
+				LIMIT ${upTo}`;
+		});
+		return {
+			users: page.rows.map(describeUser),
+			nextCursor: page.nextCursor,
+		};
+	},
 });

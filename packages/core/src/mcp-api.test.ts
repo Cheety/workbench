@@ -164,6 +164,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_listInvitations",
 			"core_listServiceAccountApiTokens",
 			"core_listServiceAccounts",
+			"core_listUsers",
 			"core_listWorkspaces",
 			"core_renameServiceAccount",
 			"core_revokeApiToken",

@@ -399,12 +399,15 @@ Ein Service-Account ist ein Akteur ohne Login, etwa ein Agent: Er handelt nur ü
 
 #### Nutzer verwalten
 
-Ein Nutzer ist ein Mensch mit Login. Der Instanz-Admin legt ihn still und löscht ihn endgültig über diese Operationen des Cores auf der Instanz:
+Ein Nutzer ist ein Mensch mit Login. Der Instanz-Admin findet ihn, legt ihn still und löscht ihn endgültig über diese Operationen des Cores auf der Instanz:
 
-| Operation             | Art        | Wer           | Eingabe       | Ausgabe                                    |
-| --------------------- | ---------- | ------------- | ------------- | ------------------------------------------ |
-| `core.deactivateUser` | `mutation` | Instanz-Admin | `user` (UUID) | `id`, `name`, `createdAt`, `deactivatedAt` |
-| `core.deleteUser`     | `mutation` | Instanz-Admin | `user` (UUID) | `deletedAt`                                |
+| Operation             | Art        | Wer           | Eingabe                       | Ausgabe                                                               |
+| --------------------- | ---------- | ------------- | ----------------------------- | --------------------------------------------------------------------- |
+| `core.listUsers`      | `query`    | Instanz-Admin | `limit` (1 bis 100), `cursor` | `users` (je `id`, `name`, `createdAt`, `deactivatedAt`), `nextCursor` |
+| `core.deactivateUser` | `mutation` | Instanz-Admin | `user` (UUID)                 | `id`, `name`, `createdAt`, `deactivatedAt`                            |
+| `core.deleteUser`     | `mutation` | Instanz-Admin | `user` (UUID)                 | `deletedAt`                                                           |
+
+- `core.listUsers` nennt jeden Nutzer der Instanz mit der `id`, die `core.deactivateUser` und `core.deleteUser` erwarten, auch die Instanz-Admins und die deaktivierten (`deactivatedAt` nennt den Zeitpunkt, sonst `null`), die neuesten zuerst, nach `createdAt` und bei gleicher Zeit nach `id`; einen gelöschten Nutzer nennt sie nicht mehr. `nextCursor` ist `null`, wenn nichts mehr folgt; ein ungültiger Cursor scheitert mit `core.invalid_cursor` (422).
 
 - `core.deactivateUser` legt einen Nutzer still (Migration `0046_deactivate_users.sql`): Ab dem Festschreiben scheitert jeder Aufruf mit einer seiner Sessions mit 401 (`unauthenticated`, im Log `deactivated_user`), auch mit einer, die eine gleichzeitige Anmeldung eben noch geöffnet hat; die Anmeldung mit lokalem Passwort scheitert auch mit dem richtigen Passwort wie mit einem falschen (401 `invalid_credentials`, im Log und Audit `login_failed` mit `deactivated_user`), die über den OIDC-Provider mit 403 `user_deactivated`. Ein Job, den er ausgelöst hat, landet vor seinem nächsten Versuch mit `access_denied` und `code` `deactivated_user` im Dead-Letter (siehe [Ausführen](#ausführen)). API-Tokens hat ein Nutzer nicht (siehe [API-Tokens verwalten](#api-tokens-verwalten)). `core.grantMembership` gibt ihm keine Mitgliedschaft mehr (`core.user_deactivated`, 422). Seine Mitgliedschaften und seine Audit-Einträge bleiben stehen. In derselben Transaktion publiziert sie [`core.UserDeactivated`](#events) in jedem Workspace, in dem er Mitglied ist. Eine zweite Deaktivierung gelingt und nennt den Zeitpunkt der ersten; es gibt keine Operation, die sie aufhebt.
 - Einen Nutzer, den es nicht gibt, lehnt sie mit `core.user_not_found` (404) ab, einen Nutzer, der Instanz-Admin ist, mit `core.instance_admin_user` (422) und einem Audit-Eintrag `denied` mit `reason` `instance_admin_user` und dem Nutzer in `member` (Migration `0048_audit_refusals_of_users.sql`, die auch `deactivated_user` als Grund zulässt), auch den Nutzer des Aufrufs: Der Betreiber nimmt ihn zuerst aus `INSTANCE_ADMIN_USERS`.

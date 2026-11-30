@@ -738,3 +738,173 @@ describe("deleting a deactivated user for good", () => {
 		});
 	});
 });
+
+const listedUsers = z.object({
+	users: z.array(
+		z.object({
+			id: z.string(),
+			name: z.string(),
+			createdAt: z.string(),
+			deactivatedAt: z.string().nullable(),
+		}),
+	),
+	nextCursor: z.string().nullable(),
+});
+
+async function listUsers(
+	api: ApiInstance,
+	adminToken: string,
+	page: { readonly limit: number; readonly cursor: string | null },
+): Promise<z.infer<typeof listedUsers>> {
+	const response = await callOnInstance(
+		api,
+		adminToken,
+		"core.listUsers",
+		page,
+	);
+	return listedUsers.parse(await response.json());
+}
+
+describe("listing users", () => {
+	test("names every user with its creation and deactivation, the newest first", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		api.setClock(new Date("2026-11-26T09:00:00.000Z"));
+		const alice = await api.createUser("alice", PASSWORD);
+		api.setClock(new Date("2026-11-26T10:00:00.000Z"));
+		const bob = await api.createUser("bob", PASSWORD);
+		api.setClock(new Date("2026-11-26T11:00:00.000Z"));
+		await deactivate(api, admin.token, bob);
+
+		const listed = await listUsers(api, admin.token, {
+			limit: 10,
+			cursor: null,
+		});
+
+		expect(listed).toEqual({
+			users: [
+				{
+					id: bob,
+					name: "bob",
+					createdAt: "2026-11-26T10:00:00.000Z",
+					deactivatedAt: "2026-11-26T11:00:00.000Z",
+				},
+				{
+					id: alice,
+					name: "alice",
+					createdAt: "2026-11-26T09:00:00.000Z",
+					deactivatedAt: null,
+				},
+			],
+			nextCursor: null,
+		});
+	});
+
+	test("pages through users created at the same time without gaps or duplicates", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const created = [
+			await api.createUser("alice", PASSWORD),
+			await api.createUser("bob", PASSWORD),
+			await api.createUser("carol", PASSWORD),
+			await api.createUser("dave", PASSWORD),
+			await api.createUser("erin", PASSWORD),
+		];
+
+		const first = await listUsers(api, admin.token, { limit: 2, cursor: null });
+		const second = await listUsers(api, admin.token, {
+			limit: 2,
+			cursor: first.nextCursor,
+		});
+		const third = await listUsers(api, admin.token, {
+			limit: 2,
+			cursor: second.nextCursor,
+		});
+
+		expect([
+			first.users.length,
+			second.users.length,
+			third.users.length,
+		]).toEqual([2, 2, 1]);
+		expect(third.nextCursor).toBeNull();
+		expect(
+			[...first.users, ...second.users, ...third.users]
+				.map(({ id }) => id)
+				.toSorted(),
+		).toEqual(created.toSorted());
+	});
+
+	test("leaves out a deleted user", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const alice = await api.createUser("alice", PASSWORD);
+		const bob = await api.createUser("bob", PASSWORD);
+		await deactivate(api, admin.token, alice);
+		await deleteUser(api, admin.token, alice);
+
+		const listed = await listUsers(api, admin.token, {
+			limit: 10,
+			cursor: null,
+		});
+
+		expect(listed.users.map(({ id }) => id)).toEqual([bob]);
+	});
+
+	test("rejects a cursor that names no position in the list", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+
+		const response = await callOnInstance(api, admin.token, "core.listUsers", {
+			limit: 2,
+			cursor: "not-a-cursor",
+		});
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.invalid_cursor",
+		});
+	});
+
+	test("denies a service account that is not an instance admin and audits the refusal", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+
+		const response = await callOnInstance(api, owner.token, "core.listUsers", {
+			limit: 10,
+			cursor: null,
+		});
+
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({
+			code: "not_instance_admin",
+		});
+		expect(await instanceAudit(api, admin.token)).toMatchObject({
+			entries: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					operation: "core.listUsers",
+					result: "denied",
+					reason: "not_instance_admin",
+				},
+			],
+		});
+	});
+
+	test("denies the session of a user that is not an instance admin", async () => {
+		const api = await startInstance();
+		await api.createUser("alice", PASSWORD);
+		const session = await openSession(api, "alice");
+
+		const response = await api.post(
+			"/api/operations/core.listUsers",
+			JSON.stringify({ limit: 10, cursor: null }),
+			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
+		);
+
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({
+			code: "not_instance_admin",
+		});
+	});
+});
