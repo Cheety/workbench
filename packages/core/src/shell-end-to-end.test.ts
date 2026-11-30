@@ -561,22 +561,36 @@ describe("the docking layout in a browser", () => {
 	);
 
 	test(
-		"floats a view by keyboard and docks it again",
+		"floats a view by keyboard without violations of WCAG 2.2 AA",
 		async () => {
 			const page = await openShell("en-US");
 			await logInByKeyboard(page);
 
+			await chooseLayoutAction(page, "Reference", "Float");
+
+			await page
+				.getByRole("dialog", { name: "Reference", exact: true })
+				.waitFor();
+			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"docks a floating view again by keyboard",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
 			await chooseLayoutAction(page, "Reference", "Float");
 			const floating = page.getByRole("dialog", {
 				name: "Reference",
 				exact: true,
 			});
 			await floating.waitFor();
-			const violations = await wcagViolations(page);
+
 			await chooseLayoutAction(page, "Reference", "Dock");
 
 			await floating.waitFor({ state: "detached" });
-			expect(violations).toEqual([]);
 			expect(await tabOf(page, "main", "Reference").count()).toBe(1);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
