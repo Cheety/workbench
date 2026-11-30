@@ -1,5 +1,5 @@
 import { type Catalog, defineClientPlugin } from "@workbench/sdk/client";
-import { useMessages } from "@workbench/ui";
+import { useLayout, useMessages } from "@workbench/ui";
 import de from "./messages/de.json";
 import en from "./messages/en.json";
 
@@ -7,15 +7,42 @@ const MESSAGES = { en, de } satisfies Catalog<typeof en>;
 
 function ReferenceView() {
 	const messages = useMessages(MESSAGES);
+	const { isCompact } = useLayout();
+	if (isCompact) return <p className="text-sm">{messages.viewCompact}</p>;
 	return (
 		<section className="grid gap-2">
-			<h1 className="font-semibold text-2xl">{messages.viewTitle}</h1>
+			<h2 className="font-semibold text-2xl">{messages.viewTitle}</h2>
 			<p>{messages.viewDescription}</p>
+		</section>
+	);
+}
+
+function SummaryView() {
+	const messages = useMessages(MESSAGES);
+	const { isCompact } = useLayout();
+	if (isCompact) return <p className="text-sm">{messages.summaryCompact}</p>;
+	return (
+		<section className="grid gap-2">
+			<h2 className="font-semibold text-xl">{messages.summaryTitle}</h2>
+			<p>{messages.summaryDescription}</p>
 		</section>
 	);
 }
 
 export default defineClientPlugin({
 	messages: MESSAGES,
-	views: [{ id: "overview", title: "viewTitle", component: ReferenceView }],
+	views: [
+		{
+			id: "overview",
+			title: "viewTitle",
+			component: ReferenceView,
+			regions: ["main", "topbar", "navigation", "sidebar", "statusBar"],
+		},
+		{
+			id: "summary",
+			title: "summaryTitle",
+			component: SummaryView,
+			regions: ["sidebar", "navigation", "main"],
+		},
+	],
 });

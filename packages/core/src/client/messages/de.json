@@ -12,5 +12,21 @@
 	"loginFailed": "Die Anmeldung ist gescheitert. Versuche es später erneut.",
 	"loading": "Die Workbench wird geladen…",
 	"loadFailed": "Die Workbench konnte nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
-	"noLayout": "Kein aktives Plugin stellt ein Layout bereit."
+	"noLayout": "Kein aktives Plugin stellt ein Layout bereit.",
+	"emptyRegion": "Hier ist keine View. Ziehe eine View hierher oder verschiebe sie mit ihren Layout-Aktionen.",
+	"layoutActions": "Layout",
+	"layoutActionsFor": "Layout-Aktionen für {view}",
+	"moveTo": "Verschieben: {region}",
+	"splitRight": "Rechts teilen",
+	"splitDown": "Unten teilen",
+	"float": "Schweben lassen",
+	"dock": "Andocken",
+	"popOut": "In eigenem Fenster öffnen",
+	"closeView": "View schließen",
+	"cancel": "Abbrechen",
+	"regionTopbar": "Topbar",
+	"regionNavigation": "Navigation",
+	"regionMain": "Hauptbereich",
+	"regionSidebar": "Rechte Sidebar",
+	"regionStatusBar": "Statusleiste"
 }

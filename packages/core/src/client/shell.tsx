@@ -6,6 +6,7 @@ import {
 	type ClientPlugins,
 	loadClientPlugins,
 } from "./client-plugins.ts";
+import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import {
@@ -80,23 +81,45 @@ function ShellContent({ loaders, locale }: ShellProps) {
 					}
 				/>
 			);
-		case "ready": {
-			const Layout = state.plugins.layout;
-			if (Layout === null) return <Notice text={messages.noLayout} />;
+		case "ready":
 			return (
-				<Layout
-					views={state.plugins.views}
-					user={state.session.user}
-					logOut={() => {
-						logOut(state.session).then(
-							() => setState({ kind: "logged_out" }),
-							() => setState({ kind: "failed" }),
-						);
-					}}
+				<ReadyShell
+					plugins={state.plugins}
+					session={state.session}
+					onLoggedOut={() => setState({ kind: "logged_out" })}
+					onFailed={() => setState({ kind: "failed" })}
 				/>
 			);
-		}
 	}
+}
+
+function ReadyShell({
+	plugins,
+	session,
+	onLoggedOut,
+	onFailed,
+}: {
+	readonly plugins: ClientPlugins;
+	readonly session: Session;
+	readonly onLoggedOut: () => void;
+	readonly onFailed: () => void;
+}) {
+	const messages = useMessages(SHELL_MESSAGES);
+	const { docking, layout } = useDockingLayout(plugins.views);
+	const Layout = plugins.layout;
+	if (Layout === null) return <Notice text={messages.noLayout} />;
+	return (
+		<DockingProvider docking={docking}>
+			<Layout
+				views={plugins.views}
+				user={session.user}
+				layout={layout}
+				logOut={() => {
+					logOut(session).then(onLoggedOut, onFailed);
+				}}
+			/>
+		</DockingProvider>
+	);
 }
 
 function Notice({ text }: { readonly text: string }) {

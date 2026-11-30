@@ -17,6 +17,11 @@ const DESIGN_SYSTEM_STYLES = Bun.resolveSync(
 	import.meta.dir,
 );
 
+const DOCKING_STYLES = Bun.resolveSync(
+	"dockview-react/dist/styles/dockview.css",
+	import.meta.dir,
+);
+
 const TAILWIND_CLI = join(
 	dirname(Bun.resolveSync("@tailwindcss/cli/package.json", import.meta.dir)),
 	"dist",
@@ -136,6 +141,7 @@ async function bundleStyles(
 	await Bun.write(
 		input,
 		[
+			`@import ${JSON.stringify(DOCKING_STYLES)} layer(components);`,
 			`@import ${JSON.stringify(DESIGN_SYSTEM_STYLES)};`,
 			`@source ${JSON.stringify(SHELL_DIRECTORY)};`,
 			...parts.map(({ entry }) => `@source ${JSON.stringify(dirname(entry))};`),

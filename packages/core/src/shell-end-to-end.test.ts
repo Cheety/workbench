@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
-import { type Browser, chromium, type Page } from "playwright";
+import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { z } from "zod";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 
@@ -16,7 +16,7 @@ const USER = { name: "alice", password: "correct horse battery staple" };
 
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-const TABBABLE_CONTROLS = `document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])').length`;
+const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
 
 const SETUP_TIMEOUT_MS = 120_000;
 
@@ -162,7 +162,78 @@ async function logInByKeyboard(page: Page): Promise<void> {
 	await page.keyboard.press("Tab");
 	await page.keyboard.type(USER.password);
 	await page.keyboard.press("Enter");
-	await page.getByRole("navigation", { name: "Views" }).waitFor();
+	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
+}
+
+function regionOf(page: Page, region: string): Locator {
+	switch (region) {
+		case "topbar":
+			return page.getByRole("banner");
+		case "navigation":
+			return page.getByRole("navigation", { name: "Navigation" });
+		case "main":
+			return page.getByRole("main");
+		case "sidebar":
+			return page.getByRole("complementary", { name: "Sidebar" });
+		case "statusBar":
+			return page.getByRole("contentinfo");
+		default:
+			throw new Error(`the default layout has no region ${region}`);
+	}
+}
+
+function tabOf(page: Page, region: string, view: string): Locator {
+	return regionOf(page, region).getByRole("tab", { name: view, exact: true });
+}
+
+async function dragTab(
+	tab: Locator,
+	target: Locator,
+	at: "center" | "right edge",
+): Promise<void> {
+	const box = await target.boundingBox();
+	if (box === null) throw new Error("the drop target is not visible");
+	await tab.dragTo(target, {
+		targetPosition: {
+			x: at === "center" ? box.width / 2 : box.width - 8,
+			y: box.height / 2,
+		},
+	});
+}
+
+async function openLayoutActions(page: Page, view: string): Promise<Locator> {
+	await page
+		.getByRole("button", { name: `Layout actions for ${view}`, exact: true })
+		.focus();
+	await page.keyboard.press("Enter");
+	const dialog = page.getByRole("dialog", {
+		name: `Layout actions for ${view}`,
+		exact: true,
+	});
+	await dialog.waitFor();
+	return dialog;
+}
+
+async function chooseLayoutAction(
+	page: Page,
+	view: string,
+	action: string,
+): Promise<void> {
+	const dialog = await openLayoutActions(page, view);
+	await dialog.getByRole("button", { name: action, exact: true }).focus();
+	await page.keyboard.press("Enter");
+}
+
+async function focusEachTabbableControl(
+	page: Page,
+): Promise<z.infer<typeof focusSchema>[]> {
+	const count = z.number().parse(await page.evaluate(TABBABLE_CONTROLS));
+	const reached: z.infer<typeof focusSchema>[] = [];
+	for (let index = 0; index < count; index++) {
+		await page.keyboard.press("Tab");
+		reached.push(await focused(page));
+	}
+	return reached;
 }
 
 describe("the shell in a browser", () => {
@@ -215,7 +286,7 @@ describe("the shell in a browser", () => {
 	);
 
 	test(
-		"shows the regions of the default layout and the view of the reference plugin after a login by keyboard",
+		"shows the regions of the default layout and the views of the reference plugin after a login by keyboard",
 		async () => {
 			const page = await openShell("en-US");
 
@@ -224,7 +295,7 @@ describe("the shell in a browser", () => {
 			const regions = {
 				topbar: await page.getByRole("banner").count(),
 				navigation: await page
-					.getByRole("navigation", { name: "Views" })
+					.getByRole("navigation", { name: "Navigation" })
 					.count(),
 				main: await page.getByRole("main").count(),
 				sidebar: await page
@@ -242,9 +313,10 @@ describe("the shell in a browser", () => {
 			expect(
 				await page
 					.getByRole("main")
-					.getByRole("heading", { name: "Reference" })
+					.getByRole("heading", { name: "Reference", exact: true })
 					.count(),
 			).toBe(1);
+			expect(await tabOf(page, "sidebar", "Reference summary").count()).toBe(1);
 			expect(await page.getByRole("contentinfo").textContent()).toContain(
 				USER.name,
 			);
@@ -264,11 +336,8 @@ describe("the shell in a browser", () => {
 			const first = await focused(page);
 			await page.keyboard.press("Tab");
 			const second = await focused(page);
-			await page.keyboard.press("Tab");
-			const third = await focused(page);
 
-			expect(await page.evaluate(TABBABLE_CONTROLS)).toBe(3);
-			expect([first, second, third]).toEqual([
+			expect([first, second]).toEqual([
 				{
 					tag: "a",
 					text: "Skip to the main area",
@@ -281,13 +350,24 @@ describe("the shell in a browser", () => {
 					outlineStyle: "solid",
 					isInMain: false,
 				},
-				{
-					tag: "button",
-					text: "Reference",
-					outlineStyle: "solid",
-					isInMain: false,
-				},
 			]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"shows a visible focus on every control it reaches by keyboard",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+			await page.evaluate("document.activeElement.blur()");
+
+			const reached = await focusEachTabbableControl(page);
+
+			expect(reached.length).toBeGreaterThan(2);
+			expect(
+				reached.filter(({ outlineStyle }) => outlineStyle !== "solid"),
+			).toEqual([]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
@@ -338,6 +418,207 @@ describe("the shell in a browser", () => {
 
 			expect(await page.getAttribute("html", "lang")).toBe("de");
 			expect(await page.title()).toBe("Workbench");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+describe("the docking layout in a browser", () => {
+	test(
+		"drags a view by its tab into another allowed region",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await dragTab(
+				tabOf(page, "main", "Reference"),
+				regionOf(page, "navigation").getByText("No view here"),
+				"center",
+			);
+
+			await tabOf(page, "navigation", "Reference").waitFor();
+			expect(await tabOf(page, "main", "Reference").count()).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"splits a region by dragging a view to the edge of another",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await dragTab(
+				tabOf(page, "sidebar", "Reference summary"),
+				regionOf(page, "main").getByRole("region", { name: "Reference" }),
+				"right edge",
+			);
+
+			await tabOf(page, "main", "Reference summary").waitFor();
+			const main = regionOf(page, "main");
+			expect(
+				await Promise.all([
+					main
+						.getByRole("heading", { name: "Reference", exact: true })
+						.isVisible(),
+					main
+						.getByRole("heading", { name: "Reference summary", exact: true })
+						.isVisible(),
+				]),
+			).toEqual([true, true]);
+			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"refuses a drop into a region the view is not allowed in",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await dragTab(
+				tabOf(page, "sidebar", "Reference summary"),
+				regionOf(page, "statusBar").getByText("No view here"),
+				"center",
+			);
+
+			expect(
+				await Promise.all([
+					tabOf(page, "statusBar", "Reference summary").count(),
+					tabOf(page, "sidebar", "Reference summary").count(),
+				]),
+			).toEqual([0, 1]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"offers by keyboard to move a view only into the regions it is allowed in",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			const dialog = await openLayoutActions(page, "Reference summary");
+
+			expect(
+				await dialog
+					.getByRole("button", { name: /^Move to / })
+					.allTextContents(),
+			).toEqual(["Move to Navigation", "Move to Main area"]);
+			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"moves a view by keyboard and shows it compact in a small region",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
+
+			const sidebar = regionOf(page, "sidebar");
+			await sidebar.getByText("Reference plugin, compact").waitFor();
+			expect(
+				await Promise.all([
+					sidebar
+						.getByRole("heading", { name: "Reference", exact: true })
+						.count(),
+					sidebar.getByText("This view of the reference plugin").count(),
+					tabOf(page, "main", "Reference").count(),
+				]),
+			).toEqual([0, 0, 0]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"splits a region by keyboard",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+			await chooseLayoutAction(page, "Reference summary", "Move to Main area");
+
+			await chooseLayoutAction(page, "Reference summary", "Split right");
+
+			const main = regionOf(page, "main");
+			await main.getByRole("region", { name: "Reference summary" }).waitFor();
+			expect(
+				await Promise.all([
+					main.getByRole("region", { name: "Reference", exact: true }).count(),
+					main
+						.getByRole("heading", { name: "Reference", exact: true })
+						.isVisible(),
+				]),
+			).toEqual([1, true]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"floats a view by keyboard and docks it again",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await chooseLayoutAction(page, "Reference", "Float");
+			const floating = page.getByRole("dialog", {
+				name: "Reference",
+				exact: true,
+			});
+			await floating.waitFor();
+			const violations = await wcagViolations(page);
+			await chooseLayoutAction(page, "Reference", "Dock");
+
+			await floating.waitFor({ state: "detached" });
+			expect(violations).toEqual([]);
+			expect(await tabOf(page, "main", "Reference").count()).toBe(1);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"pops a view out into its own window and takes it back when the window closes",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				chooseLayoutAction(page, "Reference", "Pop out"),
+			]);
+			await popout
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			const inMainWhilePoppedOut = await tabOf(
+				page,
+				"main",
+				"Reference",
+			).count();
+			await popout.close();
+
+			await tabOf(page, "main", "Reference").waitFor();
+			expect(inMainWhilePoppedOut).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"closes a view by keyboard and opens it again from the navigation",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await chooseLayoutAction(page, "Reference", "Close view");
+			await tabOf(page, "main", "Reference").waitFor({ state: "detached" });
+			await regionOf(page, "navigation")
+				.getByRole("button", { name: "Open Reference", exact: true })
+				.focus();
+			await page.keyboard.press("Enter");
+
+			await tabOf(page, "main", "Reference").waitFor();
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

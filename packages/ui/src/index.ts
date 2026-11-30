@@ -10,4 +10,9 @@ export {
 export { Input } from "./components/input.tsx";
 export { Label } from "./components/label.tsx";
 export { SkipLink } from "./components/skip-link.tsx";
+export {
+	useLayout,
+	ViewLayoutProvider,
+	ViewOutsideLayoutError,
+} from "./layout.tsx";
 export { LocaleProvider, useLocale, useMessages } from "./locale.tsx";

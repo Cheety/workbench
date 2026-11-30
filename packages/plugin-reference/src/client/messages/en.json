@@ -1,4 +1,8 @@
 {
 	"viewTitle": "Reference",
-	"viewDescription": "This view of the reference plugin shows how a plugin contributes a view to the shell."
+	"viewDescription": "This view of the reference plugin shows how a plugin contributes a view to the shell.",
+	"viewCompact": "Reference plugin, compact",
+	"summaryTitle": "Reference summary",
+	"summaryDescription": "This second view runs in the sidebar, the navigation and the main area, but not in the top bar or the status bar.",
+	"summaryCompact": "Summary, compact"
 }
