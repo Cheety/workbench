@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
+import { answerInvitationRequest } from "./invitation-api.ts";
 import {
 	createSessionsWithPasswordChecks,
 	type PasswordChecks,
@@ -344,6 +345,47 @@ describe("the password hashing of redemptions", () => {
 		]);
 		expect(hashes).toBe(2);
 	});
+
+	test("answers a redemption refused for too many password checks with 503, its code and Retry-After", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token, "editor");
+		const held = Promise.withResolvers<string>();
+		const sessions = await sessionsOnTwoConnections(api, {
+			...INSTANT_PASSWORD_CHECKS,
+			hash: () => held.promise,
+			limits: { running: 1, waiting: 1 },
+		});
+		const answers = ["carol", "dave", "erin"].map((name) =>
+			answerInvitationRequest(sessions, {
+				request: new Request(`https://workbench.example${INVITATION_PATH}`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						token: invitation.token,
+						name,
+						password: PASSWORD,
+					}),
+				}),
+				correlationId: `request-${name}`,
+				logger: recordingLogger().logger,
+			}),
+		);
+
+		const refused = await Promise.race(answers);
+
+		held.resolve(PASSWORD_HASH);
+		await Promise.all(answers);
+		expect({
+			status: refused.status,
+			retryAfter: refused.headers.get("Retry-After"),
+			body: await refused.json(),
+		}).toMatchObject({
+			status: 503,
+			retryAfter: "1",
+			body: { code: "too_many_password_checks" },
+		});
+	});
 });
 
 async function lockInvitations(api: ApiInstance): Promise<() => Promise<void>> {
@@ -384,6 +426,21 @@ async function untilSessionsWaitForALock(
 }
 
 describe("repeated redemptions of one invitation", () => {
+	test("name the rest of the window in Retry-After, rounded up to whole seconds", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		await api.createUser("carol", PASSWORD);
+		const invitation = await createInvitation(api, admin.token, "viewer");
+		for (const _ of [1, 2, 3, 4, 5])
+			await redeem(api, invitation.token, "carol");
+		api.setClock(new Date("2026-11-26T08:05:00.600Z"));
+
+		const throttled = await redeem(api, invitation.token, "caroline");
+
+		expect(throttled.status).toBe(429);
+		expect(throttled.headers.get("Retry-After")).toBe("600");
+	});
+
 	test("refuse a sixth attempt within 15 minutes without creating a user, and allow one after the window", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
