@@ -29,6 +29,7 @@ import { isCompactSize, type Size } from "./compact.ts";
 import {
 	DockingLayout,
 	type LayoutAction,
+	type SplitDirection,
 	VIEW_COMPONENT,
 } from "./docking-layout.ts";
 import { POPOUT_PATH } from "./popout.ts";
@@ -85,7 +86,7 @@ export function DockingProvider({
 	return <DockingContext value={docking}>{children}</DockingContext>;
 }
 
-const COMPONENTS = { [VIEW_COMPONENT]: ViewPanel };
+const COMPONENTS = { [VIEW_COMPONENT]: DockedView };
 
 function RegionDock({ region }: RegionProps) {
 	const docking = useDocking();
@@ -158,7 +159,7 @@ function EmptyRegion() {
 	);
 }
 
-function ViewPanel({ api }: IDockviewPanelProps) {
+function DockedView({ api }: IDockviewPanelProps) {
 	const docking = useDocking();
 	const region = useRegion();
 	const [size, setSize] = useState<Size>({
@@ -268,9 +269,7 @@ function actionLabel(action: LayoutAction, messages: ShellMessages): string {
 				regionName(action.region, messages),
 			);
 		case "split":
-			return action.direction === "right"
-				? messages.splitRight
-				: messages.splitDown;
+			return splitLabel(action.direction, messages);
 		case "float":
 			return messages.float;
 		case "dock":
@@ -280,6 +279,17 @@ function actionLabel(action: LayoutAction, messages: ShellMessages): string {
 		case "close":
 			return messages.closeView;
 	}
+}
+
+function splitLabel(
+	direction: SplitDirection,
+	messages: ShellMessages,
+): string {
+	const labels: Record<SplitDirection, string> = {
+		right: messages.splitRight,
+		below: messages.splitDown,
+	};
+	return labels[direction];
 }
 
 function regionName(region: Region, messages: ShellMessages): string {

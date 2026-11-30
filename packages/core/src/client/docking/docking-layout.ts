@@ -10,10 +10,15 @@ import type {
 } from "dockview-react";
 import { POPOUT_PATH } from "./popout.ts";
 
-/** The name under which every region renders a view; the panel ID is the ID of the view. */
+/** The name under which every region renders a view; dockview's ID of it is the ID of the view. */
 export const VIEW_COMPONENT = "view";
 
 export type SplitDirection = "right" | "below";
+
+const SPLIT_POSITION: Readonly<Record<SplitDirection, Position>> = {
+	right: "right",
+	below: "bottom",
+};
 
 /** What a user can do with a view by keyboard, in the order the shell offers it. */
 export type LayoutAction =
@@ -32,7 +37,7 @@ type DockedRegion = {
 type PlacedView = {
 	readonly region: Region;
 	readonly api: DockviewApi;
-	readonly panel: IDockviewPanel;
+	readonly docked: IDockviewPanel;
 };
 
 const DIRECTION_OF_DROP: Readonly<
@@ -68,7 +73,9 @@ export class DockingLayout {
 			api,
 			subscriptions: [
 				api.onUnhandledDragOver((event) => {
-					if (this.#accepts(region, event.getData())) event.accept();
+					const viewId = draggedViewOf(event.getData());
+					if (viewId !== undefined && this.#accepts(region, viewId))
+						event.accept();
 				}),
 				api.onDidDrop((event) => this.#receive(region, event)),
 				api.onDidLayoutChange(() => keepDropTarget(api)),
@@ -91,7 +98,7 @@ export class DockingLayout {
 	open(viewId: string): void {
 		const placed = this.#find(viewId);
 		if (placed !== undefined) {
-			placed.panel.api.setActive();
+			placed.docked.api.setActive();
 			return;
 		}
 		const view = this.#views.get(viewId);
@@ -104,7 +111,7 @@ export class DockingLayout {
 		const view = this.#views.get(viewId);
 		const placed = this.#find(viewId);
 		if (view === undefined || placed === undefined) return [];
-		const location = placed.panel.api.location.type;
+		const location = placed.docked.api.location.type;
 		const moves = REGIONS.filter(
 			(region) =>
 				region !== placed.region &&
@@ -112,7 +119,7 @@ export class DockingLayout {
 				this.#regions.has(region),
 		).map((region) => ({ kind: "move", region }) as const);
 		const canSplit =
-			location === "grid" && placed.panel.api.group.panels.length > 1;
+			location === "grid" && placed.docked.api.group.panels.length > 1;
 		return [
 			...moves,
 			...(canSplit
@@ -131,43 +138,41 @@ export class DockingLayout {
 	perform(viewId: string, action: LayoutAction): void {
 		const placed = this.#find(viewId);
 		if (placed === undefined) return;
-		const { api, panel } = placed;
+		const { api, docked } = placed;
 		switch (action.kind) {
 			case "move":
 				this.#move(viewId, action.region, undefined);
 				return;
 			case "split":
-				panel.api.moveTo({
-					group: panel.api.group,
-					position: action.direction === "right" ? "right" : "bottom",
+				docked.api.moveTo({
+					group: docked.api.group,
+					position: SPLIT_POSITION[action.direction],
 				});
 				return;
 			case "float":
-				api.addFloatingGroup(panel);
+				api.addFloatingGroup(docked);
 				return;
 			case "dock":
-				this.#dock(api, panel);
+				this.#dock(api, docked);
 				return;
 			case "popOut":
 				// A blocked popup leaves the view where it was; there is nothing to report.
-				void api.addPopoutGroup(panel, { popoutUrl: POPOUT_PATH });
+				void api.addPopoutGroup(docked, { popoutUrl: POPOUT_PATH });
 				return;
 			case "close":
-				panel.api.close();
+				docked.api.close();
 				return;
 		}
 	}
 
-	#accepts(region: Region, data: PanelTransfer | undefined): boolean {
-		if (data === undefined || data.panelId === null) return false;
-		return this.#views.get(data.panelId)?.regions.includes(region) ?? false;
+	#accepts(region: Region, viewId: string): boolean {
+		return this.#views.get(viewId)?.regions.includes(region) ?? false;
 	}
 
 	#receive(region: Region, event: DockviewDidDropEvent): void {
-		const data = event.getData();
-		if (data === undefined || data.panelId === null) return;
-		if (!this.#accepts(region, data)) return;
-		this.#move(data.panelId, region, placementOf(event.group, event.position));
+		const viewId = draggedViewOf(event.getData());
+		if (viewId === undefined) return;
+		this.#move(viewId, region, placementOf(event.group, event.position));
 	}
 
 	#move(
@@ -178,18 +183,18 @@ export class DockingLayout {
 		const view = this.#views.get(viewId);
 		const placed = this.#find(viewId);
 		if (view === undefined || placed === undefined) return;
-		if (placed.region === region || !view.regions.includes(region)) return;
+		if (placed.region === region || !this.#accepts(region, viewId)) return;
 		if (!this.#regions.has(region)) return;
-		placed.api.removePanel(placed.panel);
+		placed.api.removePanel(placed.docked);
 		this.#addTo(region, view, placement);
 	}
 
-	#dock(api: DockviewApi, panel: IDockviewPanel): void {
-		const docked = api.groups.find(
+	#dock(api: DockviewApi, docked: IDockviewPanel): void {
+		const inGrid = api.groups.find(
 			(group) => group.api.location.type === "grid",
 		);
-		if (docked === undefined) panel.api.moveTo({ position: "right" });
-		else panel.api.moveTo({ group: docked, position: "center" });
+		if (inGrid === undefined) docked.api.moveTo({ position: "right" });
+		else docked.api.moveTo({ group: inGrid, position: "center" });
 	}
 
 	#addTo(
@@ -209,11 +214,16 @@ export class DockingLayout {
 
 	#find(viewId: string): PlacedView | undefined {
 		for (const [region, { api }] of this.#regions) {
-			const panel = api.getPanel(viewId);
-			if (panel !== undefined) return { region, api, panel };
+			const docked = api.getPanel(viewId);
+			if (docked !== undefined) return { region, api, docked };
 		}
 		return undefined;
 	}
+}
+
+// dockview drags a whole group without a panel ID; only a single view moves between regions.
+function draggedViewOf(data: PanelTransfer | undefined): string | undefined {
+	return data?.panelId ?? undefined;
 }
 
 function placementOf(
