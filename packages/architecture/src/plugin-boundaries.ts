@@ -172,18 +172,26 @@ async function importRuleOutsideTests(
 		plugin.clientDirectory !== undefined &&
 		isWithin(file, plugin.clientDirectory)
 	)
-		return clientImportRule({ file, importPath, isPath }, plugins);
+		return clientImportRule(
+			{ file, importPath, isPath },
+			plugin.clientDirectory,
+			plugins,
+		);
 	return isPath ? undefined : uiLibraryRule(file, importPath, plugins);
 }
 
 function clientImportRule(
 	{ file, importPath, isPath }: Import,
+	clientDirectory: string,
 	plugins: readonly PluginPackage[],
 ): "foreign_client_import" | undefined {
-	const isAllowed = isPath
-		? !isInstalledDependency(resolve(dirname(file), importPath))
-		: CLIENT_IMPORTS.has(importPath) ||
-			plugins.some((plugin) => isContractImport(plugin, importPath));
+	const importedFile = isPath ? resolve(dirname(file), importPath) : undefined;
+	const isAllowed =
+		importedFile !== undefined
+			? isWithin(importedFile, clientDirectory) &&
+				!isInstalledDependency(relative(clientDirectory, importedFile))
+			: CLIENT_IMPORTS.has(importPath) ||
+				plugins.some((plugin) => isContractImport(plugin, importPath));
 	return isAllowed ? undefined : "foreign_client_import";
 }
 

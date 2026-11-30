@@ -345,6 +345,7 @@ describe("imports of the client part of a plugin", () => {
 		["@workbench/sdk"],
 		["react-dom/client"],
 		["../../../node_modules/bootstrap/dist/css/bootstrap.css"],
+		["../plugin.ts"],
 	])(
 		"rejects %s, which is not among the imports a client part may use",
 		async (importPath) => {
