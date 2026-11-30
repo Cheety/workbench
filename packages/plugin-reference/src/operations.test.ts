@@ -17,9 +17,15 @@ import {
 import { z } from "zod";
 import { noteCreated } from "./contract/index.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
 
-const BOB: Actor = { kind: "user", id: "bob" };
+const BOB: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-000000000b0b",
+};
 
 let harness: OperationHarness | undefined;
 
@@ -37,12 +43,18 @@ function issuing(...ids: readonly string[]): () => string {
 	};
 }
 
+async function createAliceAndBob(started: OperationHarness): Promise<void> {
+	await started.createUser({ id: ALICE.id, name: "alice" });
+	await started.createUser({ id: BOB.id, name: "bob" });
+}
+
 async function startReference(
 	...others: readonly PluginPackage[]
 ): Promise<OperationHarness> {
 	harness = await startOperationHarness({
 		plugins: [await pluginPackageAt(join(import.meta.dir, "..")), ...others],
 	});
+	await createAliceAndBob(harness);
 	return harness;
 }
 
@@ -145,6 +157,7 @@ describe("the notes of the reference plugin", () => {
 				"00000000-0000-4000-8000-000000000007",
 			),
 		});
+		await createAliceAndBob(harness);
 		const workspace = await harness.createWorkspace("Alpha", [
 			{ actor: ALICE, role: "owner" },
 		]);
