@@ -37,7 +37,7 @@ export async function loadClientPlugins(
 ): Promise<ClientPlugins> {
 	const loaded = await Promise.all(
 		activePlugins.flatMap((plugin) => {
-			const load = loaders[plugin];
+			const load = Object.hasOwn(loaders, plugin) ? loaders[plugin] : undefined;
 			return load === undefined ? [] : [loadClientPlugin(plugin, load)];
 		}),
 	);
