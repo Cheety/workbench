@@ -386,6 +386,23 @@ describe("the shell", () => {
 		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
 	});
 
+	test("serves an empty page for a view popped out of the shell, under the same content security policy", async () => {
+		const { get } = await startTestServer("started", await builtClient());
+
+		const response = await get("/popout");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(
+			'<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>',
+		);
+		expect(response.headers.get("Content-Type")).toBe(
+			"text/html;charset=utf-8",
+		);
+		expect(response.headers.get("Content-Security-Policy")).toBe(
+			"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+		);
+	});
+
 	test("serves the assets of the bundle for a year, since their names change with their content", async () => {
 		const { get } = await startTestServer("started", await builtClient());
 
