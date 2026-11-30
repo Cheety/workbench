@@ -4,7 +4,7 @@ Stories 55, 66 und 69 verlangen (#25) eine Shell in React, die nach der Anmeldun
 
 ## Bündeln und Ausliefern
 
-`bun run build` bündelt mit `Bun.build` einen erzeugten Einstieg, der die Shell aus `packages/core/src/client` startet und jeden Client-Teil als `() => import(…)` nennt, mit `splitting`: React und `@workbench/ui` landen einmal in der Shell, jeder Client-Teil in einem eigenen Chunk, den die Shell erst lädt, wenn sein Plugin aktiv ist. Das Stylesheet baut `@tailwindcss/cli` aus einer erzeugten Datei, die das Stylesheet von `@workbench/ui` importiert und die Verzeichnisse der Shell und der Client-Teile als `@source` nennt. Beides liegt mit dem Hash des Inhalts im Namen unter `dist/client/assets/` im Wurzelverzeichnis des Repositorys (außerhalb von `packages/`, deren Quellen die Architekturtests prüfen), daneben `index.html`. Die Instanz liest das Verzeichnis beim Start und liefert nur Dateien aus, die darin lagen; ein Pfad wird nie auf das Dateisystem abgebildet. Das Image baut den Client in einer eigenen Stufe mit den Entwicklungsabhängigkeiten und übernimmt nur `dist/`.
+`bun run build` bündelt mit `Bun.build` einen erzeugten Einstieg, der die Shell aus `packages/core/src/client` startet und jeden Client-Teil als `() => import(…)` nennt, mit `splitting`: React und `@workbench/ui` landen einmal in der Shell, jeder Client-Teil in einem eigenen Chunk, den die Shell erst lädt, wenn sein Plugin aktiv ist. Das Stylesheet baut `@tailwindcss/cli` aus einer erzeugten Datei, die das Stylesheet von `@workbench/ui` importiert und die Verzeichnisse der Shell und der Client-Teile als `@source` nennt. Beides liegt mit dem Hash des Inhalts im Namen unter `assets/` im Verzeichnis aus `CLIENT_DIRECTORY`, ohne Angabe unter `dist/client/assets/` im Wurzelverzeichnis des Repositorys (außerhalb von `packages/`, deren Quellen die Architekturtests prüfen), daneben `index.html`. Die Instanz liest das Verzeichnis beim Start und liefert nur Dateien aus, die darin lagen; ein Pfad wird nie auf das Dateisystem abgebildet. Das Image baut den Client in einer eigenen Stufe mit den Entwicklungsabhängigkeiten und übernimmt nur `dist/`.
 
 Erwogen wurden:
 
@@ -33,7 +33,7 @@ Jedes Paket mit Client-Code hält seine Texte in `messages/<locale>.json`, je ei
 
 ## End-to-End-Test
 
-Der End-to-End-Test ist ein `bun test` mit der Bibliothek `playwright` (ohne deren Test-Runner) und axe-core, damit er Teil von `bun run check` ist. Er ruft `bun run build`, legt mit `create-user` einen Nutzer an, startet `main.ts` als eigenen Prozess gegen eine frische Datenbank und treibt Chromium. Erwogen wurde, die Instanz im Testprozess zusammenzusetzen und in ein temporäres Verzeichnis zu bauen; dann prüfte der Test nicht, was ein Betreiber startet. Der Preis: Der Test überschreibt `dist/client`.
+Der End-to-End-Test ist ein `bun test` mit der Bibliothek `playwright` (ohne deren Test-Runner) und axe-core, damit er Teil von `bun run check` ist. Er ruft `bun run build` mit einem eigenen temporären Verzeichnis in `CLIENT_DIRECTORY`, legt mit `create-user` einen Nutzer an, startet `main.ts` als eigenen Prozess gegen eine frische Datenbank und mit demselben `CLIENT_DIRECTORY` und treibt Chromium; `dist/client` bleibt unberührt. Erwogen wurde, die Instanz im Testprozess zusammenzusetzen; dann prüfte der Test nicht, was ein Betreiber startet. Ebenfalls erwogen wurde, in das gemeinsame `dist/client` zu bauen; dann überschriebe jeder Testlauf den Client, den ein lokal gestarteter Server ausliefert, und zwei Läufe zugleich störten einander.
 
 ## Consequences
 

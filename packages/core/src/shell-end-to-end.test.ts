@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
 import { type Browser, chromium, type Page } from "playwright";
@@ -33,6 +36,7 @@ const focusSchema = z.object({
 });
 
 let database: FreshDatabase | undefined;
+let clientDirectory: string | undefined;
 let instance: Subprocess<"ignore", "pipe", "pipe"> | undefined;
 let browser: Browser | undefined;
 let shellUrl = "";
@@ -82,7 +86,12 @@ async function untilInstanceStarted(
 
 beforeAll(async () => {
 	database = await createFreshDatabase();
-	await runToSuccess([process.execPath, BUILD_CLIENT], {}, "");
+	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+	await runToSuccess(
+		[process.execPath, BUILD_CLIENT],
+		{ CLIENT_DIRECTORY: clientDirectory },
+		"",
+	);
 	await runToSuccess(
 		[process.execPath, CREATE_USER, "--name", USER.name],
 		{ DATABASE_URL: database.url },
@@ -94,6 +103,7 @@ beforeAll(async () => {
 			DATABASE_URL: database.url,
 			PORT: "0",
 			PLUGINS: "default-layout,reference",
+			CLIENT_DIRECTORY: clientDirectory,
 		},
 		stdin: "ignore",
 		stdout: "pipe",
@@ -109,6 +119,8 @@ afterAll(async () => {
 	instance?.kill("SIGKILL");
 	await instance?.exited;
 	await database?.drop();
+	if (clientDirectory !== undefined)
+		await rm(clientDirectory, { recursive: true, force: true });
 });
 
 async function openShell(locale: string): Promise<Page> {
