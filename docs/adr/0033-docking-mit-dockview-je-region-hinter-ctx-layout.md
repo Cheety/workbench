@@ -1,4 +1,4 @@
-# Docking mit dockview als eigener Bereich je Region, gekapselt in der Shell hinter `ctx.layout` und `useLayout()`
+# Docking mit dockview als eigene Docking-Fläche je Region, gekapselt in der Shell hinter `ctx.layout` und `useLayout()`
 
 Stories 56 und 57 verlangen (#26), dass Nutzer Views ziehen, splitten, schließen, schwebend oder als Popout öffnen und dass eine View in jeder erlaubten Region läuft und sich kompakt darstellt, wenn sie klein ist. Spec #1 legt dockview fest, gekapselt hinter `ctx.layout` und `useLayout()`, und verlangt Tests gegen sichtbare Zustände, nicht gegen dockview. dockview ist seit dem 2026-11-26 freigegeben. Seit Version 8 ist das Paket `dockview` nur noch der Kern ohne React; die Shell nutzt `dockview-react` 8.11.0, das `dockview` und `dockview-core` mitbringt.
 
@@ -11,9 +11,9 @@ Erwogen wurden:
 - dockview in `@workbench/ui`. Das Designsystem enthält Komponenten, die Plugins benutzen; ein Plugin soll Regionen aber nicht selbst docken, sondern nur über die Shell, die weiß, welche View wohin darf.
 - `useLayout()` im SDK mit `react` als Abhängigkeit. Dann müsste die Prüfung der UI-Bibliotheken das SDK ausnehmen, also schwächer werden.
 
-## Ein Docking-Bereich je Region
+## Eine Docking-Fläche je Region
 
-Jede Region ist ein eigener `DockviewReact`. Innerhalb einer Region splittet, ordnet und schwebt dockview selbst. Zwischen Regionen bietet dockview einen fremden Reiter nur über `onUnhandledDragOver` an; die Shell nimmt ihn genau dann an, wenn die Region zu den erlaubten der View gehört, und verschiebt die View beim Drop (`removePanel` in der alten, `addPanel` in der neuen Region, am Rand der getroffenen Gruppe oder als Reiter in ihr). Da dockview fremde Reiter nur über einer Gruppe anfragt, nicht über einem leeren Bereich, hält die Shell in jeder Region mindestens eine Gruppe im Raster (`noPanelsOverlay: "emptyGroup"` und eine neue, wenn die letzte schwebt oder geht); die leere Gruppe zeigt „Hier ist keine View“. Schweben bleibt in der Region, ein Popout öffnet `GET /popout`, eine leere Seite der Instanz unter derselben Content-Security-Policy, in die dockview View und Stylesheets verschiebt; schließt der Nutzer das Fenster, kehrt die View in ihre Region zurück. Die Landmarks (`header`, `nav`, `main`, `aside`, `footer`) bleiben Sache des Layout-Plugins.
+Jede Region ist ein eigener `DockviewReact`. Innerhalb einer Region splittet, ordnet und schwebt dockview selbst. Zwischen Regionen bietet dockview einen fremden Reiter nur über `onUnhandledDragOver` an; die Shell nimmt ihn genau dann an, wenn die Region zu den erlaubten der View gehört, und verschiebt die View beim Drop (`removePanel` in der alten, `addPanel` in der neuen Region, am Rand der getroffenen Gruppe oder als Reiter in ihr). Da dockview fremde Reiter nur über einer Gruppe anfragt, nicht über einer leeren Fläche, hält die Shell in jeder Region mindestens eine Gruppe im Raster (`noPanelsOverlay: "emptyGroup"` und eine neue, wenn die letzte schwebt oder geht); die leere Gruppe zeigt „Hier ist keine View“. Schweben bleibt in der Region, ein Popout öffnet `GET /popout`, eine leere Seite der Instanz unter derselben Content-Security-Policy, in die dockview View und Stylesheets verschiebt; schließt der Nutzer das Fenster, kehrt die View in ihre Region zurück. Die Landmarks (`header`, `nav`, `main`, `aside`, `footer`) bleiben Sache des Layout-Plugins.
 
 Erwogen wurden:
 
@@ -36,5 +36,8 @@ Die Tastaturbedienung von dockview (`keyboardNavigation`) gehört zu den kostenp
 
 - Das Layout gilt bis zum Neuladen; Speichern je Workspace und Zurücksetzen folgen mit #27, voraussichtlich über `toJSON` je Region.
 - Ziehen zwischen Regionen verschiebt eine einzelne View; eine ganze Gruppe zieht nur innerhalb ihrer Region.
+- Ein Reiter hat keine Schaltfläche zum Schließen; geschlossen wird über den Dialog der Layout-Aktionen.
+- Schweben lassen geht nur über den Dialog, nicht per Ziehen.
+- Jede View muss `regions` nennen; eine View ohne erlaubte Region lädt nicht.
 - Eine Version von dockview, die `aria-level`, die Ebenen ihres Stylesheets oder das Anfragen fremder Reiter ändert, zeigt sich im End-to-End-Test, nicht in einem Test gegen dockview.
 - `/popout` trägt kein `lang`; die Seite enthält nur, was die Shell hineinverschiebt.
