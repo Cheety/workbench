@@ -37,13 +37,19 @@ import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
 
-const BOB: Actor = { kind: "user", id: "bob" };
+const BOB: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-000000000b0b",
+};
 
 const ALICE_AS_SERVICE_ACCOUNT: Actor = {
 	kind: "service_account",
-	id: "alice",
+	id: ALICE.id,
 };
 
 const MEMBERS = [
@@ -134,6 +140,8 @@ async function startLedger(
 		plugins: [ledger],
 	});
 	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	await harness.createUser({ id: BOB.id, name: "bob" });
 	return harness;
 }
 

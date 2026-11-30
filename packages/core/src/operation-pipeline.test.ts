@@ -16,7 +16,10 @@ import {
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
 
 const entry = z.object({ id: z.string(), amount: z.number().int() });
 
@@ -208,6 +211,7 @@ async function startLedger(
 		plugins: [ledger],
 	});
 	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
 	return harness;
 }
 

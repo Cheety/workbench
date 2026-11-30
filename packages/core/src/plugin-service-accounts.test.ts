@@ -892,35 +892,6 @@ describe("jobs from an operation", () => {
 			}),
 		]);
 	});
-	test("fail without retry when they name a user whose id is no user id at all", async () => {
-		const harness = await start([digests({ workspaces: [] })]);
-		const nobody: Actor = { kind: "user", id: "nobody" };
-		const workspace = await harness.createWorkspace("Team", [
-			{ actor: OWNER, role: "owner" },
-			{ actor: nobody, role: "editor" },
-		]);
-		await harness.call({
-			actor: nobody,
-			workspace,
-			operation: "digests.scheduleDigest",
-			input: { title: "monthly" },
-		});
-
-		await harness.runJobs();
-
-		expect(await digestsIn(harness, workspace)).toEqual({
-			ok: true,
-			output: { digests: 0 },
-		});
-		expect(jobOutcomesIn(harness)).toEqual([
-			expect.objectContaining({
-				message: "job dead-lettered",
-				reason: "access_denied",
-				code: "deactivated_user",
-			}),
-		]);
-	});
-
 	test("fail without retry once the user that triggered them is deleted, like a deactivated one", async () => {
 		const harness = await start([digests({ workspaces: [] })]);
 		await harness.createUser({ id: EDITOR_ID, name: "editor" });
@@ -1473,6 +1444,66 @@ describe("a job queued before migration 0044", () => {
 					operation: "digests.createDigest",
 					workspace_id: workspace,
 					result: "succeeded",
+				},
+			],
+		});
+	});
+});
+
+describe("a job whose triggering user id is no user id at all", () => {
+	test("fails without retry and is audited as denied with deactivated_user", async () => {
+		const database = await createFreshDatabase();
+		cleanups.push(() => database.drop());
+		await migrateCoreSchema(
+			migrationRunnerOf(database),
+			CORE_MIGRATIONS_DIRECTORY,
+			NOT_STOPPED,
+		);
+		const plugins = await startInstancePlugins({
+			sql: database.sql,
+			runner: migrationRunnerOf(database),
+			packages: [digests({ workspaces: [] })],
+			now: () => QUEUED_AT,
+			newId: () => "00000000-0000-4000-9000-000000000001",
+			logger: recordingLogger().logger,
+		});
+		cleanups.push(async () => {
+			await plugins.deactivate();
+		});
+		const workspace = "00000000-0000-4000-8000-00000000aaaa";
+		await createWorkspace(database.sql, {
+			id: workspace,
+			name: "Team",
+			createdAt: QUEUED_AT,
+		});
+		await grantMembership(database.sql, {
+			workspace,
+			actor: { kind: "user", id: "nobody" },
+			role: roleName("editor"),
+			createdAt: QUEUED_AT,
+		});
+		await database.sql`
+			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
+			VALUES ('00000000-0000-4000-b000-000000000001', 'digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, 'user', 'nobody', 'digests.scheduleDigest')`;
+
+		await jobQueueOf(database, plugins).runDue(NOT_STOPPED);
+
+		expect({
+			digests: await database.sql`SELECT title FROM plugin_digests.digests`,
+			jobs: await database.sql`SELECT state, attempts, failure_reason FROM core.jobs WHERE name = 'digests.compileDigest'`,
+			audit:
+				await database.sql`SELECT actor_kind, actor_id, operation, workspace_id, result, reason FROM core.audit_entries`,
+		}).toEqual({
+			digests: [],
+			jobs: [{ state: "dead", attempts: 1, failure_reason: "access_denied" }],
+			audit: [
+				{
+					actor_kind: "user",
+					actor_id: "nobody",
+					operation: "digests.scheduleDigest",
+					workspace_id: workspace,
+					result: "denied",
+					reason: "deactivated_user",
 				},
 			],
 		});

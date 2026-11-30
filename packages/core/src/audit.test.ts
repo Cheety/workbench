@@ -17,15 +17,27 @@ import {
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
 
-const AUDITOR: Actor = { kind: "user", id: "auditor" };
+const AUDITOR: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-0000000a0d17",
+};
 
 const AGENT: Actor = { kind: "service_account", id: "agent" };
 
-const VIEWER: Actor = { kind: "user", id: "viewer" };
+const VIEWER: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000071e",
+};
 
-const STRANGER: Actor = { kind: "user", id: "stranger" };
+const STRANGER: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-0000000057a6",
+};
 
 const MEMBERS = [
 	{ actor: ALICE, role: "editor" },
@@ -138,6 +150,14 @@ afterEach(async () => {
 	for (const harness of harnesses.splice(0)) await harness.stop();
 });
 
+async function createUsers(harness: OperationHarness): Promise<void> {
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	await harness.createUser({ id: AUDITOR.id, name: "auditor" });
+	await harness.createUser({ id: VIEWER.id, name: "viewer" });
+	await harness.createUser({ id: STRANGER.id, name: "stranger" });
+	await harness.createUser({ id: INSTANCE_ADMIN.id, name: "admin" });
+}
+
 async function startLedger(
 	options: Omit<OperationHarnessOptions, "plugins"> = {},
 ): Promise<OperationHarness> {
@@ -146,6 +166,7 @@ async function startLedger(
 		plugins: [ledger, bell],
 	});
 	harnesses.push(harness);
+	await createUsers(harness);
 	return harness;
 }
 
@@ -257,7 +278,7 @@ describe("the audit of a workspace", () => {
 					{
 						id: expect.any(String),
 						occurredAt: "2026-11-27T08:30:00.000Z",
-						actor: { kind: "user", id: "alice" },
+						actor: ALICE,
 						apiTokenId: null,
 						operation: "ledger.addEntry",
 						workspace,
@@ -306,7 +327,7 @@ describe("the audit of a workspace", () => {
 					}),
 					expect.objectContaining({
 						occurredAt: "2026-11-27T08:01:00.000Z",
-						actor: { kind: "user", id: "alice" },
+						actor: ALICE,
 						operation: "ledger.addEntry",
 					}),
 				],
@@ -657,7 +678,10 @@ describe("a page of the audit", () => {
 	});
 });
 
-const INSTANCE_ADMIN: Actor = { kind: "user", id: "admin" };
+const INSTANCE_ADMIN: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000ad31",
+};
 
 function listInstanceAuditEntries(
 	harness: OperationHarness,
@@ -732,6 +756,7 @@ describe("a mutation whose audit entry cannot be written", () => {
 			plugins: [ledger, auditRefusal],
 		});
 		harnesses.push(harness);
+		await createUsers(harness);
 		const workspace = await harness.createWorkspace("Accounts", MEMBERS);
 
 		const added = await harness.call({
@@ -769,6 +794,7 @@ describe("a denied call whose audit entry cannot be written", () => {
 			plugins: [ledger, auditRefusal],
 		});
 		harnesses.push(harness);
+		await createUsers(harness);
 		const workspace = await harness.createWorkspace("Accounts", MEMBERS);
 
 		const added = await harness.call({
