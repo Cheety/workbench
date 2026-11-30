@@ -38,7 +38,7 @@ export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
 										className="w-full justify-start"
 										onClick={() => layout.openView(view.id)}
 									>
-										{messages.open} {view.title}
+										{messages.openView.replace("{view}", () => view.title)}
 									</Button>
 								</li>
 							))}

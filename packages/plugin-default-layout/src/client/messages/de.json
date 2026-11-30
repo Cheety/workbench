@@ -4,7 +4,7 @@
 	"logOut": "Abmelden",
 	"navigation": "Navigation",
 	"views": "Views",
-	"open": "Öffnen:",
+	"openView": "{view} öffnen",
 	"sidebar": "Rechte Sidebar",
 	"signedInAs": "Angemeldet als",
 	"noViews": "Kein aktives Plugin stellt eine View bereit."
