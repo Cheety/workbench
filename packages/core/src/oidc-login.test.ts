@@ -710,14 +710,19 @@ describe("a login after the OIDC provider was unreachable", () => {
 					: Promise.reject(new Error("connection refused")),
 		});
 		instances.push(api);
-		await fetch(`${api.url}${START_PATH}`, { redirect: "manual" });
+		const unreachable = await fetch(`${api.url}${START_PATH}`, {
+			redirect: "manual",
+		});
 		isReachable = true;
 
 		const response = await fetch(`${api.url}${START_PATH}`, {
 			redirect: "manual",
 		});
 
-		expect(response.status).toBe(303);
+		expect({
+			unreachable: unreachable.status,
+			reached: response.status,
+		}).toEqual({ unreachable: 502, reached: 303 });
 	});
 });
 
