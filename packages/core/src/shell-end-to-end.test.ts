@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Region } from "@workbench/sdk/client";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
@@ -165,39 +166,40 @@ async function logInByKeyboard(page: Page): Promise<void> {
 	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
 }
 
-function regionOf(page: Page, region: string): Locator {
-	switch (region) {
-		case "topbar":
-			return page.getByRole("banner");
-		case "navigation":
-			return page.getByRole("navigation", { name: "Navigation" });
-		case "main":
-			return page.getByRole("main");
-		case "sidebar":
-			return page.getByRole("complementary", { name: "Sidebar" });
-		case "statusBar":
-			return page.getByRole("contentinfo");
-		default:
-			throw new Error(`the default layout has no region ${region}`);
-	}
+const REGION_LOCATORS: Readonly<Record<Region, (page: Page) => Locator>> = {
+	topbar: (page) => page.getByRole("banner"),
+	navigation: (page) => page.getByRole("navigation", { name: "Navigation" }),
+	main: (page) => page.getByRole("main"),
+	sidebar: (page) => page.getByRole("complementary", { name: "Sidebar" }),
+	statusBar: (page) => page.getByRole("contentinfo"),
+};
+
+function regionOf(page: Page, region: Region): Locator {
+	return REGION_LOCATORS[region](page);
 }
 
-function tabOf(page: Page, region: string, view: string): Locator {
+function tabOf(page: Page, region: Region, view: string): Locator {
 	return regionOf(page, region).getByRole("tab", { name: view, exact: true });
 }
+
+type DropPoint = "center" | "right edge";
+
+const DROP_POINTS: Readonly<
+	Record<DropPoint, (box: { width: number; height: number }) => number>
+> = {
+	center: ({ width }) => width / 2,
+	"right edge": ({ width }) => width - 8,
+};
 
 async function dragTab(
 	tab: Locator,
 	target: Locator,
-	at: "center" | "right edge",
+	at: DropPoint,
 ): Promise<void> {
 	const box = await target.boundingBox();
 	if (box === null) throw new Error("the drop target is not visible");
 	await tab.dragTo(target, {
-		targetPosition: {
-			x: at === "center" ? box.width / 2 : box.width - 8,
-			y: box.height / 2,
-		},
+		targetPosition: { x: DROP_POINTS[at](box), y: box.height / 2 },
 	});
 }
 
