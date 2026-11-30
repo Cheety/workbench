@@ -7,6 +7,8 @@ import {
 
 const Layout = () => null;
 
+const OtherLayout = () => null;
+
 const NotesView = () => null;
 
 const MESSAGES = {
@@ -21,6 +23,10 @@ function loaderOf(definition: unknown): () => Promise<unknown> {
 describe("loading the client parts of the active plugins", () => {
 	test("takes the layout of the first active plugin that has one and translates the titles of the views", async () => {
 		const loaders: ClientPluginLoaders = {
+			"other-layout": loaderOf({
+				messages: { en: {}, de: {} },
+				layout: OtherLayout,
+			}),
 			layout: loaderOf({ messages: { en: {}, de: {} }, layout: Layout }),
 			notes: loaderOf({
 				messages: MESSAGES,
@@ -28,7 +34,11 @@ describe("loading the client parts of the active plugins", () => {
 			}),
 		};
 
-		const plugins = await loadClientPlugins(loaders, ["notes", "layout"], "de");
+		const plugins = await loadClientPlugins(
+			loaders,
+			["notes", "layout", "other-layout"],
+			"de",
+		);
 
 		expect(plugins).toEqual({
 			layout: Layout,
