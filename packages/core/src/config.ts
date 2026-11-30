@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
@@ -50,6 +50,12 @@ export type Config = {
 	readonly enabledPlugins: readonly string[];
 	readonly instanceAdmins: readonly Actor[];
 	readonly oidc: OidcConfig | null;
+	readonly clientDirectory: string;
+};
+
+/** Where `bun run build` writes the client and the instance reads it from. */
+export type ClientBuildConfig = {
+	readonly clientDirectory: string;
 };
 
 export type ConfigSource = {
@@ -86,6 +92,14 @@ const PLUGIN_HOOK_TIMEOUT_MS_RANGE: IntegerRange = { min: 1, max: 600_000 };
 const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 10_000;
 const MAX_OIDC_CLIENT_ID_LENGTH = 255;
 const MAX_OIDC_ISSUER_LENGTH = 2048;
+const DEFAULT_CLIENT_DIRECTORY = join(
+	import.meta.dir,
+	"..",
+	"..",
+	"..",
+	"dist",
+	"client",
+);
 
 function isPostgresUrl(value: string): boolean {
 	if (!URL.canParse(value)) return false;
@@ -134,6 +148,11 @@ const actorIds = z
 	)
 	.pipe(z.array(z.uuid()));
 
+const clientDirectory = z
+	.string()
+	.refine((path) => isAbsolute(path))
+	.default(DEFAULT_CLIENT_DIRECTORY);
+
 const schema = z.object({
 	DATABASE_URL: z.string().refine(isPostgresUrl),
 	PORT: integerIn(PORT_RANGE).default(DEFAULT_PORT),
@@ -155,6 +174,7 @@ const schema = z.object({
 	OIDC_CLIENT_ID: z.string().max(MAX_OIDC_CLIENT_ID_LENGTH).optional(),
 	OIDC_CLIENT_SECRET: z.string().optional(),
 	OIDC_REDIRECT_URL: z.string().refine(isOidcRedirectUrl).optional(),
+	CLIENT_DIRECTORY: clientDirectory,
 });
 
 const OIDC_VARIABLES = [
@@ -183,6 +203,7 @@ const EXPECTATIONS: Record<Variable, string> = {
 	OIDC_CLIENT_ID: `must have at most ${MAX_OIDC_CLIENT_ID_LENGTH} characters`,
 	OIDC_CLIENT_SECRET: "must be the client secret of the OIDC provider",
 	OIDC_REDIRECT_URL: `must be an https:// URL with a host and the path ${OIDC_CALLBACK_PATH}, without query or fragment`,
+	CLIENT_DIRECTORY: "must be an absolute path",
 };
 
 type ValueOrigin = "variable" | "secretFile";
@@ -264,6 +285,7 @@ function resolveVariables(
 		OIDC_CLIENT_ID: resolvePlain(source, "OIDC_CLIENT_ID"),
 		OIDC_CLIENT_SECRET: resolveSecret(source, "OIDC_CLIENT_SECRET"),
 		OIDC_REDIRECT_URL: resolvePlain(source, "OIDC_REDIRECT_URL"),
+		CLIENT_DIRECTORY: resolvePlain(source, "CLIENT_DIRECTORY"),
 	};
 }
 
@@ -348,6 +370,7 @@ export function loadConfig(source: ConfigSource): Config {
 						clientSecret: new Secret(OIDC_CLIENT_SECRET),
 						redirectUrl: new URL(OIDC_REDIRECT_URL),
 					},
+		clientDirectory: parsed.data.CLIENT_DIRECTORY,
 	};
 }
 
@@ -356,6 +379,27 @@ export function loadConfigFromEnvironment(): Config {
 		env: process.env,
 		readSecretFile: (path) => readFileSync(path, "utf8"),
 	});
+}
+
+/** Reads only what `bun run build` needs, so it builds without a database. */
+export function loadClientBuildConfig(
+	source: Pick<ConfigSource, "env">,
+): ClientBuildConfig {
+	const parsed = clientDirectory.safeParse(
+		readVariable(source, "CLIENT_DIRECTORY"),
+	);
+	if (!parsed.success)
+		throw new InvalidConfigError([
+			{
+				variable: "CLIENT_DIRECTORY",
+				problem: EXPECTATIONS.CLIENT_DIRECTORY,
+			},
+		]);
+	return { clientDirectory: parsed.data };
+}
+
+export function loadClientBuildConfigFromEnvironment(): ClientBuildConfig {
+	return loadClientBuildConfig({ env: process.env });
 }
 
 export type CliConfig = {

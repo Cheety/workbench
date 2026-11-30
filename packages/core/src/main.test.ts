@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Glob, type Subprocess, type TCPSocketListener } from "bun";
 import { z } from "zod";
 import { grantMembership } from "./memberships.ts";
@@ -36,6 +39,7 @@ const instances: Subprocess[] = [];
 const databases: FreshDatabase[] = [];
 let occupiedPort: TCPSocketListener | undefined;
 let openGate: PostgresGate | undefined;
+const temporaryDirectories: string[] = [];
 
 const mcp = mcpTestbed();
 
@@ -50,6 +54,8 @@ afterEach(async () => {
 	openGate?.close();
 	openGate = undefined;
 	for (const database of databases.splice(0)) await database.drop();
+	for (const directory of temporaryDirectories.splice(0))
+		await rm(directory, { recursive: true, force: true });
 });
 
 async function freshDatabase(): Promise<FreshDatabase> {
@@ -237,6 +243,32 @@ describe("instance start", () => {
 			/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
 		);
 		expect(exitCode).toBe(0);
+	});
+});
+
+describe("the client bundle of an instance", () => {
+	test("is reported missing for an empty CLIENT_DIRECTORY, while the API runs", async () => {
+		const database = await freshDatabase();
+		const clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+		temporaryDirectories.push(clientDirectory);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			PORT: "0",
+			CLIENT_DIRECTORY: clientDirectory,
+		});
+
+		const entries = await readLog(instance.stdout).until("instance started");
+
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "client bundle missing",
+				directory: clientDirectory,
+			}),
+		);
+		const { port } = serverStarted(entries);
+		const shell = await fetch(`http://127.0.0.1:${port}/`);
+		expect(shell.status).toBe(404);
 	});
 });
 

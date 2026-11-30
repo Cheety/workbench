@@ -1,13 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { BunFile } from "bun";
 import { systemFailureReason } from "./system-error.ts";
-
-/** Where `bun run build` writes the client and the instance reads it from. */
-export const BUILT_CLIENT_DIRECTORY = fileURLToPath(
-	new URL("../../../dist/client/", import.meta.url),
-);
 
 export const CLIENT_INDEX_FILE = "index.html";
 
