@@ -56,6 +56,7 @@ export async function readPluginPackage(
 		name: pluginName = undefined,
 		entry = undefined,
 		migrations = undefined,
+		client = undefined,
 	} = isRecord(declared) ? declared : {};
 	if (!isPluginName(pluginName) || typeof entry !== "string") {
 		return unreadable(
@@ -78,6 +79,14 @@ export async function readPluginPackage(
 			'workbench.plugin "migrations" must be a relative path to a directory inside the package',
 		);
 	}
+	const clientEntry =
+		typeof client === "string" ? pathInside(root, client) : undefined;
+	if (client !== undefined && clientEntry === undefined) {
+		return unreadable(
+			root,
+			'workbench.plugin "client" must be a relative path to a file inside the package',
+		);
+	}
 	const pluginPackage: PluginPackage = {
 		packageName: typeof packageJson.name === "string" ? packageJson.name : root,
 		pluginName,
@@ -89,6 +98,7 @@ export async function readPluginPackage(
 		...(migrationsPath === undefined
 			? {}
 			: { loadMigrations: () => readMigrations(migrationsPath) }),
+		...(clientEntry === undefined ? {} : { clientEntry }),
 	};
 	return { packages: [pluginPackage], unreadable: [] };
 }

@@ -236,6 +236,7 @@ async function startedApiInstance(
 			logger,
 		}),
 		operations: running.operations,
+		activePlugins: () => running.active,
 	};
 	const server = startServer({
 		port: 0,
@@ -247,6 +248,7 @@ async function startedApiInstance(
 		},
 		startupStatus: () => "started",
 		api,
+		client: null,
 	});
 	cleanups.push(() => server.stop());
 	const url = `http://127.0.0.1:${server.port}`;

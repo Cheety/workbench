@@ -4,6 +4,7 @@
 		"module": "Preserve",
 		"moduleResolution": "bundler",
 		"lib": ["ESNext"],
+		"jsx": "react-jsx",
 		"types": ["bun"],
 		"strict": true,
 		"noUncheckedIndexedAccess": true,
@@ -15,5 +16,6 @@
 		"skipLibCheck": true,
 		"noEmit": true
 	},
-	"include": ["packages/*/src", "packages/*/test"]
+	"include": ["packages/*/src", "packages/*/test"],
+	"exclude": ["packages/ui/src", "packages/*/src/client"]
 }

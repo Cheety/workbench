@@ -118,6 +118,65 @@
 				}
 			}
 		},
+		"/api/plugins": {
+			"get": {
+				"operationId": "listPlugins",
+				"responses": {
+					"200": {
+						"description": "the active plugins in the order of their activation, whose client parts the shell loads",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"plugins": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": { "name": { "type": "string" } },
+												"required": ["name"]
+											}
+										}
+									},
+									"required": ["plugins"]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"default": {
+						"description": "the request failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/session": {
 			"post": {
 				"operationId": "logIn",

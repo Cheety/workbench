@@ -10,11 +10,14 @@
 		"plugin": {
 			"name": "reference",
 			"entry": "./src/plugin.ts",
-			"migrations": "./migrations"
+			"migrations": "./migrations",
+			"client": "./src/client/index.tsx"
 		}
 	},
 	"dependencies": {
 		"@workbench/sdk": "workspace:*",
+		"@workbench/ui": "workspace:*",
+		"react": "19.3.1",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {

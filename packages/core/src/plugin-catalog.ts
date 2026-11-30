@@ -11,6 +11,7 @@ export type PluginPackage = {
 	readonly version: unknown;
 	readonly loadDefinition: () => Promise<unknown>;
 	readonly loadMigrations?: () => Promise<readonly Migration[]>;
+	readonly clientEntry?: string;
 };
 
 export type UnreadablePackage = {

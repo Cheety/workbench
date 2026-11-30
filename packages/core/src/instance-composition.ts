@@ -26,7 +26,7 @@ export type InstanceCompositionOptions = {
 	readonly cancellation: SQL;
 	readonly instance: Pick<
 		InstanceStart,
-		"operations" | "events" | "jobs" | "hasCoreSchema"
+		"operations" | "events" | "jobs" | "hasCoreSchema" | "activePlugins"
 	>;
 	readonly config: Pick<
 		Config,
@@ -129,6 +129,7 @@ export async function composeInstance(
 					},
 		pipeline,
 		operations: instance.operations,
+		activePlugins: instance.activePlugins,
 	};
 	return { api, eventDelivery, jobQueue };
 }

@@ -47,11 +47,18 @@ const OPERATION_METHOD = "POST";
 
 export const OPERATION_LIST_PATH = "/api/operations";
 
-const OPERATION_LIST_METHOD = "GET";
+const LIST_METHOD = "GET";
 
 const OPERATION_LIST_METHOD_NOT_ALLOWED: Problem = {
 	...REQUEST_PROBLEMS.method_not_allowed,
 	detail: "the list of operations only accepts GET",
+};
+
+export const PLUGIN_LIST_PATH = "/api/plugins";
+
+const PLUGIN_LIST_METHOD_NOT_ALLOWED: Problem = {
+	...REQUEST_PROBLEMS.method_not_allowed,
+	detail: "the list of active plugins only accepts GET",
 };
 
 const BEARER = /^Bearer ([^\s]+)$/i;
@@ -68,6 +75,7 @@ export type HttpApi = {
 	readonly oidc: OidcLogInSetup | null;
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
+	readonly activePlugins: () => readonly string[];
 };
 
 export type ApiRequest = {
@@ -161,6 +169,8 @@ export async function answerApiRequest(
 				});
 	if (path === OPERATION_LIST_PATH)
 		return listOperations(api, { request, correlationId, logger });
+	if (path === PLUGIN_LIST_PATH)
+		return listPlugins(api, { request, correlationId, logger });
 	const route = routeOf(path);
 	if (route !== null && request.method !== OPERATION_METHOD) {
 		const response = problemResponse(
@@ -225,18 +235,40 @@ function routeOf(path: string): OperationRoute | null {
 	return { workspace: null, operation };
 }
 
+function listMethodNotAllowed(
+	problem: Problem,
+	correlationId: string,
+): Response {
+	const response = problemResponse(problem, correlationId);
+	response.headers.set("Allow", LIST_METHOD);
+	return response;
+}
+
+async function listPlugins(
+	api: HttpApi,
+	incoming: Omit<ApiRequest, "path">,
+): Promise<Response> {
+	if (incoming.request.method !== LIST_METHOD)
+		return listMethodNotAllowed(
+			PLUGIN_LIST_METHOD_NOT_ALLOWED,
+			incoming.correlationId,
+		);
+	const authentication = await authenticateCaller(api, incoming);
+	if (!authentication.authenticated) return authentication.response;
+	return Response.json({
+		plugins: api.activePlugins().map((name) => ({ name })),
+	});
+}
+
 async function listOperations(
 	api: HttpApi,
 	incoming: Omit<ApiRequest, "path">,
 ): Promise<Response> {
-	if (incoming.request.method !== OPERATION_LIST_METHOD) {
-		const response = problemResponse(
+	if (incoming.request.method !== LIST_METHOD)
+		return listMethodNotAllowed(
 			OPERATION_LIST_METHOD_NOT_ALLOWED,
 			incoming.correlationId,
 		);
-		response.headers.set("Allow", OPERATION_LIST_METHOD);
-		return response;
-	}
 	const authentication = await authenticateCaller(api, incoming);
 	if (!authentication.authenticated) return authentication.response;
 	return Response.json({

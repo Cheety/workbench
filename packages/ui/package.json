@@ -1,0 +1,19 @@
+{
+	"name": "@workbench/ui",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./styles.css": "./src/styles.css"
+	},
+	"dependencies": {
+		"@workbench/sdk": "workspace:*",
+		"@radix-ui/react-label": "2.1.17",
+		"class-variance-authority": "0.7.1",
+		"clsx": "2.1.1",
+		"react": "19.3.1",
+		"tailwind-merge": "3.7.1",
+		"tailwindcss": "4.3.5"
+	}
+}

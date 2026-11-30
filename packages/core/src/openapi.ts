@@ -9,6 +9,7 @@ import {
 	INSTANCE_OPERATION_PATH_TEMPLATE,
 	OPERATION_LIST_PATH,
 	OPERATION_PATH_TEMPLATE,
+	PLUGIN_LIST_PATH,
 } from "./http-api.ts";
 import { IDEMPOTENCY_KEY_PATTERN } from "./idempotency-keys.ts";
 import { INVITATION_PATH, invitedUserSchema } from "./invitation-api.ts";
@@ -223,6 +224,39 @@ const OPERATION_LISTING: OpenApiListing = {
 				"the operations of the core and the active plugins, sorted by name",
 			headers: RESPONSE_HEADERS,
 			content: { [JSON_CONTENT_TYPE]: { schema: OPERATION_LIST_SCHEMA } },
+		},
+		"401": UNAUTHENTICATED_RESPONSE,
+		default: {
+			description: "the request failed",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+	},
+};
+
+const PLUGIN_LIST_SCHEMA: JsonSchema = {
+	type: "object",
+	properties: {
+		plugins: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: { name: { type: "string" } },
+				required: ["name"],
+			},
+		},
+	},
+	required: ["plugins"],
+};
+
+const PLUGIN_LISTING: OpenApiListing = {
+	operationId: "listPlugins",
+	responses: {
+		"200": {
+			description:
+				"the active plugins in the order of their activation, whose client parts the shell loads",
+			headers: RESPONSE_HEADERS,
+			content: { [JSON_CONTENT_TYPE]: { schema: PLUGIN_LIST_SCHEMA } },
 		},
 		"401": UNAUTHENTICATED_RESPONSE,
 		default: {
@@ -596,6 +630,7 @@ export async function describeHttpApi(
 		},
 		paths: {
 			[OPERATION_LIST_PATH]: { get: OPERATION_LISTING },
+			[PLUGIN_LIST_PATH]: { get: PLUGIN_LISTING },
 			[SESSION_PATH]: SESSION_ITEM,
 			[INVITATION_PATH]: { post: INVITATION_REDEMPTION },
 			[OIDC_LOGIN_PATH]: { get: OIDC_LOGIN_START },

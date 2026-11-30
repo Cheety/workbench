@@ -7,6 +7,7 @@ import {
 	InvalidCliConfigError,
 	InvalidConfigError,
 	loadCliConfig,
+	loadClientBuildConfig,
 	loadConfig,
 } from "./config.ts";
 
@@ -257,6 +258,40 @@ describe("loadConfig", () => {
 					variable: "PLUGIN_HOOK_TIMEOUT_MS",
 					problem: "must be a decimal integer between 1 and 600000",
 				},
+			]);
+		},
+	);
+
+	test("reads the client bundle from dist/client in the repository when CLIENT_DIRECTORY is not set", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.clientDirectory).toBe(
+			join(import.meta.dir, "..", "..", "..", "dist", "client"),
+		);
+	});
+
+	test("reads the client bundle from the absolute path in CLIENT_DIRECTORY", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL, CLIENT_DIRECTORY: "/srv/workbench/client" },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.clientDirectory).toBe("/srv/workbench/client");
+	});
+
+	test.each(["dist/client", "./client"])(
+		"rejects the relative CLIENT_DIRECTORY %s",
+		(value) => {
+			const error = captureInvalidConfig({
+				DATABASE_URL,
+				CLIENT_DIRECTORY: value,
+			});
+
+			expect(error.issues).toEqual([
+				{ variable: "CLIENT_DIRECTORY", problem: "must be an absolute path" },
 			]);
 		},
 	);
@@ -553,6 +588,40 @@ function captureInvalidCliConfig(
 	}
 	throw new Error("expected loadCliConfig to reject the configuration");
 }
+
+describe("loadClientBuildConfig", () => {
+	test("builds the client into CLIENT_DIRECTORY without needing DATABASE_URL", () => {
+		const config = loadClientBuildConfig({
+			env: { CLIENT_DIRECTORY: "/srv/workbench/client" },
+		});
+
+		expect(config.clientDirectory).toBe("/srv/workbench/client");
+	});
+
+	test("builds the client into dist/client in the repository when CLIENT_DIRECTORY is not set", () => {
+		const config = loadClientBuildConfig({ env: {} });
+
+		expect(config.clientDirectory).toBe(
+			join(import.meta.dir, "..", "..", "..", "dist", "client"),
+		);
+	});
+
+	test("rejects a relative CLIENT_DIRECTORY and names it", () => {
+		let thrown: unknown;
+		try {
+			loadClientBuildConfig({ env: { CLIENT_DIRECTORY: "dist/client" } });
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(InvalidConfigError);
+		expect(thrown).toMatchObject({
+			issues: [
+				{ variable: "CLIENT_DIRECTORY", problem: "must be an absolute path" },
+			],
+		});
+	});
+});
 
 describe("loadCliConfig", () => {
 	test("reads the configuration file under XDG_CONFIG_HOME before the one under HOME", () => {

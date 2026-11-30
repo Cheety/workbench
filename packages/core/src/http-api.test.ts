@@ -850,3 +850,69 @@ describe("the operations listed over HTTP", () => {
 		},
 	);
 });
+
+const tally: PluginPackage = {
+	packageName: "@workbench/plugin-tally",
+	pluginName: "tally",
+	version: "2.0.0",
+	loadDefinition: async () => definePlugin({ manifest: { name: "tally" } }),
+};
+
+describe("the active plugins listed over HTTP", () => {
+	test("name each active plugin, for the shell to load their client parts", async () => {
+		const api = await startApiInstance([ledger, tally]);
+		instances.push(api);
+		const token = await api.issueToken("viewer");
+
+		const response = await fetch(`${api.url}/api/plugins`, {
+			headers: bearer(token),
+		});
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			plugins: [{ name: "ledger" }, { name: "tally" }],
+		});
+	});
+
+	test("are listed for the session of a user", async () => {
+		const api = await startLedgerInstance();
+		await api.createUser("alice", "correct horse battery staple");
+		const login = await api.post(
+			"/api/session",
+			JSON.stringify({
+				name: "alice",
+				password: "correct horse battery staple",
+			}),
+			{ "Content-Type": "application/json" },
+		);
+		const cookie = login.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+
+		const response = await fetch(`${api.url}/api/plugins`, {
+			headers: { Cookie: cookie },
+		});
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ plugins: [{ name: "ledger" }] });
+	});
+
+	test("are not listed without a valid token or session", async () => {
+		const api = await startLedgerInstance();
+
+		const response = await api.send("GET", "/api/plugins");
+
+		expect(response.status).toBe(401);
+		expect(await response.json()).toMatchObject({ code: "unauthenticated" });
+	});
+
+	test("are answered with 405 allowing GET for POST, before authentication", async () => {
+		const api = await startLedgerInstance();
+
+		const response = await api.send("POST", "/api/plugins");
+
+		expect(response.status).toBe(405);
+		expect(response.headers.get("Allow")).toBe("GET");
+		expect(await response.json()).toMatchObject({
+			code: "method_not_allowed",
+		});
+	});
+});

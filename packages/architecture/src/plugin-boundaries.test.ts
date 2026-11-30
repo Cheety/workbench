@@ -214,6 +214,193 @@ describe("imports between plugins", () => {
 	});
 });
 
+const INSTALLED_UI_PACKAGES = {
+	"node_modules/react/package.json": JSON.stringify({ name: "react" }),
+	"node_modules/react-dom/package.json": JSON.stringify({
+		name: "react-dom",
+		peerDependencies: { react: "^19.0.0" },
+	}),
+	"node_modules/@workbench/ui/package.json": JSON.stringify({
+		name: "@workbench/ui",
+		dependencies: { react: "19.0.0" },
+	}),
+	"node_modules/@radix-ui/react-dialog/package.json": JSON.stringify({
+		name: "@radix-ui/react-dialog",
+		peerDependencies: { react: "^19.0" },
+	}),
+	"node_modules/component-kit/package.json": JSON.stringify({
+		name: "component-kit",
+		dependencies: { react: "^19.0.0" },
+	}),
+	"node_modules/date-math/package.json": JSON.stringify({ name: "date-math" }),
+};
+
+describe("imports of UI libraries by plugins", () => {
+	test.each([
+		["@radix-ui/react-dialog"],
+		["component-kit/button"],
+		["react-dom/client"],
+	])(
+		"rejects %s, a UI library other than @workbench/ui",
+		async (importPath) => {
+			const packages = await packagesDirectoryWith({
+				...INSTALLED_UI_PACKAGES,
+				...boardPluginImporting(`import { Dialog } from "${importPath}";`),
+			});
+
+			expect(await findPluginBoundaryViolations(packages)).toEqual([
+				{
+					rule: "foreign_ui_library",
+					file: "plugin-board/src/plugin.ts",
+					importPath,
+				},
+			]);
+		},
+	);
+
+	test("allows @workbench/ui, React itself and packages that are no UI library", async () => {
+		const packages = await packagesDirectoryWith({
+			...INSTALLED_UI_PACKAGES,
+			...boardPluginImporting(
+				[
+					'import { Button } from "@workbench/ui";',
+					'import { useState } from "react";',
+					'import { jsx } from "react/jsx-runtime";',
+					'import { addDays } from "date-math";',
+					'import { z } from "zod";',
+				].join("\n"),
+			),
+		});
+
+		expect(await findPluginBoundaryViolations(packages)).toEqual([]);
+	});
+
+	test("finds a UI library installed in the plugin package itself", async () => {
+		const packages = await packagesDirectoryWith({
+			...boardPluginImporting('import { Dialog } from "component-kit";'),
+			"plugin-board/node_modules/component-kit/package.json": JSON.stringify({
+				name: "component-kit",
+				peerDependencies: { react: "^19.0.0" },
+			}),
+		});
+
+		expect(await findPluginBoundaryViolations(packages)).toEqual([
+			{
+				rule: "foreign_ui_library",
+				file: "plugin-board/src/plugin.ts",
+				importPath: "component-kit",
+			},
+		]);
+	});
+
+	test("allows a UI library in the tests of a plugin", async () => {
+		const packages = await packagesDirectoryWith({
+			...INSTALLED_UI_PACKAGES,
+			...boardPluginImporting(""),
+			"plugin-board/src/plugin.test.ts":
+				'import { renderToString } from "react-dom/server";',
+		});
+
+		expect(await findPluginBoundaryViolations(packages)).toEqual([]);
+	});
+});
+
+const BOARD_CLIENT_PACKAGE_JSON = JSON.stringify({
+	name: "@fixture/plugin-board",
+	workbench: {
+		plugin: {
+			name: "board",
+			entry: "./src/plugin.ts",
+			client: "./src/client/index.tsx",
+		},
+	},
+});
+
+const INSTALLED_CLIENT_PACKAGES = {
+	...INSTALLED_UI_PACKAGES,
+	"node_modules/bootstrap/package.json": JSON.stringify({ name: "bootstrap" }),
+	"node_modules/bootstrap/dist/css/bootstrap.css": ".btn {}",
+	"node_modules/@workbench/sdk/package.json": JSON.stringify({
+		name: "@workbench/sdk",
+	}),
+};
+
+function boardClientImporting(source: string): Record<string, string> {
+	return {
+		...NOTES_PLUGIN,
+		...INSTALLED_CLIENT_PACKAGES,
+		"plugin-board/package.json": BOARD_CLIENT_PACKAGE_JSON,
+		"plugin-board/src/plugin.ts": "",
+		"plugin-board/src/client/index.tsx": 'import { Board } from "./board.tsx";',
+		"plugin-board/src/client/board.tsx": source,
+		"plugin-board/src/client/messages/en.json": "{}",
+	};
+}
+
+describe("imports of the client part of a plugin", () => {
+	test.each([
+		["bootstrap/dist/css/bootstrap.css"],
+		["uninstalled-widgets"],
+		["date-math"],
+		["@workbench/sdk"],
+		["react-dom/client"],
+		["../../../node_modules/bootstrap/dist/css/bootstrap.css"],
+		["../plugin.ts"],
+	])(
+		"rejects %s, which is not among the imports a client part may use",
+		async (importPath) => {
+			const packages = await packagesDirectoryWith(
+				boardClientImporting(`import "${importPath}";`),
+			);
+
+			expect(await findPluginBoundaryViolations(packages)).toEqual([
+				{
+					rule: "foreign_client_import",
+					file: "plugin-board/src/client/board.tsx",
+					importPath,
+				},
+			]);
+		},
+	);
+
+	test("allows its own files and messages, @workbench/ui, the client API of the SDK, React and the contracts of plugins", async () => {
+		const packages = await packagesDirectoryWith(
+			boardClientImporting(
+				[
+					'import { Button } from "@workbench/ui";',
+					'import { defineClientPlugin } from "@workbench/sdk/client";',
+					'import { useState } from "react";',
+					'import { jsx } from "react/jsx-runtime";',
+					'import type { Note } from "@fixture/plugin-notes/contract";',
+					'import en from "./messages/en.json";',
+					'import { Board } from "./index.tsx";',
+				].join("\n"),
+			),
+		);
+
+		expect(await findPluginBoundaryViolations(packages)).toEqual([]);
+	});
+
+	test("leaves the code of the plugin outside its client part to the check for UI libraries", async () => {
+		const packages = await packagesDirectoryWith({
+			...boardClientImporting(""),
+			"plugin-board/src/plugin.ts": 'import { addDays } from "date-math";',
+		});
+
+		expect(await findPluginBoundaryViolations(packages)).toEqual([]);
+	});
+
+	test("allows the tests of a client part to use what they need", async () => {
+		const packages = await packagesDirectoryWith({
+			...boardClientImporting(""),
+			"plugin-board/src/client/board.test.tsx":
+				'import { renderToString } from "react-dom/server";',
+		});
+
+		expect(await findPluginBoundaryViolations(packages)).toEqual([]);
+	});
+});
+
 describe("the contract export of a plugin", () => {
 	test.each([
 		['import { store } from "../store.ts";', "../store.ts"],

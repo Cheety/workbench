@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { authenticateToken } from "./api-tokens.ts";
+import {
+	type ClientAssets,
+	clientResponse,
+	loadClientAssets,
+} from "./client-assets.ts";
 import { Secret } from "./config.ts";
 import { registerEvents } from "./event-registry.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
@@ -29,7 +37,12 @@ let running: RunningServer | undefined;
 let openGate: PostgresGate | undefined;
 let database: FreshDatabase | undefined;
 
+let clientDirectory: string | undefined;
+
 afterEach(async () => {
+	if (clientDirectory !== undefined)
+		await rm(clientDirectory, { recursive: true, force: true });
+	clientDirectory = undefined;
 	await running?.stop();
 	running = undefined;
 	openGate?.close();
@@ -38,7 +51,10 @@ afterEach(async () => {
 	database = undefined;
 });
 
-async function startTestServer(startupStatus: StartupStatus = "started") {
+async function startTestServer(
+	startupStatus: StartupStatus = "started",
+	client: ClientAssets | null = null,
+) {
 	const gate = PostgresGate.create();
 	openGate = gate;
 	database = await createFreshDatabase();
@@ -74,6 +90,7 @@ async function startTestServer(startupStatus: StartupStatus = "started") {
 			logger,
 		}),
 		operations,
+		activePlugins: () => [],
 	};
 	const server = startServer({
 		port: 0,
@@ -86,12 +103,15 @@ async function startTestServer(startupStatus: StartupStatus = "started") {
 		newCorrelationId: () => `generated-${nextId++}`,
 		startupStatus: () => startupStatus,
 		api,
+		client,
 	});
 	running = server;
 	return {
 		gate,
 		get: (path: string, headers: Record<string, string> = {}) =>
 			fetch(`http://127.0.0.1:${server.port}${path}`, { headers }),
+		head: (path: string) =>
+			fetch(`http://127.0.0.1:${server.port}${path}`, { method: "HEAD" }),
 		post: (path: string) =>
 			fetch(`http://127.0.0.1:${server.port}${path}`, {
 				method: "POST",
@@ -327,5 +347,119 @@ describe("the HTTP API", () => {
 			correlationId: "generated-1",
 			issues: [],
 		});
+	});
+});
+
+const SHELL_INDEX =
+	'<!doctype html><html lang="en"><script type="module" src="/assets/shell-1a2b.js"></script></html>';
+
+const SHELL_SCRIPT = 'document.title = "Workbench";';
+
+async function builtClient(): Promise<ClientAssets | null> {
+	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+	await mkdir(join(clientDirectory, "assets"));
+	await writeFile(join(clientDirectory, "index.html"), SHELL_INDEX);
+	await writeFile(
+		join(clientDirectory, "assets", "shell-1a2b.js"),
+		SHELL_SCRIPT,
+	);
+	await writeFile(join(clientDirectory, "secret.txt"), "not an asset");
+	return loadClientAssets(clientDirectory);
+}
+
+describe("the shell", () => {
+	test("is served at the root with a content security policy and without caching", async () => {
+		const { get } = await startTestServer("starting", await builtClient());
+
+		const response = await get("/");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(SHELL_INDEX);
+		expect(response.headers.get("Content-Type")).toBe(
+			"text/html;charset=utf-8",
+		);
+		expect(response.headers.get("Cache-Control")).toBe("no-cache");
+		expect(response.headers.get("Content-Security-Policy")).toBe(
+			"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+		);
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+	});
+
+	test("serves the assets of the bundle for a year, since their names change with their content", async () => {
+		const { get } = await startTestServer("started", await builtClient());
+
+		const response = await get("/assets/shell-1a2b.js");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(SHELL_SCRIPT);
+		expect(response.headers.get("Content-Type")).toStartWith("text/javascript");
+		expect(response.headers.get("Cache-Control")).toBe(
+			"public, max-age=31536000, immutable",
+		);
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+	});
+
+	test("answers HEAD for an asset with its headers and no body", async () => {
+		const { head } = await startTestServer("started", await builtClient());
+
+		const response = await head("/assets/shell-1a2b.js");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("");
+		expect(response.headers.get("Content-Type")).toStartWith("text/javascript");
+		expect(response.headers.get("Cache-Control")).toBe(
+			"public, max-age=31536000, immutable",
+		);
+	});
+
+	test.each([
+		["/assets/../secret.txt"],
+		["/assets/%2e%2e/secret.txt"],
+		["/assets/..%2fsecret.txt"],
+		["/assets/../index.html"],
+		["/assets/"],
+	])(
+		"finds no asset for %s, whose name leads out of the assets of the bundle",
+		async (path) => {
+			const client = await builtClient();
+			if (client === null) throw new Error("the bundle was not found");
+
+			expect(clientResponse(client, path)).toBeUndefined();
+		},
+	);
+
+	test.each([["/assets/shell-9z9z.js"], ["/secret.txt"], ["/index.html"]])(
+		"answers 404 for %s, which is no asset of the bundle",
+		async (path) => {
+			const { get } = await startTestServer("started", await builtClient());
+
+			const response = await get(path);
+
+			expect(response.status).toBe(404);
+			expect(await response.json()).toMatchObject({ code: "route_not_found" });
+		},
+	);
+
+	test("answers 404 at the root when the instance has no client bundle", async () => {
+		const { get } = await startTestServer("started", null);
+
+		const response = await get("/");
+
+		expect(response.status).toBe(404);
+		expect(await response.json()).toMatchObject({ code: "route_not_found" });
+	});
+
+	test("is not found in a directory without a bundle", async () => {
+		clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+
+		expect(await loadClientAssets(clientDirectory)).toBeNull();
+	});
+
+	test("is not found in a directory with the page of the shell but without its assets", async () => {
+		clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+		await writeFile(join(clientDirectory, "index.html"), SHELL_INDEX);
+
+		expect(await loadClientAssets(clientDirectory)).toBeNull();
 	});
 });
