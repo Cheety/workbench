@@ -15,7 +15,10 @@ export type PluginBoundaryViolation =
 	| ContractDirectoryViolation;
 
 type ImportViolation = {
-	readonly rule: "foreign_plugin_internals" | "contract_imports_plugin_code";
+	readonly rule:
+		| "foreign_plugin_internals"
+		| "contract_imports_plugin_code"
+		| "foreign_ui_library";
 	readonly file: string;
 	readonly importPath: string;
 };
@@ -57,6 +60,8 @@ type Import = {
 
 const PACKAGE_JSON = "package.json";
 const CONTRACT_SUBPATH = "contract";
+const DESIGN_SYSTEM = "@workbench/ui";
+const UI_RUNTIME = "react";
 const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\n]*\n)*`;
 const MODULE_SPECIFIER = new RegExp(
 	String.raw`(?<![\w$.])(?:import\.meta\.resolve|require\.resolve|mock\.module|from|import|require)${GAP}\(?${GAP}(["'\x60])([^"'\x60\r\n]+)\1`,
@@ -103,11 +108,11 @@ export async function findPluginBoundaryViolations(
 					),
 				);
 			for (const { importPath, isPath } of imports) {
-				const rule = violatedRule(
-					{ file, importPath, isPath },
-					plugin,
-					plugins,
-				);
+				const rule =
+					violatedRule({ file, importPath, isPath }, plugin, plugins) ??
+					(isPath || isTestFile(file)
+						? undefined
+						: await uiLibraryRule(file, importPath, plugins));
 				if (rule !== undefined)
 					violations.push({
 						rule,
@@ -140,6 +145,44 @@ function violatedRule(
 			!isContractFile(importedFile, plugin.contract))
 		? "contract_imports_plugin_code"
 		: undefined;
+}
+
+async function uiLibraryRule(
+	file: string,
+	importPath: string,
+	plugins: readonly PluginPackage[],
+): Promise<"foreign_ui_library" | undefined> {
+	const packageName = packageNameOf(importPath);
+	if (
+		packageName === DESIGN_SYSTEM ||
+		plugins.some((plugin) => plugin.packageName === packageName)
+	)
+		return undefined;
+	const installed = await installedPackageJson(dirname(file), packageName);
+	return installed !== undefined && dependsOnUiRuntime(installed)
+		? "foreign_ui_library"
+		: undefined;
+}
+
+async function installedPackageJson(
+	directory: string,
+	packageName: string,
+): Promise<unknown> {
+	for (let current = directory; ; current = dirname(current)) {
+		const file = Bun.file(
+			join(current, INSTALLED_DEPENDENCIES, packageName, PACKAGE_JSON),
+		);
+		if (await file.exists()) return file.json();
+		if (dirname(current) === current) return undefined;
+	}
+}
+
+function dependsOnUiRuntime(packageJson: unknown): boolean {
+	if (!isRecord(packageJson)) return false;
+	const { dependencies, peerDependencies } = packageJson;
+	return [dependencies, peerDependencies].some(
+		(declared) => isRecord(declared) && UI_RUNTIME in declared,
+	);
 }
 
 function unreachedContractFiles(
