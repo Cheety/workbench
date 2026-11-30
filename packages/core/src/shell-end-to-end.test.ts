@@ -196,6 +196,24 @@ describe("the shell in a browser", () => {
 	);
 
 	test(
+		"refuses a name of blanks as invalid input, not as a wrong password",
+		async () => {
+			const page = await openShell("en-US");
+
+			await page.getByLabel("Name").fill("   ");
+			await page.getByLabel("Password").fill(USER.password);
+			await page.getByRole("button", { name: "Log in" }).click();
+
+			await expect(
+				page.getByRole("alert").filter({ hasText: "empty" }).textContent(),
+			).resolves.toBe(
+				"Enter a name and a password, neither of them empty or too long.",
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"shows the regions of the default layout and the view of the reference plugin after a login by keyboard",
 		async () => {
 			const page = await openShell("en-US");

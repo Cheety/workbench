@@ -5,6 +5,7 @@
 	"password": "Password",
 	"logIn": "Log in",
 	"loggingIn": "Logging in…",
+	"invalidLoginInput": "Enter a name and a password, neither of them empty or too long.",
 	"invalidCredentials": "The name or the password is wrong.",
 	"loginThrottled": "Too many attempts. Try again later.",
 	"loginFailed": "The login failed. Try again later.",

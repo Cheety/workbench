@@ -6,10 +6,15 @@ const PLUGIN_LIST_PATH = "/api/plugins";
 
 const CSRF_TOKEN_HEADER = "X-CSRF-Token";
 
+/** The status of the instance for a request without a valid session. */
+const UNAUTHENTICATED_STATUS = 401;
+
 const sessionSchema = z.object({
 	user: z.object({ name: z.string() }),
 	csrfToken: z.string(),
 });
+
+const problemSchema = z.object({ code: z.string() });
 
 const pluginListSchema = z.object({
 	plugins: z.array(z.object({ name: z.string() })),
@@ -20,7 +25,18 @@ export type Session = {
 	readonly csrfToken: string;
 };
 
-export type RefusedLogin = "invalid_credentials" | "throttled" | "failed";
+export type RefusedLogin =
+	| "invalid_input"
+	| "invalid_credentials"
+	| "throttled"
+	| "failed";
+
+/** The refusals the shell tells apart, by the problem code of the instance. */
+const REFUSALS_BY_PROBLEM_CODE: ReadonlyMap<string, RefusedLogin> = new Map([
+	["invalid_input", "invalid_input"],
+	["invalid_credentials", "invalid_credentials"],
+	["login_throttled", "throttled"],
+]);
 
 export type LoginResult =
 	| { readonly loggedIn: true; readonly session: Session }
@@ -36,7 +52,7 @@ export class UnexpectedResponseError extends Error {
 /** The session of the browser, or `null` if it has none that is valid. */
 export async function findSession(): Promise<Session | null> {
 	const response = await fetch(SESSION_PATH);
-	if (response.status === 401) return null;
+	if (response.status === UNAUTHENTICATED_STATUS) return null;
 	if (!response.ok)
 		throw new UnexpectedResponseError(SESSION_PATH, response.status);
 	return sessionSchema.parse(await response.json());
@@ -56,14 +72,23 @@ export async function logIn(
 			loggedIn: true,
 			session: sessionSchema.parse(await response.json()),
 		};
-	switch (response.status) {
-		case 400:
-		case 401:
-			return { loggedIn: false, reason: "invalid_credentials" };
-		case 429:
-			return { loggedIn: false, reason: "throttled" };
-		default:
-			return { loggedIn: false, reason: "failed" };
+	const problem = problemSchema.safeParse(await jsonOrUndefined(response));
+	return {
+		loggedIn: false,
+		reason:
+			(problem.success
+				? REFUSALS_BY_PROBLEM_CODE.get(problem.data.code)
+				: undefined) ?? "failed",
+	};
+}
+
+/** A proxy in front of the instance may answer with a page instead of a problem. */
+async function jsonOrUndefined(response: Response): Promise<unknown> {
+	try {
+		return await response.json();
+	} catch (error) {
+		if (error instanceof SyntaxError) return undefined;
+		throw error;
 	}
 }
 
@@ -72,7 +97,7 @@ export async function logOut(session: Session): Promise<void> {
 		method: "DELETE",
 		headers: { [CSRF_TOKEN_HEADER]: session.csrfToken },
 	});
-	if (!response.ok && response.status !== 401)
+	if (!response.ok && response.status !== UNAUTHENTICATED_STATUS)
 		throw new UnexpectedResponseError(SESSION_PATH, response.status);
 }
 

@@ -14,6 +14,7 @@ import { SHELL_MESSAGES } from "./messages.ts";
 import { logIn, type RefusedLogin, type Session } from "./session.ts";
 
 const REFUSAL_MESSAGES = {
+	invalid_input: "invalidLoginInput",
 	invalid_credentials: "invalidCredentials",
 	throttled: "loginThrottled",
 	failed: "loginFailed",
