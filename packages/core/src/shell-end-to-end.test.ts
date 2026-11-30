@@ -473,24 +473,25 @@ describe("the docking layout in a browser", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 
-	test(
-		"refuses a drop into a region the view is not allowed in",
-		async () => {
+	test.each<DropPoint>(["center", "right edge"])(
+		"refuses a drop at the %s of a region the view is not allowed in",
+		async (at) => {
 			const page = await openShell("en-US");
 			await logInByKeyboard(page);
 
 			await dragTab(
 				tabOf(page, "sidebar", "Reference summary"),
 				regionOf(page, "statusBar").getByText("No view here"),
-				"center",
+				at,
 			);
 
+			await regionOf(page, "sidebar").getByText("Summary, compact").waitFor();
 			expect(
 				await Promise.all([
+					regionOf(page, "statusBar").getByText("No view here").isVisible(),
 					tabOf(page, "statusBar", "Reference summary").count(),
-					tabOf(page, "sidebar", "Reference summary").count(),
 				]),
-			).toEqual([0, 1]);
+			).toEqual([true, 0]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
