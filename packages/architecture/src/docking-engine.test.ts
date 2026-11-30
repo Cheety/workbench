@@ -52,6 +52,8 @@ describe("imports of the docking engine", () => {
 			"../../../node_modules/dockview-react/dist/package/main.esm.mjs",
 		],
 		["core/src/client/shell.test.tsx", "dockview-react"],
+		["core/src/client/shell.tsx", "dockview-react"],
+		["architecture/src/layout-rules.ts", "dockview-react"],
 		["ui/src/dock.tsx", "dockview-react"],
 	])("rejects in %s the import of %s", async (file, importPath) => {
 		const packages = await packagesDirectoryWith({
@@ -63,10 +65,12 @@ describe("imports of the docking engine", () => {
 		]);
 	});
 
-	test("allows the code of the shell in the core and packages named only alike", async () => {
+	test("allows the docking of the shell in the core, the fixtures of the architecture tests and packages named only alike", async () => {
 		const packages = await packagesDirectoryWith({
 			"core/src/client/docking/region-dock.tsx":
 				'import { DockviewReact } from "dockview-react";',
+			"architecture/src/layout-rules.test.ts":
+				"const fixture = 'import { DockviewReact } from \"dockview-react\";';",
 			"plugin-board/src/client/index.tsx":
 				'import { dock } from "@fixture/dockview-like";',
 		});
@@ -85,7 +89,7 @@ describe("imports of the docking engine", () => {
 });
 
 describe("the packages of this repository", () => {
-	test("import the docking engine only in the shell of the core", async () => {
+	test("import the docking engine only in the docking of the shell", async () => {
 		const packages = join(import.meta.dir, "..", "..");
 
 		expect(await findDockingEngineImports(packages)).toEqual([]);

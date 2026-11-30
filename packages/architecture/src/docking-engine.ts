@@ -15,7 +15,7 @@ export type DockingEngineImport = {
 	readonly importPath: string;
 };
 
-const SHELL_DIRECTORY = join("core", "src", "client");
+const DOCKING_DIRECTORY = join("core", "src", "client", "docking");
 
 // The tests of the architecture hold imports as text of their fixtures.
 const ARCHITECTURE_DIRECTORY = "architecture";
@@ -29,7 +29,6 @@ export async function findDockingEngineImports(
 	for await (const path of SOURCE_FILES.scan(packagesDirectory)) {
 		if (
 			isInstalledDependency(path) ||
-			path.startsWith(`${ARCHITECTURE_DIRECTORY}${sep}`) ||
 			mayImportDockingEngine(path)
 		)
 			continue;
@@ -48,5 +47,7 @@ export async function findDockingEngineImports(
 }
 
 function mayImportDockingEngine(path: string): boolean {
-	return path.startsWith(`${SHELL_DIRECTORY}${sep}`) && !isTestFile(path);
+	return isTestFile(path)
+		? path.startsWith(`${ARCHITECTURE_DIRECTORY}${sep}`)
+		: path.startsWith(`${DOCKING_DIRECTORY}${sep}`);
 }
