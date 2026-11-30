@@ -343,6 +343,7 @@ describe("imports of the client part of a plugin", () => {
 		["uninstalled-widgets"],
 		["date-math"],
 		["@workbench/sdk"],
+		["@workbench/ui/shell"],
 		["react-dom/client"],
 		["../../../node_modules/bootstrap/dist/css/bootstrap.css"],
 		["../plugin.ts"],

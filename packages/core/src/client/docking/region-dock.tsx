@@ -4,7 +4,8 @@ import type {
 	RegionProps,
 	ShellView,
 } from "@workbench/sdk/client";
-import { Button, useMessages, ViewLayoutProvider } from "@workbench/ui";
+import { Button, useMessages } from "@workbench/ui";
+import { ViewLayoutProvider } from "@workbench/ui/shell";
 import {
 	type DockviewApi,
 	DockviewDefaultTab,

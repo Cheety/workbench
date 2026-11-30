@@ -27,11 +27,7 @@ export async function findDockingEngineImports(
 ): Promise<readonly DockingEngineImport[]> {
 	const found: DockingEngineImport[] = [];
 	for await (const path of SOURCE_FILES.scan(packagesDirectory)) {
-		if (
-			isInstalledDependency(path) ||
-			mayImportDockingEngine(path)
-		)
-			continue;
+		if (isInstalledDependency(path) || mayImportDockingEngine(path)) continue;
 		const file = join(packagesDirectory, path);
 		for (const { importPath, isPath } of importsIn(
 			await Bun.file(file).text(),
