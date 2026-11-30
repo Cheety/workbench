@@ -4,6 +4,7 @@ import {
 	defineOperation,
 	definePlugin,
 } from "@workbench/sdk";
+import { SQL } from "bun";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
 import {
@@ -239,6 +240,83 @@ describe("deactivating a user", () => {
 		expect(await response.json()).toMatchObject({
 			code: "core.user_not_found",
 		});
+	});
+});
+
+type EventsLock = {
+	untilACallWaits(): Promise<void>;
+	release(): Promise<void>;
+};
+
+async function lockEvents(api: ApiInstance): Promise<EventsLock> {
+	const blocker = new SQL(api.database.url, { max: 1 });
+	const observer = new SQL(api.database.url, { max: 1 });
+	const connection = await blocker.reserve();
+	await connection`BEGIN`;
+	await connection`LOCK TABLE core.events IN EXCLUSIVE MODE`;
+	return {
+		untilACallWaits: () => untilACallWaitsForALock(observer),
+		release: async () => {
+			await connection`COMMIT`;
+			connection.release();
+			await blocker.close();
+			await observer.close();
+		},
+	};
+}
+
+const MOST_LOCK_POLLS = 1000;
+
+class CallNotWaitingError extends Error {
+	constructor() {
+		super(`no call waited for a lock after ${MOST_LOCK_POLLS} polls`);
+		this.name = "CallNotWaitingError";
+	}
+}
+
+async function untilACallWaitsForALock(observer: SQL): Promise<void> {
+	for (let polls = 0; polls < MOST_LOCK_POLLS; polls += 1) {
+		const waiting = await observer`
+			SELECT FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+		if (waiting.length > 0) return;
+	}
+	throw new CallNotWaitingError();
+}
+
+describe("logging in while a deactivation of the user is running", () => {
+	test("opens a session that fails once the deactivation has committed", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const alice = await api.createUser("alice", PASSWORD);
+		await onWorkspace(
+			api,
+			{ Authorization: `Bearer ${admin.token}` },
+			"core.grantMembership",
+			{ actor: { kind: "user", id: alice }, role: "editor" },
+		);
+		const events = await lockEvents(api);
+		const deactivating = deactivate(api, admin.token, alice);
+		await events.untilACallWaits();
+		const login = await logIn(api, "alice");
+		await events.release();
+		const deactivated = await deactivating;
+		const cookie = Bun.Cookie.parse(login.headers.get("Set-Cookie") ?? "");
+		const { csrfToken } = loggedIn.parse(await login.json());
+
+		const response = await listWorkspacesWith(api, {
+			cookie: `${cookie.name}=${cookie.value}`,
+			csrfToken,
+		});
+
+		expect([login.status, deactivated.status]).toEqual([200, 200]);
+		expect(response.status).toBe(401);
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "request not authenticated",
+				reason: "deactivated_user",
+			}),
+		);
 	});
 });
 
