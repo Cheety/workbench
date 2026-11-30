@@ -53,7 +53,6 @@ export type Config = {
 	readonly clientDirectory: string;
 };
 
-/** Where `bun run build` writes the client and the instance reads it from. */
 export type ClientBuildConfig = {
 	readonly clientDirectory: string;
 };
@@ -381,7 +380,6 @@ export function loadConfigFromEnvironment(): Config {
 	});
 }
 
-/** Reads only what `bun run build` needs, so it builds without a database. */
 export function loadClientBuildConfig(
 	source: Pick<ConfigSource, "env">,
 ): ClientBuildConfig {

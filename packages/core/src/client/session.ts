@@ -6,7 +6,6 @@ const PLUGIN_LIST_PATH = "/api/plugins";
 
 const CSRF_TOKEN_HEADER = "X-CSRF-Token";
 
-/** The status of the instance for a request without a valid session. */
 const UNAUTHENTICATED_STATUS = 401;
 
 const sessionSchema = z.object({
@@ -31,7 +30,6 @@ export type RefusedLogin =
 	| "throttled"
 	| "failed";
 
-/** The refusals the shell tells apart, by the problem code of the instance. */
 const REFUSALS_BY_PROBLEM_CODE: ReadonlyMap<string, RefusedLogin> = new Map([
 	["invalid_input", "invalid_input"],
 	["invalid_credentials", "invalid_credentials"],
@@ -49,7 +47,6 @@ export class UnexpectedResponseError extends Error {
 	}
 }
 
-/** The session of the browser, or `null` if it has none that is valid. */
 export async function findSession(): Promise<Session | null> {
 	const response = await fetch(SESSION_PATH);
 	if (response.status === UNAUTHENTICATED_STATUS) return null;
@@ -82,7 +79,6 @@ export async function logIn(
 	};
 }
 
-/** A proxy in front of the instance may answer with a page instead of a problem. */
 async function jsonOrUndefined(response: Response): Promise<unknown> {
 	try {
 		return await response.json();
@@ -101,7 +97,6 @@ export async function logOut(session: Session): Promise<void> {
 		throw new UnexpectedResponseError(SESSION_PATH, response.status);
 }
 
-/** The names of the active plugins, in the order of their activation. */
 export async function listActivePlugins(): Promise<readonly string[]> {
 	const response = await fetch(PLUGIN_LIST_PATH);
 	if (!response.ok)

@@ -43,7 +43,6 @@ type PluginPackage = {
 	readonly root: string;
 	readonly packageName: string;
 	readonly contract: ContractExport;
-	/** The directory of the client part's entry, which holds all its files. */
 	readonly clientDirectory: string | undefined;
 };
 
@@ -65,10 +64,6 @@ const PACKAGE_JSON = "package.json";
 const CONTRACT_SUBPATH = "contract";
 const DESIGN_SYSTEM = "@workbench/ui";
 const UI_RUNTIME = "react";
-/**
- * The packages a client part may import besides its own files and the
- * contracts of plugins; everything else could bring in UI of its own.
- */
 const CLIENT_IMPORTS: ReadonlySet<string> = new Set([
 	DESIGN_SYSTEM,
 	"@workbench/sdk/client",

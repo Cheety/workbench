@@ -42,12 +42,6 @@ export type ClientBuildOptions = {
 
 type ClientPart = { readonly plugin: string; readonly entry: string };
 
-/**
- * Bundles the shell with the client parts of all plugin packages into the
- * output directory, replacing what it held: `index.html` and the hashed
- * scripts and the stylesheet under `assets/`, which `loadClientAssets()`
- * reads. The shell loads the client part of a plugin only while it is active.
- */
 export async function buildClient(options: ClientBuildOptions): Promise<void> {
 	const parts = await clientPartsIn(options.packagesDirectory);
 	const assetsDirectory = join(

@@ -14,7 +14,6 @@ export class MissingRootElementError extends Error {
 	}
 }
 
-/** Renders the shell into the page; the bundle calls it with the client parts it holds. */
 export function startShell(loaders: ClientPluginLoaders): void {
 	const root = document.getElementById(ROOT_ELEMENT_ID);
 	if (root === null) throw new MissingRootElementError();

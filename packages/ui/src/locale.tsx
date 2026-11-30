@@ -22,7 +22,6 @@ export function useLocale(): Locale {
 	return useContext(LocaleContext);
 }
 
-/** The texts of the catalog in the locale the shell chose. */
 export function useMessages<M extends Messages>(catalog: Catalog<M>): M {
 	return catalog[useLocale()];
 }

@@ -30,17 +30,11 @@ const MISSING_DIRECTORY_REASONS: ReadonlySet<string> = new Set([
 	"ENOTDIR",
 ]);
 
-/** The built client: the page of the shell and the files it loads, by name. */
 export type ClientAssets = {
 	readonly index: BunFile;
 	readonly assets: ReadonlyMap<string, BunFile>;
 };
 
-/**
- * Reads the bundle that `buildClient()` wrote into the directory, or `null`
- * if the directory holds no complete bundle: no page of the shell or no
- * directory of its assets.
- */
 export async function loadClientAssets(
 	directory: string,
 ): Promise<ClientAssets | null> {
@@ -71,11 +65,6 @@ async function entriesOf(directory: string) {
 	}
 }
 
-/**
- * The response for a path of the shell, or `undefined` for a path that is
- * neither its page nor one of its assets. Assets are looked up by name in the
- * bundle, so no path leads to another file.
- */
 export function clientResponse(
 	client: ClientAssets,
 	path: string,

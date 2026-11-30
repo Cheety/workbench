@@ -5,11 +5,6 @@ import { MESSAGES } from "./messages.ts";
 
 const MAIN_AREA_ID = "main-area";
 
-/**
- * The regions of the default layout: topbar, navigation, main area, right
- * sidebar and status bar, each a landmark. The navigation lists the views;
- * the main area shows the chosen one, at first the first view.
- */
 export function DefaultLayout({ views, user, logOut }: LayoutProps) {
 	const messages = useMessages(MESSAGES);
 	const [chosenId, setChosenId] = useState(views[0]?.id);

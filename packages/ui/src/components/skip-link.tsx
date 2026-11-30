@@ -1,7 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "../class-names.ts";
 
-/** The first focusable element of a page; it stays hidden until it has the focus. */
 export function SkipLink({ className, ...props }: ComponentProps<"a">) {
 	return (
 		<a

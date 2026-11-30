@@ -8,7 +8,6 @@ import type { ComponentType } from "react";
 import { z } from "zod";
 import { isRecord } from "../is-record.ts";
 
-/** The import of each client part in the bundle, by the name of its plugin. */
 export type ClientPluginLoaders = Readonly<
 	Record<string, () => Promise<unknown>>
 >;
@@ -25,11 +24,6 @@ export class InvalidClientPluginError extends Error {
 	}
 }
 
-/**
- * Loads the client parts of the active plugins that have one. The layout is
- * the one of the first active plugin in activation order that provides one;
- * the views keep that order too.
- */
 export async function loadClientPlugins(
 	loaders: ClientPluginLoaders,
 	activePlugins: readonly string[],
@@ -55,10 +49,6 @@ export async function loadClientPlugins(
 	};
 }
 
-/**
- * A function component, or an object React renders as one, such as the
- * result of `memo()` or `forwardRef()`.
- */
 function isComponent(value: unknown): boolean {
 	return (
 		typeof value === "function" || (isRecord(value) && "$$typeof" in value)
