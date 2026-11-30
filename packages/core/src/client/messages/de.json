@@ -1,0 +1,14 @@
+{
+	"loginTitle": "Bei der Workbench anmelden",
+	"loginDescription": "Melde dich mit deinem Namen und Passwort an.",
+	"name": "Name",
+	"password": "Passwort",
+	"logIn": "Anmelden",
+	"loggingIn": "Anmeldung läuft…",
+	"invalidCredentials": "Name oder Passwort ist falsch.",
+	"loginThrottled": "Zu viele Versuche. Versuche es später erneut.",
+	"loginFailed": "Die Anmeldung ist gescheitert. Versuche es später erneut.",
+	"loading": "Die Workbench wird geladen…",
+	"loadFailed": "Die Workbench konnte nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
+	"noLayout": "Kein aktives Plugin stellt ein Layout bereit."
+}

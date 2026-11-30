@@ -1,0 +1,14 @@
+{
+	"loginTitle": "Log in to the Workbench",
+	"loginDescription": "Log in with your name and password.",
+	"name": "Name",
+	"password": "Password",
+	"logIn": "Log in",
+	"loggingIn": "Logging in…",
+	"invalidCredentials": "The name or the password is wrong.",
+	"loginThrottled": "Too many attempts. Try again later.",
+	"loginFailed": "The login failed. Try again later.",
+	"loading": "Loading the Workbench…",
+	"loadFailed": "The Workbench could not be loaded. Reload the page to try again.",
+	"noLayout": "No active plugin provides a layout."
+}

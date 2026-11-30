@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { SQL } from "bun";
+import { BUILT_CLIENT_DIRECTORY, loadClientAssets } from "./client-assets.ts";
 import {
 	type Config,
 	InvalidConfigError,
@@ -162,6 +163,7 @@ const { api, eventDelivery, jobQueue } = await composeInstance({
 	setTimer: setSystemTimer,
 	logger,
 });
+const client = await loadClientAssets(BUILT_CLIENT_DIRECTORY);
 const server = startServerOrExit({
 	port: config.port,
 	logger,
@@ -169,8 +171,11 @@ const server = startServerOrExit({
 	newCorrelationId: () => crypto.randomUUID(),
 	startupStatus: instance.status,
 	api,
+	client,
 });
 logger.info("server started", { port: server.port });
+if (client === null)
+	logger.warn("client bundle missing", { directory: BUILT_CLIENT_DIRECTORY });
 
 const plugins = reportFailedStart(instance.run(), logger);
 

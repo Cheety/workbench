@@ -1,3 +1,4 @@
+import { type ClientAssets, clientResponse } from "./client-assets.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { API_PATH_PREFIX, answerApiRequest, type HttpApi } from "./http-api.ts";
 import type { Logger } from "./logger.ts";
@@ -15,6 +16,7 @@ export const VALID_CORRELATION_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const HEALTH_PATH_PREFIX = "/health/";
 const LIVENESS_PATH = "/health/live";
 const READINESS_PATH = "/health/ready";
+const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 
 const HEALTH_STATUS = {
 	alive: "alive",
@@ -38,6 +40,7 @@ export type ServerOptions = {
 	readonly newCorrelationId: () => string;
 	readonly startupStatus: () => StartupStatus;
 	readonly api: HttpApi;
+	readonly client: ClientAssets | null;
 };
 
 export type RunningServer = {
@@ -104,6 +107,11 @@ async function route(
 		if (path === MCP_PATH) return answerMcpRequest(options.api, incoming);
 		return answerApiRequest(options.api, incoming);
 	}
+	const shell =
+		options.client !== null && READ_METHODS.has(request.method)
+			? clientResponse(options.client, path)
+			: undefined;
+	if (shell !== undefined) return shell;
 	return problemResponse(REQUEST_PROBLEMS.route_not_found, correlationId);
 }
 

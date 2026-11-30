@@ -83,6 +83,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 			events: registerEvents({ active: [], notActive: [] }),
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,
+			activePlugins: () => [],
 		},
 		config: {
 			pluginHookTimeoutMs: 10_000,

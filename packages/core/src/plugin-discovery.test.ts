@@ -30,6 +30,23 @@ async function writeNotesPlugin(root: string, entry: string): Promise<void> {
 	);
 }
 
+async function writeClientNotesPlugin(
+	root: string,
+	client: unknown,
+): Promise<void> {
+	await mkdir(join(root, "src"), { recursive: true });
+	await writeFile(
+		join(root, "package.json"),
+		JSON.stringify({
+			name: "@fixture/plugin-notes",
+			version: "1.2.3",
+			workbench: {
+				plugin: { name: "notes", entry: "./src/plugin.ts", client },
+			},
+		}),
+	);
+}
+
 async function writeMigratingNotesPlugin(
 	root: string,
 	migrations: unknown,
@@ -332,4 +349,47 @@ describe("plugin discovery", () => {
 			});
 		},
 	);
+	test("names the client part of a package whose package.json declares one", async () => {
+		const directory = await temporaryDirectory();
+		const root = join(directory, "plugin-notes");
+		await writeClientNotesPlugin(root, "./src/client/index.tsx");
+
+		const { packages } = await discoverPluginPackages(directory)();
+
+		expect(packages.map(({ clientEntry }) => clientEntry)).toEqual([
+			join(root, "src", "client", "index.tsx"),
+		]);
+	});
+
+	test("names no client part for a package whose package.json declares none", async () => {
+		const { packages } = await discoverPluginPackages(packagesDirectory)();
+
+		expect(packages.map(({ clientEntry }) => clientEntry)).toEqual([
+			undefined,
+			undefined,
+		]);
+	});
+
+	test.each([
+		["is not a path", 42],
+		["leaves the package", "../outside/client.tsx"],
+		["names the package itself", "."],
+	])("reports a package whose client part %s", async (_case, client) => {
+		const directory = await temporaryDirectory();
+		const root = join(directory, "plugin-notes");
+		await writeClientNotesPlugin(root, client);
+
+		const discovery = await discoverPluginPackages(directory)();
+
+		expect(discovery).toEqual({
+			packages: [],
+			unreadable: [
+				{
+					directory: root,
+					problem:
+						'workbench.plugin "client" must be a relative path to a file inside the package',
+				},
+			],
+		});
+	});
 });

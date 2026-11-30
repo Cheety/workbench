@@ -557,6 +557,40 @@ describe("the OpenAPI document of the HTTP API", () => {
 		]);
 	});
 
+	test("describes the list of active plugins as a GET answering with their names or problem details", async () => {
+		const document = await describeHttpApi([], setSystemTimer);
+
+		const listing = document.paths["/api/plugins"];
+
+		expect(listing?.post).toBeUndefined();
+		expect(listing?.get?.operationId).toBe("listPlugins");
+		expect(Object.keys(listing?.get?.responses ?? {})).toEqual([
+			"200",
+			"401",
+			"default",
+		]);
+		expect(listing?.get?.responses["200"]).toMatchObject({
+			content: {
+				"application/json": {
+					schema: {
+						type: "object",
+						properties: {
+							plugins: {
+								type: "array",
+								items: {
+									type: "object",
+									properties: { name: { type: "string" } },
+									required: ["name"],
+								},
+							},
+						},
+						required: ["plugins"],
+					},
+				},
+			},
+		});
+	});
+
 	test("describes logging in without a token, reading the session and logging out with its cookie", async () => {
 		const document = await describeHttpApi([], setSystemTimer);
 

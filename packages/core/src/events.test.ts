@@ -325,6 +325,7 @@ async function startLedgerComposedAsInstance() {
 			events: plugins.events,
 			jobs: plugins.jobs,
 			hasCoreSchema: () => true,
+			activePlugins: () => plugins.active,
 		},
 		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [], oidc: null },
 		now: () => new Date("2026-11-27T09:00:00.000Z"),

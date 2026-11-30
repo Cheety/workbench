@@ -86,6 +86,27 @@ function stepStoppedBySignal(): {
 }
 
 describe("instance start", () => {
+	test("names no active plugin before the plugins started and the active ones after", async () => {
+		const { logger } = recordingLogger();
+		const instance = createInstanceStart(
+			steps({
+				startPlugins: async () => ({
+					...pluginsWith(),
+					active: ["default-layout", "notes"],
+				}),
+			}),
+			logger,
+		);
+		const before = instance.activePlugins();
+
+		await instance.run();
+
+		expect({ before, after: instance.activePlugins() }).toEqual({
+			before: [],
+			after: ["default-layout", "notes"],
+		});
+	});
+
 	test("runs each step only once the previous one is done, is starting meanwhile and started after the last", async () => {
 		const called: string[] = [];
 		const observed: { called: string[]; status: string }[] = [];

@@ -58,6 +58,7 @@ export type InstanceStartSteps = PluginStartSteps<StartedPlugins> & {
 export type InstanceStart = {
 	status(): StartupStatus;
 	hasCoreSchema(): boolean;
+	activePlugins(): readonly string[];
 	readonly operations: OperationRegistry;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
@@ -89,6 +90,7 @@ export function createInstanceStart(
 	let operations = NO_PLUGINS.operations;
 	let events = NO_PLUGINS.events;
 	let jobs = NO_PLUGINS.jobs;
+	let activePlugins = NO_PLUGINS.active;
 	let running: Promise<StartedPlugins> | undefined;
 
 	const fail = (
@@ -123,6 +125,7 @@ export function createInstanceStart(
 		operations = plugins.operations;
 		events = plugins.events;
 		jobs = plugins.jobs;
+		activePlugins = plugins.active;
 		const unmigrated = plugins.failures
 			.filter((failure) => failure.reason === "migration_failed")
 			.map((failure) => failure.plugin);
@@ -138,6 +141,7 @@ export function createInstanceStart(
 	return {
 		status: () => status,
 		hasCoreSchema: () => hasCoreSchema,
+		activePlugins: () => activePlugins,
 		operations: {
 			find: (name) => operations.find(name),
 			list: () => operations.list(),
