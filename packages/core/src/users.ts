@@ -135,19 +135,14 @@ const storedUserRow = z
 
 const userId = z.guid();
 
-export async function isUser(sql: Sql, id: string): Promise<boolean> {
-	if (!userId.safeParse(id).success) return false;
-	const found = await sql`SELECT id FROM core.users WHERE id = ${id}`;
-	return found.length > 0;
-}
-
 const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
 
-export async function isDeactivatedOrMissingUser(
+type DeactivationRow = z.infer<typeof deactivationRow>;
+
+async function findHeldDeactivation(
 	sql: Sql,
 	id: string,
-): Promise<boolean> {
-	if (!userId.safeParse(id).success) return true;
+): Promise<DeactivationRow | undefined> {
 	const [found] = z
 		.array(deactivationRow)
 		.max(1)
@@ -158,7 +153,28 @@ export async function isDeactivatedOrMissingUser(
 				WHERE id = ${id}
 				FOR SHARE`,
 		);
+	return found;
+}
+
+export async function isDeactivatedOrMissingUser(
+	sql: Sql,
+	id: string,
+): Promise<boolean> {
+	if (!userId.safeParse(id).success) return true;
+	const found = await findHeldDeactivation(sql, id);
 	return found === undefined || found.deactivated_at !== null;
+}
+
+export async function holdActiveUser(sql: Sql, id: string): Promise<void> {
+	if (!userId.safeParse(id).success) throw userNotFound();
+	const found = await findHeldDeactivation(sql, id);
+	if (found === undefined) throw userNotFound();
+	if (found.deactivated_at !== null)
+		throw new OperationError(
+			"rejected",
+			"user_deactivated",
+			"the user is deactivated and gets no further membership",
+		);
 }
 
 export async function findUserByName(

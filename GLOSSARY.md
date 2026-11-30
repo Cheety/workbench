@@ -182,7 +182,7 @@ Ein Akteur ohne Login, z. B. ein Agent, der nur über API-Tokens handelt.
 _Avoid_: Bot, Technischer Nutzer, Agent-User
 
 **Deaktivierung**:
-Das endgültige Stilllegen eines Service-Accounts oder Nutzers durch den Instanz-Admin. Die API-Tokens eines Service-Accounts sind widerrufen und gelten nicht mehr, und er erhält weder ein neues API-Token noch eine neue Mitgliedschaft; die Sessions eines Nutzers gelten nicht mehr, und er meldet sich nicht mehr an. Der Akteur selbst, seine Mitgliedschaften und seine Audit-Einträge bleiben stehen.
+Das endgültige Stilllegen eines Service-Accounts oder Nutzers durch den Instanz-Admin. Die API-Tokens eines Service-Accounts sind widerrufen und gelten nicht mehr, und er erhält weder ein neues API-Token noch eine neue Mitgliedschaft; die Sessions eines Nutzers gelten nicht mehr, er meldet sich nicht mehr an und erhält keine neue Mitgliedschaft. Der Akteur selbst, seine Mitgliedschaften und seine Audit-Einträge bleiben stehen.
 _Avoid_: Löschen, Sperren, Widerruf (das ist der eines einzelnen API-Tokens)
 
 **Löschung**:

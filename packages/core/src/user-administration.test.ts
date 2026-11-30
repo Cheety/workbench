@@ -242,6 +242,31 @@ describe("deactivating a user", () => {
 	});
 });
 
+describe("granting a membership to a deactivated user", () => {
+	test("is rejected, and the user gets no membership", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const alice = await api.createUser("alice", PASSWORD);
+		await deactivate(api, admin.token, alice);
+
+		const response = await api.post(
+			`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/core.grantMembership`,
+			JSON.stringify({ actor: { kind: "user", id: alice }, role: "editor" }),
+			{ Authorization: `Bearer ${admin.token}` },
+		);
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code: "core.user_deactivated",
+		});
+		expect(
+			await api.database.sql`
+				SELECT role FROM core.memberships
+				WHERE actor_kind = 'user' AND actor_id = ${alice}`,
+		).toEqual([]);
+	});
+});
+
 describe("logging in as a deactivated user", () => {
 	test("fails like wrong credentials even with the right password, and audits why", async () => {
 		const api = await startInstance();
