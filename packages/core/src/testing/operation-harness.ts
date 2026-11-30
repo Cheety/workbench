@@ -20,7 +20,7 @@ import {
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "../schema-migrations.ts";
-import { isUser } from "../users.ts";
+import { isDeactivatedOrMissingUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
 import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
@@ -241,7 +241,10 @@ function harnessOf(
 			await database.sql.begin(async (transaction) => {
 				await createWorkspace(transaction, { id, name, createdAt });
 				for (const { actor, role } of members) {
-					if (actor.kind === "user" && !(await isUser(transaction, actor.id)))
+					if (
+						actor.kind === "user" &&
+						(await isDeactivatedOrMissingUser(transaction, actor.id))
+					)
 						throw new UnknownHarnessUserError(actor.id);
 					await grantMembership(transaction, {
 						workspace: id,
