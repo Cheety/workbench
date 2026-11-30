@@ -1136,6 +1136,9 @@ describe("plugin kernel", () => {
 			'plugin "notes" did not declare the capability "vault" in its manifest',
 		);
 		expect(() => contexts.get("board")?.capability("clock")).toThrow(
+			UndeclaredCapabilityError,
+		);
+		expect(() => contexts.get("board")?.capability("clock")).toThrow(
 			'plugin "board" did not declare the capability "clock" in its manifest',
 		);
 		expect(provided).toEqual(["clock"]);
