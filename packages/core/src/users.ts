@@ -9,7 +9,10 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
-import { defineInstanceOperation } from "./operation-registry.ts";
+import {
+	defineInstanceOperation,
+	type InstanceContext,
+} from "./operation-registry.ts";
 
 const MAX_USER_NAME_LENGTH = 200;
 
@@ -212,32 +215,27 @@ function onlyUserOf(rows: readonly unknown[]): ManagedUserRow | undefined {
 	return found;
 }
 
-function requireUser(found: ManagedUserRow | undefined): ManagedUserRow {
+async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+	const found = onlyUserOf(
+		await sql`
+			SELECT id, name, created_at, deactivated_at
+			FROM core.users
+			WHERE id = ${id}`,
+	);
 	if (found === undefined) throw userNotFound();
 	return found;
 }
 
-async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
-	return requireUser(
-		onlyUserOf(
-			await sql`
-				SELECT id, name, created_at, deactivated_at
-				FROM core.users
-				WHERE id = ${id}`,
-		),
-	);
-}
-
 async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
-	return requireUser(
-		onlyUserOf(
-			await sql`
-				SELECT id, name, created_at, deactivated_at
-				FROM core.users
-				WHERE id = ${id}
-				FOR UPDATE`,
-		),
+	const found = onlyUserOf(
+		await sql`
+			SELECT id, name, created_at, deactivated_at
+			FROM core.users
+			WHERE id = ${id}
+			FOR UPDATE`,
 	);
+	if (found === undefined) throw userNotFound();
+	return found;
 }
 
 const memberWorkspaceRow = z.object({ workspace_id: z.string() });
@@ -252,6 +250,12 @@ async function workspacesOfMember(sql: Sql, member: Actor): Promise<string[]> {
 				ORDER BY workspace_id`,
 		)
 		.map(({ workspace_id }) => workspace_id);
+}
+
+function manageableUser(ctx: InstanceContext, user: string): Actor {
+	const member: Actor = { kind: "user", id: user };
+	if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
+	return member;
 }
 
 const affectedUser = (
@@ -269,8 +273,7 @@ export const deactivateUserOperation = defineInstanceOperation({
 	input: z.object({ user: z.uuid() }),
 	output: describedUser,
 	execute: async ({ user }, ctx) => {
-		const member: Actor = { kind: "user", id: user };
-		if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
+		const member = manageableUser(ctx, user);
 		const deactivated = onlyUserOf(
 			await ctx.sql`
 					UPDATE core.users
@@ -302,8 +305,7 @@ export const deleteUserOperation = defineInstanceOperation({
 	input: z.object({ user: z.uuid() }),
 	output: deletedUser,
 	execute: async ({ user }, ctx) => {
-		const member: Actor = { kind: "user", id: user };
-		if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
+		manageableUser(ctx, user);
 		const held = await holdUser(ctx.sql, user);
 		if (held.deactivated_at === null)
 			throw new OperationError(
