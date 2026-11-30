@@ -12,4 +12,8 @@ describe("the compact presentation of a view", () => {
 	])("is chosen for a view of %p: %p", (size, isCompact) => {
 		expect(isCompactSize(size)).toBe(isCompact);
 	});
+
+	test("is not chosen before the view has been laid out", () => {
+		expect(isCompactSize({ width: 0, height: 0 })).toBe(false);
+	});
 });

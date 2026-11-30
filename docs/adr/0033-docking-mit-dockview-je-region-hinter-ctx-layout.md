@@ -26,7 +26,7 @@ Eine View nennt in `regions` mindestens eine Region; die erste ist die, in der s
 
 ## Kompakte Darstellung
 
-Die Shell misst jede View über die Größe, die dockview ihr gibt, und setzt `isCompact`, solange sie schmaler als 320 oder niedriger als 160 CSS-Pixel ist (`isCompactSize`). Was kompakt heißt, entscheidet die View. Erwogen wurde eine Klasse je Region (Sidebar ist immer kompakt); eine schwebende View oder ein schmal geteilter Hauptbereich wäre dann falsch eingeordnet. Erwogen wurden auch CSS-Container-Queries allein; dann könnte eine View nur ihr Aussehen, nicht ihren Inhalt anpassen.
+Die Shell misst jede View über die Größe, die dockview ihr gibt, und setzt `isCompact`, solange sie schmaler als 320 oder niedriger als 160 CSS-Pixel ist (`isCompactSize`), aber nicht vor ihrem ersten Layout, wenn dockview 0 × 0 meldet. Was kompakt heißt, entscheidet die View. Erwogen wurde eine Klasse je Region (Sidebar ist immer kompakt); eine schwebende View oder ein schmal geteilter Hauptbereich wäre dann falsch eingeordnet. Erwogen wurden auch CSS-Container-Queries allein; dann könnte eine View nur ihr Aussehen, nicht ihren Inhalt anpassen.
 
 ## Tastatur und Barrierefreiheit
 
