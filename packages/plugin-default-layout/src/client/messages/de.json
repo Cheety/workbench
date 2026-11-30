@@ -1,0 +1,10 @@
+{
+	"skipToMain": "Zum Hauptbereich springen",
+	"productName": "Workbench",
+	"logOut": "Abmelden",
+	"navigation": "Views",
+	"sidebar": "Seitenleiste",
+	"sidebarEmpty": "Hier zeigt noch kein Plugin etwas an.",
+	"signedInAs": "Angemeldet als",
+	"noViews": "Kein aktives Plugin stellt eine View bereit."
+}

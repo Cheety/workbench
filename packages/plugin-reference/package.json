@@ -10,7 +10,8 @@
 		"plugin": {
 			"name": "reference",
 			"entry": "./src/plugin.ts",
-			"migrations": "./migrations"
+			"migrations": "./migrations",
+			"client": "./src/client/index.tsx"
 		}
 	},
 	"dependencies": {

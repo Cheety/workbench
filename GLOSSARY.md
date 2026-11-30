@@ -120,9 +120,29 @@ _Avoid_: Relation, Verknüpfung, Referenz
 Die von einem Plugin deklarierte Bedeutung eines Links, z. B. `blocks` oder `derived-from`.
 _Avoid_: Relationstyp, Kante
 
+**Shell**:
+Der Client der Workbench im Browser, den die Instanz ausliefert; er meldet den Nutzer an, lädt die Client-Teile der aktiven Plugins und zeigt das Layout eines Layout-Plugins.
+_Avoid_: Frontend, App, UI (das ist das Designsystem `@workbench/ui`)
+
+**Client-Teil**:
+Der Teil eines Plugin-Pakets, der in der Shell läuft, mit seinen Texten, Views und gegebenenfalls einem Layout; die `package.json` nennt ihn unter `workbench.plugin.client`.
+_Avoid_: Frontend-Plugin, Client-Plugin (außer als Bezeichner im Code), Bundle
+
+**View**:
+Eine Oberfläche, die ein Plugin über seinen Client-Teil beiträgt und die das Layout in einer Region zeigt.
+_Avoid_: Seite, Panel, Widget
+
+**Region**:
+Ein fester Bereich des Layouts: Topbar, Navigation, Hauptbereich, rechte Sidebar oder Statusleiste.
+_Avoid_: Bereich, Zone, Slot
+
 **Layout**:
 Die Anordnung von Views in Regionen, die ein Nutzer pro Workspace für sich hat.
 _Avoid_: Ansicht, Perspektive
+
+**Default-Layout**:
+Das Layout, mit dem jeder Nutzer startet; es kommt vom Plugin `default-layout`, nicht vom Core.
+_Avoid_: Standard-Layout, Basis-Layout
 
 **Workspace-Layout**:
 Ein in einem Workspace veröffentlichtes Layout, das andere Mitglieder als Kopie übernehmen.

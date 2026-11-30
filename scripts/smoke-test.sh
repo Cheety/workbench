@@ -134,6 +134,13 @@ for index in "${!projects[@]}"; do
 	ready="$(curl "${curl_limits[@]}" --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/health/ready")"
 	[ "$ready" = 200 ] || fail "$project answers /health/ready with $ready"
 
+	shell="$(curl "${curl_limits[@]}" --silent --output "$work/$project.shell" --write-out '%{http_code}' "http://127.0.0.1:$port/")"
+	[ "$shell" = 200 ] || fail "$project answers / with $shell instead of the shell"
+	script="$(grep -oE '/assets/[^"]+\.js' "$work/$project.shell" | head -n 1)" || script=""
+	[ -n "$script" ] || fail "$project serves a shell that loads no script"
+	asset="$(curl "${curl_limits[@]}" --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port$script")"
+	[ "$asset" = 200 ] || fail "$project answers $script with $asset"
+
 	uid="$(compose "$project" exec -T workbench id -u)"
 	[ "$uid" != 0 ] || fail "$project runs its container as root"
 
