@@ -14,7 +14,7 @@ Erwogen wurden:
 
 ## Client-Teile und aktive Plugins
 
-Ein Plugin-Paket nennt seinen Client-Teil in `workbench.plugin.client`, wie Einstieg und Migrationen (ADR-0007, ADR-0008); `bun run build` findet ihn über dieselbe Entdeckung wie der Kernel. Der Client-Teil exportiert `defineClientPlugin()` aus `@workbench/sdk/client`: Texte, Views und, für ein Layout-Plugin, das Layout. Welche Plugins aktiv sind, erfährt die Shell nach der Anmeldung aus `GET /api/plugins`, das wie `GET /api/operations` ein Token oder eine Session braucht. Das Layout stellt das erste aktive Plugin in Aktivierungsreihenfolge, das eines hat; welches Plugin das Default-Layout ersetzen darf, regelt später der Override (Story 62).
+Ein Plugin-Paket nennt seinen Client-Teil in `workbench.plugin.client`, wie Einstieg und Migrationen (ADR-0007, ADR-0008); `bun run build` findet ihn über dieselbe Entdeckung wie der Kernel. Der Client-Teil exportiert `defineClientPlugin()` aus `@workbench/sdk/client`: Texte, Views und, für ein Layout-Plugin, das Layout. Welche Plugins aktiv sind, erfährt die Shell nach der Anmeldung aus `GET /api/plugins`, das wie `GET /api/operations` ein Token oder eine Session braucht. Das Layout stellt das erste aktive Plugin in Aktivierungsreihenfolge, das eines hat. Stellen mehrere aktive Plugins ein Layout bereit, gewinnt dieses erste, und die Shell übergeht die Layouts der übrigen ohne Meldung; ihre Views zeigt sie trotzdem. Das ist eine Übergangsregel: Welches Plugin das Default-Layout ersetzen darf, regelt der Override (Story 62).
 
 Erwogen wurden:
 
@@ -23,7 +23,7 @@ Erwogen wurden:
 
 ## Designsystem und die Grenze der UI-Bibliotheken
 
-`@workbench/ui` enthält nur die shadcn/ui-Komponenten, die die Shell braucht (Button, Input, Label auf Radix, Card, ein Link zum Hauptbereich), die Theme-Tokens als CSS-Variablen und `useMessages()`. Die Komponenten sind von Hand nach shadcn/ui übernommen, ohne dessen CLI; `class-variance-authority`, `clsx` und `tailwind-merge` sind die Abhängigkeiten, die diese Komponenten selbst mitbringen.
+`@workbench/ui` enthält nur die shadcn/ui-Komponenten, die die Shell braucht (Button, Input, Label auf Radix, Card, ein Link zum Hauptbereich), die Theme-Tokens als CSS-Variablen und `useMessages()`. Die Komponenten sind von Hand nach shadcn/ui übernommen, ohne dessen CLI; `class-variance-authority`, `clsx` und `tailwind-merge` sind die Abhängigkeiten, die diese Komponenten selbst mitbringen. Der Nutzer hat `class-variance-authority`, `clsx`, `tailwind-merge` und `@tailwindcss/cli` am 2026-11-30 ausdrücklich als Teil der Werkzeugkette aus shadcn/ui und Tailwind freigegeben.
 
 Im Client-Teil eines Plugins, also in den Dateien im Verzeichnis der Datei aus `workbench.plugin.client`, gilt eine Allowlist (`foreign_client_import`): eigene Dateien über relative Pfade, darunter die Texte als JSON, aber nichts unter `node_modules`, `@workbench/ui`, `@workbench/sdk/client`, `react`, `react/jsx-runtime` und der Contract eines Plugins. Alles andere lehnt der Architekturtest ab, auch ein Stylesheet-Paket ohne React-Abhängigkeit wie `bootstrap/dist/css/bootstrap.css` oder ein Paket, das nicht installiert ist. Braucht ein Client-Teil mehr, wächst die Allowlist ausdrücklich.
 
