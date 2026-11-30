@@ -174,6 +174,7 @@ describe("the shell in a browser", () => {
 				.getByRole("heading", { name: "Log in to the Workbench" })
 				.waitFor();
 
+			expect(await page.title()).toBe("Workbench");
 			expect(await wcagViolations(page)).toEqual([]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
@@ -336,6 +337,7 @@ describe("the shell in a browser", () => {
 				.waitFor();
 
 			expect(await page.getAttribute("html", "lang")).toBe("de");
+			expect(await page.title()).toBe("Workbench");
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

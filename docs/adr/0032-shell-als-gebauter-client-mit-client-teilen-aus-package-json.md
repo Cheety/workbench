@@ -29,7 +29,7 @@ Der Architekturtest erkennt eine UI-Bibliothek daran, dass ihr installiertes Pak
 
 ## Texte
 
-Jedes Paket mit Client-Code hält seine Texte in `messages/<locale>.json`, je eine Datei für `en` und `de`; `satisfies Catalog<typeof en>` lässt `tsc` scheitern, wenn einer Sprache ein Schlüssel fehlt. `negotiateLocale()` wählt nach der ersten passenden Primärsprache aus `navigator.languages`, sonst `en`, und die Shell setzt `lang` der Seite. Erwogen wurde eine i18n-Bibliothek; sie ist nicht freigegeben, und Platzhalter oder Pluralformen braucht noch kein Text.
+Jedes Paket mit Client-Code hält seine Texte in `messages/<locale>.json`, je eine Datei für `en` und `de`; `satisfies Catalog<typeof en>` lässt `tsc` scheitern, wenn einer Sprache ein Schlüssel fehlt. `negotiateLocale()` wählt nach der ersten passenden Primärsprache aus `navigator.languages`, sonst `en`, und die Shell setzt `lang` und den Titel der Seite aus ihren Texten; `index.html` enthält keinen Text. Erwogen wurde eine i18n-Bibliothek; sie ist nicht freigegeben, und Platzhalter oder Pluralformen braucht noch kein Text.
 
 ## End-to-End-Test
 
