@@ -40,7 +40,7 @@ bun run build
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_test PLUGINS=default-layout,reference bun run --filter @workbench/core start
 ```
 
-`bun run build` baut den Client nach `dist/client` (siehe [Shell](#shell)) und meldet `client built`, bei einem Fehler `client build failed` mit `problems` und Exit-Code 1. Fehlt der gebaute Client beim Start, meldet das Log nach `server started` die Warnung `client bundle missing` mit `directory`, und `GET /` antwortet mit 404 (`route_not_found`); die API läuft trotzdem.
+`bun run build` baut den Client nach `dist/client` (siehe [Shell](#shell)) und meldet `client built`, bei einem Fehler `client build failed` mit `problems` und Exit-Code 1. Fehlt der gebaute Client beim Start oder ist er unvollständig, etwa `index.html` ohne das Verzeichnis `assets/`, meldet das Log nach `server started` die Warnung `client bundle missing` mit `directory`, und `GET /` antwortet mit 404 (`route_not_found`); die API läuft trotzdem.
 
 - `GET /health/live` meldet, dass der Prozess läuft, unabhängig von der Datenbank.
 - `GET /health/ready` antwortet mit 200, wenn der Start der Instanz abgeschlossen ist und Postgres erreichbar ist, sonst mit 503. Der Server startet auch ohne Datenbank.

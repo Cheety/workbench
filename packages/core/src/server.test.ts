@@ -455,4 +455,11 @@ describe("the shell", () => {
 
 		expect(await loadClientAssets(clientDirectory)).toBeNull();
 	});
+
+	test("is not found in a directory with the page of the shell but without its assets", async () => {
+		clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+		await writeFile(join(clientDirectory, "index.html"), SHELL_INDEX);
+
+		expect(await loadClientAssets(clientDirectory)).toBeNull();
+	});
 });

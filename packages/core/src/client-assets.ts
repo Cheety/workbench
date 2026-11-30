@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BunFile } from "bun";
+import { systemFailureReason } from "./system-error.ts";
 
 /** Where `bun run build` writes the client and the instance reads it from. */
 export const BUILT_CLIENT_DIRECTORY = fileURLToPath(
@@ -30,6 +31,11 @@ const CONTENT_SECURITY_POLICY = [
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
+const MISSING_DIRECTORY_REASONS: ReadonlySet<string> = new Set([
+	"ENOENT",
+	"ENOTDIR",
+]);
+
 /** The built client: the page of the shell and the files it loads, by name. */
 export type ClientAssets = {
 	readonly index: BunFile;
@@ -38,7 +44,8 @@ export type ClientAssets = {
 
 /**
  * Reads the bundle that `buildClient()` wrote into the directory, or `null`
- * if the directory holds no page of the shell.
+ * if the directory holds no complete bundle: no page of the shell or no
+ * directory of its assets.
  */
 export async function loadClientAssets(
 	directory: string,
@@ -46,7 +53,8 @@ export async function loadClientAssets(
 	const index = Bun.file(join(directory, CLIENT_INDEX_FILE));
 	if (!(await index.exists())) return null;
 	const assetsDirectory = join(directory, CLIENT_ASSETS_DIRECTORY);
-	const names = await readdir(assetsDirectory, { withFileTypes: true });
+	const names = await entriesOf(assetsDirectory);
+	if (names === null) return null;
 	return {
 		index,
 		assets: new Map(
@@ -58,6 +66,15 @@ export async function loadClientAssets(
 				]),
 		),
 	};
+}
+
+async function entriesOf(directory: string) {
+	try {
+		return await readdir(directory, { withFileTypes: true });
+	} catch (error) {
+		if (MISSING_DIRECTORY_REASONS.has(systemFailureReason(error))) return null;
+		throw error;
+	}
 }
 
 /**
