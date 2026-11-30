@@ -597,7 +597,7 @@ describe("the docking layout in a browser", () => {
 	);
 
 	test(
-		"pops a view out into its own window and takes it back when the window closes",
+		"pops a view out into its own window in the language of the shell without violations of WCAG 2.2 AA",
 		async () => {
 			const page = await openShell("en-US");
 			await logInByKeyboard(page);
@@ -606,18 +606,38 @@ describe("the docking layout in a browser", () => {
 				page.waitForEvent("popup"),
 				chooseLayoutAction(page, "Reference", "Pop out"),
 			]);
+
 			await popout
 				.getByRole("heading", { name: "Reference", exact: true })
 				.waitFor();
-			const inMainWhilePoppedOut = await tabOf(
-				page,
-				"main",
-				"Reference",
-			).count();
+			expect(
+				await Promise.all([
+					tabOf(page, "main", "Reference").count(),
+					popout.getAttribute("html", "lang"),
+					wcagViolations(popout),
+				]),
+			).toEqual([0, "en", []]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"takes a popped out view back into its region when its window closes",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				chooseLayoutAction(page, "Reference", "Pop out"),
+			]);
+			await popout
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+
 			await popout.close();
 
 			await tabOf(page, "main", "Reference").waitFor();
-			expect(inMainWhilePoppedOut).toBe(0);
+			expect(await tabOf(page, "main", "Reference").count()).toBe(1);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

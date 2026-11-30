@@ -4,7 +4,7 @@ import type {
 	RegionProps,
 	ShellView,
 } from "@workbench/sdk/client";
-import { Button, useMessages } from "@workbench/ui";
+import { Button, useLocale, useMessages } from "@workbench/ui";
 import { ViewLayoutProvider } from "@workbench/ui/shell";
 import {
 	type DockviewApi,
@@ -65,8 +65,9 @@ export function useDockingLayout(views: readonly ShellView[]): {
 	readonly docking: DockingLayout;
 	readonly layout: LayoutApi;
 } {
+	const locale = useLocale();
 	return useMemo(() => {
-		const docking = new DockingLayout(views);
+		const docking = new DockingLayout(views, locale);
 		return {
 			docking,
 			layout: {
@@ -74,7 +75,7 @@ export function useDockingLayout(views: readonly ShellView[]): {
 				openView: (viewId: string) => docking.open(viewId),
 			},
 		};
-	}, [views]);
+	}, [views, locale]);
 }
 
 export function DockingProvider({

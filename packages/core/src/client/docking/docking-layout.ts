@@ -1,4 +1,9 @@
-import { REGIONS, type Region, type ShellView } from "@workbench/sdk/client";
+import {
+	type Locale,
+	REGIONS,
+	type Region,
+	type ShellView,
+} from "@workbench/sdk/client";
 import type {
 	AddPanelPositionOptions,
 	DockviewApi,
@@ -56,10 +61,12 @@ const DIRECTION_OF_DROP: Readonly<
  */
 export class DockingLayout {
 	readonly #views: ReadonlyMap<string, ShellView>;
+	readonly #locale: Locale;
 	readonly #regions = new Map<Region, DockedRegion>();
 
-	constructor(views: readonly ShellView[]) {
+	constructor(views: readonly ShellView[], locale: Locale) {
 		this.#views = new Map(views.map((view) => [view.id, view]));
+		this.#locale = locale;
 	}
 
 	findView(viewId: string): ShellView | undefined {
@@ -79,6 +86,9 @@ export class DockingLayout {
 				}),
 				api.onDidDrop((event) => this.#receive(region, event)),
 				api.onDidLayoutChange(() => keepDropTarget(api)),
+				api.onDidAddPopoutGroup(({ window }) => {
+					window.document.documentElement.lang = this.#locale;
+				}),
 			],
 		});
 		for (const view of this.#views.values())

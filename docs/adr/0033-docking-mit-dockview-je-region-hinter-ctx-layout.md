@@ -40,4 +40,4 @@ Die Tastaturbedienung von dockview (`keyboardNavigation`) gehört zu den kostenp
 - Schweben lassen geht nur über den Dialog, nicht per Ziehen.
 - Jede View muss `regions` nennen; eine View ohne erlaubte Region lädt nicht.
 - Eine Version von dockview, die `aria-level`, die Ebenen ihres Stylesheets oder das Anfragen fremder Reiter ändert, zeigt sich im End-to-End-Test, nicht in einem Test gegen dockview.
-- `/popout` trägt kein `lang`; die Seite enthält nur, was die Shell hineinverschiebt.
+- `/popout` ist eine leere Seite; die Shell gibt dem Fenster ihre Sprache (`lang`), sobald dockview es geöffnet hat, und verschiebt die View hinein.
