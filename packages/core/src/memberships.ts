@@ -12,7 +12,7 @@ import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
 import { holdActiveServiceAccount } from "./service-accounts.ts";
-import { isUser } from "./users.ts";
+import { holdActiveUser } from "./users.ts";
 import { isWorkspaceId } from "./workspaces.ts";
 
 export type NewMembership = {
@@ -114,12 +114,7 @@ async function requireGrantee(sql: Sql, actor: Actor): Promise<void> {
 			await holdActiveServiceAccount(sql, actor.id);
 			return;
 		case "user":
-			if (!(await isUser(sql, actor.id)))
-				throw new OperationError(
-					"not_found",
-					"user_not_found",
-					"no user has this id",
-				);
+			await holdActiveUser(sql, actor.id);
 	}
 }
 

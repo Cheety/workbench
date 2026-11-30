@@ -23,7 +23,7 @@ import {
 	recordAuditEntry,
 } from "./audit.ts";
 import type { Secret } from "./config.ts";
-import { recordEvent } from "./event-outbox.ts";
+import { recordEventInWorkspaces } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
 import {
@@ -50,7 +50,9 @@ import { quote } from "./quote.ts";
 import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
+import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import { statementsIn } from "./transaction-statements.ts";
+import { isDeactivatedOrMissingUser } from "./users.ts";
 
 export type OperationCall = {
 	readonly operation: string;
@@ -224,11 +226,26 @@ const DEACTIVATED_SERVICE_ACCOUNT: OperationFailure = {
 	issues: [],
 };
 
+const DEACTIVATED_USER: OperationFailure = {
+	code: "deactivated_user",
+	kind: "forbidden",
+	detail: "the user is deactivated and no longer acts",
+	issues: [],
+};
+
 const INSTANCE_ADMIN_SERVICE_ACCOUNT: OperationFailure = {
 	code: "core.instance_admin_service_account",
 	kind: "rejected",
 	detail:
 		"a service account that is an instance admin is not managed through this operation; it creates and revokes its own tokens with core.createApiToken and core.revokeApiToken",
+	issues: [],
+};
+
+const INSTANCE_ADMIN_USER: OperationFailure = {
+	code: "core.instance_admin_user",
+	kind: "rejected",
+	detail:
+		"a user that is an instance admin is not deactivated or deleted; the operator removes it from INSTANCE_ADMIN_USERS first",
 	issues: [],
 };
 
@@ -243,6 +260,10 @@ const EXECUTION_DENIALS: Record<ExecutionDenial, DeniedExecution> = {
 	instance_admin_service_account: {
 		reason: "instance_admin_service_account",
 		failure: INSTANCE_ADMIN_SERVICE_ACCOUNT,
+	},
+	instance_admin_user: {
+		reason: "instance_admin_user",
+		failure: INSTANCE_ADMIN_USER,
 	},
 	operations_outside_calling_token: {
 		reason: "token_scope_exceeded",
@@ -275,6 +296,7 @@ const DENIALS: Record<AccessDenialReason, OperationFailure> = {
 	workspace_outside_token_scope: WORKSPACE_NOT_FOUND,
 	instance_outside_token_scope: INSTANCE_OUTSIDE_TOKEN_SCOPE,
 	deactivated_service_account: DEACTIVATED_SERVICE_ACCOUNT,
+	deactivated_user: DEACTIVATED_USER,
 };
 
 const INSTANCE_DENIALS: Record<
@@ -495,8 +517,8 @@ async function authorizeAgain(
 	const scoped = scopedCallOf(operation, workspace);
 	if (!scoped.ok) return scoped;
 	try {
-		if (await isDeactivatedOrMissingServiceAccount(transaction, actor))
-			throw deniedCall("deactivated_service_account");
+		const deactivation = await deactivationOf(transaction, actor);
+		if (deactivation !== null) throw deniedCall(deactivation);
 		await authorize(
 			transaction,
 			{ actor, scope: UNLIMITED_TOKEN_SCOPE },
@@ -519,27 +541,19 @@ async function authorizeAgain(
 	}
 }
 
-const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
-
-async function isDeactivatedOrMissingServiceAccount(
+async function deactivationOf(
 	transaction: TransactionSQL,
 	actor: Actor,
-): Promise<boolean> {
+): Promise<"deactivated_service_account" | "deactivated_user" | null> {
 	switch (actor.kind) {
 		case "user":
-			return false;
-		case "service_account": {
-			const [row] = z
-				.array(deactivationRow)
-				.max(1)
-				.parse(
-					await transaction`
-						SELECT deactivated_at FROM core.service_accounts
-						WHERE id = ${actor.id}
-						FOR SHARE`,
-				);
-			return row === undefined || row.deactivated_at !== null;
-		}
+			return (await isDeactivatedOrMissingUser(transaction, actor.id))
+				? "deactivated_user"
+				: null;
+		case "service_account":
+			return (await isDeactivatedOrMissingServiceAccount(transaction, actor.id))
+				? "deactivated_service_account"
+				: null;
 	}
 }
 
@@ -697,6 +711,7 @@ async function executeScoped(
 				newId: options.newId,
 				newApiToken: options.newApiToken,
 				newInvitationToken: options.newInvitationToken,
+				publish: publisher.publishInWorkspacesOf(transaction),
 			});
 	}
 }
@@ -987,6 +1002,7 @@ function contextOf(
 
 type Publisher = {
 	publishIn(transaction: SQL, workspace: string): OperationContext["publish"];
+	publishInWorkspacesOf(transaction: SQL): InstanceContext["publish"];
 	hasPublished(): boolean;
 };
 
@@ -995,20 +1011,28 @@ function publisherOf(
 	sources: Pick<OperationPipelineOptions, "events" | "now" | "newEventId">,
 ): Publisher {
 	let hasPublished = false;
-	return {
-		publishIn: (transaction, workspace) => async (definition, payload) => {
+	const publishInWorkspacesOf =
+		(transaction: SQL): InstanceContext["publish"] =>
+		async (definition, payload, workspaces) => {
 			if (!CAN_PUBLISH[operation.kind])
 				throw new EventPublishedByQueryError(operation.name);
-			await recordEvent(transaction, sources.events, {
-				id: sources.newEventId(),
+			if (workspaces.length === 0) return;
+			await recordEventInWorkspaces(transaction, sources.events, {
 				publisher: ownerName(operation.owner),
 				definition,
 				payload,
 				occurredAt: sources.now(),
-				workspace,
+				occurrences: workspaces.map((workspace) => ({
+					id: sources.newEventId(),
+					workspace,
+				})),
 			});
 			hasPublished = true;
-		},
+		};
+	return {
+		publishIn: (transaction, workspace) => (definition, payload) =>
+			publishInWorkspacesOf(transaction)(definition, payload, [workspace]),
+		publishInWorkspacesOf,
 		hasPublished: () => hasPublished,
 	};
 }

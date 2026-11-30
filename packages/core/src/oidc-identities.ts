@@ -25,6 +25,8 @@ export type NewOidcUser = {
 
 export type OidcUser = Pick<StoredUser, "id" | "name">;
 
+export type LinkedOidcUser = Pick<StoredUser, "id" | "name" | "isDeactivated">;
+
 export type OidcUserCreation =
 	| { readonly outcome: "created" | "linked_already"; readonly user: OidcUser }
 	| { readonly outcome: "user_name_taken" };
@@ -44,7 +46,19 @@ export type OidcIdentityLinkResult =
 	| { readonly linked: true }
 	| { readonly linked: false; readonly reason: OidcIdentityLinkFailure };
 
-const linkedUser = z.object({ id: z.string(), name: z.string() });
+const linkedUser = z
+	.object({
+		id: z.string(),
+		name: z.string(),
+		deactivated_at: z.date().nullable(),
+	})
+	.transform(
+		({ id, name, deactivated_at }): LinkedOidcUser => ({
+			id,
+			name,
+			isDeactivated: deactivated_at !== null,
+		}),
+	);
 
 const createdUser = z.object({
 	id: z.string(),
@@ -138,9 +152,9 @@ export async function createUserForOidcIdentity(
 export async function findUserByOidcIdentity(
 	sql: SQL,
 	identity: OidcIdentity,
-): Promise<OidcUser | undefined> {
+): Promise<LinkedOidcUser | undefined> {
 	const [row] = await sql`
-		SELECT users.id, users.name
+		SELECT users.id, users.name, users.deactivated_at
 		FROM core.oidc_identities identities
 		JOIN core.users users ON users.id = identities.user_id
 		WHERE identities.issuer = ${identity.issuer}

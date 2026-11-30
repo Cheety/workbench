@@ -166,6 +166,25 @@ export async function getServiceAccount(
 	);
 }
 
+const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
+
+export async function isDeactivatedOrMissingServiceAccount(
+	sql: Sql,
+	id: string,
+): Promise<boolean> {
+	const [found] = z
+		.array(deactivationRow)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT deactivated_at
+				FROM core.service_accounts
+				WHERE id = ${id}
+				FOR SHARE`,
+		);
+	return found === undefined || found.deactivated_at !== null;
+}
+
 export async function holdActiveServiceAccount(
 	sql: Sql,
 	id: string,

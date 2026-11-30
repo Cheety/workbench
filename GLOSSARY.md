@@ -55,7 +55,7 @@ Der öffentliche Teil eines Plugins (Service-Typen, Event-Definitionen, Schemas,
 _Avoid_: Interface-Paket, API-Typen
 
 **Event**:
-Ein Fakt in Vergangenheitsform, den ein Plugin aus einer Mutation publiziert, z. B. `board.LabelRenamed`; unveränderlich, mit ID, Zeitpunkt, Version, Workspace und IDs statt Objekten.
+Ein Fakt in Vergangenheitsform, den ein Plugin oder der Core aus einer Mutation publiziert, z. B. `board.LabelRenamed` oder `core.UserDeactivated`; unveränderlich, mit ID, Zeitpunkt, Version, Workspace und IDs statt Objekten.
 _Avoid_: Nachricht, Message, Signal
 
 **Event-Abo**:
@@ -182,8 +182,16 @@ Ein Akteur ohne Login, z. B. ein Agent, der nur über API-Tokens handelt.
 _Avoid_: Bot, Technischer Nutzer, Agent-User
 
 **Deaktivierung**:
-Das endgültige Stilllegen eines Service-Accounts durch den Instanz-Admin: Seine API-Tokens sind widerrufen und gelten nicht mehr, und er erhält weder ein neues API-Token noch eine neue Mitgliedschaft; er selbst, seine Mitgliedschaften und seine Audit-Einträge bleiben stehen.
+Das endgültige Stilllegen eines Service-Accounts oder Nutzers durch den Instanz-Admin. Die API-Tokens eines Service-Accounts sind widerrufen und gelten nicht mehr, und er erhält weder ein neues API-Token noch eine neue Mitgliedschaft; die Sessions eines Nutzers gelten nicht mehr, er meldet sich nicht mehr an und erhält keine neue Mitgliedschaft. Der Akteur selbst, seine Mitgliedschaften und seine Audit-Einträge bleiben stehen.
 _Avoid_: Löschen, Sperren, Widerruf (das ist der eines einzelnen API-Tokens)
+
+**Löschung**:
+Das endgültige Entfernen eines deaktivierten Nutzers durch den Instanz-Admin: Seine Zeile, Sessions, Mitgliedschaften und OIDC-Identitäten sind fort, das Audit nennt statt seiner ein Pseudonym, und seine Inhalte in den Plugins bleiben. Einen Service-Account löscht niemand.
+_Avoid_: Deaktivierung (die geht ihr voraus), Entfernen, Anonymisierung
+
+**Pseudonym**:
+Die zufällige ID, die nach der Löschung eines Nutzers in allen seinen Audit-Einträgen an Stelle seiner ID steht; sie verbindet diese Einträge untereinander, aber mit keinem Menschen.
+_Avoid_: Anonym, Platzhalter, Alias
 
 **Plugin-Service-Account**:
 Der Service-Account, den jedes Plugin automatisch erhält und unter dem seine Cron-Jobs und Event-Handler laufen, ebenso ein Job ohne auslösenden Akteur; er handelt nur über Operationen, die sie aufrufen, nie über ein API-Token, und in einem Workspace nur mit einer Mitgliedschaft, die ihm der Instanz-Admin gibt. Er wird nicht deaktiviert.

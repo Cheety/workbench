@@ -148,7 +148,7 @@ for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","
 curl -si http://127.0.0.1:3123/api/mcp -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' | head -1
 ```
 
-`tools/list` nennt die zwanzig Tools des Cores, von `core_createApiToken` bis `core_revokeServiceAccountApiToken`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_grantMembership`, `core_listAuditEntries`, `core_revokeMembership` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
+`tools/list` nennt die dreiundzwanzig Tools des Cores, von `core_createApiToken` bis `core_revokeServiceAccountApiToken`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_grantMembership`, `core_listAuditEntries`, `core_revokeMembership` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
 
 ## Eine Operation per CLI aufrufen
 
@@ -163,7 +163,7 @@ bun run --silent workbench reference create-note --workspace 00000000-0000-4000-
 curl -s http://127.0.0.1:3123/api/operations -H "Authorization: Bearer $WORKBENCH_TOKEN"
 ```
 
-Die Liste nennt die zwanzig Kommandos des Cores von `core create-api-token` bis `core revoke-service-account-api-token`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
+Die Liste nennt die dreiundzwanzig Kommandos des Cores von `core create-api-token` bis `core revoke-service-account-api-token`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
 
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten
 
@@ -301,6 +301,32 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/work
 ```
 
 Die Liste nennt das eine Token des Agents mit `"revokedAt":null`, nie den Klartext; der Widerruf antwortet mit `serviceAccount`, `id` und `revokedAt`, und der Aufruf des Agents danach mit `401` (im Log `request not authenticated` mit `reason` `revoked_token`). Das Umbenennen antwortet mit `"name":"retired agent"` und `"deactivatedAt":null`, das Deaktivieren mit dem Zeitpunkt in `deactivatedAt`; die beiden letzten Aufrufe antworten `422` (`core.service_account_deactivated`). Ein Token, das beim Deaktivieren noch gilt, scheitert danach ebenfalls mit `401`, im Log mit `reason` `deactivated_service_account`. `core.listServiceAccounts` nennt den Agent weiter, jetzt mit `deactivatedAt`. Mit der ID des Admins statt der des Agents antworten `core.createServiceAccountApiToken`, `core.revokeServiceAccountApiToken` und `core.deactivateServiceAccount` mit `422` (`core.instance_admin_service_account`), und das Audit nennt den Versuch als `denied` mit `reason` `instance_admin_service_account`; eine Mitgliedschaft für einen Akteur, den es nicht gibt, etwa `{"kind":"user","id":"00000000-0000-4000-8000-000000000000"}`, scheitert mit `404` (`core.user_not_found`).
+
+## Einen Nutzer deaktivieren und löschen
+
+Den Server und den Admin wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) starten und den Workspace dort anlegen. Einen Nutzer `alice` anlegen, ihm die Rolle `editor` geben und ihn anmelden; ID, Cookie und CSRF-Token liegen danach in Dateien:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)"
+printf 'correct horse battery staple\n' > /tmp/workbench-verify.password
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun run --silent create-user --name alice < /tmp/workbench-verify.password | sed -E 's/.*"user":"([^"]+)".*/\1/' > /tmp/workbench-verify-alice.id
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"user\",\"id\":\"$(cat /tmp/workbench-verify-alice.id)\"},\"role\":\"editor\"}"; echo
+curl -si -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"alice\",\"password\":\"$(cat /tmp/workbench-verify.password)\"}" > /tmp/workbench-verify-login.txt
+grep -i '^set-cookie' /tmp/workbench-verify-login.txt | sed -E 's/.*(__Host-workbench-session=[^;]+).*/\1/' > /tmp/workbench-verify.cookie
+```
+
+Deaktivieren, dann mit der Session aufrufen, erneut anmelden, löschen und das Audit lesen:
+
+```sh
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.deactivateUser -H "Authorization: Bearer $ADMIN" -d "{\"user\":\"$(cat /tmp/workbench-verify-alice.id)\"}"; echo
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3123/api/session -H "Cookie: $(cat /tmp/workbench-verify.cookie)"
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"alice\",\"password\":\"$(cat /tmp/workbench-verify.password)\"}"
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, version, workspace_id, payload FROM core.events'
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.deleteUser -H "Authorization: Bearer $ADMIN" -d "{\"user\":\"$(cat /tmp/workbench-verify-alice.id)\"}"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}' | grep -c "$(cat /tmp/workbench-verify-alice.id)"
+```
+
+Die Deaktivierung antwortet mit `alice` und dem Zeitpunkt in `deactivatedAt`, die Session danach mit `401` (im Log `request not authenticated` mit `reason` `deactivated_user`), die Anmeldung trotz richtigem Passwort mit `401`. `core.events` nennt `core.UserDeactivated` in Version 1 mit dem Workspace und `{"user": …}`. Die Löschung antwortet nur mit `deletedAt`, und `grep -c` zählt `0`: Das Audit nennt `core.deleteUser` ohne `member`, `core.deactivateUser`, `login_failed` mit `deactivated_user`, `logged_in` und `core.grantMembership` mit dem Pseudonym statt der ID. Mit dem Token des Mitglieds statt `$ADMIN` antworten beide Operationen mit `403 not_instance_admin`; die Löschung eines Nutzers, der nicht deaktiviert ist, mit `422` (`core.user_not_deactivated`).
 
 ## Über den OIDC-Provider anmelden
 

@@ -13,12 +13,14 @@ import {
 	type OperationResult,
 } from "../operation-pipeline.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
+import { quote } from "../quote.ts";
 import { roleName } from "../role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "../schema-migrations.ts";
+import { isDeactivatedOrMissingUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
 import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
@@ -77,6 +79,15 @@ export class HarnessStartError extends Error {
 	constructor(problem: string) {
 		super(`the operation harness could not start: ${problem}`);
 		this.name = "HarnessStartError";
+	}
+}
+
+export class UnknownHarnessUserError extends Error {
+	constructor(id: string) {
+		super(
+			`no user has the id ${quote(id)}; create it with harness.createUser before making it a member`,
+		);
+		this.name = "UnknownHarnessUserError";
 	}
 }
 
@@ -229,13 +240,19 @@ function harnessOf(
 			const createdAt = now();
 			await database.sql.begin(async (transaction) => {
 				await createWorkspace(transaction, { id, name, createdAt });
-				for (const { actor, role } of members)
+				for (const { actor, role } of members) {
+					if (
+						actor.kind === "user" &&
+						(await isDeactivatedOrMissingUser(transaction, actor.id))
+					)
+						throw new UnknownHarnessUserError(actor.id);
 					await grantMembership(transaction, {
 						workspace: id,
 						actor,
 						role: roleName(role),
 						createdAt,
 					});
+				}
 			});
 			return id;
 		},

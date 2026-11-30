@@ -42,6 +42,12 @@ import {
 	serviceAccountManage,
 } from "./service-accounts.ts";
 import {
+	deactivateUserOperation,
+	deleteUserOperation,
+	listUsersOperation,
+	userManage,
+} from "./users.ts";
+import {
 	createWorkspaceOperation,
 	listWorkspacesOperation,
 	workspaceCreate,
@@ -68,6 +74,7 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		membershipManage,
 		roleDefine,
 		serviceAccountManage,
+		userManage,
 		workspaceCreate,
 		workspaceList,
 	]);
@@ -131,6 +138,9 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 			listServiceAccountsOperation,
 			INSTANCE_ADMIN,
 		),
+		instanceOperationOf(CORE_OWNER, deactivateUserOperation, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, deleteUserOperation, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, listUsersOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),

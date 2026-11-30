@@ -1,5 +1,6 @@
 import {
 	type Actor,
+	type EventDefinition,
 	OPERATION_KINDS,
 	OPERATION_TARGETS,
 	type OperationContext,
@@ -33,6 +34,7 @@ export type EveryActorGrant = { readonly by: "every_actor" };
 
 export type ExecutionDenial =
 	| "instance_admin_service_account"
+	| "instance_admin_user"
 	| "operations_outside_calling_token"
 	| "expiry_after_calling_token";
 
@@ -48,6 +50,11 @@ export type InstanceContext = {
 	newId(): string;
 	newApiToken(): Secret;
 	newInvitationToken(): Secret;
+	publish<Payload>(
+		event: EventDefinition<Payload>,
+		payload: Payload,
+		workspaces: readonly string[],
+	): Promise<void>;
 };
 
 type DescribedOperation = {

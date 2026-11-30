@@ -15,10 +15,14 @@ import {
 	type OperationHarnessOptions,
 	type PluginPackage,
 	startOperationHarness,
+	UnknownHarnessUserError,
 } from "./operation-harness.ts";
 import { TEST_DATABASE_URL } from "./postgres.ts";
 
-const ALICE: Actor = { kind: "user", id: "alice" };
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
 
 const AGENT: Actor = { kind: "service_account", id: "agent" };
 
@@ -161,6 +165,7 @@ const unstoppable: PluginPackage = {
 };
 
 async function databaseOf(harness: OperationHarness): Promise<string> {
+	await harness.createUser({ id: ALICE.id, name: "alice" });
 	const named = await harness.call({
 		actor: ALICE,
 		workspace: await harness.createWorkspace("Accounts", [
@@ -197,6 +202,7 @@ async function startLedger(
 		plugins: [ledger],
 	});
 	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
 	return harness;
 }
 
@@ -246,7 +252,7 @@ describe("the operation harness", () => {
 		expect(described).toEqual({
 			ok: true,
 			output: {
-				actor: { kind: "user", id: "alice" },
+				actor: { kind: "user", id: "00000000-0000-4000-f000-00000000a11c" },
 				workspace: "00000000-0000-4000-8000-000000000001",
 				now: "2026-11-26T08:00:00.000Z",
 				ids: [
@@ -350,6 +356,7 @@ describe("the operation harness", () => {
 				plugins: [ledger, ...followingUpOnDrawnIds(drawn)],
 			});
 			harnesses.push(harness);
+			await harness.createUser({ id: ALICE.id, name: "alice" });
 			const workspace = await harness.createWorkspace("Accounts", [
 				{ actor: ALICE, role: "owner" },
 			]);
@@ -373,6 +380,22 @@ describe("the operation harness", () => {
 				{ ok: true, output: { id: "00000000-0000-4000-8000-000000000002" } },
 				{ ok: true, output: { id: "00000000-0000-4000-8000-000000000003" } },
 			]);
+		},
+	);
+
+	test.each([
+		["an id that is no UUID", "alice"],
+		["a UUID that names no user", "00000000-0000-4000-f000-00000000ffff"],
+	])(
+		"refuses to make a user with %s a member, as core.grantMembership does",
+		async (_case, id) => {
+			const harness = await startLedger();
+
+			const created = harness.createWorkspace("Accounts", [
+				{ actor: { kind: "user", id }, role: "owner" },
+			]);
+
+			await expect(created).rejects.toThrow(new UnknownHarnessUserError(id));
 		},
 	);
 

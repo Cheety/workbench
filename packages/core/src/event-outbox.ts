@@ -60,10 +60,33 @@ export type EventPublication = {
 	readonly workspace: string;
 };
 
-export async function recordEvent(
+export type EventOccurrence = {
+	readonly id: string;
+	readonly workspace: string;
+};
+
+export type EventPublicationInWorkspaces = Omit<
+	EventPublication,
+	"id" | "workspace"
+> & {
+	readonly occurrences: readonly EventOccurrence[];
+};
+
+export function recordEvent(
 	transaction: SQL,
 	events: EventRegistry,
-	publication: EventPublication,
+	{ id, workspace, ...publication }: EventPublication,
+): Promise<void> {
+	return recordEventInWorkspaces(transaction, events, {
+		...publication,
+		occurrences: [{ id, workspace }],
+	});
+}
+
+export async function recordEventInWorkspaces(
+	transaction: SQL,
+	events: EventRegistry,
+	publication: EventPublicationInWorkspaces,
 ): Promise<void> {
 	const name = eventName(publication.definition);
 	const event = events.findEvent(name);
@@ -77,15 +100,25 @@ export async function recordEvent(
 		event.validatePayload,
 	);
 	if (!payload.valid) throw new InvalidEventPayloadError(name, payload.issues);
+	const ids = transaction.array(
+		publication.occurrences.map(({ id }) => id),
+		"UUID",
+	);
+	const workspaces = transaction.array(
+		publication.occurrences.map(({ workspace }) => workspace),
+		"UUID",
+	);
 	await transaction`
 		INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
-		VALUES (${publication.id}, ${name}, ${event.version}, ${publication.occurredAt}, ${publication.workspace}, ${payload.json}::text::jsonb)`;
+		SELECT occurrence.id, ${name}, ${event.version}, ${publication.occurredAt}, occurrence.workspace_id, ${payload.json}::text::jsonb
+		FROM unnest(${ids}::uuid[], ${workspaces}::uuid[]) WITH ORDINALITY AS occurrence(id, workspace_id, position)
+		ORDER BY occurrence.position`;
 	await transaction`
 		INSERT INTO core.event_deliveries (event_id, event_sequence, subscriber, next_attempt_at)
 		SELECT e.id, e.sequence, subscriber, ${publication.occurredAt}
 		FROM core.events e
 		CROSS JOIN unnest(${transaction.array([...events.subscribersOf(name)], "TEXT")}::text[]) AS subscriber
-		WHERE e.id = ${publication.id}`;
+		WHERE e.id = ANY(${ids}::uuid[])`;
 }
 
 export type EventDeliveryOptions = {

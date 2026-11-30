@@ -40,6 +40,7 @@ const OIDC_METHOD_NOT_ALLOWED: Problem = {
 const REFUSED_OIDC_USERS: Record<OidcUserRefusal, Problem> = {
 	user_name_taken: REQUEST_PROBLEMS.oidc_user_name_taken,
 	no_user_name: REQUEST_PROBLEMS.oidc_user_name_missing,
+	deactivated_user: REQUEST_PROBLEMS.user_deactivated,
 };
 
 export type OidcLogInSetup = {

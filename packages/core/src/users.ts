@@ -1,7 +1,24 @@
-import type { Sql } from "@workbench/sdk";
+import {
+	type Actor,
+	defineRight,
+	OperationError,
+	type Sql,
+	userDeactivated,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
+import {
+	newestFirstKeyset,
+	newestFirstPageRequest,
+	PAST_THE_NEWEST,
+	pageOf,
+} from "./keyset-pages.ts";
+import {
+	defineInstanceOperation,
+	type InstanceContext,
+} from "./operation-registry.ts";
 
 const MAX_USER_NAME_LENGTH = 200;
 
@@ -103,6 +120,7 @@ export type StoredUser = {
 	readonly id: string;
 	readonly name: string;
 	readonly passwordHash: string | null;
+	readonly isDeactivated: boolean;
 };
 
 const storedUserRow = z
@@ -110,21 +128,59 @@ const storedUserRow = z
 		id: z.string(),
 		name: z.string(),
 		password_hash: z.string().nullable(),
+		deactivated_at: z.date().nullable(),
 	})
 	.transform(
-		({ id, name, password_hash }): StoredUser => ({
+		({ id, name, password_hash, deactivated_at }): StoredUser => ({
 			id,
 			name,
 			passwordHash: password_hash,
+			isDeactivated: deactivated_at !== null,
 		}),
 	);
 
 const userId = z.guid();
 
-export async function isUser(sql: Sql, id: string): Promise<boolean> {
-	if (!userId.safeParse(id).success) return false;
-	const found = await sql`SELECT id FROM core.users WHERE id = ${id}`;
-	return found.length > 0;
+const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
+
+type DeactivationRow = z.infer<typeof deactivationRow>;
+
+async function findHeldDeactivation(
+	sql: Sql,
+	id: string,
+): Promise<DeactivationRow | undefined> {
+	const [found] = z
+		.array(deactivationRow)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT deactivated_at
+				FROM core.users
+				WHERE id = ${id}
+				FOR SHARE`,
+		);
+	return found;
+}
+
+export async function isDeactivatedOrMissingUser(
+	sql: Sql,
+	id: string,
+): Promise<boolean> {
+	if (!userId.safeParse(id).success) return true;
+	const found = await findHeldDeactivation(sql, id);
+	return found === undefined || found.deactivated_at !== null;
+}
+
+export async function holdActiveUser(sql: Sql, id: string): Promise<void> {
+	if (!userId.safeParse(id).success) throw userNotFound();
+	const found = await findHeldDeactivation(sql, id);
+	if (found === undefined) throw userNotFound();
+	if (found.deactivated_at !== null)
+		throw new OperationError(
+			"rejected",
+			"user_deactivated",
+			"the user is deactivated and gets no further membership",
+		);
 }
 
 export async function findUserByName(
@@ -132,6 +188,198 @@ export async function findUserByName(
 	name: string,
 ): Promise<StoredUser | undefined> {
 	const [row] = await sql`
-		SELECT id, name, password_hash FROM core.users WHERE name = ${name}`;
+		SELECT id, name, password_hash, deactivated_at FROM core.users WHERE name = ${name}`;
 	return row === undefined ? undefined : storedUserRow.parse(row);
 }
+
+export const userManage = defineRight({
+	name: "core.user.manage",
+	defaultRoles: [],
+});
+
+const describedUser = z.object({
+	id: z.string(),
+	name: z.string(),
+	createdAt: z.iso.datetime(),
+	deactivatedAt: z.iso.datetime().nullable(),
+});
+
+type DescribedUser = z.infer<typeof describedUser>;
+
+const managedUserRow = z.object({
+	id: z.string(),
+	name: z.string(),
+	created_at: z.date(),
+	deactivated_at: z.date().nullable(),
+});
+
+type ManagedUserRow = z.infer<typeof managedUserRow>;
+
+function describeUser(row: ManagedUserRow): DescribedUser {
+	return {
+		id: row.id,
+		name: row.name,
+		createdAt: row.created_at.toISOString(),
+		deactivatedAt: row.deactivated_at?.toISOString() ?? null,
+	};
+}
+
+function userNotFound(): OperationError {
+	return new OperationError(
+		"not_found",
+		"user_not_found",
+		"no user has this id",
+	);
+}
+
+function onlyUserOf(rows: readonly unknown[]): ManagedUserRow | undefined {
+	const [found] = z.array(managedUserRow).max(1).parse(rows);
+	return found;
+}
+
+async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+	const found = onlyUserOf(
+		await sql`
+			SELECT id, name, created_at, deactivated_at
+			FROM core.users
+			WHERE id = ${id}`,
+	);
+	if (found === undefined) throw userNotFound();
+	return found;
+}
+
+async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+	const found = onlyUserOf(
+		await sql`
+			SELECT id, name, created_at, deactivated_at
+			FROM core.users
+			WHERE id = ${id}
+			FOR UPDATE`,
+	);
+	if (found === undefined) throw userNotFound();
+	return found;
+}
+
+const memberWorkspaceRow = z.object({ workspace_id: z.string() });
+
+async function workspacesOfMember(sql: Sql, member: Actor): Promise<string[]> {
+	return z
+		.array(memberWorkspaceRow)
+		.parse(
+			await sql`
+				SELECT workspace_id FROM core.memberships
+				WHERE actor_kind = ${member.kind} AND actor_id = ${member.id}
+				ORDER BY workspace_id`,
+		)
+		.map(({ workspace_id }) => workspace_id);
+}
+
+function manageableUser(ctx: InstanceContext, user: string): Actor {
+	const member: Actor = { kind: "user", id: user };
+	if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
+	return member;
+}
+
+const affectedUser = (
+	_input: unknown,
+	{ id }: { readonly id: string },
+): AuditSubject => ({
+	...NO_AUDIT_SUBJECT,
+	member: { kind: "user", id },
+});
+
+export const deactivateUserOperation = defineInstanceOperation({
+	name: "deactivateUser",
+	kind: "mutation",
+	right: userManage.name,
+	input: z.object({ user: z.uuid() }),
+	output: describedUser,
+	execute: async ({ user }, ctx) => {
+		const member = manageableUser(ctx, user);
+		const deactivated = onlyUserOf(
+			await ctx.sql`
+					UPDATE core.users
+					SET deactivated_at = ${ctx.now()}
+					WHERE id = ${user} AND deactivated_at IS NULL
+					RETURNING id, name, created_at, deactivated_at`,
+		);
+		if (deactivated === undefined)
+			return describeUser(await getUser(ctx.sql, user));
+		await ctx.publish(
+			userDeactivated,
+			{ user },
+			await workspacesOfMember(ctx.sql, member),
+		);
+		return describeUser(deactivated);
+	},
+	auditSubject: affectedUser,
+});
+
+const deletedUser = z.object({ deletedAt: z.iso.datetime() });
+
+export const deleteUserOperation = defineInstanceOperation({
+	name: "deleteUser",
+	kind: "mutation",
+	right: userManage.name,
+	input: z.object({ user: z.uuid() }),
+	output: deletedUser,
+	execute: async ({ user }, ctx) => {
+		manageableUser(ctx, user);
+		const held = await holdUser(ctx.sql, user);
+		if (held.deactivated_at === null)
+			throw new OperationError(
+				"rejected",
+				"user_not_deactivated",
+				"only a deactivated user is deleted; deactivate the user with core.deactivateUser first",
+			);
+		const pseudonym = ctx.newId();
+		await ctx.sql`
+			UPDATE core.audit_entries SET actor_id = ${pseudonym}
+			WHERE actor_kind = 'user' AND actor_id = ${user}`;
+		await ctx.sql`
+			UPDATE core.audit_entries SET member_id = ${pseudonym}
+			WHERE member_kind = 'user' AND member_id = ${user}`;
+		await ctx.sql`
+			DELETE FROM core.memberships
+			WHERE actor_kind = 'user' AND actor_id = ${user}`;
+		await ctx.sql`
+			DELETE FROM core.idempotency_keys
+			WHERE actor_kind = 'user' AND actor_id = ${user}`;
+		await ctx.sql`DELETE FROM core.sessions WHERE user_id = ${user}`;
+		await ctx.sql`DELETE FROM core.users WHERE id = ${user}`;
+		return { deletedAt: ctx.now().toISOString() };
+	},
+	auditSubject: () => NO_AUDIT_SUBJECT,
+});
+
+const listedUsers = newestFirstKeyset(
+	"the list of users",
+	managedUserRow,
+	(row) => row.created_at,
+);
+
+export const listUsersOperation = defineInstanceOperation({
+	name: "listUsers",
+	kind: "query",
+	right: userManage.name,
+	input: newestFirstPageRequest,
+	output: z.object({
+		users: z.array(describedUser),
+		nextCursor: z.string().nullable(),
+	}),
+	execute: async (request, ctx) => {
+		const page = await pageOf(listedUsers, request, (after, upTo) => {
+			const { at, id } = after ?? PAST_THE_NEWEST;
+			return ctx.sql`
+				SELECT id, name, created_at, deactivated_at
+				FROM core.users
+				WHERE (created_at, id) < (${at}, ${id})
+				ORDER BY created_at DESC, id DESC
+				LIMIT ${upTo}`;
+		});
+		return {
+			users: page.rows.map(describeUser),
+			nextCursor: page.nextCursor,
+		};
+	},
+});
