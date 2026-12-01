@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { UnexpectedResponseError } from "./session.ts";
 import type {
 	InstanceSettings,
 	ListedSetting,
@@ -68,13 +69,22 @@ function instanceApi({ settings, instanceSettings, answer }: Instance) {
 
 function editorOn(api: SettingsApi) {
 	const states: SettingsState[] = [];
+	const reported: unknown[] = [];
 	const editor = new SettingsEditor({
 		api,
 		onChange: (state) => states.push(state),
+		reportError: (error) => reported.push(error),
 	});
 	const latest = (): SettingsState | undefined => states.at(-1);
-	return { editor, states, latest };
+	return { editor, states, latest, reported };
 }
+
+const BAD_GATEWAY = new UnexpectedResponseError(
+	"/api/workspaces/travel/operations/core.listSettings",
+	502,
+);
+
+const WRONG_FORM = new Error("an answer of the wrong form");
 
 async function settled(): Promise<void> {
 	for (let turn = 0; turn < 10; turn++) await Promise.resolve();
@@ -105,16 +115,41 @@ describe("the settings of the shell", () => {
 		expect([latest()?.workspace, listed]).toEqual([{ kind: "none" }, []]);
 	});
 
-	test("says when the settings cannot be listed", async () => {
-		const { api } = instanceApi({
-			settings: () => Promise.reject(new Error("the instance is down")),
-		});
-		const { editor, latest } = editorOn(api);
+	test.each([
+		["an answer other than 2xx", BAD_GATEWAY, []],
+		["an answer of the wrong form", WRONG_FORM, [WRONG_FORM]],
+	])(
+		"says when the settings cannot be listed for %s and reports only a defect",
+		async (_reason, error, reports) => {
+			const { api } = instanceApi({ settings: () => Promise.reject(error) });
+			const { editor, latest, reported } = editorOn(api);
 
+			editor.open(TRAVEL);
+			await settled();
+
+			expect([latest()?.workspace, reported]).toEqual([
+				{ kind: "failed" },
+				reports,
+			]);
+		},
+	);
+
+	test("says when the instance settings cannot be listed and reports a defect", async () => {
+		const { api } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			instanceSettings: () => Promise.reject(WRONG_FORM),
+		});
+		const { editor, latest, reported } = editorOn(api);
 		editor.open(TRAVEL);
 		await settled();
 
-		expect(latest()?.workspace).toEqual({ kind: "failed" });
+		editor.showInstance();
+		await settled();
+
+		expect([latest()?.instance, reported]).toEqual([
+			{ kind: "failed" },
+			[WRONG_FORM],
+		]);
 	});
 
 	test("sets the value of the user and lists the settings again", async () => {
@@ -185,20 +220,29 @@ describe("the settings of the shell", () => {
 		expect(latest()?.outcome).toEqual(outcome);
 	});
 
-	test("says when a change fails for another reason", async () => {
-		const { api } = instanceApi({
-			settings: async () => [NOTE_ORDER],
-			answer: () => Promise.reject(new Error("the instance is down")),
-		});
-		const { editor, latest } = editorOn(api);
-		editor.open(TRAVEL);
-		await settled();
+	test.each([
+		["an answer other than 2xx", BAD_GATEWAY, []],
+		["an answer of the wrong form", WRONG_FORM, [WRONG_FORM]],
+	])(
+		"says when a change fails for %s and reports only a defect",
+		async (_reason, error, reports) => {
+			const { api } = instanceApi({
+				settings: async () => [NOTE_ORDER],
+				answer: () => Promise.reject(error),
+			});
+			const { editor, latest, reported } = editorOn(api);
+			editor.open(TRAVEL);
+			await settled();
 
-		editor.set("user", "reference.noteOrder", "oldestFirst");
-		await settled();
+			editor.set("user", "reference.noteOrder", "oldestFirst");
+			await settled();
 
-		expect(latest()?.outcome).toEqual({ kind: "failed" });
-	});
+			expect([latest()?.outcome, reported]).toEqual([
+				{ kind: "failed" },
+				reports,
+			]);
+		},
+	);
 
 	test("refuses a value the field could not read without asking the instance", async () => {
 		const { api, changes } = instanceApi({

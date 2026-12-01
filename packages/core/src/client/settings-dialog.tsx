@@ -34,6 +34,7 @@ export function SettingsDialog({ session, workspace }: SettingsDialogProps) {
 					changeSetting: (change) => changeSetting(session, change),
 				},
 				onChange: setState,
+				reportError,
 			}),
 		[session],
 	);

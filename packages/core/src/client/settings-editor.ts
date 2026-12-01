@@ -1,4 +1,5 @@
 import type { SettingLevel } from "@workbench/sdk";
+import { UnexpectedResponseError } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
 import type {
 	InstanceSettings,
@@ -52,6 +53,8 @@ export const UNOPENED_SETTINGS: SettingsState = {
 type Options = {
 	readonly api: SettingsApi;
 	readonly onChange: (state: SettingsState) => void;
+	/** Receives any failure but a refused call, such as an answer of the wrong form. */
+	readonly reportError: (error: unknown) => void;
 };
 
 /**
@@ -62,13 +65,15 @@ type Options = {
 export class SettingsEditor {
 	readonly #api: SettingsApi;
 	readonly #onChange: (state: SettingsState) => void;
+	readonly #reportError: (error: unknown) => void;
 	#workspace: string | null = null;
 	#generation = 0;
 	#state: SettingsState = UNOPENED_SETTINGS;
 
-	constructor({ api, onChange }: Options) {
+	constructor({ api, onChange, reportError }: Options) {
 		this.#api = api;
 		this.#onChange = onChange;
+		this.#reportError = reportError;
 	}
 
 	open(workspace: string | null): void {
@@ -157,7 +162,8 @@ export class SettingsEditor {
 				case "forbidden":
 					return { kind: "forbidden", level };
 			}
-		} catch {
+		} catch (error) {
+			this.#reportDefect(error);
 			return { kind: "failed" };
 		}
 	}
@@ -174,7 +180,8 @@ export class SettingsEditor {
 				kind: "shown",
 				settings: await this.#api.listSettings(workspace),
 			};
-		} catch {
+		} catch (error) {
+			this.#reportDefect(error);
 			listed = { kind: "failed" };
 		}
 		if (generation === this.#generation) this.#update({ workspace: listed });
@@ -191,10 +198,19 @@ export class SettingsEditor {
 				answer.kind === "listed"
 					? { kind: "shown", settings: answer.settings }
 					: answer;
-		} catch {
+		} catch (error) {
+			this.#reportDefect(error);
 			listed = { kind: "failed" };
 		}
 		if (generation === this.#generation) this.#update({ instance: listed });
+	}
+
+	/**
+	 * The settings show every failure as `failed`; a refused call is what the
+	 * instance may answer, anything else is a defect worth reporting.
+	 */
+	#reportDefect(error: unknown): void {
+		if (!(error instanceof UnexpectedResponseError)) this.#reportError(error);
 	}
 
 	#update(changed: Partial<SettingsState>): void {
