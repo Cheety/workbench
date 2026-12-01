@@ -13,8 +13,6 @@ import type {
 } from "./docking/docking-layout.ts";
 import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
 import { LayoutBar } from "./layout-bar.tsx";
-import { chooseLayout, DEFAULT_LAYOUT_PLUGIN } from "./layout-choice.ts";
-import { LayoutSaving } from "./layout-saving.ts";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import {
@@ -23,13 +21,11 @@ import {
 	logOut,
 	type Session,
 } from "./session.ts";
+import { findLayout, listWorkspaces, saveLayout } from "./workspace-api.ts";
 import {
-	findLayout,
-	listWorkspaces,
-	type SavedLayout,
-	saveLayout,
-	type Workspace,
-} from "./workspace-api.ts";
+	WorkspaceLayout,
+	type WorkspaceLayoutState,
+} from "./workspace-layout.ts";
 
 type ShellState =
 	| { readonly kind: "checking_session" }
@@ -110,18 +106,6 @@ function ShellContent({ loaders, locale }: ShellProps) {
 
 const WORKSPACE_PARAMETER = "workspace";
 
-type Arrangement = {
-	readonly workspace: string | null;
-	readonly preferredPlugin: string | null;
-	readonly saved: SavedRegions | null;
-	readonly generation: number;
-};
-
-type ArrangementSaved = {
-	readonly workspace: string;
-	readonly layout: SavedLayout;
-};
-
 function workspaceInAddress(): string | null {
 	return new URLSearchParams(window.location.search).get(WORKSPACE_PARAMETER);
 }
@@ -130,6 +114,41 @@ function showWorkspaceInAddress(workspace: string): void {
 	const address = new URL(window.location.href);
 	address.searchParams.set(WORKSPACE_PARAMETER, workspace);
 	window.history.replaceState(null, "", address);
+}
+
+function useWorkspaceLayout(
+	session: Session,
+	layouts: readonly LayoutPlugin[],
+): {
+	readonly state: WorkspaceLayoutState;
+	readonly workspaceLayout: WorkspaceLayout;
+} {
+	const [state, setState] = useState<WorkspaceLayoutState>({
+		kind: "loading",
+	});
+	const workspaceLayout = useMemo(
+		() =>
+			new WorkspaceLayout({
+				api: {
+					listWorkspaces: () => listWorkspaces(session),
+					findLayout: (workspace) => findLayout(session, workspace),
+					saveLayout: (workspace, layout) =>
+						saveLayout(session, workspace, layout),
+				},
+				layouts,
+				onChange: setState,
+			}),
+		[session, layouts],
+	);
+	useEffect(
+		() => workspaceLayout.start(workspaceInAddress()),
+		[workspaceLayout],
+	);
+	const workspace = state.kind === "shown" ? state.workspace : null;
+	useEffect(() => {
+		if (workspace !== null) showWorkspaceInAddress(workspace);
+	}, [workspace]);
+	return { state, workspaceLayout };
 }
 
 function ReadyShell({
@@ -144,101 +163,49 @@ function ReadyShell({
 	readonly onFailed: () => void;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const [workspaces, setWorkspaces] = useState<readonly Workspace[]>([]);
-	const [arrangement, setArrangement] = useState<Arrangement | null>(null);
-	const [isSaveFailed, setSaveFailed] = useState(false);
-	const requestedWorkspace = useRef<string | null>(null);
-	const generation = useRef(0);
-	const saving = useMemo(
-		() =>
-			new LayoutSaving<ArrangementSaved>(
-				async ({ workspace, layout }) => {
-					await saveLayout(session, workspace, layout);
-					setSaveFailed(false);
-				},
-				() => setSaveFailed(true),
-			),
-		[session],
+	const { state, workspaceLayout } = useWorkspaceLayout(
+		session,
+		plugins.layouts,
 	);
-
-	const arrange = useCallback(
-		(
-			workspace: string | null,
-			preferredPlugin: string | null,
-			saved: SavedRegions | null,
-		) => {
-			generation.current += 1;
-			setArrangement({
-				workspace,
-				preferredPlugin,
-				saved,
-				generation: generation.current,
-			});
-		},
-		[],
-	);
-
-	const openWorkspace = useCallback(
-		(workspace: string | null) => {
-			requestedWorkspace.current = workspace;
-			setArrangement(null);
-			if (workspace === null) {
-				arrange(null, null, null);
-				return;
-			}
-			showWorkspaceInAddress(workspace);
-			findLayout(session, workspace).then((saved) => {
-				if (requestedWorkspace.current !== workspace) return;
-				arrange(workspace, saved?.layoutPlugin ?? null, saved?.regions ?? null);
-			}, onFailed);
-		},
-		[session, arrange, onFailed],
-	);
-
+	const isFailed = state.kind === "failed";
 	useEffect(() => {
-		listWorkspaces(session).then((listed) => {
-			setWorkspaces(listed);
-			const inAddress = workspaceInAddress();
-			openWorkspace(
-				(listed.find(({ id }) => id === inAddress) ?? listed[0])?.id ?? null,
-			);
-		}, onFailed);
-	}, [session, openWorkspace, onFailed]);
+		if (isFailed) onFailed();
+	}, [isFailed, onFailed]);
 
-	if (arrangement === null) return <Notice text={messages.loading} />;
-	const chosen = chooseLayout(plugins.layouts, arrangement.preferredPlugin);
-	if (chosen === null) return <Notice text={messages.noLayout} />;
-	const { workspace } = arrangement;
-	return (
-		<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto]">
-			<div className="min-h-0">
-				<ArrangedLayout
-					key={arrangement.generation}
-					layout={chosen.layout}
-					views={plugins.views}
-					saved={arrangement.saved}
-					session={session}
-					onChange={(regions) => {
-						if (workspace !== null)
-							saving.request({
-								workspace,
-								layout: { layoutPlugin: chosen.layout.plugin, regions },
-							});
-					}}
-					onLoggedOut={onLoggedOut}
-					onFailed={onFailed}
-				/>
-			</div>
-			<LayoutBar
-				workspaces={workspaces}
-				workspace={workspace}
-				replacingPlugin={chosen.replacesDefault ? chosen.layout.plugin : null}
-				isSaveFailed={isSaveFailed}
-				onSwitchWorkspace={openWorkspace}
-				onReset={() => arrange(workspace, DEFAULT_LAYOUT_PLUGIN, null)}
-			/>
-		</div>
-	);
+	switch (state.kind) {
+		case "loading":
+		case "failed":
+			return <Notice text={messages.loading} />;
+		case "no_layout":
+			return <Notice text={messages.noLayout} />;
+		case "shown":
+			return (
+				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto]">
+					<div className="min-h-0">
+						<ArrangedLayout
+							key={state.arrangement}
+							layout={state.layout}
+							views={plugins.views}
+							saved={state.saved}
+							session={session}
+							onChange={(regions) => workspaceLayout.save(regions)}
+							onLoggedOut={onLoggedOut}
+							onFailed={onFailed}
+						/>
+					</div>
+					<LayoutBar
+						workspaces={state.workspaces}
+						workspace={state.workspace}
+						replacingPlugin={state.replacingPlugin}
+						isSaveFailed={state.isSaveFailed}
+						onSwitchWorkspace={(workspace) =>
+							workspaceLayout.switchWorkspace(workspace)
+						}
+						onReset={() => workspaceLayout.reset()}
+					/>
+				</div>
+			);
+	}
 }
 
 function ArrangedLayout({
