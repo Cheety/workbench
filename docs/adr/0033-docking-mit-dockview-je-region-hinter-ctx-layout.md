@@ -40,4 +40,6 @@ Die Tastaturbedienung von dockview (`keyboardNavigation`) gehört zu den kostenp
 - Schweben lassen geht nur über den Dialog, nicht per Ziehen.
 - Jede View muss `regions` nennen; eine View ohne erlaubte Region lädt nicht.
 - Eine Version von dockview, die `aria-level`, die Ebenen ihres Stylesheets oder das Anfragen fremder Reiter ändert, zeigt sich im End-to-End-Test, nicht in einem Test gegen dockview.
-- `/popout` ist eine leere Seite; die Shell gibt dem Fenster ihre Sprache (`lang`), sobald dockview es geöffnet hat, und verschiebt die View hinein.
+- `/popout` ist eine leere Seite; die Shell gibt dem Fenster ihre Sprache (`lang`), sobald dockview es geöffnet hat, und verschiebt die View hinein; blockiert der Browser das Fenster, bleibt die View, wo sie ist, und die Region meldet das in einem `role="alert"`.
+- Eine View, die in eine andere Region wandert, wird dort neu gerendert und verliert ihren React-Zustand. Zustand, der den Wechsel überdauern soll, hält die View außerhalb ihrer Komponente.
+- Ein Layout-Plugin rendert jede Region höchstens einmal und blendet sie nicht aus: Eine Region, die verschwindet, nimmt die Views mit, die der Nutzer hineingezogen hat; erscheint sie wieder, kehren nur die Views zurück, deren erste erlaubte Region sie ist.
