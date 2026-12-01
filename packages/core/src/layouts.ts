@@ -68,13 +68,13 @@ export const saveLayoutOperation = defineOperation({
 	input: layoutSchema,
 	output: z.object({ savedAt: z.iso.datetime() }),
 	execute: async (layout, ctx) => {
-		const savedAt = await saveLayoutOf(ctx, layout);
+		const savedAt = await saveActorLayout(ctx, layout);
 		return { savedAt: savedAt.toISOString() };
 	},
 });
 
 /** Saves the layout of the calling actor in the workspace of the call. */
-export async function saveLayoutOf(
+export async function saveActorLayout(
 	ctx: OperationContext,
 	{ layoutPlugin, regions }: z.infer<typeof layoutSchema>,
 ): Promise<Date> {

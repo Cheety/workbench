@@ -10,7 +10,7 @@ import {
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
-import { layoutArrange, layoutSchema, saveLayoutOf } from "./layouts.ts";
+import { layoutArrange, layoutSchema, saveActorLayout } from "./layouts.ts";
 
 const MAX_WORKSPACE_LAYOUT_NAME_LENGTH = 100;
 
@@ -162,7 +162,7 @@ export const adoptWorkspaceLayoutOperation = defineOperation({
 			layoutPlugin: found.layout_plugin,
 			regions: found.regions,
 		};
-		const savedAt = await saveLayoutOf(ctx, layout);
+		const savedAt = await saveActorLayout(ctx, layout);
 		return { layout, savedAt: savedAt.toISOString() };
 	},
 });
