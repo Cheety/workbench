@@ -3453,7 +3453,8 @@
 																	"workspaces"
 																],
 																"additionalProperties": false
-															}
+															},
+															"setting": { "type": "string" }
 														},
 														"required": [
 															"id",
@@ -3769,7 +3770,8 @@
 																			"workspaces"
 																		],
 																		"additionalProperties": false
-																	}
+																	},
+																	"setting": { "type": "string" }
 																},
 																"required": [
 																	"id",

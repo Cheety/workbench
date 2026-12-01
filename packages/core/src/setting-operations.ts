@@ -8,7 +8,7 @@ import {
 	type Sql,
 } from "@workbench/sdk";
 import { z } from "zod";
-import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import {
@@ -339,6 +339,16 @@ export function settingReaderOf(
 	};
 }
 
+const changedSetting = z.object({ setting: z.string() });
+
+/**
+ * The subject of the audit entry of a change: the setting, never its value,
+ * which may say something personal about the actor and takes up to 64 KiB.
+ */
+export function settingAuditSubject(output: unknown): AuditSubject {
+	return { ...NO_AUDIT_SUBJECT, setting: changedSetting.parse(output).setting };
+}
+
 /** The operations on the settings that the active plugins declare. */
 export function settingOperationsOf(catalog: SettingCatalog) {
 	const listSettings = defineOperation({
@@ -418,7 +428,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		output: changedValue,
 		execute: (input, ctx) =>
 			setValue(catalog, ctx, { level: "instance" }, input),
-		auditSubject: () => NO_AUDIT_SUBJECT,
+		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
 	const clearInstanceSetting = defineInstanceOperation({
@@ -433,7 +443,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 				DELETE FROM core.instance_setting_values WHERE setting = ${setting.name}`;
 			return { setting: setting.name, level: "instance" as const };
 		},
-		auditSubject: () => NO_AUDIT_SUBJECT,
+		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
 	const lockSetting = defineInstanceOperation({
@@ -450,7 +460,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 				ON CONFLICT (setting) DO NOTHING`;
 			return { setting: setting.name, isLocked: true };
 		},
-		auditSubject: () => NO_AUDIT_SUBJECT,
+		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
 	const unlockSetting = defineInstanceOperation({
@@ -465,7 +475,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 				DELETE FROM core.setting_locks WHERE setting = ${setting.name}`;
 			return { setting: setting.name, isLocked: false };
 		},
-		auditSubject: () => NO_AUDIT_SUBJECT,
+		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
 	const setUserSetting = defineInstanceOperation({
@@ -476,7 +486,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		output: changedValue,
 		execute: (input, ctx) =>
 			setValue(catalog, ctx, { level: "user", actor: ctx.actor }, input),
-		auditSubject: () => NO_AUDIT_SUBJECT,
+		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
 	const clearUserSetting = defineInstanceOperation({
@@ -493,7 +503,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 					AND setting = ${setting.name}`;
 			return { setting: setting.name, level: "user" as const };
 		},
-		auditSubject: () => NO_AUDIT_SUBJECT,
+		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
 	return {

@@ -427,6 +427,74 @@ describe("a plugin reading its setting", () => {
 	});
 });
 
+describe("the audit entry of a change", () => {
+	test.each([
+		["core.setInstanceSetting", ADMIN, { value: 12 }],
+		["core.clearInstanceSetting", ADMIN, {}],
+		["core.lockSetting", ADMIN, {}],
+		["core.unlockSetting", ADMIN, {}],
+		["core.setUserSetting", ALICE, { value: 20 }],
+		["core.clearUserSetting", ALICE, {}],
+	])(
+		"of %s names the setting but not the value",
+		async (operation, actor, input) => {
+			const harness = await startInstance();
+
+			await succeeded(
+				call(harness, actor, null, operation, {
+					setting: "editor.fontSize",
+					...input,
+				}),
+			);
+
+			const listed = await succeeded(
+				call(harness, ADMIN, null, "core.listInstanceAuditEntries", {
+					limit: 10,
+					cursor: null,
+				}),
+			);
+			expect(listed).toMatchObject({
+				entries: [
+					{ operation, result: "succeeded", setting: "editor.fontSize" },
+				],
+			});
+			expect(JSON.stringify(listed)).not.toContain('"value"');
+		},
+	);
+
+	test.each([
+		["core.setWorkspaceSetting", { value: 16 }],
+		["core.clearWorkspaceSetting", {}],
+	])(
+		"of %s names the setting in the audit of the workspace",
+		async (operation, input) => {
+			const harness = await startInstance();
+			const workspace = await harness.createWorkspace("Accounts", [
+				{ actor: ALICE, role: "owner" },
+			]);
+
+			await succeeded(
+				call(harness, ALICE, workspace, operation, {
+					setting: "editor.fontSize",
+					...input,
+				}),
+			);
+
+			const listed = await succeeded(
+				call(harness, ALICE, workspace, "core.listAuditEntries", {
+					limit: 10,
+					cursor: null,
+				}),
+			);
+			expect(listed).toMatchObject({
+				entries: [
+					{ operation, result: "succeeded", setting: "editor.fontSize" },
+				],
+			});
+		},
+	);
+});
+
 describe("a stored value the schema of its setting no longer accepts", () => {
 	test("is passed over for the next level, as after an update of the plugin", async () => {
 		const largest = { size: 72 };

@@ -30,6 +30,7 @@ import {
 	revokeMembershipOperation,
 } from "./memberships.ts";
 import {
+	auditedBy,
 	instanceAdminWorkspaceOperationOf,
 	instanceOperationOf,
 	type RegisteredOperation,
@@ -48,6 +49,7 @@ import {
 } from "./service-accounts.ts";
 import {
 	settingAdminister,
+	settingAuditSubject,
 	settingChoose,
 	settingConfigure,
 	settingOperationsOf,
@@ -123,15 +125,25 @@ export function coreOperations(
 			getWorkspaceLayoutOperation,
 			adoptWorkspaceLayoutOperation,
 			setting.listSettings,
-			setting.setWorkspaceSetting,
-			setting.clearWorkspaceSetting,
 		],
 		rights.value,
 	);
-	const problems = [...rights.problems, ...grantedByRole.problems];
+	const settingChanges = readOperations(
+		CORE_OWNER,
+		[setting.setWorkspaceSetting, setting.clearWorkspaceSetting],
+		rights.value,
+	);
+	const problems = [
+		...rights.problems,
+		...grantedByRole.problems,
+		...settingChanges.problems,
+	];
 	if (problems.length > 0) throw new InvalidCoreOperationsError(problems);
 	return [
 		...grantedByRole.value,
+		...settingChanges.value.map((operation) =>
+			auditedBy(operation, settingAuditSubject),
+		),
 		instanceAdminWorkspaceOperationOf(CORE_OWNER, grantMembershipOperation),
 		instanceAdminWorkspaceOperationOf(CORE_OWNER, revokeMembershipOperation),
 		instanceOperationOf(CORE_OWNER, createWorkspaceOperation, INSTANCE_ADMIN),
