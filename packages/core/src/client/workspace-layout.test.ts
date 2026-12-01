@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { Orientation } from "dockview-react";
-import type { ArrangedRegions } from "./docking/docking-layout.ts";
 import type { SavedLayout, Workspace } from "./workspace-api.ts";
 import {
 	type ShownLayout,
@@ -28,17 +26,7 @@ const BOARD_IN_SIDEBAR: SavedLayout = {
 	regions: { sidebar: { panels: { "reference.overview": {} } } },
 };
 
-const MOVED_REGIONS: ArrangedRegions = {
-	main: {
-		grid: {
-			root: { type: "branch", data: [] },
-			width: 800,
-			height: 600,
-			orientation: Orientation.HORIZONTAL,
-		},
-		panels: {},
-	},
-};
+const MOVED_REGIONS = { main: { panels: {} } };
 
 type Pending<T> = {
 	readonly promise: Promise<T>;

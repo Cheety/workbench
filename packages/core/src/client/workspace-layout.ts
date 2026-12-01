@@ -1,8 +1,5 @@
 import type { LayoutPlugin } from "./client-plugins.ts";
-import type {
-	ArrangedRegions,
-	SavedRegions,
-} from "./docking/docking-layout.ts";
+import type { SavedRegions } from "./docking/docking-layout.ts";
 import { chooseLayout, DEFAULT_LAYOUT_PLUGIN } from "./layout-choice.ts";
 import { LayoutSaving } from "./layout-saving.ts";
 import type { SavedLayout, Workspace } from "./workspace-api.ts";
@@ -147,7 +144,7 @@ export class WorkspaceLayout {
 	}
 
 	/** Saves an arrangement the user made, unless the user is in no workspace. */
-	save(regions: ArrangedRegions): void {
+	save(regions: SavedRegions): void {
 		const shown = this.state;
 		if (shown.kind !== "shown" || shown.workspace === null) return;
 		this.#saving.request({
