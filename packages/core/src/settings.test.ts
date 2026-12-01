@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	defineOperation,
 	definePlugin,
+	defineRight,
 	defineSetting,
 	type SettingDefinition,
 	type SettingLevel,
@@ -44,6 +46,53 @@ const EDITOR: PluginPackage = {
 	loadDefinition: async () =>
 		definePlugin({
 			manifest: { name: "editor" },
+			settings: [fontSize, spellCheck],
+		}),
+};
+
+const settingTry = defineRight({
+	name: "editor.setting.try",
+	defaultRoles: ["owner", "editor", "viewer"],
+});
+
+const readFontSize = defineOperation({
+	name: "readFontSize",
+	kind: "query",
+	target: "workspace",
+	right: settingTry.name,
+	input: z.object({}),
+	output: z.object({ fontSize: z.number() }),
+	execute: async (_input, ctx) => ({
+		fontSize: await ctx.readSetting(fontSize),
+	}),
+});
+
+const readUndeclared = defineOperation({
+	name: "readUndeclared",
+	kind: "query",
+	target: "workspace",
+	right: settingTry.name,
+	input: z.object({}),
+	output: z.object({ value: z.json() }),
+	execute: async (_input, ctx) => ({
+		value: await ctx.readSetting(
+			defineSetting({
+				key: "undeclared",
+				schema: z.string(),
+				levels: ["user"],
+				default: "",
+			}),
+		),
+	}),
+});
+
+const READING_EDITOR: PluginPackage = {
+	...EDITOR,
+	loadDefinition: async () =>
+		definePlugin({
+			manifest: { name: "editor" },
+			rights: [settingTry],
+			operations: [readFontSize, readUndeclared],
 			settings: [fontSize, spellCheck],
 		}),
 };
@@ -306,6 +355,75 @@ describe("the value of a setting that applies", () => {
 			level: "workspace",
 			value: 18,
 		});
+	});
+});
+
+describe("a plugin reading its setting", () => {
+	async function startReadingInstance(): Promise<OperationHarness> {
+		const harness = await startOperationHarness({
+			plugins: [READING_EDITOR],
+			instanceAdmins: [ADMIN],
+		});
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+		return harness;
+	}
+
+	test("reads the value that applies to the actor in the workspace", async () => {
+		const harness = await startReadingInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
+		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
+		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+
+		const read = await call(
+			harness,
+			ALICE,
+			workspace,
+			"editor.readFontSize",
+			{},
+		);
+
+		expect(read).toEqual({ ok: true, output: { fontSize: 20 } });
+	});
+
+	test("reads the instance value of a locked setting the user chose otherwise", async () => {
+		const harness = await startReadingInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
+		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(lockFontSize(harness));
+
+		const read = await call(
+			harness,
+			ALICE,
+			workspace,
+			"editor.readFontSize",
+			{},
+		);
+
+		expect(read).toEqual({ ok: true, output: { fontSize: 12 } });
+	});
+
+	test("fails as a defect when the plugin reads a setting it does not declare", async () => {
+		const harness = await startReadingInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+
+		const read = await call(
+			harness,
+			ALICE,
+			workspace,
+			"editor.readUndeclared",
+			{},
+		);
+
+		expect(read).toMatchObject({ ok: false, failure: { kind: "internal" } });
 	});
 });
 

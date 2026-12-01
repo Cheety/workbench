@@ -26,7 +26,12 @@ export type InstanceCompositionOptions = {
 	readonly cancellation: SQL;
 	readonly instance: Pick<
 		InstanceStart,
-		"operations" | "events" | "jobs" | "hasCoreSchema" | "activePlugins"
+		| "operations"
+		| "settings"
+		| "events"
+		| "jobs"
+		| "hasCoreSchema"
+		| "activePlugins"
 	>;
 	readonly config: Pick<
 		Config,
@@ -55,6 +60,7 @@ export async function composeInstance(
 	const pipeline = createOperationPipeline({
 		sql,
 		registry: instance.operations,
+		settings: instance.settings,
 		events: instance.events,
 		now,
 		newId,

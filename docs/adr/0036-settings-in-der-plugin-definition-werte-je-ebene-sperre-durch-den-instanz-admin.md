@@ -54,7 +54,7 @@ Die Shell zeigt die Settings in einem Dialog unter der Leiste des Layouts und re
 ## Consequences
 
 - Die Settings-UI braucht für den Workspace nur `core.listSettings`: Schema, Ebenen, Werte, Sperre und effektiver Wert reichen, um ein Formular zu rendern; für Instanz und Sperren fragt sie `core.listInstanceSettings`. Die Beschriftung kommt aus `title` und `description` des JSON Schema, wenn das Plugin sie angibt (in zod per `.meta()`), sonst aus dem Namen `<plugin>.<key>`; die Werte einer Auswahl zeigt sie, wie das Schema sie nennt, nicht übersetzt.
-- Ein Plugin liest den effektiven Wert seiner Settings bisher nicht selbst über `ctx`; das folgt, sobald ein Plugin es braucht, über dieselbe Auflösung.
+- Ein Plugin liest den effektiven Wert seiner Settings über `ctx.readSetting(definition)`, mit derselben Auflösung wie `core.listSettings`, und nur die Settings, die es selbst deklariert: Der Core setzt den Namen aus dem Plugin der aufrufenden Operation und dem `key` zusammen. Erwogen wurde, den vollen Namen `<plugin>.<key>` anzunehmen; dann läse ein Plugin die Settings anderer, an ihrem Contract vorbei.
 - Werte von Settings eines Plugins, das nicht mehr aktiv ist, bleiben gespeichert; keine Operation erreicht sie, bis es wieder aktiv ist.
 - Der Audit-Eintrag einer Änderung nennt Operation, Akteur und bei einem Wert des Workspace den Workspace, aber weder das Setting noch den Wert; dafür bräuchte das Audit eine neue Spalte.
 - Die Ebene Nutzer kennt nur ein Löschen durch den Akteur selbst und die Löschung des Nutzers; ein Instanz-Admin setzt keine Werte für einen anderen Akteur.

@@ -51,6 +51,8 @@ import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
+import { settingReaderOf } from "./setting-operations.ts";
+import type { SettingLookup } from "./settings.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 
@@ -80,6 +82,7 @@ export type OperationResult =
 export type OperationPipelineOptions = {
 	readonly sql: SQL;
 	readonly registry: OperationRegistry;
+	readonly settings: SettingLookup;
 	readonly events: EventRegistry;
 	readonly now: () => Date;
 	readonly newId: () => string;
@@ -691,6 +694,12 @@ async function executeScoped(
 							workspace: scoped.workspace,
 							actor,
 						}),
+						readSetting: settingReaderOf(options.settings, {
+							sql: statementsIn(transaction),
+							plugin: ownerName(scoped.operation.owner),
+							workspace: scoped.workspace,
+							actor,
+						}),
 					},
 				),
 				access,
@@ -985,7 +994,10 @@ type WorkspaceTransaction = {
 function contextOf(
 	{ actor, workspace, transaction }: WorkspaceTransaction,
 	sources: Pick<OperationPipelineOptions, "now" | "newId" | "random">,
-	effects: Pick<OperationContext, "auth" | "publish" | "enqueue">,
+	effects: Pick<
+		OperationContext,
+		"auth" | "publish" | "enqueue" | "readSetting"
+	>,
 ): OperationContext {
 	return {
 		actor,
@@ -997,6 +1009,7 @@ function contextOf(
 		random: sources.random,
 		publish: effects.publish,
 		enqueue: effects.enqueue,
+		readSetting: effects.readSetting,
 	};
 }
 

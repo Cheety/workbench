@@ -1363,6 +1363,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 	const pipeline = createOperationPipeline({
 		...sources,
 		registry: plugins.operations,
+		settings: plugins.settings,
 		events: plugins.events,
 		newAuditEntryId: () => crypto.randomUUID(),
 		newEventId: () => crypto.randomUUID(),

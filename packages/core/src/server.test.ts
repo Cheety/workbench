@@ -22,6 +22,7 @@ import {
 	startServer,
 } from "./server.ts";
 import { createSessions } from "./sessions.ts";
+import { NO_SETTINGS } from "./settings.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -74,6 +75,7 @@ async function startTestServer(
 		pipeline: createOperationPipeline({
 			sql,
 			registry: operations,
+			settings: NO_SETTINGS,
 			events: registerEvents({ active: [], notActive: [] }),
 			now: () => NOW,
 			newId: () => "00000000-0000-4000-8000-000000000001",

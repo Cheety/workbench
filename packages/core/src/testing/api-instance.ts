@@ -214,6 +214,7 @@ async function startedApiInstance(
 		pipeline: createOperationPipeline({
 			sql: database.sql,
 			registry: running.operations,
+			settings: running.settings,
 			events: running.events,
 			now: () => clock,
 			newId,

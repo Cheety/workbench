@@ -8,6 +8,7 @@ import {
 	type OperationPipeline,
 } from "../operation-pipeline.ts";
 import { registerOperations } from "../operation-registry.ts";
+import { NO_SETTINGS } from "../settings.ts";
 
 export type PipelineWithoutOperationsSources = {
 	readonly sql: SQL;
@@ -25,6 +26,7 @@ export function pipelineWithoutOperations({
 	return createOperationPipeline({
 		sql,
 		registry: registerOperations([]),
+		settings: NO_SETTINGS,
 		events: registerEvents({ active: [], notActive: [] }),
 		now,
 		newId,

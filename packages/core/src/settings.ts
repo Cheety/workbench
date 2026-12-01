@@ -22,6 +22,9 @@ export type DeclaredSetting = {
 /** The settings of the active plugins by their name, `<plugin>.<key>`. */
 export type SettingCatalog = ReadonlyMap<string, DeclaredSetting>;
 
+/** Finds a setting of an active plugin by its name, `<plugin>.<key>`. */
+export type SettingLookup = Pick<SettingCatalog, "get">;
+
 export const NO_SETTINGS: SettingCatalog = new Map();
 
 export function catalogSettings(

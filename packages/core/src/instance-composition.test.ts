@@ -81,6 +81,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		cancellation,
 		instance: {
 			operations: registerOperations(coreOperations(NO_SETTINGS)),
+			settings: NO_SETTINGS,
 			events: registerEvents({ active: [], notActive: [] }),
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,

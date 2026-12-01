@@ -17,6 +17,7 @@ import {
 	effectiveValue,
 	type JsonValue,
 	type SettingCatalog,
+	type SettingLookup,
 	type SettingValue,
 } from "./settings.ts";
 
@@ -268,6 +269,74 @@ async function userValues(
 			SELECT setting, value FROM core.user_setting_values
 			WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}`,
 	);
+}
+
+export class UndeclaredSettingError extends Error {
+	constructor(setting: string) {
+		super(
+			`no active plugin declares the setting ${quote(setting)}; a plugin reads only the settings it declares`,
+		);
+		this.name = "UndeclaredSettingError";
+	}
+}
+
+export class InapplicableSettingValueError extends Error {
+	constructor(setting: string) {
+		super(
+			`the schema of the setting ${quote(setting)} rejects the value that applies, although the core accepted it`,
+		);
+		this.name = "InapplicableSettingValueError";
+	}
+}
+
+const leveledValue = z.object({ level: settingLevel, value: z.json() });
+
+/** Whom a plugin reads the value of its setting for. */
+export type SettingReader = {
+	readonly sql: Sql;
+	readonly plugin: string;
+	readonly workspace: string;
+	readonly actor: Actor;
+};
+
+/**
+ * Reads the value of a setting of the plugin that applies to the actor in the
+ * workspace. Throws UndeclaredSettingError if the plugin does not declare it.
+ */
+export function settingReaderOf(
+	settings: SettingLookup,
+	{ sql, plugin, workspace, actor }: SettingReader,
+): OperationContext["readSetting"] {
+	return async (definition) => {
+		const name = `${plugin}.${definition.key}`;
+		const setting = settings.get(name);
+		if (setting === undefined) throw new UndeclaredSettingError(name);
+		const stored = z.array(leveledValue).parse(
+			await sql`
+				SELECT 'instance' AS level, value FROM core.instance_setting_values
+				WHERE setting = ${name}
+				UNION ALL
+				SELECT 'workspace' AS level, value FROM core.workspace_setting_values
+				WHERE workspace_id = ${workspace} AND setting = ${name}
+				UNION ALL
+				SELECT 'user' AS level, value FROM core.user_setting_values
+				WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}
+					AND setting = ${name}`,
+		);
+		const locks = await sql`
+			SELECT setting FROM core.setting_locks WHERE setting = ${name}`;
+		const applying = effectiveValue(
+			setting,
+			await countingValues(setting, stored),
+			locks.length > 0,
+		);
+		const parsed = await definition.schema["~standard"].validate(
+			applying.value,
+		);
+		if (parsed.issues !== undefined)
+			throw new InapplicableSettingValueError(name);
+		return parsed.value;
+	};
 }
 
 /** The operations on the settings that the active plugins declare. */

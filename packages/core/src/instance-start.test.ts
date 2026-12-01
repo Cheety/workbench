@@ -20,6 +20,7 @@ import {
 } from "./operation-registry.ts";
 import { pluginOwner } from "./owner.ts";
 import type { CoreSchemaMigration } from "./schema-migrations.ts";
+import { NO_SETTINGS } from "./settings.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
 
 function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
@@ -27,6 +28,7 @@ function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
 		active: [],
 		failures,
 		operations: registerOperations([]),
+		settings: NO_SETTINGS,
 		events: registerEvents({ active: [], notActive: [] }),
 		jobs: registerJobs([]),
 		deactivate: async () => "clean",

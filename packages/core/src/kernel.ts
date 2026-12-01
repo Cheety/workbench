@@ -37,7 +37,7 @@ import type {
 	SchemaMigrations,
 } from "./schema-migrations.ts";
 import { pluginSchemaName, type SchemaName } from "./schema-name.ts";
-import { catalogSettings } from "./settings.ts";
+import { catalogSettings, type SettingCatalog } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export type { HookTimeout } from "./hook-timeout.ts";
@@ -70,6 +70,7 @@ export type RunningPlugins = {
 	readonly active: readonly string[];
 	readonly failures: readonly LoadFailure[];
 	readonly operations: OperationRegistry;
+	readonly settings: SettingCatalog;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
 	deactivate(): Promise<DeactivationOutcome>;
@@ -107,16 +108,16 @@ export async function startPlugins(
 		notLoaded: failures.all.map((failure) => failure.plugin),
 	});
 
+	const settings = catalogSettings(active.flatMap((plugin) => plugin.settings));
 	let deactivation: Promise<DeactivationOutcome> | undefined;
 	return {
 		active: activeNames,
 		failures: failures.all,
 		operations: registerOperations([
-			...coreOperations(
-				catalogSettings(active.flatMap((plugin) => plugin.settings)),
-			),
+			...coreOperations(settings),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
+		settings,
 		events,
 		jobs: registerJobs([
 			...active.flatMap((plugin) => plugin.jobs),

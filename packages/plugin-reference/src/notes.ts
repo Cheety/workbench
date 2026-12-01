@@ -82,11 +82,18 @@ export const listNotes = defineOperation({
 	input: z.object({ limit: z.number().int().min(1).max(MAX_LISTED_NOTES) }),
 	output: z.object({ notes: z.array(note) }),
 	execute: async ({ limit }, ctx) => {
-		const rows = await ctx.sql`
-			SELECT id, title, created_at FROM notes
-			WHERE workspace_id = ${ctx.workspace}
-			ORDER BY created_at DESC, id DESC
-			LIMIT ${limit}`;
+		const rows =
+			(await ctx.readSetting(noteOrder)) === "oldestFirst"
+				? await ctx.sql`
+					SELECT id, title, created_at FROM notes
+					WHERE workspace_id = ${ctx.workspace}
+					ORDER BY created_at ASC, id ASC
+					LIMIT ${limit}`
+				: await ctx.sql`
+					SELECT id, title, created_at FROM notes
+					WHERE workspace_id = ${ctx.workspace}
+					ORDER BY created_at DESC, id DESC
+					LIMIT ${limit}`;
 		return { notes: z.array(noteRow).parse(rows).map(noteOf) };
 	},
 });

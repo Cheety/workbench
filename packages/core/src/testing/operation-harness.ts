@@ -190,6 +190,7 @@ function harnessOf(
 	const pipeline: OperationPipeline = createOperationPipeline({
 		sql: database.sql,
 		registry: plugins.operations,
+		settings: plugins.settings,
 		events: plugins.events,
 		now,
 		newId,
