@@ -86,6 +86,9 @@ type Arranged = {
 	readonly opened: WorkspaceLayoutSummary | null;
 };
 
+/** One showing of a workspace; answers that arrive after the next are stale. */
+type Showing = { readonly workspace: string | null };
+
 type WorkspaceArrangement = {
 	readonly workspace: string;
 	readonly layout: SavedLayout;
@@ -115,7 +118,7 @@ export class WorkspaceLayout {
 	readonly #saving: LayoutSaving<WorkspaceArrangement>;
 	#workspaces: readonly Workspace[] = [];
 	#workspaceLayouts: readonly WorkspaceLayoutSummary[] = [];
-	#requested: string | null = null;
+	#showing: Showing | null = null;
 	#arranged: Arranged | null = null;
 	#shownRegions: SavedRegions | null = null;
 	#isChangedSinceOpened = false;
@@ -250,27 +253,21 @@ export class WorkspaceLayout {
 		const regions = this.#shownRegions;
 		if (shown.kind !== "shown" || shown.workspace === null || regions === null)
 			return;
-		const { workspace } = shown;
+		const showing = this.#showing;
 		this.#api
-			.publishLayout(workspace, name, {
+			.publishLayout(shown.workspace, name, {
 				layoutPlugin: shown.layout.plugin,
 				regions,
 			})
 			.then(
-				(publication) => {
-					if (publication.kind === "published")
-						this.#workspaceLayouts = [
-							publication.workspaceLayout,
-							...this.#workspaceLayouts,
-						];
-					this.#reportPublication(workspace, publication);
-				},
-				() => this.#reportPublication(workspace, { kind: "failed" }),
+				(publication) => this.#reportPublication(showing, publication),
+				() => this.#reportPublication(showing, { kind: "failed" }),
 			);
 	}
 
 	#show(workspace: string | null, opened: OpenedWorkspaceLayout | null): void {
-		this.#requested = workspace;
+		const showing = { workspace };
+		this.#showing = showing;
 		this.#arranged = null;
 		this.#publication = null;
 		this.#onChange(this.state);
@@ -284,7 +281,7 @@ export class WorkspaceLayout {
 			this.#api.listWorkspaceLayouts(workspace),
 		]).then(
 			([layout, workspaceLayouts]) => {
-				if (this.#requested !== workspace) return;
+				if (this.#showing !== showing) return;
 				this.#workspaceLayouts = workspaceLayouts;
 				this.#arrange(
 					workspace,
@@ -316,8 +313,13 @@ export class WorkspaceLayout {
 		this.#onChange(this.state);
 	}
 
-	#reportPublication(workspace: string, publication: Publication): void {
-		if (this.#requested !== workspace) return;
+	#reportPublication(showing: Showing | null, publication: Publication): void {
+		if (this.#showing !== showing) return;
+		if (publication.kind === "published")
+			this.#workspaceLayouts = [
+				publication.workspaceLayout,
+				...this.#workspaceLayouts,
+			];
 		this.#publication = publication;
 		this.#onChange(this.state);
 	}

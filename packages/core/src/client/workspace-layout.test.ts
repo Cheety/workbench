@@ -83,7 +83,7 @@ type Instance = {
 	readonly workspaceLayouts?: Readonly<
 		Record<string, readonly OpenedWorkspaceLayout[]>
 	>;
-	readonly publication?: WorkspaceLayoutPublication;
+	readonly publishing?: () => Promise<WorkspaceLayoutPublication>;
 };
 
 type Published = {
@@ -97,7 +97,7 @@ function instanceApi({
 	layouts,
 	isSaveRefused,
 	workspaceLayouts = {},
-	publication,
+	publishing,
 }: Instance) {
 	const saved: { workspace: string; layout: SavedLayout }[] = [];
 	const adopted: WorkspaceLayoutKey[] = [];
@@ -126,10 +126,11 @@ function instanceApi({
 		adoptWorkspaceLayout: async (key) => {
 			adopted.push(key);
 		},
-		publishLayout: async (workspace, name, layout) => {
+		publishLayout: (workspace, name, layout) => {
 			published.push({ workspace, name, layout });
 			return (
-				publication ?? {
+				publishing?.() ??
+				Promise.resolve({
 					kind: "published",
 					workspaceLayout: {
 						id: "00000000-0000-4000-8000-0000000e0002",
@@ -137,7 +138,7 @@ function instanceApi({
 						layoutPlugin: layout.layoutPlugin,
 						publishedAt: "2026-11-26T09:00:00.000Z",
 					},
-				}
+				})
 			);
 		},
 	};
@@ -621,7 +622,7 @@ describe("the workspace layouts of the shown workspace", () => {
 			{
 				workspaces: [ACCOUNTS],
 				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
-				publication: { kind: "forbidden" },
+				publishing: async () => ({ kind: "forbidden" }),
 			},
 			null,
 		);
@@ -632,6 +633,75 @@ describe("the workspace layouts of the shown workspace", () => {
 		expect(workspaceLayout.state).toMatchObject({
 			workspaceLayouts: [],
 			publication: { kind: "forbidden" },
+		});
+	});
+
+	test("says when publishing failed", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{
+				workspaces: [ACCOUNTS],
+				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
+				publishing: () => Promise.reject(new Error("unreachable")),
+			},
+			null,
+		);
+
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspaceLayouts: [],
+			publication: { kind: "failed" },
+		});
+	});
+
+	test("keeps a layout published in one workspace out of another the user switched to meanwhile", async () => {
+		const publication = pending<WorkspaceLayoutPublication>();
+		const { workspaceLayout } = await shownLayout(
+			{
+				workspaces: [ACCOUNTS, TRAVEL],
+				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
+				publishing: () => publication.promise,
+			},
+			ACCOUNTS.id,
+		);
+		workspaceLayout.publish("Mine");
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		publication.resolve({ kind: "published", workspaceLayout: REVIEW_SUMMARY });
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: TRAVEL.id,
+			workspaceLayouts: [],
+			publication: null,
+		});
+	});
+
+	test("ignores a publication from before the user switched away and back, whose list is loaded anew", async () => {
+		const publication = pending<WorkspaceLayoutPublication>();
+		const { workspaceLayout } = await shownLayout(
+			{
+				workspaces: [ACCOUNTS, TRAVEL],
+				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
+				workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+				publishing: () => publication.promise,
+			},
+			ACCOUNTS.id,
+		);
+		workspaceLayout.publish("Review");
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		workspaceLayout.switchWorkspace(ACCOUNTS.id);
+		await settled();
+
+		publication.resolve({ kind: "published", workspaceLayout: REVIEW_SUMMARY });
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: ACCOUNTS.id,
+			workspaceLayouts: [REVIEW_SUMMARY],
+			publication: null,
 		});
 	});
 });
