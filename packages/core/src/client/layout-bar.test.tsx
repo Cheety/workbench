@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { LocaleProvider } from "@workbench/ui";
 import { renderToStaticMarkup } from "react-dom/server";
-import { LayoutBar, type LayoutBarProps } from "./layout-bar.tsx";
+import { LayoutBar, type LayoutBarProps, nameIn } from "./layout-bar.tsx";
 
 const ACCOUNTS = {
 	id: "00000000-0000-4000-8000-00000000acc0",
@@ -10,22 +10,41 @@ const ACCOUNTS = {
 
 const TRAVEL = { id: "00000000-0000-4000-8000-0000000074a1", name: "Travel" };
 
+const REVIEW = {
+	id: "00000000-0000-4000-8000-0000000e0001",
+	name: "Review",
+	layoutPlugin: "default-layout",
+	publishedAt: "2026-11-26T08:00:00.000Z",
+};
+
 const DEFAULT_PROPS: LayoutBarProps = {
 	workspaces: [ACCOUNTS, TRAVEL],
 	workspace: TRAVEL.id,
 	replacingPlugin: null,
 	isSaveFailed: false,
+	workspaceLayouts: [],
+	opened: null,
+	isWorkspaceLayoutMissing: false,
+	publication: null,
+	canPublish: true,
 	onSwitchWorkspace: () => {},
 	onReset: () => {},
+	onAdopt: () => {},
+	onPublish: () => {},
 };
 
-function textOf(props: Partial<LayoutBarProps>): string {
-	const markup = renderToStaticMarkup(
+function markupOf(props: Partial<LayoutBarProps>): string {
+	return renderToStaticMarkup(
 		<LocaleProvider locale="de">
 			<LayoutBar {...DEFAULT_PROPS} {...props} />
 		</LocaleProvider>,
 	);
-	return markup.replaceAll(/<[^>]+>/g, " ").replaceAll(/\s+/g, " ");
+}
+
+function textOf(props: Partial<LayoutBarProps>): string {
+	return markupOf(props)
+		.replaceAll(/<[^>]+>/g, " ")
+		.replaceAll(/\s+/g, " ");
 }
 
 describe("the bar of the shell below the layout", () => {
@@ -57,5 +76,80 @@ describe("the bar of the shell below the layout", () => {
 		expect(textOf({ isSaveFailed: true })).toContain(
 			"Das Layout konnte nicht gespeichert werden.",
 		);
+	});
+
+	test("links each workspace layout of the workspace to its address", () => {
+		expect(markupOf({ workspaceLayouts: [REVIEW] })).toMatch(
+			new RegExp(
+				`<a href="\\?workspace=${TRAVEL.id}&amp;layout=${REVIEW.id}"[^>]*>Review</a>`,
+			),
+		);
+	});
+
+	test("names the opened workspace layout and offers to adopt it as a copy", () => {
+		expect(textOf({ opened: REVIEW })).toContain(
+			"Das Workspace-Layout „Review“ ist geöffnet. Deine Änderungen daran werden erst gespeichert, wenn du es übernimmst. Als Kopie übernehmen",
+		);
+	});
+
+	test("offers no adoption while no workspace layout is open", () => {
+		expect(textOf({})).not.toContain("Als Kopie übernehmen");
+	});
+
+	test("says when the workspace layout of the address cannot be opened", () => {
+		expect(textOf({ isWorkspaceLayoutMissing: true })).toContain(
+			"Das Workspace-Layout aus der Adresse gibt es nicht.",
+		);
+	});
+
+	test("offers to publish the layout under a name", () => {
+		expect(textOf({})).toContain(
+			"Name des Workspace-Layouts Layout veröffentlichen",
+		);
+	});
+
+	test.each([
+		[
+			{ kind: "published", workspaceLayout: REVIEW } as const,
+			"Als Workspace-Layout „Review“ veröffentlicht.",
+		],
+		[
+			{ kind: "forbidden" } as const,
+			"Deine Rolle erlaubt dir nicht, in diesem Workspace Layouts zu veröffentlichen.",
+		],
+		[
+			{ kind: "failed" } as const,
+			"Das Layout konnte nicht veröffentlicht werden.",
+		],
+	])("says how publishing ended: %o", (publication, text) => {
+		expect(textOf({ publication })).toContain(text);
+	});
+
+	test("disables publishing while it is not possible", () => {
+		expect(markupOf({ canPublish: false })).toMatch(
+			/<button type="submit"[^>]* disabled=""[^>]*>Layout veröffentlichen<\/button>/,
+		);
+	});
+
+	test("says while a publication is in flight", () => {
+		expect(textOf({ publication: { kind: "publishing" } })).toContain(
+			"Das Layout wird veröffentlicht…",
+		);
+	});
+});
+
+describe("the name in the form to publish", () => {
+	test("is the text the user entered", () => {
+		const form = new FormData();
+		form.set("name", "Review");
+
+		expect(nameIn(form)).toBe("Review");
+	});
+
+	test("is empty when the field holds a file instead of text", () => {
+		const form = new FormData();
+		form.set("name", new File(["x"], "review.txt"));
+
+		expect(nameIn(form)).toBe("");
 	});
 });

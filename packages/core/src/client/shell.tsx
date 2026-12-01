@@ -21,7 +21,20 @@ import {
 	logOut,
 	type Session,
 } from "./session.ts";
-import { findLayout, listWorkspaces, saveLayout } from "./workspace-api.ts";
+import {
+	addressShowing,
+	readAddress,
+	type ShownAddress,
+} from "./shell-address.ts";
+import {
+	adoptWorkspaceLayout,
+	findLayout,
+	findWorkspaceLayout,
+	listWorkspaceLayouts,
+	listWorkspaces,
+	publishLayout,
+	saveLayout,
+} from "./workspace-api.ts";
 import {
 	WorkspaceLayout,
 	type WorkspaceLayoutState,
@@ -104,16 +117,12 @@ function ShellContent({ loaders, locale }: ShellProps) {
 	}
 }
 
-const WORKSPACE_PARAMETER = "workspace";
-
-function workspaceInAddress(): string | null {
-	return new URLSearchParams(window.location.search).get(WORKSPACE_PARAMETER);
-}
-
-function showWorkspaceInAddress(workspace: string): void {
-	const address = new URL(window.location.href);
-	address.searchParams.set(WORKSPACE_PARAMETER, workspace);
-	window.history.replaceState(null, "", address);
+function showInAddress(shown: ShownAddress): void {
+	window.history.replaceState(
+		null,
+		"",
+		addressShowing(new URL(window.location.href), shown),
+	);
 }
 
 function useWorkspaceLayout(
@@ -134,6 +143,12 @@ function useWorkspaceLayout(
 					findLayout: (workspace) => findLayout(session, workspace),
 					saveLayout: (workspace, layout) =>
 						saveLayout(session, workspace, layout),
+					listWorkspaceLayouts: (workspace) =>
+						listWorkspaceLayouts(session, workspace),
+					findWorkspaceLayout: (key) => findWorkspaceLayout(session, key),
+					adoptWorkspaceLayout: (key) => adoptWorkspaceLayout(session, key),
+					publishLayout: (workspace, name, layout) =>
+						publishLayout(session, workspace, name, layout),
 				},
 				layouts,
 				onChange: setState,
@@ -141,13 +156,15 @@ function useWorkspaceLayout(
 		[session, layouts],
 	);
 	useEffect(
-		() => workspaceLayout.start(workspaceInAddress()),
+		() => workspaceLayout.start(readAddress(window.location.search)),
 		[workspaceLayout],
 	);
 	const workspace = state.kind === "shown" ? state.workspace : null;
+	const opened = state.kind === "shown" ? (state.opened?.id ?? null) : null;
 	useEffect(() => {
-		if (workspace !== null) showWorkspaceInAddress(workspace);
-	}, [workspace]);
+		if (workspace !== null)
+			showInAddress({ workspace, workspaceLayout: opened });
+	}, [workspace, opened]);
 	return { state, workspaceLayout };
 }
 
@@ -198,10 +215,17 @@ function ReadyShell({
 						workspace={state.workspace}
 						replacingPlugin={state.replacingPlugin}
 						isSaveFailed={state.isSaveFailed}
+						workspaceLayouts={state.workspaceLayouts}
+						opened={state.opened}
+						isWorkspaceLayoutMissing={state.isWorkspaceLayoutMissing}
+						publication={state.publication}
+						canPublish={state.canPublish}
 						onSwitchWorkspace={(workspace) =>
 							workspaceLayout.switchWorkspace(workspace)
 						}
 						onReset={() => workspaceLayout.reset()}
+						onAdopt={() => workspaceLayout.adopt()}
+						onPublish={(name) => workspaceLayout.publish(name)}
 					/>
 				</div>
 			);

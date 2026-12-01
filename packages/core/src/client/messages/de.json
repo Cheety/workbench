@@ -35,5 +35,15 @@
 	"noWorkspace": "Du bist in keinem Workspace Mitglied, deshalb wird dein Layout nicht gespeichert.",
 	"layoutReplacesDefault": "Das Layout des Plugins „{plugin}“ ersetzt das Default-Layout.",
 	"resetLayout": "Layout zurücksetzen",
-	"layoutNotSaved": "Das Layout konnte nicht gespeichert werden."
+	"layoutNotSaved": "Das Layout konnte nicht gespeichert werden.",
+	"workspaceLayouts": "Workspace-Layouts",
+	"workspaceLayoutOpened": "Das Workspace-Layout „{name}“ ist geöffnet. Deine Änderungen daran werden erst gespeichert, wenn du es übernimmst.",
+	"adoptWorkspaceLayout": "Als Kopie übernehmen",
+	"workspaceLayoutMissing": "Das Workspace-Layout aus der Adresse gibt es nicht.",
+	"workspaceLayoutName": "Name des Workspace-Layouts",
+	"publishLayout": "Layout veröffentlichen",
+	"layoutPublished": "Als Workspace-Layout „{name}“ veröffentlicht.",
+	"publishForbidden": "Deine Rolle erlaubt dir nicht, in diesem Workspace Layouts zu veröffentlichen.",
+	"publishFailed": "Das Layout konnte nicht veröffentlicht werden.",
+	"publishing": "Das Layout wird veröffentlicht…"
 }

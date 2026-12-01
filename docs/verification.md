@@ -148,7 +148,7 @@ for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","
 curl -si http://127.0.0.1:3123/api/mcp -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' | head -1
 ```
 
-`tools/list` nennt die fünfundzwanzig Tools des Cores, von `core_createApiToken` bis `core_saveLayout`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_findLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_revokeMembership`, `core_saveLayout` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
+`tools/list` nennt die neunundzwanzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_saveLayout`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
 
 ## Eine Operation per CLI aufrufen
 
@@ -163,7 +163,28 @@ bun run --silent workbench reference create-note --workspace 00000000-0000-4000-
 curl -s http://127.0.0.1:3123/api/operations -H "Authorization: Bearer $WORKBENCH_TOKEN"
 ```
 
-Die Liste nennt die fünfundzwanzig Kommandos des Cores von `core create-api-token` bis `core save-layout`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
+Die Liste nennt die neunundzwanzig Kommandos des Cores von `core adopt-workspace-layout` bis `core save-layout`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
+
+## Ein Workspace-Layout veröffentlichen und übernehmen
+
+Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Als `owner` ein Layout veröffentlichen, die Workspace-Layouts listen, das veröffentlichte und eines, das es nicht gibt, öffnen, es als Kopie übernehmen und die Kopie ändern; die ID liegt danach in `/tmp/workbench-verify-layout.id`:
+
+```sh
+export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.publishLayout" -H "Authorization: Bearer $TOKEN" -d '{"name":"Review","layoutPlugin":"default-layout","regions":{"main":{"grid":"saved"}}}' | sed -E 's/.*"id":"([^"]+)".*/\1/' > /tmp/workbench-verify-layout.id
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.listWorkspaceLayouts" -H "Authorization: Bearer $TOKEN" -d '{"limit":10,"cursor":null}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.getWorkspaceLayout" -H "Authorization: Bearer $TOKEN" -d "{\"workspaceLayout\":\"$(cat /tmp/workbench-verify-layout.id)\"}"; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.getWorkspaceLayout" -H "Authorization: Bearer $TOKEN" -d '{"workspaceLayout":"00000000-0000-4000-8000-0000000000ff"}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.adoptWorkspaceLayout" -H "Authorization: Bearer $TOKEN" -d "{\"workspaceLayout\":\"$(cat /tmp/workbench-verify-layout.id)\"}"; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.saveLayout" -H "Authorization: Bearer $TOKEN" -d '{"layoutPlugin":"default-layout","regions":{}}'; echo
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, layout_plugin, regions FROM core.workspace_layouts' -c 'SELECT layout_plugin, regions FROM core.layouts'
+```
+
+Die Liste nennt `Review` mit `id`, `layoutPlugin` und `publishedAt`, ohne `regions`; das Öffnen antwortet mit `"regions":{"main":{"grid":"saved"}}`, die erfundene ID mit Problem Details mit Status 404 und `code` `object_not_found`. Die Übernahme antwortet mit `layout` und `savedAt`. Nach dem Speichern zeigt `core.workspace_layouts` weiter `{"main": {"grid": "saved"}}`, `core.layouts` die geänderte Kopie `{}`. Mit der Mitgliedschaft als `viewer` (`UPDATE core.memberships SET role = 'viewer'`) scheitert `core.publishLayout` mit 403 und `code` `missing_right`, Öffnen und Übernehmen gelingen weiter. Ohne Zeile in `core.memberships` antworten das Öffnen der echten und das der erfundenen ID gleich, mit 404 und `workspace_not_found`. Wie die Shell ein Workspace-Layout veröffentlicht, per URL öffnet und übernimmt und einem Nicht-Mitglied dieselbe Antwort und denselben Hinweis zeigt wie für eine erfundene ID, zeigen die Tests im Browser:
+
+```sh
+bun test packages/core/src/shell-end-to-end.test.ts -t "workspace layouts in a browser"
+```
 
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten
 

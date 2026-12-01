@@ -2,7 +2,14 @@ import type { LayoutPlugin } from "./client-plugins.ts";
 import type { SavedRegions } from "./docking/docking-layout.ts";
 import { chooseLayout, DEFAULT_LAYOUT_PLUGIN } from "./layout-choice.ts";
 import { LayoutSaving } from "./layout-saving.ts";
-import type { SavedLayout, Workspace } from "./workspace-api.ts";
+import type {
+	OpenedWorkspaceLayout,
+	SavedLayout,
+	Workspace,
+	WorkspaceLayoutKey,
+	WorkspaceLayoutPublication,
+	WorkspaceLayoutSummary,
+} from "./workspace-api.ts";
 
 export type WorkspaceLayoutApi = {
 	readonly listWorkspaces: () => Promise<readonly Workspace[]>;
@@ -11,13 +18,39 @@ export type WorkspaceLayoutApi = {
 		workspace: string,
 		layout: SavedLayout,
 	) => Promise<void>;
+	readonly listWorkspaceLayouts: (
+		workspace: string,
+	) => Promise<readonly WorkspaceLayoutSummary[]>;
+	readonly findWorkspaceLayout: (
+		key: WorkspaceLayoutKey,
+	) => Promise<OpenedWorkspaceLayout | null>;
+	readonly adoptWorkspaceLayout: (key: WorkspaceLayoutKey) => Promise<void>;
+	readonly publishLayout: (
+		workspace: string,
+		name: string,
+		layout: SavedLayout,
+	) => Promise<WorkspaceLayoutPublication>;
 };
+
+/** What the address of the shell names: a workspace and a workspace layout in it. */
+export type Address = {
+	readonly workspace: string | null;
+	readonly workspaceLayout: string | null;
+};
+
+/** The last attempt to publish in the shown workspace: in flight or its outcome. */
+export type Publication =
+	| { readonly kind: "publishing" }
+	| WorkspaceLayoutPublication
+	| { readonly kind: "failed" };
 
 /**
  * The layout the shell shows. `arrangement` changes whenever the layout is
  * arranged anew (another workspace, a reset), so the shell builds a fresh
  * docking layout for it; `saved` is the state of each region to restore, or
- * `null` for the default arrangement.
+ * `null` for the default arrangement. `opened` is the workspace layout the
+ * address opened and the user has not adopted yet; until then no change is
+ * saved.
  */
 export type ShownLayout = {
 	readonly kind: "shown";
@@ -28,6 +61,11 @@ export type ShownLayout = {
 	readonly replacingPlugin: string | null;
 	readonly saved: SavedRegions | null;
 	readonly isSaveFailed: boolean;
+	readonly workspaceLayouts: readonly WorkspaceLayoutSummary[];
+	readonly opened: WorkspaceLayoutSummary | null;
+	readonly isWorkspaceLayoutMissing: boolean;
+	readonly publication: Publication | null;
+	readonly canPublish: boolean;
 };
 
 export type WorkspaceLayoutState =
@@ -47,18 +85,33 @@ type Arranged = {
 	readonly workspace: string | null;
 	readonly preferredPlugin: string | null;
 	readonly saved: SavedRegions | null;
+	readonly opened: WorkspaceLayoutSummary | null;
 };
+
+/** One showing of a workspace; answers that arrive after the next are stale. */
+type Showing = { readonly workspace: string | null };
 
 type WorkspaceArrangement = {
 	readonly workspace: string;
 	readonly layout: SavedLayout;
 };
 
+function summaryOf({
+	id,
+	name,
+	layoutPlugin,
+	publishedAt,
+}: OpenedWorkspaceLayout): WorkspaceLayoutSummary {
+	return { id, name, layoutPlugin, publishedAt };
+}
+
 /**
  * Which workspace the shell shows and in which layout: it lists the
- * workspaces of the user, finds the layout the user saved for the chosen one,
- * saves each arrangement the user makes there and resets it to the default
- * layout. It reports each change of its state.
+ * workspaces of the user, finds the layout the user saved for the chosen one
+ * or opens the workspace layout the address names, saves each arrangement the
+ * user makes there, resets it to the default layout, adopts an opened
+ * workspace layout and publishes the arrangement shown. It reports each
+ * change of its state.
  */
 export class WorkspaceLayout {
 	readonly #api: WorkspaceLayoutApi;
@@ -66,10 +119,15 @@ export class WorkspaceLayout {
 	readonly #onChange: (state: WorkspaceLayoutState) => void;
 	readonly #saving: LayoutSaving<WorkspaceArrangement>;
 	#workspaces: readonly Workspace[] = [];
-	#requested: string | null = null;
+	#workspaceLayouts: readonly WorkspaceLayoutSummary[] = [];
+	#showing: Showing | null = null;
 	#arranged: Arranged | null = null;
+	#shownRegions: SavedRegions | null = null;
+	#isChangedSinceOpened = false;
 	#arrangements = 0;
 	#isSaveFailed = false;
+	#isWorkspaceLayoutMissing = false;
+	#publication: Publication | null = null;
 	#isFailed = false;
 
 	constructor({ api, layouts, onChange }: WorkspaceLayoutOptions) {
@@ -100,16 +158,38 @@ export class WorkspaceLayout {
 			replacingPlugin: chosen.replacesDefault ? chosen.layout.plugin : null,
 			saved: arranged.saved,
 			isSaveFailed: this.#isSaveFailed,
+			workspaceLayouts: this.#workspaceLayouts,
+			opened: arranged.opened,
+			isWorkspaceLayoutMissing: this.#isWorkspaceLayoutMissing,
+			publication: this.#publication,
+			canPublish:
+				arranged.workspace !== null &&
+				this.#shownRegions !== null &&
+				this.#publication?.kind !== "publishing",
 		};
 	}
 
-	/** Shows the workspace the address names, if the user has it, else the first. */
-	start(inAddress: string | null): void {
+	/**
+	 * Opens the workspace layout the address names. Without one, or when the
+	 * user cannot open it, shows the workspace the address names, if the user
+	 * has it, else the first.
+	 */
+	start({ workspace, workspaceLayout }: Address): void {
 		this.#api.listWorkspaces().then(
 			(listed) => {
 				this.#workspaces = listed;
-				this.switchWorkspace(
-					(listed.find(({ id }) => id === inAddress) ?? listed[0])?.id ?? null,
+				const chosen =
+					(listed.find(({ id }) => id === workspace) ?? listed[0])?.id ?? null;
+				if (workspace === null || workspaceLayout === null) {
+					this.#show(chosen, null);
+					return;
+				}
+				this.#api.findWorkspaceLayout({ workspace, workspaceLayout }).then(
+					(found) => {
+						this.#isWorkspaceLayoutMissing = found === null;
+						this.#show(found === null ? chosen : workspace, found);
+					},
+					() => this.#fail(),
 				);
 			},
 			() => this.#fail(),
@@ -117,46 +197,127 @@ export class WorkspaceLayout {
 	}
 
 	switchWorkspace(workspace: string | null): void {
-		this.#requested = workspace;
-		this.#arranged = null;
-		this.#onChange(this.state);
-		if (workspace === null) {
-			this.#arrange(null, null, null);
-			return;
-		}
-		this.#api.findLayout(workspace).then(
-			(saved) => {
-				if (this.#requested !== workspace) return;
-				this.#arrange(
-					workspace,
-					saved?.layoutPlugin ?? null,
-					saved?.regions ?? null,
-				);
-			},
-			() => this.#fail(),
-		);
+		this.#isWorkspaceLayoutMissing = false;
+		this.#show(workspace, null);
 	}
 
 	/** Shows the default layout in its default arrangement. */
 	reset(): void {
 		if (this.#arranged === null) return;
-		this.#arrange(this.#arranged.workspace, DEFAULT_LAYOUT_PLUGIN, null);
+		this.#arrange(this.#arranged.workspace, DEFAULT_LAYOUT_PLUGIN, null, null);
 	}
 
-	/** Saves an arrangement the user made, unless the user is in no workspace. */
+	/**
+	 * Saves an arrangement the user made, unless the user is in no workspace
+	 * or has not adopted the opened workspace layout yet.
+	 */
 	save(regions: SavedRegions): void {
 		const shown = this.state;
 		if (shown.kind !== "shown" || shown.workspace === null) return;
+		const isFirstArrangement = this.#shownRegions === null;
+		this.#shownRegions = regions;
+		if (isFirstArrangement) this.#onChange(this.state);
+		if (shown.opened !== null) {
+			this.#isChangedSinceOpened = true;
+			return;
+		}
 		this.#saving.request({
 			workspace: shown.workspace,
 			layout: { layoutPlugin: shown.layout.plugin, regions },
 		});
 	}
 
+	/**
+	 * Adopts the opened workspace layout as a copy and saves what the user
+	 * changed in it since it opened.
+	 */
+	adopt(): void {
+		const arranged = this.#arranged;
+		if (
+			arranged === null ||
+			arranged.workspace === null ||
+			arranged.opened === null
+		)
+			return;
+		const { workspace, opened } = arranged;
+		this.#api
+			.adoptWorkspaceLayout({ workspace, workspaceLayout: opened.id })
+			.then(
+				() => {
+					if (this.#arranged !== arranged) return;
+					this.#arranged = { ...arranged, opened: null };
+					this.#onChange(this.state);
+					const regions = this.#shownRegions;
+					if (this.#isChangedSinceOpened && regions !== null)
+						this.save(regions);
+				},
+				() => this.#reportSaveFailed(true),
+			);
+	}
+
+	/**
+	 * Publishes the arrangement shown as a workspace layout under the name,
+	 * unless `canPublish` is false: before an arrangement shows, or while a
+	 * publication is in flight.
+	 */
+	publish(name: string): void {
+		const shown = this.state;
+		const regions = this.#shownRegions;
+		if (
+			shown.kind !== "shown" ||
+			!shown.canPublish ||
+			shown.workspace === null ||
+			regions === null
+		)
+			return;
+		const showing = this.#showing;
+		this.#publication = { kind: "publishing" };
+		this.#onChange(this.state);
+		this.#api
+			.publishLayout(shown.workspace, name, {
+				layoutPlugin: shown.layout.plugin,
+				regions,
+			})
+			.then(
+				(publication) => this.#reportPublication(showing, publication),
+				() => this.#reportPublication(showing, { kind: "failed" }),
+			);
+	}
+
+	#show(workspace: string | null, opened: OpenedWorkspaceLayout | null): void {
+		const showing = { workspace };
+		this.#showing = showing;
+		this.#arranged = null;
+		this.#publication = null;
+		this.#onChange(this.state);
+		if (workspace === null) {
+			this.#workspaceLayouts = [];
+			this.#arrange(null, null, null, null);
+			return;
+		}
+		Promise.all([
+			opened === null ? this.#api.findLayout(workspace) : opened,
+			this.#api.listWorkspaceLayouts(workspace),
+		]).then(
+			([layout, workspaceLayouts]) => {
+				if (this.#showing !== showing) return;
+				this.#workspaceLayouts = workspaceLayouts;
+				this.#arrange(
+					workspace,
+					layout?.layoutPlugin ?? null,
+					layout?.regions ?? null,
+					opened === null ? null : summaryOf(opened),
+				);
+			},
+			() => this.#fail(),
+		);
+	}
+
 	#arrange(
 		workspace: string | null,
 		preferredPlugin: string | null,
 		saved: SavedRegions | null,
+		opened: WorkspaceLayoutSummary | null,
 	): void {
 		this.#arrangements += 1;
 		this.#arranged = {
@@ -164,7 +325,21 @@ export class WorkspaceLayout {
 			workspace,
 			preferredPlugin,
 			saved,
+			opened,
 		};
+		this.#shownRegions = saved;
+		this.#isChangedSinceOpened = false;
+		this.#onChange(this.state);
+	}
+
+	#reportPublication(showing: Showing | null, publication: Publication): void {
+		if (this.#showing !== showing) return;
+		if (publication.kind === "published")
+			this.#workspaceLayouts = [
+				publication.workspaceLayout,
+				...this.#workspaceLayouts,
+			];
+		this.#publication = publication;
 		this.#onChange(this.state);
 	}
 

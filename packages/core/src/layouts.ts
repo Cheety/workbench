@@ -1,4 +1,8 @@
-import { defineOperation, defineRight } from "@workbench/sdk";
+import {
+	defineOperation,
+	defineRight,
+	type OperationContext,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { isPluginName } from "./plugin-name.ts";
 
@@ -15,7 +19,7 @@ function jsonBytes(value: unknown): number {
 	return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
 
-const layout = z.object({
+export const layoutSchema = z.object({
 	layoutPlugin: z.string().refine(isPluginName, "Not a plugin name"),
 	regions: z
 		.record(z.string().min(1).max(MAX_REGION_NAME_LENGTH), z.json())
@@ -36,7 +40,7 @@ export const findLayoutOperation = defineOperation({
 	target: "workspace",
 	right: layoutArrange.name,
 	input: z.object({}),
-	output: z.object({ layout: layout.nullable() }),
+	output: z.object({ layout: layoutSchema.nullable() }),
 	execute: async (_input, ctx) => {
 		const [row] = z
 			.array(storedLayout)
@@ -61,15 +65,24 @@ export const saveLayoutOperation = defineOperation({
 	kind: "mutation",
 	target: "workspace",
 	right: layoutArrange.name,
-	input: layout,
+	input: layoutSchema,
 	output: z.object({ savedAt: z.iso.datetime() }),
-	execute: async ({ layoutPlugin, regions }, ctx) => {
-		const savedAt = ctx.now();
-		await ctx.sql`
-			INSERT INTO core.layouts (workspace_id, actor_kind, actor_id, layout_plugin, regions, saved_at)
-			VALUES (${ctx.workspace}, ${ctx.actor.kind}, ${ctx.actor.id}, ${layoutPlugin}, ${JSON.stringify(regions)}::text::jsonb, ${savedAt})
-			ON CONFLICT (workspace_id, actor_kind, actor_id)
-			DO UPDATE SET layout_plugin = EXCLUDED.layout_plugin, regions = EXCLUDED.regions, saved_at = EXCLUDED.saved_at`;
+	execute: async (layout, ctx) => {
+		const savedAt = await saveActorLayout(ctx, layout);
 		return { savedAt: savedAt.toISOString() };
 	},
 });
+
+/** Saves the layout of the calling actor in the workspace of the call. */
+export async function saveActorLayout(
+	ctx: OperationContext,
+	{ layoutPlugin, regions }: z.infer<typeof layoutSchema>,
+): Promise<Date> {
+	const savedAt = ctx.now();
+	await ctx.sql`
+		INSERT INTO core.layouts (workspace_id, actor_kind, actor_id, layout_plugin, regions, saved_at)
+		VALUES (${ctx.workspace}, ${ctx.actor.kind}, ${ctx.actor.id}, ${layoutPlugin}, ${JSON.stringify(regions)}::text::jsonb, ${savedAt})
+		ON CONFLICT (workspace_id, actor_kind, actor_id)
+		DO UPDATE SET layout_plugin = EXCLUDED.layout_plugin, regions = EXCLUDED.regions, saved_at = EXCLUDED.saved_at`;
+	return savedAt;
+}

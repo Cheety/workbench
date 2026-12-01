@@ -53,6 +53,13 @@ import {
 	userManage,
 } from "./users.ts";
 import {
+	adoptWorkspaceLayoutOperation,
+	getWorkspaceLayoutOperation,
+	layoutPublish,
+	listWorkspaceLayoutsOperation,
+	publishLayoutOperation,
+} from "./workspace-layouts.ts";
+import {
 	createWorkspaceOperation,
 	listWorkspacesOperation,
 	workspaceCreate,
@@ -77,6 +84,7 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		instanceAuditRead,
 		invitationManage,
 		layoutArrange,
+		layoutPublish,
 		membershipManage,
 		roleDefine,
 		serviceAccountManage,
@@ -86,7 +94,15 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 	]);
 	const grantedByRole = readOperations(
 		CORE_OWNER,
-		[listAuditEntries, findLayoutOperation, saveLayoutOperation],
+		[
+			listAuditEntries,
+			findLayoutOperation,
+			saveLayoutOperation,
+			publishLayoutOperation,
+			listWorkspaceLayoutsOperation,
+			getWorkspaceLayoutOperation,
+			adoptWorkspaceLayoutOperation,
+		],
 		rights.value,
 	);
 	const problems = [...rights.problems, ...grantedByRole.problems];

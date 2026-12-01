@@ -760,6 +760,7 @@ describe("the operations listed over HTTP", () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({
 			operations: [
+				{ name: "core.adoptWorkspaceLayout", kind: "mutation" },
 				{ name: "core.createApiToken", kind: "mutation" },
 				{ name: "core.createInvitation", kind: "mutation" },
 				{ name: "core.createServiceAccount", kind: "mutation" },
@@ -770,6 +771,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.defineRole", kind: "mutation" },
 				{ name: "core.deleteUser", kind: "mutation" },
 				{ name: "core.findLayout", kind: "query" },
+				{ name: "core.getWorkspaceLayout", kind: "query" },
 				{ name: "core.grantMembership", kind: "mutation" },
 				{ name: "core.listApiTokens", kind: "query" },
 				{ name: "core.listAuditEntries", kind: "query" },
@@ -778,7 +780,9 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listServiceAccountApiTokens", kind: "query" },
 				{ name: "core.listServiceAccounts", kind: "query" },
 				{ name: "core.listUsers", kind: "query" },
+				{ name: "core.listWorkspaceLayouts", kind: "query" },
 				{ name: "core.listWorkspaces", kind: "query" },
+				{ name: "core.publishLayout", kind: "mutation" },
 				{ name: "core.renameServiceAccount", kind: "mutation" },
 				{ name: "core.revokeApiToken", kind: "mutation" },
 				{ name: "core.revokeInvitation", kind: "mutation" },
