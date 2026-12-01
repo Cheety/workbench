@@ -516,6 +516,16 @@ function FieldControl({
 					className="h-8 w-64"
 				/>
 			);
+		case "json":
+			return (
+				<textarea
+					id={id}
+					name={VALUE_FIELD}
+					spellCheck={false}
+					defaultValue={JSON.stringify(value, null, 2)}
+					className="min-h-24 w-full rounded-md border border-input bg-background p-2 font-mono"
+				/>
+			);
 		case "unsupported":
 			return null;
 	}

@@ -42,6 +42,11 @@ describe("the field the settings render for a JSON schema", () => {
 	test.each<JsonSchema>([
 		{ type: "object", properties: {} },
 		{ type: "array", items: { type: "string" } },
+	])("offers a JSON field for the object or list %o", (schema) => {
+		expect(settingFieldOf(schema)).toEqual({ kind: "json" });
+	});
+
+	test.each<JsonSchema>([
 		{ anyOf: [{ type: "string" }, { type: "number" }] },
 		{ type: ["string", "null"] },
 		{ enum: [] },
@@ -100,6 +105,21 @@ describe("the value a settings field holds", () => {
 			valueIn({ kind: "text", minLength: null, maxLength: null }, form),
 		).toBeUndefined();
 	});
+
+	test("is the JSON entered in the JSON field", () => {
+		expect(
+			valueIn({ kind: "json" }, formWith({ value: '{"columns": [1, 2]}' })),
+		).toEqual({ columns: [1, 2] });
+	});
+
+	test.each(["{columns: 1}", "", "[1, 2"])(
+		"is no value when the JSON field holds %p, which is no JSON",
+		(entered) => {
+			expect(
+				valueIn({ kind: "json" }, formWith({ value: entered })),
+			).toBeUndefined();
+		},
+	);
 
 	test("is no value when the number field holds no number", () => {
 		expect(

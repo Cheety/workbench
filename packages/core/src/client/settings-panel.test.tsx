@@ -136,6 +136,20 @@ describe("the settings panel of the shell", () => {
 		);
 	});
 
+	test("offers the value of an object setting as JSON to edit", () => {
+		expect(
+			markupOf(
+				shownWith({
+					schema: { type: "object", properties: {} },
+					values: [{ level: "user", value: { columns: [1, 2] } }],
+					effective: { level: "user", value: { columns: [1, 2] } },
+				}),
+			),
+		).toContain(
+			`name="value" spellCheck="false" class="min-h-24 w-full rounded-md border border-input bg-background p-2 font-mono">${"{\n  &quot;columns&quot;: [\n    1,\n    2\n  ]\n}"}</textarea>`,
+		);
+	});
+
 	test("offers only the levels the setting allows", () => {
 		expect(textOf(shownWith({ levels: ["instance", "user"] }))).not.toContain(
 			"Wert des Workspace",
@@ -211,7 +225,9 @@ describe("the settings panel of the shell", () => {
 
 	test("says that it cannot show a field for a schema it does not support", () => {
 		const text = textOf(
-			shownWith({ schema: { type: "array", items: { type: "string" } } }),
+			shownWith({
+				schema: { anyOf: [{ type: "string" }, { type: "number" }] },
+			}),
 		);
 
 		expect(text).toContain(

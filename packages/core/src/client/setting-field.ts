@@ -9,7 +9,9 @@ export type JsonSchema = Readonly<Record<string, JsonValue>>;
 
 /**
  * The control the settings render for a setting, derived from its JSON
- * Schema; `unsupported` for a shape no control of the shell can hold.
+ * Schema: `json` for an object or a list, which the user edits as JSON text
+ * and the server checks against the schema; `unsupported` for a shape no
+ * control of the shell can hold.
  */
 export type SettingField =
 	| { readonly kind: "choice"; readonly choices: readonly JsonScalar[] }
@@ -25,6 +27,7 @@ export type SettingField =
 			readonly minLength: number | null;
 			readonly maxLength: number | null;
 	  }
+	| { readonly kind: "json" }
 	| { readonly kind: "unsupported" };
 
 export type JsonScalar = string | number | boolean | null;
@@ -61,6 +64,9 @@ export function settingFieldOf(schema: JsonSchema): SettingField {
 				minLength: bound.parse(schema.minLength ?? null),
 				maxLength: bound.parse(schema.maxLength ?? null),
 			};
+		case "object":
+		case "array":
+			return { kind: "json" };
 		default:
 			return UNSUPPORTED;
 	}
@@ -93,7 +99,18 @@ export function valueIn(
 		}
 		case "text":
 			return typeof entered === "string" ? entered : undefined;
+		case "json":
+			return typeof entered === "string" ? jsonIn(entered) : undefined;
 		case "unsupported":
 			return undefined;
+	}
+}
+
+function jsonIn(text: string): JsonValue | undefined {
+	try {
+		return json.parse(JSON.parse(text));
+	} catch (error) {
+		if (error instanceof SyntaxError) return undefined;
+		throw error;
 	}
 }
