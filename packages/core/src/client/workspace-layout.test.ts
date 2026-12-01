@@ -3,6 +3,7 @@ import type {
 	OpenedWorkspaceLayout,
 	SavedLayout,
 	Workspace,
+	WorkspaceLayoutKey,
 	WorkspaceLayoutPublication,
 	WorkspaceLayoutSummary,
 } from "./workspace-api.ts";
@@ -99,7 +100,7 @@ function instanceApi({
 	publication,
 }: Instance) {
 	const saved: { workspace: string; layout: SavedLayout }[] = [];
-	const adopted: { workspace: string; workspaceLayout: string }[] = [];
+	const adopted: WorkspaceLayoutKey[] = [];
 	const published: Published[] = [];
 	const api: WorkspaceLayoutApi = {
 		listWorkspaces: async () => workspaces,
@@ -118,11 +119,12 @@ function instanceApi({
 					publishedAt,
 				}),
 			),
-		findWorkspaceLayout: async (workspace, id) =>
-			(workspaceLayouts[workspace] ?? []).find((found) => found.id === id) ??
-			null,
-		adoptWorkspaceLayout: async (workspace, workspaceLayout) => {
-			adopted.push({ workspace, workspaceLayout });
+		findWorkspaceLayout: async ({ workspace, workspaceLayout }) =>
+			(workspaceLayouts[workspace] ?? []).find(
+				(found) => found.id === workspaceLayout,
+			) ?? null,
+		adoptWorkspaceLayout: async (key) => {
+			adopted.push(key);
 		},
 		publishLayout: async (workspace, name, layout) => {
 			published.push({ workspace, name, layout });

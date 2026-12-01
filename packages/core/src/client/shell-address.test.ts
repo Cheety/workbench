@@ -12,7 +12,12 @@ const WORKSPACE_LAYOUT = "00000000-0000-4000-8000-0000000e0001";
 describe("the address of the shell", () => {
 	test("names the workspace and the workspace layout of a workspace layout", () => {
 		expect(
-			readAddress(workspaceLayoutAddress(WORKSPACE, WORKSPACE_LAYOUT)),
+			readAddress(
+				workspaceLayoutAddress({
+					workspace: WORKSPACE,
+					workspaceLayout: WORKSPACE_LAYOUT,
+				}),
+			),
 		).toEqual({ workspace: WORKSPACE, workspaceLayout: WORKSPACE_LAYOUT });
 	});
 
@@ -26,8 +31,7 @@ describe("the address of the shell", () => {
 	test("keeps the workspace layout while it is open", () => {
 		const shown = addressShowing(
 			new URL("https://workbench.example/?other=1"),
-			WORKSPACE,
-			WORKSPACE_LAYOUT,
+			{ workspace: WORKSPACE, workspaceLayout: WORKSPACE_LAYOUT },
 		);
 
 		expect([
@@ -42,10 +46,9 @@ describe("the address of the shell", () => {
 	test("drops the workspace layout once none is open", () => {
 		const shown = addressShowing(
 			new URL(
-				`https://workbench.example/${workspaceLayoutAddress(WORKSPACE, WORKSPACE_LAYOUT)}`,
+				`https://workbench.example/${workspaceLayoutAddress({ workspace: WORKSPACE, workspaceLayout: WORKSPACE_LAYOUT })}`,
 			),
-			WORKSPACE,
-			null,
+			{ workspace: WORKSPACE, workspaceLayout: null },
 		);
 
 		expect(readAddress(shown.search)).toEqual({

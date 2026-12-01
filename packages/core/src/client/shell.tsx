@@ -21,7 +21,11 @@ import {
 	logOut,
 	type Session,
 } from "./session.ts";
-import { addressShowing, readAddress } from "./shell-address.ts";
+import {
+	addressShowing,
+	readAddress,
+	type ShownAddress,
+} from "./shell-address.ts";
 import {
 	adoptWorkspaceLayout,
 	findLayout,
@@ -113,14 +117,11 @@ function ShellContent({ loaders, locale }: ShellProps) {
 	}
 }
 
-function showInAddress(
-	workspace: string,
-	workspaceLayout: string | null,
-): void {
+function showInAddress(shown: ShownAddress): void {
 	window.history.replaceState(
 		null,
 		"",
-		addressShowing(new URL(window.location.href), workspace, workspaceLayout),
+		addressShowing(new URL(window.location.href), shown),
 	);
 }
 
@@ -144,10 +145,8 @@ function useWorkspaceLayout(
 						saveLayout(session, workspace, layout),
 					listWorkspaceLayouts: (workspace) =>
 						listWorkspaceLayouts(session, workspace),
-					findWorkspaceLayout: (workspace, workspaceLayout) =>
-						findWorkspaceLayout(session, workspace, workspaceLayout),
-					adoptWorkspaceLayout: (workspace, workspaceLayout) =>
-						adoptWorkspaceLayout(session, workspace, workspaceLayout),
+					findWorkspaceLayout: (key) => findWorkspaceLayout(session, key),
+					adoptWorkspaceLayout: (key) => adoptWorkspaceLayout(session, key),
 					publishLayout: (workspace, name, layout) =>
 						publishLayout(session, workspace, name, layout),
 				},
@@ -163,7 +162,8 @@ function useWorkspaceLayout(
 	const workspace = state.kind === "shown" ? state.workspace : null;
 	const opened = state.kind === "shown" ? (state.opened?.id ?? null) : null;
 	useEffect(() => {
-		if (workspace !== null) showInAddress(workspace, opened);
+		if (workspace !== null)
+			showInAddress({ workspace, workspaceLayout: opened });
 	}, [workspace, opened]);
 	return { state, workspaceLayout };
 }

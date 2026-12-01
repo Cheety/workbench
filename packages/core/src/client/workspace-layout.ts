@@ -6,6 +6,7 @@ import type {
 	OpenedWorkspaceLayout,
 	SavedLayout,
 	Workspace,
+	WorkspaceLayoutKey,
 	WorkspaceLayoutPublication,
 	WorkspaceLayoutSummary,
 } from "./workspace-api.ts";
@@ -21,13 +22,9 @@ export type WorkspaceLayoutApi = {
 		workspace: string,
 	) => Promise<readonly WorkspaceLayoutSummary[]>;
 	readonly findWorkspaceLayout: (
-		workspace: string,
-		workspaceLayout: string,
+		key: WorkspaceLayoutKey,
 	) => Promise<OpenedWorkspaceLayout | null>;
-	readonly adoptWorkspaceLayout: (
-		workspace: string,
-		workspaceLayout: string,
-	) => Promise<void>;
+	readonly adoptWorkspaceLayout: (key: WorkspaceLayoutKey) => Promise<void>;
 	readonly publishLayout: (
 		workspace: string,
 		name: string,
@@ -178,7 +175,7 @@ export class WorkspaceLayout {
 					this.#show(chosen, null);
 					return;
 				}
-				this.#api.findWorkspaceLayout(workspace, workspaceLayout).then(
+				this.#api.findWorkspaceLayout({ workspace, workspaceLayout }).then(
 					(found) => {
 						this.#isWorkspaceLayoutMissing = found === null;
 						this.#show(found === null ? chosen : workspace, found);
@@ -232,16 +229,19 @@ export class WorkspaceLayout {
 		)
 			return;
 		const { workspace, opened } = arranged;
-		this.#api.adoptWorkspaceLayout(workspace, opened.id).then(
-			() => {
-				if (this.#arranged !== arranged) return;
-				this.#arranged = { ...arranged, opened: null };
-				this.#onChange(this.state);
-				const regions = this.#shownRegions;
-				if (this.#isChangedSinceOpened && regions !== null) this.save(regions);
-			},
-			() => this.#reportSaveFailed(true),
-		);
+		this.#api
+			.adoptWorkspaceLayout({ workspace, workspaceLayout: opened.id })
+			.then(
+				() => {
+					if (this.#arranged !== arranged) return;
+					this.#arranged = { ...arranged, opened: null };
+					this.#onChange(this.state);
+					const regions = this.#shownRegions;
+					if (this.#isChangedSinceOpened && regions !== null)
+						this.save(regions);
+				},
+				() => this.#reportSaveFailed(true),
+			);
 	}
 
 	/** Publishes the arrangement shown as a workspace layout under the name. */

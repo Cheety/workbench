@@ -114,7 +114,10 @@ export function LayoutBar({
 						{workspaceLayouts.map(({ id, name }) => (
 							<li key={id}>
 								<a
-									href={workspaceLayoutAddress(workspace, id)}
+									href={workspaceLayoutAddress({
+										workspace,
+										workspaceLayout: id,
+									})}
 									className="underline"
 								>
 									{name}

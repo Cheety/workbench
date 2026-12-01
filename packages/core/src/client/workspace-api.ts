@@ -52,6 +52,15 @@ export type WorkspaceLayoutSummary = z.infer<
 
 export type OpenedWorkspaceLayout = z.infer<typeof openedWorkspaceLayoutSchema>;
 
+/**
+ * A workspace layout together with the workspace it is published in; every
+ * operation on a workspace layout runs on that workspace.
+ */
+export type WorkspaceLayoutKey = {
+	readonly workspace: string;
+	readonly workspaceLayout: string;
+};
+
 export type WorkspaceLayoutPublication =
 	| {
 			readonly kind: "published";
@@ -121,8 +130,7 @@ export async function listWorkspaceLayouts(
  */
 export async function findWorkspaceLayout(
 	session: Session,
-	workspace: string,
-	workspaceLayout: string,
+	{ workspace, workspaceLayout }: WorkspaceLayoutKey,
 ): Promise<OpenedWorkspaceLayout | null> {
 	try {
 		const output = await callOperation(
@@ -139,8 +147,7 @@ export async function findWorkspaceLayout(
 
 export async function adoptWorkspaceLayout(
 	session: Session,
-	workspace: string,
-	workspaceLayout: string,
+	{ workspace, workspaceLayout }: WorkspaceLayoutKey,
 ): Promise<void> {
 	await callOperation(
 		session,
