@@ -1,6 +1,13 @@
 import type { SettingLevel } from "@workbench/sdk";
 import { Button, Input, Label, useMessages } from "@workbench/ui";
-import { type FormEvent, type ReactNode, useId } from "react";
+import {
+	createContext,
+	type FormEvent,
+	type ReactNode,
+	useContext,
+	useId,
+} from "react";
+import type { SettingLabelCatalog, SettingLabels } from "./client-plugins.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import {
 	type JsonValue,
@@ -19,6 +26,7 @@ import type {
 
 export type SettingsPanelProps = {
 	readonly state: SettingsState;
+	readonly labels: SettingLabelCatalog;
 	readonly onSet: (
 		level: SettingLevel,
 		setting: string,
@@ -70,8 +78,25 @@ const FORBIDDEN_LABELS: Readonly<Record<SettingLevel, keyof ShellMessages>> = {
 	user: "userSettingsForbidden",
 };
 
+const NO_LABELS: SettingLabels = { label: null, choices: [] };
+
+const LabelsContext = createContext<SettingLabelCatalog>(new Map());
+
+/** The labels the plugin of the setting gives it, or none. */
+function useLabelsOf(setting: ListedSetting): SettingLabels {
+	return useContext(LabelsContext).get(setting.setting) ?? NO_LABELS;
+}
+
 function shownValue(value: JsonValue): string {
 	return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** The value as its plugin labels it among the choices, else as JSON. */
+function labeledValue(labels: SettingLabels, value: JsonValue): string {
+	return (
+		labels.choices.find((choice) => Object.is(choice.value, value))?.label ??
+		shownValue(value)
+	);
 }
 
 function valueAt(
@@ -110,6 +135,7 @@ function outcomeText(
 
 export function SettingsPanel({
 	state,
+	labels,
 	onSet,
 	onClear,
 	onLock,
@@ -120,22 +146,24 @@ export function SettingsPanel({
 	const isChanging = state.outcome?.kind === "changing";
 	const changes = { onSet, onClear };
 	return (
-		<div className="grid gap-4">
-			<WorkspaceSettings
-				workspace={state.workspace}
-				isChanging={isChanging}
-				changes={changes}
-			/>
-			<InstanceSettings
-				instance={state.instance}
-				isChanging={isChanging}
-				changes={changes}
-				onLock={onLock}
-				onUnlock={onUnlock}
-				onShowInstance={onShowInstance}
-			/>
-			<p role="status">{outcomeText(messages, state.outcome)}</p>
-		</div>
+		<LabelsContext value={labels}>
+			<div className="grid gap-4">
+				<WorkspaceSettings
+					workspace={state.workspace}
+					isChanging={isChanging}
+					changes={changes}
+				/>
+				<InstanceSettings
+					instance={state.instance}
+					isChanging={isChanging}
+					changes={changes}
+					onLock={onLock}
+					onUnlock={onUnlock}
+					onShowInstance={onShowInstance}
+				/>
+				<p role="status">{outcomeText(messages, state.outcome)}</p>
+			</div>
+		</LabelsContext>
 	);
 }
 
@@ -198,11 +226,12 @@ function SettingList({
 }
 
 function SettingHeading({ setting }: { readonly setting: ListedSetting }) {
+	const { label } = useLabelsOf(setting);
 	const description = textOf(setting.schema, "description");
 	return (
 		<>
 			<legend className="font-medium">
-				{textOf(setting.schema, "title") ?? setting.setting}
+				{label ?? textOf(setting.schema, "title") ?? setting.setting}
 			</legend>
 			{description === null ? null : (
 				<p className="text-muted-foreground">{description}</p>
@@ -221,6 +250,7 @@ function MemberSetting({
 	readonly changes: Changes;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
+	const labels = useLabelsOf(setting);
 	const field = settingFieldOf(setting.schema);
 	return (
 		<fieldset className="grid gap-2 rounded-md border p-3">
@@ -228,7 +258,7 @@ function MemberSetting({
 			<p>
 				{messages[EFFECTIVE_LABELS[setting.effective.level]].replace(
 					"{value}",
-					() => shownValue(setting.effective.value),
+					() => labeledValue(labels, setting.effective.value),
 				)}
 			</p>
 			{setting.isLocked ? <p>{messages.settingLockedByAdmin}</p> : null}
@@ -375,6 +405,7 @@ function LevelValue({
 	readonly changes: Changes;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
+	const labels = useLabelsOf(setting);
 	const fieldId = useId();
 	const atLevel = valueAt(setting, level);
 	const shown = atLevel?.value ?? setting.effective.value;
@@ -398,6 +429,7 @@ function LevelValue({
 					id={fieldId}
 					field={field}
 					value={shown}
+					labels={labels}
 				/>
 				<Button type="submit" variant="outline" size="sm">
 					{messages[SAVE_LABELS[level]]}
@@ -420,10 +452,12 @@ function FieldControl({
 	id,
 	field,
 	value,
+	labels,
 }: {
 	readonly id: string;
 	readonly field: SettingField;
 	readonly value: JsonValue;
+	readonly labels: SettingLabels;
 }) {
 	switch (field.kind) {
 		case "choice":
@@ -441,7 +475,7 @@ function FieldControl({
 				>
 					{field.choices.map((choice, index) => (
 						<option key={JSON.stringify(choice)} value={String(index)}>
-							{shownValue(choice)}
+							{labeledValue(labels, choice)}
 						</option>
 					))}
 				</select>

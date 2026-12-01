@@ -3,6 +3,7 @@ import {
 	LOCALES,
 	type Locale,
 	REGIONS,
+	type SettingChoice,
 	type ShellView,
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
@@ -18,9 +19,22 @@ export type LayoutPlugin = {
 	readonly component: ComponentType<LayoutProps>;
 };
 
+/** The translated texts of a setting, as its plugin labels it. */
+export type SettingLabels = {
+	readonly label: string | null;
+	readonly choices: readonly {
+		readonly value: SettingChoice;
+		readonly label: string;
+	}[];
+};
+
+/** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
+export type SettingLabelCatalog = ReadonlyMap<string, SettingLabels>;
+
 export type ClientPlugins = {
 	readonly layouts: readonly LayoutPlugin[];
 	readonly views: readonly ShellView[];
+	readonly settingLabels: SettingLabelCatalog;
 };
 
 export class InvalidClientPluginError extends Error {
@@ -55,7 +69,34 @@ export async function loadClientPlugins(
 				regions: view.regions,
 			})),
 		),
+		settingLabels: new Map(
+			loaded.flatMap(({ plugin, definition }) => {
+				const translated = translatorOf(definition.messages[locale]);
+				return (definition.settings ?? []).map(
+					(setting) =>
+						[
+							`${plugin}.${setting.key}`,
+							{
+								label:
+									setting.label === undefined
+										? null
+										: translated(setting.label),
+								choices: (setting.choices ?? []).map((choice) => ({
+									value: choice.value,
+									label: translated(choice.label),
+								})),
+							},
+						] as const,
+				);
+			}),
+		),
 	};
+}
+
+function translatorOf(
+	messages: Readonly<Record<string, string>>,
+): (key: string) => string {
+	return (key) => messages[key] ?? key;
 }
 
 function isComponent(value: unknown): boolean {
@@ -81,6 +122,22 @@ const clientPluginSchema = z.object({
 		)
 		.optional(),
 	layout: component<LayoutProps>().optional(),
+	settings: z
+		.array(
+			z.object({
+				key: z.string(),
+				label: z.string().optional(),
+				choices: z
+					.array(
+						z.object({
+							value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+							label: z.string(),
+						}),
+					)
+					.optional(),
+			}),
+		)
+		.optional(),
 });
 
 type ClientPluginDefinition = z.infer<typeof clientPluginSchema>;

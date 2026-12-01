@@ -26,9 +26,28 @@ export type LayoutProps = {
 	readonly layout: LayoutApi;
 };
 
+/** A value of a choice in a setting, as its JSON Schema lists it in `enum`. */
+export type SettingChoice = string | number | boolean | null;
+
+/**
+ * The texts the settings of the shell show for a setting the plugin declares
+ * on the server under `key`: its label and the label of each choice, each as
+ * the key of a text in `messages`. Without one, the shell shows the title of
+ * the schema or the name of the setting, and the value of the choice.
+ */
+export type SettingLabelsDefinition<M extends Messages> = {
+	readonly key: string;
+	readonly label?: keyof M & string;
+	readonly choices?: readonly {
+		readonly value: SettingChoice;
+		readonly label: keyof M & string;
+	}[];
+};
+
 export type ClientPluginDefinition<M extends Messages> = {
 	readonly messages: Catalog<M>;
 	readonly views?: readonly ViewDefinition<M>[];
+	readonly settings?: readonly SettingLabelsDefinition<M>[];
 	readonly layout?: ComponentType<LayoutProps>;
 };
 

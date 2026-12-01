@@ -4,5 +4,8 @@
 	"viewCompact": "Reference plugin, compact",
 	"summaryTitle": "Reference summary",
 	"summaryDescription": "This second view runs in the sidebar, the navigation and the main area, but not in the top bar or the status bar.",
-	"summaryCompact": "Summary, compact"
+	"summaryCompact": "Summary, compact",
+	"noteOrder": "Order of notes",
+	"noteOrderNewestFirst": "Newest first",
+	"noteOrderOldestFirst": "Oldest first"
 }

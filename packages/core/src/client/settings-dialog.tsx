@@ -1,5 +1,6 @@
 import { Button, useMessages } from "@workbench/ui";
 import { useId, useMemo, useRef, useState } from "react";
+import type { SettingLabelCatalog } from "./client-plugins.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import type { Session } from "./session.ts";
 import {
@@ -17,10 +18,15 @@ import { SettingsPanel } from "./settings-panel.tsx";
 export type SettingsDialogProps = {
 	readonly session: Session;
 	readonly workspace: string | null;
+	readonly labels: SettingLabelCatalog;
 };
 
 /** The command that opens the settings of the user in the workspace shown. */
-export function SettingsDialog({ session, workspace }: SettingsDialogProps) {
+export function SettingsDialog({
+	session,
+	workspace,
+	labels,
+}: SettingsDialogProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const headingId = useId();
@@ -61,6 +67,7 @@ export function SettingsDialog({ session, workspace }: SettingsDialogProps) {
 				</h2>
 				<SettingsPanel
 					state={state}
+					labels={labels}
 					onSet={(level, setting, value) => editor.set(level, setting, value)}
 					onClear={(level, setting) => editor.clear(level, setting)}
 					onLock={(setting) => editor.lock(setting)}

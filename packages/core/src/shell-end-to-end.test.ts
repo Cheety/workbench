@@ -1159,7 +1159,7 @@ describe("workspace layouts in a browser", () => {
 	);
 });
 
-const NOTE_ORDER = "reference.noteOrder";
+const NOTE_ORDER = "Order of notes";
 
 const SAVE_BUTTONS = {
 	"Value of the instance": "Save the value of the instance",
@@ -1214,7 +1214,7 @@ async function untilSettingSays(setting: Locator, text: string): Promise<void> {
 
 describe("the settings in a browser", () => {
 	test(
-		"shows the setting of the reference plugin, rendered from its schema, with its effective value and without violations of WCAG 2.2 AA",
+		"shows the setting of the reference plugin, labeled by its plugin, with its effective value and without violations of WCAG 2.2 AA",
 		async () => {
 			const workspace = await createWorkspace("Ordered", [
 				{ user: memberId, role: "viewer" },
@@ -1225,7 +1225,7 @@ describe("the settings in a browser", () => {
 			const setting = workspaceSetting(await openSettings(page), NOTE_ORDER);
 			await untilSettingSays(
 				setting,
-				"Effective value: newestFirst, the default.",
+				"Effective value: Newest first, the default.",
 			);
 
 			expect(
@@ -1233,7 +1233,7 @@ describe("the settings in a browser", () => {
 					.getByLabel("Your value", { exact: true })
 					.locator("option")
 					.allTextContents(),
-			).toEqual(["newestFirst", "oldestFirst"]);
+			).toEqual(["Newest first", "Oldest first"]);
 			expect(await wcagViolations(page)).toEqual([]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
@@ -1251,10 +1251,10 @@ describe("the settings in a browser", () => {
 			const page = await openShell("en-US", inWorkspace(shellUrl, first));
 			await logInByKeyboard(page, CHOOSER);
 			const setting = workspaceSetting(await openSettings(page), NOTE_ORDER);
-			await saveValue(setting, "Your value", "oldestFirst");
+			await saveValue(setting, "Your value", "Oldest first");
 			await untilSettingSays(
 				setting,
-				"Effective value: oldestFirst, your value.",
+				"Effective value: Oldest first, your value.",
 			);
 
 			const other = await openShell("en-US", inWorkspace(shellUrl, second));
@@ -1265,7 +1265,7 @@ describe("the settings in a browser", () => {
 			);
 			await untilSettingSays(
 				otherSetting,
-				"Effective value: oldestFirst, your value.",
+				"Effective value: Oldest first, your value.",
 			);
 			await otherSetting
 				.getByRole("button", { name: "Clear your value", exact: true })
@@ -1273,7 +1273,7 @@ describe("the settings in a browser", () => {
 
 			await untilSettingSays(
 				otherSetting,
-				"Effective value: newestFirst, the default.",
+				"Effective value: Newest first, the default.",
 			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
@@ -1292,10 +1292,10 @@ describe("the settings in a browser", () => {
 				await openSettings(owner),
 				NOTE_ORDER,
 			);
-			await saveValue(ownerSetting, "Value of the workspace", "oldestFirst");
+			await saveValue(ownerSetting, "Value of the workspace", "Oldest first");
 			await untilSettingSays(
 				ownerSetting,
-				"Effective value: oldestFirst, the value of the workspace.",
+				"Effective value: Oldest first, the value of the workspace.",
 			);
 
 			const member = await openShell("en-US", inWorkspace(shellUrl, workspace));
@@ -1303,7 +1303,7 @@ describe("the settings in a browser", () => {
 
 			await untilSettingSays(
 				workspaceSetting(await openSettings(member), NOTE_ORDER),
-				"Effective value: oldestFirst, the value of the workspace.",
+				"Effective value: Oldest first, the value of the workspace.",
 			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
@@ -1320,7 +1320,7 @@ describe("the settings in a browser", () => {
 			const dialog = await openSettings(page);
 			const setting = workspaceSetting(dialog, NOTE_ORDER);
 
-			await saveValue(setting, "Value of the workspace", "oldestFirst");
+			await saveValue(setting, "Value of the workspace", "Oldest first");
 			await dialog
 				.getByText(
 					"Your role does not allow you to change the settings of this workspace.",
@@ -1335,7 +1335,7 @@ describe("the settings in a browser", () => {
 				.waitFor();
 			expect(
 				await setting
-					.getByText("Effective value: newestFirst, the default.")
+					.getByText("Effective value: Newest first, the default.")
 					.count(),
 			).toBe(1);
 		},
@@ -1354,7 +1354,7 @@ describe("the settings in a browser", () => {
 			const adminDialog = await openSettings(admin);
 			await manageInstanceSettings(adminDialog);
 			const adminSetting = instanceSetting(adminDialog, NOTE_ORDER);
-			await saveValue(adminSetting, "Value of the instance", "oldestFirst");
+			await saveValue(adminSetting, "Value of the instance", "Oldest first");
 			await adminDialog.getByText("The setting is saved.").waitFor();
 			await adminSetting
 				.getByRole("button", { name: "Lock", exact: true })
@@ -1373,7 +1373,7 @@ describe("the settings in a browser", () => {
 			);
 			const locked = [
 				await memberSetting
-					.getByText("Effective value: oldestFirst, the value of the instance.")
+					.getByText("Effective value: Oldest first, the value of the instance.")
 					.count(),
 				await memberSetting
 					.getByLabel("Your value", { exact: true })

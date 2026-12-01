@@ -4,5 +4,8 @@
 	"viewCompact": "Referenz-Plugin, kompakt",
 	"summaryTitle": "Referenz-Zusammenfassung",
 	"summaryDescription": "Diese zweite View läuft in der rechten Sidebar, der Navigation und dem Hauptbereich, aber nicht in der Topbar oder der Statusleiste.",
-	"summaryCompact": "Zusammenfassung, kompakt"
+	"summaryCompact": "Zusammenfassung, kompakt",
+	"noteOrder": "Reihenfolge der Notizen",
+	"noteOrderNewestFirst": "Neueste zuerst",
+	"noteOrderOldestFirst": "Älteste zuerst"
 }

@@ -60,13 +60,50 @@ describe("loading the client parts of the active plugins", () => {
 					regions: ["main", "sidebar"],
 				},
 			],
+			settingLabels: new Map(),
 		});
+	});
+
+	test("translates the labels a plugin gives its settings and their choices", async () => {
+		const loaders: ClientPluginLoaders = {
+			notes: loaderOf({
+				messages: {
+					en: { order: "Order", newest: "Newest first" },
+					de: { order: "Reihenfolge", newest: "Neueste zuerst" },
+				},
+				settings: [
+					{
+						key: "noteOrder",
+						label: "order",
+						choices: [{ value: "newestFirst", label: "newest" }],
+					},
+				],
+			}),
+		};
+
+		const plugins = await loadClientPlugins(loaders, ["notes"], "de");
+
+		expect(plugins.settingLabels).toEqual(
+			new Map([
+				[
+					"notes.noteOrder",
+					{
+						label: "Reihenfolge",
+						choices: [{ value: "newestFirst", label: "Neueste zuerst" }],
+					},
+				],
+			]),
+		);
 	});
 
 	test("loads nothing for an active plugin without a client part whose name every object has as a property", async () => {
 		const plugins = await loadClientPlugins({}, ["constructor"], "en");
 
-		expect(plugins).toEqual({ layouts: [], views: [] });
+		expect(plugins).toEqual({
+			layouts: [],
+			views: [],
+			settingLabels: new Map(),
+		});
 	});
 
 	test.each([
@@ -115,6 +152,19 @@ describe("loading the client parts of the active plugins", () => {
 			},
 		],
 		["a layout that is no component", { messages: MESSAGES, layout: "grid" }],
+		[
+			"a setting label without a key",
+			{ messages: MESSAGES, settings: [{ label: "notes" }] },
+		],
+		[
+			"a choice whose value is a list",
+			{
+				messages: MESSAGES,
+				settings: [
+					{ key: "noteOrder", choices: [{ value: [], label: "notes" }] },
+				],
+			},
+		],
 	])("rejects a client part with %s", async (_, definition) => {
 		const loading = loadClientPlugins(
 			{ notes: loaderOf(definition) },

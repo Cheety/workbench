@@ -23,6 +23,7 @@ const SHOWN: SettingsState = {
 
 const DEFAULT_PROPS: SettingsPanelProps = {
 	state: SHOWN,
+	labels: new Map(),
 	onSet: () => {},
 	onClear: () => {},
 	onLock: () => {},
@@ -100,6 +101,38 @@ describe("the settings panel of the shell", () => {
 		).toEqual(["Wert des Workspace", "Dein Wert"]);
 		expect(markup).toContain(
 			'<option value="0" selected="">newestFirst</option><option value="1">oldestFirst</option>',
+		);
+	});
+
+	test("names a setting, its choices and its effective value with the labels of its plugin", () => {
+		const markup = renderToStaticMarkup(
+			<LocaleProvider locale="de">
+				<SettingsPanel
+					{...DEFAULT_PROPS}
+					labels={
+						new Map([
+							[
+								"reference.noteOrder",
+								{
+									label: "Reihenfolge der Notizen",
+									choices: [
+										{ value: "newestFirst", label: "Neueste zuerst" },
+										{ value: "oldestFirst", label: "Älteste zuerst" },
+									],
+								},
+							],
+						])
+					}
+				/>
+			</LocaleProvider>,
+		);
+
+		expect(markup).toContain(
+			'<legend class="font-medium">Reihenfolge der Notizen</legend>',
+		);
+		expect(markup).toContain("Effektiver Wert: Neueste zuerst, der Default.");
+		expect(markup).toContain(
+			'<option value="0" selected="">Neueste zuerst</option><option value="1">Älteste zuerst</option>',
 		);
 	});
 

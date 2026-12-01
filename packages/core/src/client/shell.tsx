@@ -229,7 +229,11 @@ function ReadyShell({
 						onPublish={(name) => workspaceLayout.publish(name)}
 					/>
 					<div className="border-t px-4 py-1 text-sm">
-						<SettingsDialog session={session} workspace={state.workspace} />
+						<SettingsDialog
+							session={session}
+							workspace={state.workspace}
+							labels={plugins.settingLabels}
+						/>
 					</div>
 				</div>
 			);
