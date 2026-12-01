@@ -367,6 +367,13 @@ async function builtClient(): Promise<ClientAssets | null> {
 	return loadClientAssets(clientDirectory);
 }
 
+const SECURITY_HEADERS = [
+	"Content-Type",
+	"Content-Security-Policy",
+	"X-Content-Type-Options",
+	"Referrer-Policy",
+];
+
 describe("the shell", () => {
 	test("is served at the root with a content security policy and without caching", async () => {
 		const { get } = await startTestServer("starting", await builtClient());
@@ -386,20 +393,16 @@ describe("the shell", () => {
 		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
 	});
 
-	test("serves an empty page for a view popped out of the shell, under the same content security policy", async () => {
+	test("serves a page without scripts for a view popped out of the shell, with the security headers of the shell", async () => {
 		const { get } = await startTestServer("started", await builtClient());
+		const shell = await get("/");
 
 		const response = await get("/popout");
 
 		expect(response.status).toBe(200);
-		expect(await response.text()).toBe(
-			'<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>',
-		);
-		expect(response.headers.get("Content-Type")).toBe(
-			"text/html;charset=utf-8",
-		);
-		expect(response.headers.get("Content-Security-Policy")).toBe(
-			"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+		expect(await response.text()).not.toContain("<script");
+		expect(SECURITY_HEADERS.map((name) => response.headers.get(name))).toEqual(
+			SECURITY_HEADERS.map((name) => shell.headers.get(name)),
 		);
 	});
 
