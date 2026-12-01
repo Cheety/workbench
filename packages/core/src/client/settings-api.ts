@@ -1,3 +1,4 @@
+import { SETTING_LEVELS, type SettingLevel } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	callOperation,
@@ -5,10 +6,6 @@ import {
 	UnexpectedResponseError,
 } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
-
-export const SETTING_LEVELS = ["instance", "workspace", "user"] as const;
-
-export type SettingLevel = (typeof SETTING_LEVELS)[number];
 
 const settingLevelSchema = z.enum(SETTING_LEVELS);
 

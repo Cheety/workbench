@@ -1,3 +1,4 @@
+import type { SettingLevel } from "@workbench/sdk";
 import { Button, Input, Label, useMessages } from "@workbench/ui";
 import { type FormEvent, type ReactNode, useId } from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
@@ -8,7 +9,7 @@ import {
 	VALUE_FIELD,
 	valueIn,
 } from "./setting-field.ts";
-import type { ListedSetting, SettingLevel } from "./settings-api.ts";
+import type { ListedSetting } from "./settings-api.ts";
 import type {
 	InstanceSettingsState,
 	SettingsOutcome,

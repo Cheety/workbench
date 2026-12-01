@@ -1,10 +1,10 @@
+import type { SettingLevel } from "@workbench/sdk";
 import type { JsonValue } from "./setting-field.ts";
 import type {
 	InstanceSettings,
 	ListedSetting,
 	SettingChange,
 	SettingChangeAnswer,
-	SettingLevel,
 	SettingTarget,
 } from "./settings-api.ts";
 
