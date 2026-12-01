@@ -643,6 +643,31 @@ describe("the docking layout in a browser", () => {
 	);
 
 	test(
+		"accepts a view dragged into a region whose only view is popped out",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				chooseLayoutAction(page, "Reference", "Pop out"),
+			]);
+			await popout
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+
+			await dragTab(
+				tabOf(page, "sidebar", "Reference summary"),
+				regionOf(page, "main"),
+				"center",
+			);
+
+			await tabOf(page, "main", "Reference summary").waitFor();
+			expect(await tabOf(page, "sidebar", "Reference summary").count()).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"closes a view by keyboard and opens it again from the navigation",
 		async () => {
 			const page = await openShell("en-US");

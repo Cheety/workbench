@@ -200,9 +200,7 @@ export class DockingLayout {
 	}
 
 	#dock(api: DockviewApi, docked: IDockviewPanel): void {
-		const inGrid = api.groups.find(
-			(group) => group.api.location.type === "grid",
-		);
+		const inGrid = findShownGridGroup(api);
 		if (inGrid === undefined) docked.api.moveTo({ position: "right" });
 		else docked.api.moveTo({ group: inGrid, position: "center" });
 	}
@@ -250,6 +248,11 @@ function placementOf(
 // A region without a group in its grid would refuse every view dragged in from
 // another region: only a group asks the shell whether to accept a foreign view.
 function keepDropTarget(api: DockviewApi): void {
-	if (!api.groups.some((group) => group.api.location.type === "grid"))
-		api.addGroup();
+	if (findShownGridGroup(api) === undefined) api.addGroup();
+}
+
+function findShownGridGroup(api: DockviewApi): DockviewGroupPanel | undefined {
+	return api.groups.find(
+		(group) => group.api.location.type === "grid" && group.api.isVisible,
+	);
 }
