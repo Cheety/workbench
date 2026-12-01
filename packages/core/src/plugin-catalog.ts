@@ -80,7 +80,7 @@ async function loadPlugin(
 			error: thrown,
 		});
 	}
-	const validation = validatePlugin(
+	const validation = await validatePlugin(
 		{
 			declaredName,
 			version,

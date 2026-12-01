@@ -439,6 +439,14 @@ const jottings: PluginPackage = {
 				{ name: "jottings.note.write", defaultRoles: ["owner", "editor"] },
 			],
 			operations: [writeNote, listNotes],
+			settings: [
+				{
+					key: "wordWrap",
+					schema: z.boolean(),
+					levels: ["user"],
+					default: true,
+				},
+			],
 		}),
 	loadMigrations: async () => [
 		{
@@ -617,7 +625,7 @@ describe("deleting a deactivated user for good", () => {
 		expect(await api.createUser("alice", PASSWORD)).not.toBe(alice);
 	});
 
-	test("removes the memberships, sessions, layouts and Idempotency-Keys of the user", async () => {
+	test("removes the memberships, sessions, layouts, setting values and Idempotency-Keys of the user", async () => {
 		const api = await startInstance([jottings]);
 		const admin = await api.issueInstanceAdminToken();
 		const alice = await api.createUser("alice", PASSWORD);
@@ -644,6 +652,11 @@ describe("deleting a deactivated user for good", () => {
 			"core.saveLayout",
 			{ layoutPlugin: "default-layout", regions: {} },
 		);
+		await api.post(
+			"/api/operations/core.setUserSetting",
+			JSON.stringify({ setting: "jottings.wordWrap", value: false }),
+			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
+		);
 		await deactivate(api, admin.token, alice);
 
 		await deleteUser(api, admin.token, alice);
@@ -653,6 +666,7 @@ describe("deleting a deactivated user for good", () => {
 				SELECT 'membership' AS kept FROM core.memberships WHERE actor_kind = 'user'
 				UNION ALL SELECT 'session' FROM core.sessions
 				UNION ALL SELECT 'layout' FROM core.layouts
+				UNION ALL SELECT 'setting value' FROM core.user_setting_values
 				UNION ALL SELECT 'idempotency key' FROM core.idempotency_keys WHERE actor_kind = 'user'`,
 		).toEqual([]);
 	});

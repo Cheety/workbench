@@ -7,7 +7,7 @@ import {
 } from "@workbench/sdk";
 import { CORE_EVENTS } from "./core-events.ts";
 import { CORE_JOBS } from "./core-jobs.ts";
-import { CORE_OPERATIONS } from "./core-operations.ts";
+import { coreOperations } from "./core-operations.ts";
 import { type EventRegistry, registerEvents } from "./event-registry.ts";
 import {
 	describeThrown,
@@ -37,6 +37,7 @@ import type {
 	SchemaMigrations,
 } from "./schema-migrations.ts";
 import { pluginSchemaName, type SchemaName } from "./schema-name.ts";
+import { catalogSettings } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export type { HookTimeout } from "./hook-timeout.ts";
@@ -111,7 +112,9 @@ export async function startPlugins(
 		active: activeNames,
 		failures: failures.all,
 		operations: registerOperations([
-			...CORE_OPERATIONS,
+			...coreOperations(
+				catalogSettings(active.flatMap((plugin) => plugin.settings)),
+			),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
 		events,

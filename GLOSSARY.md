@@ -36,7 +36,7 @@ _Avoid_: Plugin-Config, Descriptor
 
 **Instanz-Config**:
 Die Konfiguration einer Instanz aus der Umgebung; sie bestimmt unter anderem, welche Plugins die Instanz aktiviert.
-_Avoid_: Settings, Einstellungen (das sind die Ebenen Instanz, Workspace, Nutzer)
+_Avoid_: Settings, Einstellungen (das sind die Werte eines Settings auf den Ebenen Instanz, Workspace, Nutzer)
 
 **Ladefehler**:
 Der dem Betreiber gemeldete Grund, aus dem ein in der Instanz-Config aktiviertes Plugin nicht geladen wurde.
@@ -53,6 +53,22 @@ _Avoid_: Patch, Replacement
 **Contract**:
 Der öffentliche Teil eines Plugins (Service-Typen, Event-Definitionen, Schemas, Werte-Typen), den andere Plugins als einziges importieren dürfen.
 _Avoid_: Interface-Paket, API-Typen
+
+**Setting**:
+Ein Wert, den ein Plugin in seiner Plugin-Definition mit Schlüssel, Schema, erlaubten Ebenen und Default deklariert und den der Core als `<plugin>.<key>` führt; das Schema beschreibt sich als JSON Schema, aus dem die UI das Formular rendert.
+_Avoid_: Option, Präferenz, Konfiguration (das ist die Instanz-Config)
+
+**Ebene**:
+Instanz, Workspace oder Nutzer, auf der ein Setting einen Wert haben kann, wenn es die Ebene erlaubt; der Wert des Nutzers gilt für ihn in jedem Workspace. Im Code heißt sie `level`, die Werte `instance`, `workspace` und `user`.
+_Avoid_: Scope (das ist der Token-Scope), Stufe, Hierarchie
+
+**Effektiver Wert**:
+Der Wert eines Settings, der für einen Akteur in einem Workspace gilt: der des Nutzers vor dem des Workspace vor dem der Instanz vor dem Default, bei einer Sperre nur der der Instanz oder der Default. Ein Wert zählt nur auf einer erlaubten Ebene und nur, wenn das Schema ihn annimmt.
+_Avoid_: Aufgelöster Wert, aktueller Wert
+
+**Sperre**:
+Die Festlegung eines Settings durch den Instanz-Admin auf den Wert der Instanz; Werte des Workspace und der Nutzer zählen nicht, und neue lehnt der Core ab, bis der Instanz-Admin die Sperre aufhebt. Im Code heißt sie `lock`.
+_Avoid_: Policy, Fixierung, Deaktivierung (die legt einen Akteur still)
 
 **Event**:
 Ein Fakt in Vergangenheitsform, den ein Plugin oder der Core aus einer Mutation publiziert, z. B. `board.LabelRenamed` oder `core.UserDeactivated`; unveränderlich, mit ID, Zeitpunkt, Version, Workspace und IDs statt Objekten.
@@ -239,7 +255,7 @@ _Avoid_: Bot, Technischer Nutzer, Agent-User
 
 **Deaktivierung**:
 Das endgültige Stilllegen eines Service-Accounts oder Nutzers durch den Instanz-Admin. Die API-Tokens eines Service-Accounts sind widerrufen und gelten nicht mehr, und er erhält weder ein neues API-Token noch eine neue Mitgliedschaft; die Sessions eines Nutzers gelten nicht mehr, er meldet sich nicht mehr an und erhält keine neue Mitgliedschaft. Der Akteur selbst, seine Mitgliedschaften und seine Audit-Einträge bleiben stehen.
-_Avoid_: Löschen, Sperren, Widerruf (das ist der eines einzelnen API-Tokens)
+_Avoid_: Löschen, Sperren (das ist die Sperre eines Settings), Widerruf (das ist der eines einzelnen API-Tokens)
 
 **Löschung**:
 Das endgültige Entfernen eines deaktivierten Nutzers durch den Instanz-Admin: Seine Zeile, Sessions, Mitgliedschaften und OIDC-Identitäten sind fort, das Audit nennt statt seiner ein Pseudonym, und seine Inhalte in den Plugins bleiben. Einen Service-Account löscht niemand.
@@ -267,7 +283,7 @@ _Avoid_: Berechtigung, Recht (das gewährt eine Rolle), Permission
 
 **Widerruf**:
 Das endgültige Ungültigmachen eines API-Tokens durch seinen Akteur vor dem Ablaufdatum, samt aller Tokens, die mit ihm angelegt wurden; der nächste Aufruf mit einem von ihnen wird abgelehnt.
-_Avoid_: Löschen, Sperren, Deaktivieren
+_Avoid_: Löschen, Sperren (das ist die Sperre eines Settings), Deaktivieren
 
 **Mitgliedschaft**:
 Die Zugehörigkeit eines Akteurs zu einem Workspace mit einer Rolle; ohne Mitgliedschaft ist ein Workspace für den Akteur unsichtbar.
@@ -290,7 +306,7 @@ Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline l
 _Avoid_: Owner (das ist die Startrolle), Ersteller, Autor
 
 **Instanz-Admin**:
-Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer, Service-Accounts und Instanz-Einstellungen verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Er ist ein Nutzer oder ein Service-Account, den die Instanz-Config nennt.
+Ein Akteur, der Workspaces, Mitgliedschaften, eigene Rollen, Plugins, Nutzer, Service-Accounts sowie die Werte der Settings auf der Ebene Instanz und ihre Sperren verwaltet, unabhängig von Mitgliedschaften; die Inhalte eines Workspace sieht auch er nur mit Mitgliedschaft. Er ist ein Nutzer oder ein Service-Account, den die Instanz-Config nennt.
 _Avoid_: Superuser, Root
 
 **Einladung**:

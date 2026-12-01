@@ -1,10 +1,12 @@
 import type { EventDefinition, EventSubscription } from "./event.ts";
 import type { CronJobDefinition, JobDefinition } from "./job.ts";
 import type { OperationDefinition, RightDefinition } from "./operation.ts";
+import type { SettingDefinition } from "./setting.ts";
 
 export * from "./event.ts";
 export * from "./job.ts";
 export * from "./operation.ts";
+export * from "./setting.ts";
 export * from "./user-events.ts";
 
 export const DATABASE_CAPABILITY = "database";
@@ -27,6 +29,7 @@ export type PluginDefinition = {
 	readonly manifest: PluginManifest;
 	readonly rights?: readonly RightDefinition[];
 	readonly operations?: readonly OperationDefinition<unknown, unknown>[];
+	readonly settings?: readonly SettingDefinition<unknown>[];
 	readonly events?: readonly EventDefinition<unknown>[];
 	readonly subscriptions?: readonly EventSubscription<unknown>[];
 	readonly jobs?: readonly JobDefinition<unknown>[];

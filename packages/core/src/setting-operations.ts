@@ -1,0 +1,424 @@
+import {
+	type Actor,
+	defineOperation,
+	defineRight,
+	OperationError,
+	SETTING_LEVELS,
+	type SettingLevel,
+	type Sql,
+} from "@workbench/sdk";
+import { z } from "zod";
+import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { defineInstanceOperation } from "./operation-registry.ts";
+import { quote } from "./quote.ts";
+import {
+	countingValues,
+	type DeclaredSetting,
+	effectiveValue,
+	type JsonValue,
+	type SettingCatalog,
+	type SettingValue,
+} from "./settings.ts";
+
+const MAX_SETTING_VALUE_BYTES = 64 * 1024;
+
+export const settingRead = defineRight({
+	name: "core.setting.read",
+	defaultRoles: ["owner", "editor", "viewer"],
+});
+
+export const settingConfigure = defineRight({
+	name: "core.setting.configure",
+	defaultRoles: ["owner"],
+});
+
+export const settingAdminister = defineRight({
+	name: "core.setting.administer",
+	defaultRoles: [],
+});
+
+export const settingChoose = defineRight({
+	name: "core.setting.choose",
+	defaultRoles: [],
+});
+
+const settingLevel = z.enum(SETTING_LEVELS);
+
+const settingValue = z.object({ level: settingLevel, value: z.json() });
+
+const listedSetting = z.object({
+	setting: z.string(),
+	plugin: z.string(),
+	key: z.string(),
+	schema: z.record(z.string(), z.json()),
+	levels: z.array(settingLevel),
+	default: z.json(),
+	values: z.array(settingValue),
+	isLocked: z.boolean(),
+	effective: z.object({
+		level: z.enum([...SETTING_LEVELS, "default"]),
+		value: z.json(),
+	}),
+});
+
+const listedSettings = z.object({ settings: z.array(listedSetting) });
+
+function jsonBytes(value: unknown): number {
+	return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+}
+
+const MAX_SETTING_NAME_LENGTH = 200;
+
+const namedSetting = z.object({
+	setting: z.string().min(1).max(MAX_SETTING_NAME_LENGTH),
+});
+
+const settingWithValue = namedSetting.extend({
+	value: z
+		.json()
+		.refine(
+			(value) => jsonBytes(value) <= MAX_SETTING_VALUE_BYTES,
+			`Larger than ${MAX_SETTING_VALUE_BYTES} bytes`,
+		),
+});
+
+const changedValue = z.object({
+	setting: z.string(),
+	level: settingLevel,
+	value: z.json(),
+	setAt: z.iso.datetime(),
+});
+
+const clearedValue = z.object({ setting: z.string(), level: settingLevel });
+
+const lockState = z.object({ setting: z.string(), isLocked: z.boolean() });
+
+const storedValue = z.object({ setting: z.string(), value: z.json() });
+
+const storedLock = z.object({ setting: z.string() });
+
+type StoredValues = {
+	readonly instance: readonly z.infer<typeof storedValue>[];
+	readonly workspace: readonly z.infer<typeof storedValue>[];
+	readonly user: readonly z.infer<typeof storedValue>[];
+};
+
+async function lockedSettings(sql: Sql): Promise<ReadonlySet<string>> {
+	const rows = z
+		.array(storedLock)
+		.parse(await sql`SELECT setting FROM core.setting_locks`);
+	return new Set(rows.map((row) => row.setting));
+}
+
+async function instanceValues(
+	sql: Sql,
+): Promise<readonly z.infer<typeof storedValue>[]> {
+	return z
+		.array(storedValue)
+		.parse(await sql`SELECT setting, value FROM core.instance_setting_values`);
+}
+
+async function listSettingsOf(
+	catalog: SettingCatalog,
+	stored: StoredValues,
+	locked: ReadonlySet<string>,
+): Promise<z.infer<typeof listedSettings>> {
+	const settings: z.infer<typeof listedSetting>[] = [];
+	for (const setting of catalog.values()) {
+		const values = await countingValues(
+			setting,
+			SETTING_LEVELS.flatMap((level) =>
+				stored[level]
+					.filter((row) => row.setting === setting.name)
+					.map((row) => ({ level, value: row.value })),
+			),
+		);
+		const isLocked = locked.has(setting.name);
+		settings.push({
+			setting: setting.name,
+			plugin: setting.plugin,
+			key: setting.key,
+			schema: { ...setting.schema },
+			levels: [...setting.levels],
+			default: setting.default,
+			values: [...values],
+			isLocked,
+			effective: effectiveValue(setting, values, isLocked),
+		});
+	}
+	return { settings };
+}
+
+function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
+	const setting = catalog.get(name);
+	if (setting === undefined)
+		throw new OperationError(
+			"not_found",
+			"setting_not_found",
+			`no active plugin declares the setting ${quote(name)}`,
+		);
+	return setting;
+}
+
+async function requireWritable(
+	sql: Sql,
+	setting: DeclaredSetting,
+	{ level, value }: SettingValue,
+): Promise<void> {
+	if (!setting.levels.includes(level))
+		throw new OperationError(
+			"rejected",
+			"setting_level_not_allowed",
+			`the setting ${quote(setting.name)} takes no value on the level ${quote(level)}, only on ${setting.levels.join(", ")}`,
+		);
+	if (level !== "instance" && (await isLocked(sql, setting)))
+		throw new OperationError(
+			"conflict",
+			"setting_locked",
+			`the setting ${quote(setting.name)} is locked by the instance admin and takes no value on the level ${quote(level)}`,
+		);
+	const validation = await setting.validate(value);
+	if (!validation.valid)
+		throw new OperationError(
+			"rejected",
+			"invalid_setting_value",
+			`the schema of the setting ${quote(setting.name)} rejects the value: ${validation.issues.map((issue) => issue.message).join("; ")}`,
+		);
+}
+
+async function isLocked(sql: Sql, setting: DeclaredSetting): Promise<boolean> {
+	const rows = await sql`
+		SELECT 1 FROM core.setting_locks WHERE setting = ${setting.name}`;
+	return rows.length > 0;
+}
+
+function changed(
+	setting: DeclaredSetting,
+	level: SettingLevel,
+	value: JsonValue,
+	setAt: Date,
+): z.infer<typeof changedValue> {
+	return {
+		setting: setting.name,
+		level,
+		value,
+		setAt: setAt.toISOString(),
+	};
+}
+
+function storable(value: JsonValue): string {
+	return JSON.stringify(value);
+}
+
+async function userValues(
+	sql: Sql,
+	actor: Actor,
+): Promise<readonly z.infer<typeof storedValue>[]> {
+	return z.array(storedValue).parse(
+		await sql`
+			SELECT setting, value FROM core.user_setting_values
+			WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}`,
+	);
+}
+
+/** The operations on the settings that the active plugins declare. */
+export function settingOperationsOf(catalog: SettingCatalog) {
+	const listSettings = defineOperation({
+		name: "listSettings",
+		kind: "query",
+		target: "workspace",
+		right: settingRead.name,
+		input: z.object({}),
+		output: listedSettings,
+		execute: async (_input, ctx) =>
+			listSettingsOf(
+				catalog,
+				{
+					instance: await instanceValues(ctx.sql),
+					workspace: z.array(storedValue).parse(
+						await ctx.sql`
+							SELECT setting, value FROM core.workspace_setting_values
+							WHERE workspace_id = ${ctx.workspace}`,
+					),
+					user: await userValues(ctx.sql, ctx.actor),
+				},
+				await lockedSettings(ctx.sql),
+			),
+	});
+
+	const setWorkspaceSetting = defineOperation({
+		name: "setWorkspaceSetting",
+		kind: "mutation",
+		target: "workspace",
+		right: settingConfigure.name,
+		input: settingWithValue,
+		output: changedValue,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await requireWritable(ctx.sql, setting, {
+				level: "workspace",
+				value: input.value,
+			});
+			const setAt = ctx.now();
+			await ctx.sql`
+				INSERT INTO core.workspace_setting_values (workspace_id, setting, value, set_at)
+				VALUES (${ctx.workspace}, ${setting.name}, ${storable(input.value)}::text::jsonb, ${setAt})
+				ON CONFLICT (workspace_id, setting)
+				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
+			return changed(setting, "workspace", input.value, setAt);
+		},
+	});
+
+	const clearWorkspaceSetting = defineOperation({
+		name: "clearWorkspaceSetting",
+		kind: "mutation",
+		target: "workspace",
+		right: settingConfigure.name,
+		input: namedSetting,
+		output: clearedValue,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await ctx.sql`
+				DELETE FROM core.workspace_setting_values
+				WHERE workspace_id = ${ctx.workspace} AND setting = ${setting.name}`;
+			return { setting: setting.name, level: "workspace" as const };
+		},
+	});
+
+	const listInstanceSettings = defineInstanceOperation({
+		name: "listInstanceSettings",
+		kind: "query",
+		right: settingAdminister.name,
+		input: z.object({}),
+		output: listedSettings,
+		execute: async (_input, ctx) =>
+			listSettingsOf(
+				catalog,
+				{ instance: await instanceValues(ctx.sql), workspace: [], user: [] },
+				await lockedSettings(ctx.sql),
+			),
+	});
+
+	const setInstanceSetting = defineInstanceOperation({
+		name: "setInstanceSetting",
+		kind: "mutation",
+		right: settingAdminister.name,
+		input: settingWithValue,
+		output: changedValue,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await requireWritable(ctx.sql, setting, {
+				level: "instance",
+				value: input.value,
+			});
+			const setAt = ctx.now();
+			await ctx.sql`
+				INSERT INTO core.instance_setting_values (setting, value, set_at)
+				VALUES (${setting.name}, ${storable(input.value)}::text::jsonb, ${setAt})
+				ON CONFLICT (setting)
+				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
+			return changed(setting, "instance", input.value, setAt);
+		},
+		auditSubject: () => NO_AUDIT_SUBJECT,
+	});
+
+	const clearInstanceSetting = defineInstanceOperation({
+		name: "clearInstanceSetting",
+		kind: "mutation",
+		right: settingAdminister.name,
+		input: namedSetting,
+		output: clearedValue,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await ctx.sql`
+				DELETE FROM core.instance_setting_values WHERE setting = ${setting.name}`;
+			return { setting: setting.name, level: "instance" as const };
+		},
+		auditSubject: () => NO_AUDIT_SUBJECT,
+	});
+
+	const lockSetting = defineInstanceOperation({
+		name: "lockSetting",
+		kind: "mutation",
+		right: settingAdminister.name,
+		input: namedSetting,
+		output: lockState,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await ctx.sql`
+				INSERT INTO core.setting_locks (setting, locked_at)
+				VALUES (${setting.name}, ${ctx.now()})
+				ON CONFLICT (setting) DO NOTHING`;
+			return { setting: setting.name, isLocked: true };
+		},
+		auditSubject: () => NO_AUDIT_SUBJECT,
+	});
+
+	const unlockSetting = defineInstanceOperation({
+		name: "unlockSetting",
+		kind: "mutation",
+		right: settingAdminister.name,
+		input: namedSetting,
+		output: lockState,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await ctx.sql`
+				DELETE FROM core.setting_locks WHERE setting = ${setting.name}`;
+			return { setting: setting.name, isLocked: false };
+		},
+		auditSubject: () => NO_AUDIT_SUBJECT,
+	});
+
+	const setUserSetting = defineInstanceOperation({
+		name: "setUserSetting",
+		kind: "mutation",
+		right: settingChoose.name,
+		input: settingWithValue,
+		output: changedValue,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await requireWritable(ctx.sql, setting, {
+				level: "user",
+				value: input.value,
+			});
+			const setAt = ctx.now();
+			await ctx.sql`
+				INSERT INTO core.user_setting_values (actor_kind, actor_id, setting, value, set_at)
+				VALUES (${ctx.actor.kind}, ${ctx.actor.id}, ${setting.name}, ${storable(input.value)}::text::jsonb, ${setAt})
+				ON CONFLICT (actor_kind, actor_id, setting)
+				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
+			return changed(setting, "user", input.value, setAt);
+		},
+		auditSubject: () => NO_AUDIT_SUBJECT,
+	});
+
+	const clearUserSetting = defineInstanceOperation({
+		name: "clearUserSetting",
+		kind: "mutation",
+		right: settingChoose.name,
+		input: namedSetting,
+		output: clearedValue,
+		execute: async (input, ctx) => {
+			const setting = getSetting(catalog, input.setting);
+			await ctx.sql`
+				DELETE FROM core.user_setting_values
+				WHERE actor_kind = ${ctx.actor.kind} AND actor_id = ${ctx.actor.id}
+					AND setting = ${setting.name}`;
+			return { setting: setting.name, level: "user" as const };
+		},
+		auditSubject: () => NO_AUDIT_SUBJECT,
+	});
+
+	return {
+		listSettings,
+		setWorkspaceSetting,
+		clearWorkspaceSetting,
+		listInstanceSettings,
+		setInstanceSetting,
+		clearInstanceSetting,
+		lockSetting,
+		unlockSetting,
+		setUserSetting,
+		clearUserSetting,
+	};
+}
