@@ -148,6 +148,7 @@ describe("the operations listed as MCP tools", () => {
 		const { tools } = await client.listTools();
 
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+			"core_adoptWorkspaceLayout",
 			"core_createApiToken",
 			"core_createInvitation",
 			"core_createServiceAccount",
@@ -158,6 +159,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_defineRole",
 			"core_deleteUser",
 			"core_findLayout",
+			"core_getWorkspaceLayout",
 			"core_grantMembership",
 			"core_listApiTokens",
 			"core_listAuditEntries",
@@ -166,7 +168,9 @@ describe("the operations listed as MCP tools", () => {
 			"core_listServiceAccountApiTokens",
 			"core_listServiceAccounts",
 			"core_listUsers",
+			"core_listWorkspaceLayouts",
 			"core_listWorkspaces",
+			"core_publishLayout",
 			"core_renameServiceAccount",
 			"core_revokeApiToken",
 			"core_revokeInvitation",

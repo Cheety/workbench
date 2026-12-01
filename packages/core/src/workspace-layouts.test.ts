@@ -1,0 +1,376 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Actor } from "@workbench/sdk";
+import { z } from "zod";
+import type { OperationResult } from "./operation-pipeline.ts";
+import {
+	type OperationHarness,
+	startOperationHarness,
+} from "./testing/operation-harness.ts";
+
+const ADMIN: Actor = { kind: "service_account", id: "admin" };
+
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-9000-00000000a11c",
+};
+
+const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
+
+const SPLIT_LAYOUT = {
+	layoutPlugin: "default-layout",
+	regions: { main: { panels: { "reference.main": { id: "reference.main" } } } },
+};
+
+const EMPTY_LAYOUT = { layoutPlugin: "default-layout", regions: {} };
+
+const harnesses: OperationHarness[] = [];
+
+afterEach(async () => {
+	for (const harness of harnesses.splice(0)) await harness.stop();
+});
+
+async function startInstance(): Promise<OperationHarness> {
+	const harness = await startOperationHarness({
+		plugins: [],
+		instanceAdmins: [ADMIN],
+	});
+	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	await harness.createUser({ id: BOB.id, name: "bob" });
+	return harness;
+}
+
+function call(
+	harness: OperationHarness,
+	actor: Actor,
+	workspace: string,
+	operation: string,
+	input: unknown,
+): Promise<OperationResult> {
+	return harness.call({ actor, workspace, operation, input });
+}
+
+async function publishLayout(
+	harness: OperationHarness,
+	actor: Actor,
+	workspace: string,
+	name: string,
+): Promise<string> {
+	const result = await call(harness, actor, workspace, "core.publishLayout", {
+		name,
+		...SPLIT_LAYOUT,
+	});
+	if (!result.ok) throw new Error(`publishing failed: ${result.failure.code}`);
+	return z.object({ id: z.string() }).parse(result.output).id;
+}
+
+describe("publishing a layout as a workspace layout", () => {
+	test("shows the published layout to every member of the workspace", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+			{ actor: BOB, role: "viewer" },
+		]);
+
+		const published = await call(
+			harness,
+			ALICE,
+			workspace,
+			"core.publishLayout",
+			{ name: "Review", ...SPLIT_LAYOUT },
+		);
+
+		expect(published).toMatchObject({
+			ok: true,
+			output: { name: "Review", layoutPlugin: "default-layout" },
+		});
+		expect(
+			await call(harness, BOB, workspace, "core.listWorkspaceLayouts", {
+				limit: 10,
+				cursor: null,
+			}),
+		).toEqual({
+			ok: true,
+			output: {
+				workspaceLayouts: [
+					{
+						id: expect.any(String),
+						name: "Review",
+						layoutPlugin: "default-layout",
+						publishedAt: "2026-11-26T08:00:00.000Z",
+					},
+				],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("refuses a viewer, whose role lacks the right to publish, and publishes nothing", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const refused = await call(
+			harness,
+			ALICE,
+			workspace,
+			"core.publishLayout",
+			{
+				name: "Review",
+				...SPLIT_LAYOUT,
+			},
+		);
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: { code: "missing_right" },
+		});
+		expect(
+			await call(harness, ALICE, workspace, "core.listWorkspaceLayouts", {
+				limit: 10,
+				cursor: null,
+			}),
+		).toEqual({ ok: true, output: { workspaceLayouts: [], nextCursor: null } });
+	});
+
+	test("lists only the workspace layouts of the workspace, the newest first", async () => {
+		const harness = await startInstance();
+		const accounts = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const travel = await harness.createWorkspace("Travel", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		await publishLayout(harness, ALICE, accounts, "First");
+		await publishLayout(harness, ALICE, travel, "Elsewhere");
+		await publishLayout(harness, ALICE, accounts, "Second");
+
+		const listed = await call(
+			harness,
+			ALICE,
+			accounts,
+			"core.listWorkspaceLayouts",
+			{ limit: 10, cursor: null },
+		);
+
+		expect(listed).toMatchObject({
+			ok: true,
+			output: {
+				workspaceLayouts: [{ name: "Second" }, { name: "First" }],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("refuses a name that is empty after trimming", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+
+		const refused = await call(
+			harness,
+			ALICE,
+			workspace,
+			"core.publishLayout",
+			{
+				name: "   ",
+				...EMPTY_LAYOUT,
+			},
+		);
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: { code: "invalid_input" },
+		});
+	});
+});
+
+const UNKNOWN_WORKSPACE_LAYOUT = "00000000-0000-4000-8000-0000000000ff";
+
+describe("opening a workspace layout", () => {
+	test("gives a member the published layout", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+			{ actor: BOB, role: "viewer" },
+		]);
+		const id = await publishLayout(harness, ALICE, workspace, "Review");
+
+		const opened = await call(
+			harness,
+			BOB,
+			workspace,
+			"core.getWorkspaceLayout",
+			{ workspaceLayout: id },
+		);
+
+		expect(opened).toEqual({
+			ok: true,
+			output: {
+				id,
+				name: "Review",
+				publishedAt: "2026-11-26T08:00:00.000Z",
+				...SPLIT_LAYOUT,
+			},
+		});
+	});
+
+	test("answers an actor who is no member exactly as if the workspace layout did not exist", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const id = await publishLayout(harness, ALICE, workspace, "Review");
+		const missing = await call(
+			harness,
+			BOB,
+			workspace,
+			"core.getWorkspaceLayout",
+			{ workspaceLayout: UNKNOWN_WORKSPACE_LAYOUT },
+		);
+
+		const opened = await call(
+			harness,
+			BOB,
+			workspace,
+			"core.getWorkspaceLayout",
+			{ workspaceLayout: id },
+		);
+
+		expect(opened).toEqual(missing);
+		expect(opened).toMatchObject({
+			ok: false,
+			failure: { kind: "not_found" },
+		});
+	});
+
+	test("answers a member who names a workspace layout of another workspace exactly as if it did not exist", async () => {
+		const harness = await startInstance();
+		const accounts = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const travel = await harness.createWorkspace("Travel", [
+			{ actor: BOB, role: "owner" },
+		]);
+		const id = await publishLayout(harness, ALICE, accounts, "Review");
+		const missing = await call(
+			harness,
+			BOB,
+			travel,
+			"core.getWorkspaceLayout",
+			{
+				workspaceLayout: UNKNOWN_WORKSPACE_LAYOUT,
+			},
+		);
+
+		const opened = await call(harness, BOB, travel, "core.getWorkspaceLayout", {
+			workspaceLayout: id,
+		});
+
+		expect(opened).toEqual(missing);
+		expect(opened).toMatchObject({
+			ok: false,
+			failure: { kind: "not_found" },
+		});
+	});
+});
+
+describe("adopting a workspace layout as a copy", () => {
+	test("makes a copy of the workspace layout the layout of the member, even of a viewer", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+			{ actor: BOB, role: "viewer" },
+		]);
+		const id = await publishLayout(harness, ALICE, workspace, "Review");
+
+		await call(harness, BOB, workspace, "core.adoptWorkspaceLayout", {
+			workspaceLayout: id,
+		});
+
+		expect(await call(harness, BOB, workspace, "core.findLayout", {})).toEqual({
+			ok: true,
+			output: { layout: SPLIT_LAYOUT },
+		});
+	});
+
+	test("leaves the workspace layout as it is when the member changes the copy", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+			{ actor: BOB, role: "editor" },
+		]);
+		const id = await publishLayout(harness, ALICE, workspace, "Review");
+		await call(harness, BOB, workspace, "core.adoptWorkspaceLayout", {
+			workspaceLayout: id,
+		});
+
+		await call(harness, BOB, workspace, "core.saveLayout", EMPTY_LAYOUT);
+
+		expect(
+			await call(harness, ALICE, workspace, "core.getWorkspaceLayout", {
+				workspaceLayout: id,
+			}),
+		).toMatchObject({ ok: true, output: SPLIT_LAYOUT });
+		expect(await call(harness, BOB, workspace, "core.findLayout", {})).toEqual({
+			ok: true,
+			output: { layout: EMPTY_LAYOUT },
+		});
+	});
+
+	test("answers an actor who is no member exactly as if the workspace layout did not exist", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const id = await publishLayout(harness, ALICE, workspace, "Review");
+		const missing = await call(
+			harness,
+			BOB,
+			workspace,
+			"core.adoptWorkspaceLayout",
+			{ workspaceLayout: UNKNOWN_WORKSPACE_LAYOUT },
+		);
+
+		const adopted = await call(
+			harness,
+			BOB,
+			workspace,
+			"core.adoptWorkspaceLayout",
+			{ workspaceLayout: id },
+		);
+
+		expect(adopted).toEqual(missing);
+		expect(adopted).toMatchObject({ ok: false });
+	});
+
+	test("refuses a workspace layout of another workspace as if it did not exist and keeps the layout of the member", async () => {
+		const harness = await startInstance();
+		const accounts = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const travel = await harness.createWorkspace("Travel", [
+			{ actor: BOB, role: "owner" },
+		]);
+		const id = await publishLayout(harness, ALICE, accounts, "Review");
+
+		const adopted = await call(
+			harness,
+			BOB,
+			travel,
+			"core.adoptWorkspaceLayout",
+			{ workspaceLayout: id },
+		);
+
+		expect(adopted).toMatchObject({
+			ok: false,
+			failure: { code: "object_not_found" },
+		});
+		expect(await call(harness, BOB, travel, "core.findLayout", {})).toEqual({
+			ok: true,
+			output: { layout: null },
+		});
+	});
+});
