@@ -149,11 +149,12 @@ function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
 	return setting;
 }
 
-async function requireWritable(
+/** The value as the schema of the setting puts it, once the level takes it. */
+async function writableValue(
 	sql: Sql,
 	setting: DeclaredSetting,
 	{ level, value }: SettingValue,
-): Promise<void> {
+): Promise<JsonValue> {
 	if (!setting.levels.includes(level))
 		throw new OperationError(
 			"rejected",
@@ -173,12 +174,14 @@ async function requireWritable(
 			"invalid_setting_value",
 			`the schema of the setting ${quote(setting.name)} rejects the value: ${validation.issues.map((issue) => issue.message).join("; ")}`,
 		);
-	if ((await storedBytes(sql, value)) > MAX_SETTING_VALUE_BYTES)
+	const parsed = z.json().parse(validation.value);
+	if ((await storedBytes(sql, parsed)) > MAX_SETTING_VALUE_BYTES)
 		throw new OperationError(
 			"rejected",
 			"invalid_setting_value",
 			`the value of the setting ${quote(setting.name)} takes more than ${MAX_SETTING_VALUE_BYTES} bytes as jsonb text`,
 		);
+	return parsed;
 }
 
 const measuredBytes = z.object({ bytes: z.number() });
@@ -265,17 +268,17 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		output: changedValue,
 		execute: async (input, ctx) => {
 			const setting = getSetting(catalog, input.setting);
-			await requireWritable(ctx.sql, setting, {
+			const value = await writableValue(ctx.sql, setting, {
 				level: "workspace",
 				value: input.value,
 			});
 			const setAt = ctx.now();
 			await ctx.sql`
 				INSERT INTO core.workspace_setting_values (workspace_id, setting, value, set_at)
-				VALUES (${ctx.workspace}, ${setting.name}, ${storable(input.value)}::text::jsonb, ${setAt})
+				VALUES (${ctx.workspace}, ${setting.name}, ${storable(value)}::text::jsonb, ${setAt})
 				ON CONFLICT (workspace_id, setting)
 				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
-			return changed(setting, "workspace", input.value, setAt);
+			return changed(setting, "workspace", value, setAt);
 		},
 	});
 
@@ -317,17 +320,17 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		output: changedValue,
 		execute: async (input, ctx) => {
 			const setting = getSetting(catalog, input.setting);
-			await requireWritable(ctx.sql, setting, {
+			const value = await writableValue(ctx.sql, setting, {
 				level: "instance",
 				value: input.value,
 			});
 			const setAt = ctx.now();
 			await ctx.sql`
 				INSERT INTO core.instance_setting_values (setting, value, set_at)
-				VALUES (${setting.name}, ${storable(input.value)}::text::jsonb, ${setAt})
+				VALUES (${setting.name}, ${storable(value)}::text::jsonb, ${setAt})
 				ON CONFLICT (setting)
 				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
-			return changed(setting, "instance", input.value, setAt);
+			return changed(setting, "instance", value, setAt);
 		},
 		auditSubject: () => NO_AUDIT_SUBJECT,
 	});
@@ -387,17 +390,17 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		output: changedValue,
 		execute: async (input, ctx) => {
 			const setting = getSetting(catalog, input.setting);
-			await requireWritable(ctx.sql, setting, {
+			const value = await writableValue(ctx.sql, setting, {
 				level: "user",
 				value: input.value,
 			});
 			const setAt = ctx.now();
 			await ctx.sql`
 				INSERT INTO core.user_setting_values (actor_kind, actor_id, setting, value, set_at)
-				VALUES (${ctx.actor.kind}, ${ctx.actor.id}, ${setting.name}, ${storable(input.value)}::text::jsonb, ${setAt})
+				VALUES (${ctx.actor.kind}, ${ctx.actor.id}, ${setting.name}, ${storable(value)}::text::jsonb, ${setAt})
 				ON CONFLICT (actor_kind, actor_id, setting)
 				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
-			return changed(setting, "user", input.value, setAt);
+			return changed(setting, "user", value, setAt);
 		},
 		auditSubject: () => NO_AUDIT_SUBJECT,
 	});

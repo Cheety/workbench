@@ -520,6 +520,33 @@ describe("a value set on a level", () => {
 		},
 	);
 
+	test("is stored as the schema of the setting puts it", async () => {
+		const harness = await startInstanceDeclaring([
+			defineSetting({
+				key: "theme",
+				schema: z.string().trim(),
+				levels: ["user"],
+				default: "light",
+			}),
+		]);
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const set = await call(harness, ALICE, null, "core.setUserSetting", {
+			setting: "editor.theme",
+			value: "  dark  ",
+		});
+
+		expect(set).toMatchObject({ ok: true, output: { value: "dark" } });
+		expect(
+			await listedSettingOf(harness, ALICE, workspace, "editor.theme"),
+		).toMatchObject({
+			values: [{ level: "user", value: "dark" }],
+			effective: { level: "user", value: "dark" },
+		});
+	});
+
 	test("is refused for a setting no active plugin declares", async () => {
 		const harness = await startInstance();
 
