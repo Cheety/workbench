@@ -236,7 +236,7 @@ export class DockingLayout {
 
 	#restore(region: Region, api: DockviewApi, saved: unknown): void {
 		if (saved === undefined) return;
-		if (!isSerializedRegion(saved) || !restored(api, saved)) {
+		if (!isSerializedRegion(saved) || !tryToRestore(api, saved)) {
 			this.#openViewsStartingIn(region);
 			return;
 		}
@@ -329,12 +329,16 @@ function isSerializedRegion(value: unknown): value is SerializedDockview {
 /**
  * Restores a region without its popouts: a browser blocks a window that no
  * click opened, so the views of a popout return into the grid instead.
+ * Returns whether the saved state could be restored.
  */
-function restored(api: DockviewApi, saved: SerializedDockview): boolean {
+function tryToRestore(api: DockviewApi, saved: SerializedDockview): boolean {
 	try {
 		api.fromJSON({ ...saved, popoutGroups: [] });
 		return true;
 	} catch (error) {
+		// dockview has no error type of its own: it throws a plain Error for a
+		// state it cannot read, and its deserializers may fail with any Error on
+		// a node of an unexpected shape. Any Error thus means an unusable state.
 		if (error instanceof Error) return false;
 		throw error;
 	}
