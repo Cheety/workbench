@@ -23,6 +23,26 @@ const SPLIT_LAYOUT = {
 
 const EMPTY_LAYOUT = { layoutPlugin: "default-layout", regions: {} };
 
+const REARRANGED_LAYOUT = {
+	layoutPlugin: "board-layout",
+	regions: {
+		main: { panels: { "reference.other": { id: "reference.other" } } },
+		sidebar: { panels: { "reference.main": { id: "reference.main" } } },
+	},
+};
+
+function openedOutput(id: string, name: string) {
+	return {
+		ok: true,
+		output: {
+			id,
+			name,
+			publishedAt: "2026-11-26T08:00:00.000Z",
+			...SPLIT_LAYOUT,
+		},
+	};
+}
+
 const harnesses: OperationHarness[] = [];
 
 afterEach(async () => {
@@ -185,6 +205,23 @@ describe("publishing a layout as a workspace layout", () => {
 			failure: { code: "invalid_input" },
 		});
 	});
+
+	test("leaves the workspace layout as it is when the publisher changes the own layout", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+		]);
+		await call(harness, ALICE, workspace, "core.saveLayout", SPLIT_LAYOUT);
+		const id = await publishLayout(harness, ALICE, workspace, "Review");
+
+		await call(harness, ALICE, workspace, "core.saveLayout", REARRANGED_LAYOUT);
+
+		expect(
+			await call(harness, ALICE, workspace, "core.getWorkspaceLayout", {
+				workspaceLayout: id,
+			}),
+		).toEqual(openedOutput(id, "Review"));
+	});
 });
 
 const UNKNOWN_WORKSPACE_LAYOUT = "00000000-0000-4000-8000-0000000000ff";
@@ -307,17 +344,17 @@ describe("adopting a workspace layout as a copy", () => {
 			workspaceLayout: id,
 		});
 
-		await call(harness, BOB, workspace, "core.saveLayout", EMPTY_LAYOUT);
+		await call(harness, BOB, workspace, "core.saveLayout", REARRANGED_LAYOUT);
 
-		expect(
+		expect([
 			await call(harness, ALICE, workspace, "core.getWorkspaceLayout", {
 				workspaceLayout: id,
 			}),
-		).toMatchObject({ ok: true, output: SPLIT_LAYOUT });
-		expect(await call(harness, BOB, workspace, "core.findLayout", {})).toEqual({
-			ok: true,
-			output: { layout: EMPTY_LAYOUT },
-		});
+			await call(harness, BOB, workspace, "core.findLayout", {}),
+		]).toEqual([
+			openedOutput(id, "Review"),
+			{ ok: true, output: { layout: REARRANGED_LAYOUT } },
+		]);
 	});
 
 	test("answers an actor who is no member exactly as if the workspace layout did not exist", async () => {
