@@ -668,6 +668,31 @@ describe("the docking layout in a browser", () => {
 	);
 
 	test(
+		"moves a view by keyboard into the grid of a region while the user works in a floating view of it",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+			await chooseLayoutAction(page, "Reference", "Float");
+			const floating = page.getByRole("dialog", {
+				name: "Reference",
+				exact: true,
+			});
+			await floating.click();
+
+			await chooseLayoutAction(page, "Reference summary", "Move to Main area");
+
+			await tabOf(page, "main", "Reference summary").waitFor();
+			expect(
+				await page
+					.getByRole("dialog")
+					.getByRole("tab", { name: "Reference summary", exact: true })
+					.count(),
+			).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"closes a view by keyboard and opens it again from the navigation",
 		async () => {
 			const page = await openShell("en-US");

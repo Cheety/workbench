@@ -212,11 +212,12 @@ export class DockingLayout {
 	): void {
 		const docked = this.#regions.get(region);
 		if (docked === undefined) return;
+		const position = placement ?? inGridOf(docked.api);
 		docked.api.addPanel({
 			id: view.id,
 			component: VIEW_COMPONENT,
 			title: view.title,
-			...(placement === undefined ? {} : { position: placement }),
+			...(position === undefined ? {} : { position }),
 		});
 	}
 
@@ -255,4 +256,11 @@ function findShownGridGroup(api: DockviewApi): DockviewGroupPanel | undefined {
 	return api.groups.find(
 		(group) => group.api.location.type === "grid" && group.api.isVisible,
 	);
+}
+
+function inGridOf(api: DockviewApi): AddPanelPositionOptions | undefined {
+	const group = findShownGridGroup(api);
+	return group === undefined
+		? undefined
+		: { referenceGroup: group, direction: "within" };
 }
