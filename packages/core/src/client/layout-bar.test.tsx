@@ -26,6 +26,7 @@ const DEFAULT_PROPS: LayoutBarProps = {
 	opened: null,
 	isWorkspaceLayoutMissing: false,
 	publication: null,
+	canPublish: true,
 	onSwitchWorkspace: () => {},
 	onReset: () => {},
 	onAdopt: () => {},
@@ -122,6 +123,18 @@ describe("the bar of the shell below the layout", () => {
 		],
 	])("says how publishing ended: %o", (publication, text) => {
 		expect(textOf({ publication })).toContain(text);
+	});
+
+	test("disables publishing while it is not possible", () => {
+		expect(markupOf({ canPublish: false })).toMatch(
+			/<button type="submit"[^>]* disabled=""[^>]*>Layout veröffentlichen<\/button>/,
+		);
+	});
+
+	test("says while a publication is in flight", () => {
+		expect(textOf({ publication: { kind: "publishing" } })).toContain(
+			"Das Layout wird veröffentlicht…",
+		);
 	});
 });
 

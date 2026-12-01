@@ -14,6 +14,7 @@ export type LayoutBarProps = {
 	readonly opened: WorkspaceLayoutSummary | null;
 	readonly isWorkspaceLayoutMissing: boolean;
 	readonly publication: Publication | null;
+	readonly canPublish: boolean;
 	readonly onSwitchWorkspace: (workspace: string) => void;
 	readonly onReset: () => void;
 	readonly onAdopt: () => void;
@@ -32,6 +33,8 @@ function publicationText(
 ): string {
 	if (publication === null) return "";
 	switch (publication.kind) {
+		case "publishing":
+			return messages.publishing;
 		case "published":
 			return withName(
 				messages.layoutPublished,
@@ -59,6 +62,7 @@ export function LayoutBar({
 	opened,
 	isWorkspaceLayoutMissing,
 	publication,
+	canPublish,
 	onSwitchWorkspace,
 	onReset,
 	onAdopt,
@@ -143,7 +147,12 @@ export function LayoutBar({
 						maxLength={100}
 						className="h-8 w-48"
 					/>
-					<Button type="submit" variant="outline" size="sm">
+					<Button
+						type="submit"
+						variant="outline"
+						size="sm"
+						disabled={!canPublish}
+					>
 						{messages.publishLayout}
 					</Button>
 				</form>

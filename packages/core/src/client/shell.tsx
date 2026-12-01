@@ -219,6 +219,7 @@ function ReadyShell({
 						opened={state.opened}
 						isWorkspaceLayoutMissing={state.isWorkspaceLayoutMissing}
 						publication={state.publication}
+						canPublish={state.canPublish}
 						onSwitchWorkspace={(workspace) =>
 							workspaceLayout.switchWorkspace(workspace)
 						}

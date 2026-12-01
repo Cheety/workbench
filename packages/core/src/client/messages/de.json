@@ -44,5 +44,6 @@
 	"publishLayout": "Layout veröffentlichen",
 	"layoutPublished": "Als Workspace-Layout „{name}“ veröffentlicht.",
 	"publishForbidden": "Deine Rolle erlaubt dir nicht, in diesem Workspace Layouts zu veröffentlichen.",
-	"publishFailed": "Das Layout konnte nicht veröffentlicht werden."
+	"publishFailed": "Das Layout konnte nicht veröffentlicht werden.",
+	"publishing": "Das Layout wird veröffentlicht…"
 }

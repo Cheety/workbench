@@ -704,4 +704,51 @@ describe("the workspace layouts of the shown workspace", () => {
 			publication: null,
 		});
 	});
+
+	test("offers no publishing before an arrangement shows, and publishes nothing then", async () => {
+		const { workspaceLayout, published } = await shownLayout(
+			{ workspaces: [ACCOUNTS], layouts: {} },
+			null,
+		);
+
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect([shown(workspaceLayout.state).canPublish, published]).toEqual([
+			false,
+			[],
+		]);
+	});
+
+	test("offers publishing once the default arrangement shows", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{ workspaces: [ACCOUNTS], layouts: {} },
+			null,
+		);
+
+		workspaceLayout.save(MOVED_REGIONS);
+
+		expect(shown(workspaceLayout.state).canPublish).toBe(true);
+	});
+
+	test("publishes once while a publication is in flight, however often the user asks", async () => {
+		const publication = pending<WorkspaceLayoutPublication>();
+		const { workspaceLayout, published } = await shownLayout(
+			{
+				workspaces: [ACCOUNTS],
+				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
+				publishing: () => publication.promise,
+			},
+			null,
+		);
+
+		workspaceLayout.publish("Mine");
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect([workspaceLayout.state, published]).toMatchObject([
+			{ canPublish: false, publication: { kind: "publishing" } },
+			[{ name: "Mine" }],
+		]);
+	});
 });

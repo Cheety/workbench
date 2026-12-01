@@ -38,8 +38,9 @@ export type Address = {
 	readonly workspaceLayout: string | null;
 };
 
-/** The outcome of the last attempt to publish in the shown workspace. */
+/** The last attempt to publish in the shown workspace: in flight or its outcome. */
 export type Publication =
+	| { readonly kind: "publishing" }
 	| WorkspaceLayoutPublication
 	| { readonly kind: "failed" };
 
@@ -64,6 +65,7 @@ export type ShownLayout = {
 	readonly opened: WorkspaceLayoutSummary | null;
 	readonly isWorkspaceLayoutMissing: boolean;
 	readonly publication: Publication | null;
+	readonly canPublish: boolean;
 };
 
 export type WorkspaceLayoutState =
@@ -160,6 +162,10 @@ export class WorkspaceLayout {
 			opened: arranged.opened,
 			isWorkspaceLayoutMissing: this.#isWorkspaceLayoutMissing,
 			publication: this.#publication,
+			canPublish:
+				arranged.workspace !== null &&
+				this.#shownRegions !== null &&
+				this.#publication?.kind !== "publishing",
 		};
 	}
 
@@ -208,7 +214,9 @@ export class WorkspaceLayout {
 	save(regions: SavedRegions): void {
 		const shown = this.state;
 		if (shown.kind !== "shown" || shown.workspace === null) return;
+		const isFirstArrangement = this.#shownRegions === null;
 		this.#shownRegions = regions;
+		if (isFirstArrangement) this.#onChange(this.state);
 		if (shown.opened !== null) {
 			this.#isChangedSinceOpened = true;
 			return;
@@ -247,13 +255,24 @@ export class WorkspaceLayout {
 			);
 	}
 
-	/** Publishes the arrangement shown as a workspace layout under the name. */
+	/**
+	 * Publishes the arrangement shown as a workspace layout under the name,
+	 * unless `canPublish` is false: before an arrangement shows, or while a
+	 * publication is in flight.
+	 */
 	publish(name: string): void {
 		const shown = this.state;
 		const regions = this.#shownRegions;
-		if (shown.kind !== "shown" || shown.workspace === null || regions === null)
+		if (
+			shown.kind !== "shown" ||
+			!shown.canPublish ||
+			shown.workspace === null ||
+			regions === null
+		)
 			return;
 		const showing = this.#showing;
+		this.#publication = { kind: "publishing" };
+		this.#onChange(this.state);
 		this.#api
 			.publishLayout(shown.workspace, name, {
 				layoutPlugin: shown.layout.plugin,

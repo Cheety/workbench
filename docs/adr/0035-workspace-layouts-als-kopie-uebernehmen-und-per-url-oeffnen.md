@@ -44,4 +44,5 @@ Erwogen wurden:
 - Die Antwort für ein Nicht-Mitglied gleicht der für eine erfundene ID bis auf die Korrelations-ID, die jede Antwort neu erhält.
 - Ein Mitglied unterscheidet `object_not_found` von `workspace_not_found`; es weiß ohnehin, dass es Mitglied ist. Die Shell zeigt für beide denselben Hinweis.
 - Die Leiste nennt die ersten 100 Workspace-Layouts eines Workspace, die neuesten zuerst.
+- `core.publishLayout` legt bei jedem Aufruf ein neues Workspace-Layout an. Die Shell sendet keinen Idempotency-Key (ADR-0017): Sie wiederholt keinen Aufruf, und ein Key je Klick hielte einen Doppelklick nicht auf. Stattdessen sperrt sie „Layout veröffentlichen“, solange eine Veröffentlichung läuft und solange noch keine Anordnung angezeigt ist. Ein Client, der wiederholt, schickt einen Key wie bei jeder Mutation.
 - Was der Nutzer am geöffneten Workspace-Layout ändert, geht verloren, wenn er es nicht übernimmt.
