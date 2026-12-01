@@ -180,6 +180,10 @@ _Avoid_: Teilen, Freigeben (das Wort meidet schon Mitgliedschaft), Exportieren
 Das Kopieren eines Workspace-Layouts in das Layout eines Mitglieds im selben Workspace; Änderungen an der Kopie ändern das Workspace-Layout nicht. Im Code heißt es `adopt`.
 _Avoid_: Abonnieren, Importieren, Anwenden, Wiederherstellen (das ist das Laden des gespeicherten Layouts)
 
+**URL eines Workspace-Layouts**:
+Die Adresse der Shell, die Workspace und Workspace-Layout nennt und es für ein Mitglied öffnet, ohne es zu übernehmen; für jeden anderen verhält sie sich wie die eines Workspace-Layouts, das es nicht gibt.
+_Avoid_: Share-Link, Einladungslink (das ist ein Link aus einer Einladung), Permalink
+
 ## Interaktion
 
 **Operation**:

@@ -1,27 +1,70 @@
-import { Button, useMessages } from "@workbench/ui";
-import { useId } from "react";
+import { Button, Input, Label, useMessages } from "@workbench/ui";
+import { type FormEvent, useId } from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
-import type { Workspace } from "./workspace-api.ts";
+import { workspaceLayoutAddress } from "./shell-address.ts";
+import type { Workspace, WorkspaceLayoutSummary } from "./workspace-api.ts";
+import type { Publication } from "./workspace-layout.ts";
 
 export type LayoutBarProps = {
 	readonly workspaces: readonly Workspace[];
 	readonly workspace: string | null;
 	readonly replacingPlugin: string | null;
 	readonly isSaveFailed: boolean;
+	readonly workspaceLayouts: readonly WorkspaceLayoutSummary[];
+	readonly opened: WorkspaceLayoutSummary | null;
+	readonly isWorkspaceLayoutMissing: boolean;
+	readonly publication: Publication | null;
 	readonly onSwitchWorkspace: (workspace: string) => void;
 	readonly onReset: () => void;
+	readonly onAdopt: () => void;
+	readonly onPublish: (name: string) => void;
 };
+
+type ShellMessages = (typeof SHELL_MESSAGES)["en"];
+
+function withName(text: string, name: string): string {
+	return text.replace("{name}", () => name);
+}
+
+function publicationText(
+	messages: ShellMessages,
+	publication: Publication | null,
+): string {
+	if (publication === null) return "";
+	switch (publication.kind) {
+		case "published":
+			return withName(
+				messages.layoutPublished,
+				publication.workspaceLayout.name,
+			);
+		case "forbidden":
+			return messages.publishForbidden;
+		case "failed":
+			return messages.publishFailed;
+	}
+}
 
 export function LayoutBar({
 	workspaces,
 	workspace,
 	replacingPlugin,
 	isSaveFailed,
+	workspaceLayouts,
+	opened,
+	isWorkspaceLayoutMissing,
+	publication,
 	onSwitchWorkspace,
 	onReset,
+	onAdopt,
+	onPublish,
 }: LayoutBarProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const workspaceId = useId();
+	const nameId = useId();
+	const publish = (event: FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		onPublish(String(new FormData(event.currentTarget).get("name") ?? ""));
+	};
 	return (
 		<section
 			aria-label={messages.workspaceAndLayout}
@@ -57,6 +100,49 @@ export function LayoutBar({
 			<Button variant="outline" size="sm" onClick={onReset}>
 				{messages.resetLayout}
 			</Button>
+			{opened === null ? null : (
+				<div className="flex items-center gap-2">
+					<p>{withName(messages.workspaceLayoutOpened, opened.name)}</p>
+					<Button variant="outline" size="sm" onClick={onAdopt}>
+						{messages.adoptWorkspaceLayout}
+					</Button>
+				</div>
+			)}
+			{workspace === null || workspaceLayouts.length === 0 ? null : (
+				<nav aria-label={messages.workspaceLayouts}>
+					<ul className="flex flex-wrap gap-2">
+						{workspaceLayouts.map(({ id, name }) => (
+							<li key={id}>
+								<a
+									href={workspaceLayoutAddress(workspace, id)}
+									className="underline"
+								>
+									{name}
+								</a>
+							</li>
+						))}
+					</ul>
+				</nav>
+			)}
+			{workspace === null ? null : (
+				<form className="flex items-center gap-2" onSubmit={publish}>
+					<Label htmlFor={nameId}>{messages.workspaceLayoutName}</Label>
+					<Input
+						id={nameId}
+						name="name"
+						required
+						maxLength={100}
+						className="h-8 w-48"
+					/>
+					<Button type="submit" variant="outline" size="sm">
+						{messages.publishLayout}
+					</Button>
+				</form>
+			)}
+			<p role="status">
+				{isWorkspaceLayoutMissing ? messages.workspaceLayoutMissing : ""}
+			</p>
+			<p role="status">{publicationText(messages, publication)}</p>
 			<p role="status">{isSaveFailed ? messages.layoutNotSaved : ""}</p>
 		</section>
 	);

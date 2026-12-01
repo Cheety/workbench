@@ -1,4 +1,4 @@
-# Ein Workspace-Layout ist eine eigene Zeile, die ein Mitglied als Kopie übernimmt und über Workspace und ID öffnet
+# Ein Workspace-Layout ist eine eigene Zeile, die ein Mitglied als Kopie übernimmt und über eine URL mit Workspace und ID öffnet
 
 Stories 59 und 60 verlangen (#28), dass ein Nutzer sein Layout als Workspace-Layout veröffentlicht, dass andere Mitglieder es als Kopie übernehmen, ohne dass Änderungen an der Kopie das Original ändern, und dass die URL eines Workspace-Layouts es für Mitglieder öffnet, für Nicht-Mitglieder aber wie ein nicht existierendes Layout wirkt. Veröffentlichen verlangt ein Recht. ADR-0034 hält das Layout je Akteur und Workspace in `core.layouts` und vermerkt, dass `?workspace=` einen Workspace adressiert, kein Workspace-Layout.
 
@@ -27,9 +27,21 @@ Das Workspace-Layout nennt nicht, wer es veröffentlicht hat; das steht im Audit
 
 Erwogen wurde eine Operation auf der Instanz, die nur die ID nimmt und die Mitgliedschaft selbst prüft. Sie umginge den Token-Scope je Workspace und die Rechte-Prüfung der Pipeline und bräuchte eigene Antworten für beide Fälle.
 
+## URL in der Shell
+
+Die URL eines Workspace-Layouts ist `?workspace=<Workspace>&layout=<Workspace-Layout>`; der Workspace steht darin, weil jede Operation auf einem Workspace ihn braucht. Die Leiste unter dem Layout verlinkt jedes Workspace-Layout des gewählten Workspace unter dieser URL. Die Shell öffnet es mit `core.getWorkspaceLayout`, zeigt es, speichert aber keine Änderung daran, bis der Nutzer es mit „Als Kopie übernehmen“ übernimmt; dann speichert sie, was er inzwischen geändert hat, und entfernt `layout` aus der Adresse. So überschreibt ein Link, den jemand nur öffnet, nicht sein eigenes Layout. Antwortet die Instanz mit 404, zeigt die Shell den Workspace wie ohne `layout` (ohne Mitgliedschaft den ersten eigenen) und meldet, dass es das Workspace-Layout aus der Adresse nicht gibt, gleich ob der Nutzer kein Mitglied ist oder die ID nicht existiert.
+
+Erwogen wurden:
+
+- das Workspace-Layout beim Öffnen sofort zu übernehmen. Ein Aufruf eines Links wäre dann eine Mutation, die das eigene Layout ersetzt.
+- Änderungen am geöffneten Workspace-Layout sofort als eigenes Layout zu speichern. Ein versehentliches Ziehen ersetzte dann das eigene Layout ohne Entscheidung des Nutzers.
+- eine URL nur mit der ID des Workspace-Layouts. Die Shell kennt den Workspace dann nicht und bräuchte die Operation auf der Instanz, die oben verworfen ist.
+
 ## Consequences
 
 - Ein Workspace-Layout bleibt stehen; es gibt noch keine Operation, die es zurückzieht oder umbenennt. Die Tabelle wächst nur mit Veröffentlichungen.
 - Wer seine Mitgliedschaft verliert, erreicht die Workspace-Layouts des Workspace nicht mehr; seine Kopie in `core.layouts` bleibt wie nach ADR-0034.
 - Die Antwort für ein Nicht-Mitglied gleicht der für eine erfundene ID bis auf die Korrelations-ID, die jede Antwort neu erhält.
-- Ein Mitglied unterscheidet `object_not_found` von `workspace_not_found`; es weiß ohnehin, dass es Mitglied ist.
+- Ein Mitglied unterscheidet `object_not_found` von `workspace_not_found`; es weiß ohnehin, dass es Mitglied ist. Die Shell zeigt für beide denselben Hinweis.
+- Die Leiste nennt die ersten 100 Workspace-Layouts eines Workspace, die neuesten zuerst.
+- Was der Nutzer am geöffneten Workspace-Layout ändert, geht verloren, wenn er es nicht übernimmt.

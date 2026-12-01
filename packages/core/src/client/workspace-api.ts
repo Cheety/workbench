@@ -1,7 +1,17 @@
 import { z } from "zod";
-import { callOperation, type Session } from "./session.ts";
+import {
+	callOperation,
+	type Session,
+	UnexpectedResponseError,
+} from "./session.ts";
 
 const WORKSPACE_PAGE_SIZE = 100;
+
+const WORKSPACE_LAYOUT_PAGE_SIZE = 100;
+
+const NOT_FOUND_STATUS = 404;
+
+const FORBIDDEN_STATUS = 403;
 
 const workspaceListSchema = z.object({
 	workspaces: z.array(z.object({ id: z.string(), name: z.string() })),
@@ -14,6 +24,21 @@ const savedLayoutSchema = z.object({
 
 const foundLayoutSchema = z.object({ layout: savedLayoutSchema.nullable() });
 
+const workspaceLayoutSummarySchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	layoutPlugin: z.string(),
+	publishedAt: z.string(),
+});
+
+const workspaceLayoutListSchema = z.object({
+	workspaceLayouts: z.array(workspaceLayoutSummarySchema),
+});
+
+const openedWorkspaceLayoutSchema = workspaceLayoutSummarySchema.extend(
+	savedLayoutSchema.shape,
+);
+
 export type Workspace = {
 	readonly id: string;
 	readonly name: string;
@@ -21,8 +46,25 @@ export type Workspace = {
 
 export type SavedLayout = z.infer<typeof savedLayoutSchema>;
 
+export type WorkspaceLayoutSummary = z.infer<
+	typeof workspaceLayoutSummarySchema
+>;
+
+export type OpenedWorkspaceLayout = z.infer<typeof openedWorkspaceLayoutSchema>;
+
+export type WorkspaceLayoutPublication =
+	| {
+			readonly kind: "published";
+			readonly workspaceLayout: WorkspaceLayoutSummary;
+	  }
+	| { readonly kind: "forbidden" };
+
 function workspaceOperationPath(workspace: string, operation: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
+}
+
+function isRefusedWith(error: unknown, status: number): boolean {
+	return error instanceof UnexpectedResponseError && error.status === status;
 }
 
 export async function listWorkspaces(
@@ -58,4 +100,74 @@ export async function saveLayout(
 		workspaceOperationPath(workspace, "core.saveLayout"),
 		layout,
 	);
+}
+
+export async function listWorkspaceLayouts(
+	session: Session,
+	workspace: string,
+): Promise<readonly WorkspaceLayoutSummary[]> {
+	const output = await callOperation(
+		session,
+		workspaceOperationPath(workspace, "core.listWorkspaceLayouts"),
+		{ limit: WORKSPACE_LAYOUT_PAGE_SIZE, cursor: null },
+	);
+	return workspaceLayoutListSchema.parse(output).workspaceLayouts;
+}
+
+/**
+ * The workspace layout, or `null` when the instance answers 404: it does not
+ * exist, belongs to another workspace, or the user is no member of the
+ * workspace, which the instance does not tell apart.
+ */
+export async function findWorkspaceLayout(
+	session: Session,
+	workspace: string,
+	workspaceLayout: string,
+): Promise<OpenedWorkspaceLayout | null> {
+	try {
+		const output = await callOperation(
+			session,
+			workspaceOperationPath(workspace, "core.getWorkspaceLayout"),
+			{ workspaceLayout },
+		);
+		return openedWorkspaceLayoutSchema.parse(output);
+	} catch (error) {
+		if (isRefusedWith(error, NOT_FOUND_STATUS)) return null;
+		throw error;
+	}
+}
+
+export async function adoptWorkspaceLayout(
+	session: Session,
+	workspace: string,
+	workspaceLayout: string,
+): Promise<void> {
+	await callOperation(
+		session,
+		workspaceOperationPath(workspace, "core.adoptWorkspaceLayout"),
+		{ workspaceLayout },
+	);
+}
+
+/** Publishes the layout, or answers `forbidden` when the role lacks the right. */
+export async function publishLayout(
+	session: Session,
+	workspace: string,
+	name: string,
+	layout: SavedLayout,
+): Promise<WorkspaceLayoutPublication> {
+	try {
+		const output = await callOperation(
+			session,
+			workspaceOperationPath(workspace, "core.publishLayout"),
+			{ name, ...layout },
+		);
+		return {
+			kind: "published",
+			workspaceLayout: workspaceLayoutSummarySchema.parse(output),
+		};
+	} catch (error) {
+		if (isRefusedWith(error, FORBIDDEN_STATUS)) return { kind: "forbidden" };
+		throw error;
+	}
 }

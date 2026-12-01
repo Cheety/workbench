@@ -35,5 +35,14 @@
 	"noWorkspace": "You are a member of no workspace, so your layout is not saved.",
 	"layoutReplacesDefault": "The layout of plugin “{plugin}” replaces the default layout.",
 	"resetLayout": "Reset layout",
-	"layoutNotSaved": "The layout could not be saved."
+	"layoutNotSaved": "The layout could not be saved.",
+	"workspaceLayouts": "Workspace layouts",
+	"workspaceLayoutOpened": "The workspace layout “{name}” is open. Your changes to it are saved only once you adopt it.",
+	"adoptWorkspaceLayout": "Adopt as a copy",
+	"workspaceLayoutMissing": "The workspace layout of the address does not exist.",
+	"workspaceLayoutName": "Name of the workspace layout",
+	"publishLayout": "Publish layout",
+	"layoutPublished": "Published as workspace layout “{name}”.",
+	"publishForbidden": "Your role does not allow you to publish layouts in this workspace.",
+	"publishFailed": "The layout could not be published."
 }

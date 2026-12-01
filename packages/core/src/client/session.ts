@@ -41,9 +41,12 @@ export type LoginResult =
 	| { readonly loggedIn: false; readonly reason: RefusedLogin };
 
 export class UnexpectedResponseError extends Error {
+	readonly status: number;
+
 	constructor(path: string, status: number) {
 		super(`${path} answered with ${status}`);
 		this.name = "UnexpectedResponseError";
+		this.status = status;
 	}
 }
 

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { SavedLayout, Workspace } from "./workspace-api.ts";
+import type {
+	OpenedWorkspaceLayout,
+	SavedLayout,
+	Workspace,
+	WorkspaceLayoutPublication,
+	WorkspaceLayoutSummary,
+} from "./workspace-api.ts";
 import {
+	type Address,
 	type ShownLayout,
 	WorkspaceLayout,
 	type WorkspaceLayoutApi,
@@ -44,14 +51,56 @@ function pending<T>(): Pending<T> {
 	return { promise, resolve, reject };
 }
 
+const REVIEW: OpenedWorkspaceLayout = {
+	id: "00000000-0000-4000-8000-0000000e0001",
+	name: "Review",
+	layoutPlugin: "board-layout",
+	publishedAt: "2026-11-26T08:00:00.000Z",
+	regions: { sidebar: { panels: { "reference.review": {} } } },
+};
+
+const REVIEW_SUMMARY: WorkspaceLayoutSummary = {
+	id: REVIEW.id,
+	name: REVIEW.name,
+	layoutPlugin: REVIEW.layoutPlugin,
+	publishedAt: REVIEW.publishedAt,
+};
+
+const NO_WORKSPACE_LAYOUT_OPERATIONS = {
+	listWorkspaceLayouts: async () => [],
+	findWorkspaceLayout: async () => null,
+	adoptWorkspaceLayout: async () => {},
+	publishLayout: async (): Promise<WorkspaceLayoutPublication> => ({
+		kind: "forbidden",
+	}),
+} satisfies Partial<WorkspaceLayoutApi>;
+
 type Instance = {
 	readonly workspaces: readonly Workspace[];
 	readonly layouts: Readonly<Record<string, SavedLayout>>;
 	readonly isSaveRefused?: boolean;
+	readonly workspaceLayouts?: Readonly<
+		Record<string, readonly OpenedWorkspaceLayout[]>
+	>;
+	readonly publication?: WorkspaceLayoutPublication;
 };
 
-function instanceApi({ workspaces, layouts, isSaveRefused }: Instance) {
+type Published = {
+	readonly workspace: string;
+	readonly name: string;
+	readonly layout: SavedLayout;
+};
+
+function instanceApi({
+	workspaces,
+	layouts,
+	isSaveRefused,
+	workspaceLayouts = {},
+	publication,
+}: Instance) {
 	const saved: { workspace: string; layout: SavedLayout }[] = [];
+	const adopted: { workspace: string; workspaceLayout: string }[] = [];
+	const published: Published[] = [];
 	const api: WorkspaceLayoutApi = {
 		listWorkspaces: async () => workspaces,
 		findLayout: async (workspace) => layouts[workspace] ?? null,
@@ -60,8 +109,37 @@ function instanceApi({ workspaces, layouts, isSaveRefused }: Instance) {
 				throw new Error("the instance refused the layout");
 			saved.push({ workspace, layout });
 		},
+		listWorkspaceLayouts: async (workspace) =>
+			(workspaceLayouts[workspace] ?? []).map(
+				({ id, name, layoutPlugin, publishedAt }) => ({
+					id,
+					name,
+					layoutPlugin,
+					publishedAt,
+				}),
+			),
+		findWorkspaceLayout: async (workspace, id) =>
+			(workspaceLayouts[workspace] ?? []).find((found) => found.id === id) ??
+			null,
+		adoptWorkspaceLayout: async (workspace, workspaceLayout) => {
+			adopted.push({ workspace, workspaceLayout });
+		},
+		publishLayout: async (workspace, name, layout) => {
+			published.push({ workspace, name, layout });
+			return (
+				publication ?? {
+					kind: "published",
+					workspaceLayout: {
+						id: "00000000-0000-4000-8000-0000000e0002",
+						name,
+						layoutPlugin: layout.layoutPlugin,
+						publishedAt: "2026-11-26T09:00:00.000Z",
+					},
+				}
+			);
+		},
 	};
-	return { api, saved };
+	return { api, saved, adopted, published };
 }
 
 function shown(state: WorkspaceLayoutState): ShownLayout {
@@ -78,15 +156,27 @@ async function shownLayout(
 	inAddress: string | null,
 	layouts = [DEFAULT, BOARD],
 ) {
-	const { api, saved } = instanceApi(instance);
+	return shownAddress(
+		instance,
+		{ workspace: inAddress, workspaceLayout: null },
+		layouts,
+	);
+}
+
+async function shownAddress(
+	instance: Instance,
+	address: Address,
+	layouts = [DEFAULT, BOARD],
+) {
+	const { api, saved, adopted, published } = instanceApi(instance);
 	const workspaceLayout = new WorkspaceLayout({
 		api,
 		layouts,
 		onChange: () => {},
 	});
-	workspaceLayout.start(inAddress);
+	workspaceLayout.start(address);
 	await settled();
-	return { workspaceLayout, saved };
+	return { workspaceLayout, saved, adopted, published };
 }
 
 describe("the layout the shell shows for a workspace", () => {
@@ -209,11 +299,12 @@ describe("the layout the shell shows for a workspace", () => {
 						? accountsLayout.promise
 						: Promise.resolve(null),
 				saveLayout: async () => {},
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
 			},
 			layouts: [DEFAULT, BOARD],
 			onChange: () => {},
 		});
-		workspaceLayout.start(ACCOUNTS.id);
+		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
 		await settled();
 		workspaceLayout.switchWorkspace(TRAVEL.id);
 		await settled();
@@ -233,12 +324,13 @@ describe("the layout the shell shows for a workspace", () => {
 				listWorkspaces: () => Promise.reject(new Error("unreachable")),
 				findLayout: async () => null,
 				saveLayout: async () => {},
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
 			},
 			layouts: [DEFAULT],
 			onChange: () => {},
 		});
 
-		workspaceLayout.start(null);
+		workspaceLayout.start({ workspace: null, workspaceLayout: null });
 		await settled();
 
 		expect(workspaceLayout.state).toEqual({ kind: "failed" });
@@ -253,7 +345,7 @@ describe("the layout the shell shows for a workspace", () => {
 			onChange: (state) => reported.push(state.kind),
 		});
 
-		workspaceLayout.start(null);
+		workspaceLayout.start({ workspace: null, workspaceLayout: null });
 		await settled();
 
 		expect(reported.at(-1)).toBe("shown");
@@ -321,5 +413,223 @@ describe("saving the arrangement the user makes in a workspace", () => {
 		await settled();
 
 		expect(workspaceLayout.state).toMatchObject({ isSaveFailed: true });
+	});
+});
+
+describe("the workspace layouts of the shown workspace", () => {
+	test("lists the workspace layouts published in the shown workspace", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{
+				workspaces: [ACCOUNTS, TRAVEL],
+				layouts: {},
+				workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+			},
+			TRAVEL.id,
+		);
+
+		workspaceLayout.switchWorkspace(ACCOUNTS.id);
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: ACCOUNTS.id,
+			workspaceLayouts: [REVIEW_SUMMARY],
+		});
+	});
+
+	test("opens the workspace layout the address names instead of the layout of the user", async () => {
+		const { workspaceLayout } = await shownAddress(
+			{
+				workspaces: [ACCOUNTS, TRAVEL],
+				layouts: {
+					[TRAVEL.id]: { layoutPlugin: "default-layout", regions: {} },
+				},
+				workspaceLayouts: { [TRAVEL.id]: [REVIEW] },
+			},
+			{ workspace: TRAVEL.id, workspaceLayout: REVIEW.id },
+		);
+
+		expect(workspaceLayout.state).toMatchObject({
+			kind: "shown",
+			workspace: TRAVEL.id,
+			layout: BOARD,
+			saved: REVIEW.regions,
+			opened: REVIEW_SUMMARY,
+			isWorkspaceLayoutMissing: false,
+		});
+	});
+
+	test("saves no change to an opened workspace layout before the user adopts it", async () => {
+		const { workspaceLayout, saved } = await shownAddress(
+			{
+				workspaces: [ACCOUNTS],
+				layouts: {},
+				workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+			},
+			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
+		);
+
+		workspaceLayout.save(MOVED_REGIONS);
+		await settled();
+
+		expect(saved).toEqual([]);
+	});
+
+	test("adopts the opened workspace layout as a copy and then saves the changes made to it", async () => {
+		const { workspaceLayout, saved, adopted } = await shownAddress(
+			{
+				workspaces: [ACCOUNTS],
+				layouts: {},
+				workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+			},
+			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
+		);
+		workspaceLayout.save(MOVED_REGIONS);
+
+		workspaceLayout.adopt();
+		await settled();
+
+		expect([adopted, saved, workspaceLayout.state]).toMatchObject([
+			[{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id }],
+			[
+				{
+					workspace: ACCOUNTS.id,
+					layout: { layoutPlugin: "board-layout", regions: MOVED_REGIONS },
+				},
+			],
+			{ opened: null },
+		]);
+	});
+
+	test("adopts the opened workspace layout without saving it again when the user changed nothing", async () => {
+		const { workspaceLayout, saved, adopted } = await shownAddress(
+			{
+				workspaces: [ACCOUNTS],
+				layouts: {},
+				workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+			},
+			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
+		);
+
+		workspaceLayout.adopt();
+		await settled();
+
+		expect([adopted, saved]).toEqual([
+			[{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id }],
+			[],
+		]);
+	});
+
+	test("shows the layout of the user and says so when the workspace layout of the address cannot be opened", async () => {
+		const { workspaceLayout } = await shownAddress(
+			{
+				workspaces: [ACCOUNTS, TRAVEL],
+				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
+			},
+			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
+		);
+
+		expect(workspaceLayout.state).toMatchObject({
+			kind: "shown",
+			workspace: ACCOUNTS.id,
+			saved: BOARD_IN_SIDEBAR.regions,
+			opened: null,
+			isWorkspaceLayoutMissing: true,
+		});
+	});
+
+	test("shows the first workspace of the user when the address names a workspace the user is no member of", async () => {
+		const { workspaceLayout } = await shownAddress(
+			{ workspaces: [ACCOUNTS], layouts: {} },
+			{
+				workspace: "00000000-0000-4000-8000-000000000000",
+				workspaceLayout: REVIEW.id,
+			},
+		);
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: ACCOUNTS.id,
+			opened: null,
+			isWorkspaceLayoutMissing: true,
+		});
+	});
+
+	test("forgets the opened workspace layout on a switch of the workspace", async () => {
+		const { workspaceLayout } = await shownAddress(
+			{
+				workspaces: [ACCOUNTS, TRAVEL],
+				layouts: {},
+				workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+			},
+			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
+		);
+
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: TRAVEL.id,
+			opened: null,
+			isWorkspaceLayoutMissing: false,
+		});
+	});
+
+	test("publishes the arrangement shown under a name and lists it first", async () => {
+		const { workspaceLayout, published } = await shownLayout(
+			{
+				workspaces: [ACCOUNTS],
+				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
+				workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+			},
+			null,
+		);
+		workspaceLayout.save(MOVED_REGIONS);
+
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect([published, workspaceLayout.state]).toMatchObject([
+			[
+				{
+					workspace: ACCOUNTS.id,
+					name: "Mine",
+					layout: { layoutPlugin: "board-layout", regions: MOVED_REGIONS },
+				},
+			],
+			{
+				workspaceLayouts: [{ name: "Mine" }, REVIEW_SUMMARY],
+				publication: { kind: "published", workspaceLayout: { name: "Mine" } },
+			},
+		]);
+	});
+
+	test("publishes a restored layout the user has not changed", async () => {
+		const { workspaceLayout, published } = await shownLayout(
+			{ workspaces: [ACCOUNTS], layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR } },
+			null,
+		);
+
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect(published).toMatchObject([{ layout: BOARD_IN_SIDEBAR }]);
+	});
+
+	test("says when the role of the user lacks the right to publish", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{
+				workspaces: [ACCOUNTS],
+				layouts: { [ACCOUNTS.id]: BOARD_IN_SIDEBAR },
+				publication: { kind: "forbidden" },
+			},
+			null,
+		);
+
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspaceLayouts: [],
+			publication: { kind: "forbidden" },
+		});
 	});
 });

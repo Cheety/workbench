@@ -180,7 +180,11 @@ curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, layout_plugin, regions FROM core.workspace_layouts' -c 'SELECT layout_plugin, regions FROM core.layouts'
 ```
 
-Die Liste nennt `Review` mit `id`, `layoutPlugin` und `publishedAt`, ohne `regions`; das Öffnen antwortet mit `"regions":{"main":{"grid":"saved"}}`, die erfundene ID mit Problem Details mit Status 404 und `code` `object_not_found`. Die Übernahme antwortet mit `layout` und `savedAt`. Nach dem Speichern zeigt `core.workspace_layouts` weiter `{"main": {"grid": "saved"}}`, `core.layouts` die geänderte Kopie `{}`. Mit der Mitgliedschaft als `viewer` (`UPDATE core.memberships SET role = 'viewer'`) scheitert `core.publishLayout` mit 403 und `code` `missing_right`, Öffnen und Übernehmen gelingen weiter. Ohne Zeile in `core.memberships` antworten das Öffnen der echten und das der erfundenen ID gleich, mit 404 und `workspace_not_found`. Wie die Shell ein Workspace-Layout per URL öffnet, zeigt `packages/core/src/shell-end-to-end.test.ts`.
+Die Liste nennt `Review` mit `id`, `layoutPlugin` und `publishedAt`, ohne `regions`; das Öffnen antwortet mit `"regions":{"main":{"grid":"saved"}}`, die erfundene ID mit Problem Details mit Status 404 und `code` `object_not_found`. Die Übernahme antwortet mit `layout` und `savedAt`. Nach dem Speichern zeigt `core.workspace_layouts` weiter `{"main": {"grid": "saved"}}`, `core.layouts` die geänderte Kopie `{}`. Mit der Mitgliedschaft als `viewer` (`UPDATE core.memberships SET role = 'viewer'`) scheitert `core.publishLayout` mit 403 und `code` `missing_right`, Öffnen und Übernehmen gelingen weiter. Ohne Zeile in `core.memberships` antworten das Öffnen der echten und das der erfundenen ID gleich, mit 404 und `workspace_not_found`. Wie die Shell ein Workspace-Layout veröffentlicht, per URL öffnet und übernimmt und einem Nicht-Mitglied dieselbe Antwort und denselben Hinweis zeigt wie für eine erfundene ID, zeigen die Tests im Browser:
+
+```sh
+bun test packages/core/src/shell-end-to-end.test.ts -t "workspace layouts in a browser"
+```
 
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten
 

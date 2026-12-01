@@ -25,6 +25,11 @@ const MEMBER: ShellUser = {
 	password: "battery staple correct horse",
 };
 
+const PUBLISHER: ShellUser = {
+	name: "carol",
+	password: "staple horse correct battery",
+};
+
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
@@ -62,6 +67,7 @@ let instanceWithoutReference: Subprocess<"ignore", "pipe", "pipe"> | undefined;
 let browser: Browser | undefined;
 let shellUrl = "";
 let memberId = "";
+let publisherId = "";
 
 async function runToSuccess(
 	command: readonly string[],
@@ -129,6 +135,15 @@ beforeAll(async () => {
 			),
 		),
 	).user;
+	publisherId = createdUserSchema.parse(
+		JSON.parse(
+			await runToSuccess(
+				[process.execPath, CREATE_USER, "--name", PUBLISHER.name],
+				{ DATABASE_URL: database.url },
+				`${PUBLISHER.password}\n`,
+			),
+		),
+	).user;
 	instance = startInstance("default-layout,reference");
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
@@ -176,6 +191,20 @@ async function createWorkspaceOfMember(name: string): Promise<string> {
 	const id = crypto.randomUUID();
 	await database.sql`INSERT INTO core.workspaces (id, name, created_at) VALUES (${id}, ${name}, now())`;
 	await database.sql`INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at) VALUES (${id}, 'user', ${memberId}, 'viewer', now())`;
+	return id;
+}
+
+type WorkspaceMember = { readonly user: string; readonly role: string };
+
+async function createWorkspace(
+	name: string,
+	members: readonly WorkspaceMember[],
+): Promise<string> {
+	if (database === undefined) throw new Error("the database is missing");
+	const id = crypto.randomUUID();
+	await database.sql`INSERT INTO core.workspaces (id, name, created_at) VALUES (${id}, ${name}, now())`;
+	for (const { user, role } of members)
+		await database.sql`INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at) VALUES (${id}, 'user', ${user}, ${role}, now())`;
 	return id;
 }
 
@@ -953,6 +982,146 @@ describe("the layout of a workspace in a browser", () => {
 			await tabOf(other, "main", "Reference").waitFor({ state: "detached" });
 			expect(
 				await regionOf(other, "main").getByText("Plugin not installed").count(),
+			).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+const problemSchema = z.looseObject({ correlationId: z.string() });
+
+type AnsweredProblem = {
+	readonly status: number;
+	readonly problem: Readonly<Record<string, unknown>>;
+};
+
+function untilOpeningAnswered(page: Page): Promise<AnsweredProblem> {
+	return page
+		.waitForResponse((response) =>
+			response.url().endsWith("/operations/core.getWorkspaceLayout"),
+		)
+		.then(async (response) => {
+			const { correlationId: _, ...problem } = problemSchema.parse(
+				await response.json(),
+			);
+			return { status: response.status(), problem };
+		});
+}
+
+async function publishInShell(page: Page, name: string): Promise<void> {
+	await page.getByLabel("Name of the workspace layout").fill(name);
+	await page.getByRole("button", { name: "Publish layout" }).click();
+}
+
+function workspaceLayoutLink(page: Page, name: string): Locator {
+	return page
+		.getByRole("navigation", { name: "Workspace layouts" })
+		.getByRole("link", { name, exact: true });
+}
+
+describe("workspace layouts in a browser", () => {
+	test(
+		"opens a published workspace layout by its URL for a member, who adopts it as a copy that leaves the original as it is",
+		async () => {
+			const workspace = await createWorkspace("Published", [
+				{ user: publisherId, role: "editor" },
+				{ user: memberId, role: "viewer" },
+			]);
+			const publisher = await openShell(
+				"en-US",
+				inWorkspace(shellUrl, workspace),
+			);
+			const first = untilSaved(publisher, "main", "reference.overview");
+			await logInByKeyboard(publisher, PUBLISHER);
+			await first;
+			const moved = untilSaved(publisher, "sidebar", "reference.overview");
+			await chooseLayoutAction(publisher, "Reference", "Move to Sidebar");
+			await moved;
+			await publishInShell(publisher, "Review");
+			const href = await workspaceLayoutLink(publisher, "Review").getAttribute(
+				"href",
+			);
+			const workspaceLayoutUrl = new URL(href ?? "", shellUrl).href;
+
+			const member = await openShell("en-US", workspaceLayoutUrl);
+			await logInByKeyboard(member, MEMBER);
+			await tabOf(member, "sidebar", "Reference").waitFor();
+			await member
+				.getByRole("button", { name: "Adopt as a copy", exact: true })
+				.click();
+			await member.waitForURL((url) => !url.searchParams.has("layout"));
+			const movedBack = untilSaved(member, "main", "reference.overview");
+			await chooseLayoutAction(member, "Reference", "Move to Main area");
+			await movedBack;
+			const reopened = await openShell("en-US", workspaceLayoutUrl);
+			await logInByKeyboard(reopened, PUBLISHER);
+
+			await tabOf(reopened, "sidebar", "Reference").waitFor();
+			await reloadShell(member);
+			await tabOf(member, "main", "Reference").waitFor();
+			expect([
+				await tabOf(reopened, "main", "Reference").count(),
+				await tabOf(member, "sidebar", "Reference").count(),
+			]).toEqual([0, 0]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"answers the URL of a workspace layout for a non-member exactly like the URL of one that does not exist",
+		async () => {
+			if (database === undefined) throw new Error("the database is missing");
+			const workspace = await createWorkspace("Closed circle", [
+				{ user: publisherId, role: "owner" },
+			]);
+			const workspaceLayout = crypto.randomUUID();
+			await database.sql`INSERT INTO core.workspace_layouts (id, workspace_id, name, layout_plugin, regions, published_at) VALUES (${workspaceLayout}, ${workspace}, 'Secret', 'default-layout', '{}', now())`;
+			const opened = await Promise.all(
+				[workspaceLayout, crypto.randomUUID()].map(async (id) => {
+					const page = await openShell(
+						"en-US",
+						`${inWorkspace(shellUrl, workspace)}&layout=${id}`,
+					);
+					const answered = untilOpeningAnswered(page);
+					await logInByKeyboard(page, MEMBER);
+					const bar = page.getByRole("region", {
+						name: "Workspace and layout",
+					});
+					await bar
+						.getByText("The workspace layout of the address does not exist.")
+						.waitFor();
+					return { answered: await answered, bar: await bar.textContent() };
+				}),
+			);
+
+			expect(opened[0]).toEqual(opened[1]);
+			expect(opened[0]?.answered.status).toBe(404);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"says that the role of a viewer does not allow publishing and publishes nothing",
+		async () => {
+			const workspace = await createWorkspace("Viewed", [
+				{ user: memberId, role: "viewer" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const first = untilSaved(page, "main", "reference.overview");
+			await logInByKeyboard(page, MEMBER);
+			await first;
+
+			await publishInShell(page, "Mine");
+
+			await page
+				.getByText(
+					"Your role does not allow you to publish layouts in this workspace.",
+				)
+				.waitFor();
+			expect(
+				await page
+					.getByRole("navigation", { name: "Workspace layouts" })
+					.count(),
 			).toBe(0);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
