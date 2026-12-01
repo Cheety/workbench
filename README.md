@@ -410,7 +410,7 @@ Ein Workspace-Layout ist ein Layout, das ein Mitglied im Workspace veröffentlic
 
 #### Settings
 
-Ein Plugin deklariert Settings in `definePlugin({ settings })`, jedes mit `defineSetting()` aus `@workbench/sdk` (ADR-0036). Etwa die Reihenfolge der Notizen eines Plugins `reference`:
+Ein Plugin deklariert Settings in `definePlugin({ settings })`, jedes mit `defineSetting()` aus `@workbench/sdk` (ADR-0036). Das Referenz-Plugin deklariert so die Reihenfolge seiner Notizen:
 
 ```ts
 export const noteOrder = defineSetting({

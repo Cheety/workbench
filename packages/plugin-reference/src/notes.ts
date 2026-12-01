@@ -3,6 +3,7 @@ import {
 	type AccessedObject,
 	defineOperation,
 	defineRight,
+	defineSetting,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type Note, noteCreated } from "./contract/index.ts";
@@ -32,6 +33,13 @@ function noteOf(row: z.infer<typeof noteRow>): Note {
 		createdAt: row.created_at.toISOString(),
 	};
 }
+
+export const noteOrder = defineSetting({
+	key: "noteOrder",
+	schema: z.enum(["newestFirst", "oldestFirst"]),
+	levels: ["instance", "workspace", "user"],
+	default: "newestFirst",
+});
 
 export const noteCreate = defineRight({
 	name: "reference.note.create",

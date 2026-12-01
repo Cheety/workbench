@@ -222,6 +222,27 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 
 `core.roles` nennt `owner`, `editor`, `viewer` und `reader`, `core.role_rights` nur `reader | reference.note.read`. Ohne `INSTANCE_ADMIN_SERVICE_ACCOUNTS` antwortet auch der Admin mit `403 not_instance_admin`.
 
+## Settings setzen und sperren
+
+Server, Admin, Mitglied und Workspace wie im Abschnitt davor anlegen. Der Admin macht das Mitglied zum `owner`, setzt den Wert der Instanz, das Mitglied den des Workspace und seinen eigenen; dann versucht das Mitglied zu sperren, der Admin sperrt, und Mitglied und Admin setzen erneut einen Wert:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" MEMBER="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" MEMBER_ID="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" WORKSPACE="$(cat /tmp/workbench-verify.workspace)"
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"service_account\",\"id\":\"$MEMBER_ID\"},\"role\":\"owner\"}"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setInstanceSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"reference.noteOrder","value":"oldestFirst"}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.setWorkspaceSetting" -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder","value":"newestFirst"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setUserSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder","value":"oldestFirst"}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.listSettings" -H "Authorization: Bearer $MEMBER" -d '{}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.lockSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.lockSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"reference.noteOrder"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setUserSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder","value":"newestFirst"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setInstanceSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"reference.noteOrder","value":"sideways"}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.listSettings" -H "Authorization: Bearer $MEMBER" -d '{}'; echo
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.instance_setting_values' -c 'TABLE core.workspace_setting_values' -c 'TABLE core.user_setting_values' -c 'TABLE core.setting_locks'
+```
+
+Die erste Liste nennt `reference.noteOrder` mit dem JSON Schema (`"enum":["newestFirst","oldestFirst"]`), den Ebenen `instance`, `workspace` und `user`, dem Default `newestFirst`, den drei Werten in `values` und `"effective":{"level":"user","value":"oldestFirst"}`. Das Sperren durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`, das des Admins antwortet mit `"isLocked":true`. Danach scheitert der Wert des Mitglieds mit `409` und `core.setting_locked`, der Wert `sideways` des Admins mit `422` und `core.invalid_setting_value`. Die zweite Liste nennt `"isLocked":true` und `"effective":{"level":"instance","value":"oldestFirst"}`; die Werte von Workspace und Mitglied stehen weiter in `values` und in den Tabellen, je eine Zeile, ebenso die Sperre in `core.setting_locks`.
+
 ## Mit lokalem Passwort anmelden
 
 Einen Nutzer anlegen, das Passwort aus einer Datei, und den Server wie unter [Server starten](#server-starten) starten, aber mit dem Nutzer in `INSTANCE_ADMIN_USERS`:

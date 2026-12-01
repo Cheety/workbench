@@ -5,6 +5,7 @@ import {
 	listNotes,
 	noteCreate,
 	noteEdit,
+	noteOrder,
 	noteRead,
 	renameNote,
 } from "./notes.ts";
@@ -13,5 +14,6 @@ export default definePlugin({
 	manifest: { name: "reference", capabilities: [DATABASE_CAPABILITY] },
 	rights: [noteCreate, noteRead, noteEdit],
 	operations: [createNote, listNotes, renameNote],
+	settings: [noteOrder],
 	events: [noteCreated],
 });

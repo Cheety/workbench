@@ -469,3 +469,40 @@ describe("access to the notes of the reference plugin", () => {
 		});
 	});
 });
+
+describe("the settings of the reference plugin", () => {
+	test("offer the order of the listed notes on every level, newest first by default", async () => {
+		const reference = await startReference();
+		const workspace = await reference.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const listed = await reference.call({
+			actor: ALICE,
+			workspace,
+			operation: "core.listSettings",
+			input: {},
+		});
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				settings: [
+					{
+						setting: "reference.noteOrder",
+						plugin: "reference",
+						key: "noteOrder",
+						schema: expect.objectContaining({
+							enum: ["newestFirst", "oldestFirst"],
+						}),
+						levels: ["instance", "workspace", "user"],
+						default: "newestFirst",
+						values: [],
+						isLocked: false,
+						effective: { level: "default", value: "newestFirst" },
+					},
+				],
+			},
+		});
+	});
+});
