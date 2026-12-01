@@ -13,8 +13,13 @@ export type ClientPluginLoaders = Readonly<
 	Record<string, () => Promise<unknown>>
 >;
 
+export type LayoutPlugin = {
+	readonly plugin: string;
+	readonly component: ComponentType<LayoutProps>;
+};
+
 export type ClientPlugins = {
-	readonly layout: ComponentType<LayoutProps> | null;
+	readonly layouts: readonly LayoutPlugin[];
 	readonly views: readonly ShellView[];
 };
 
@@ -37,9 +42,11 @@ export async function loadClientPlugins(
 		}),
 	);
 	return {
-		layout:
-			loaded.find(({ definition }) => definition.layout !== undefined)
-				?.definition.layout ?? null,
+		layouts: loaded.flatMap(({ plugin, definition }) =>
+			definition.layout === undefined
+				? []
+				: [{ plugin, component: definition.layout }],
+		),
 		views: loaded.flatMap(({ plugin, definition }) =>
 			(definition.views ?? []).map((view) => ({
 				id: `${plugin}.${view.id}`,

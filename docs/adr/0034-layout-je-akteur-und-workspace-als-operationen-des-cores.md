@@ -1,6 +1,6 @@
 # Das Layout je Akteur und Workspace speichert der Core über zwei Operationen; die Shell speichert jede Änderung und setzt per Command zurück
 
-Stories 58, 61 und 62 verlangen (#27), dass ein Nutzer sein Layout pro Workspace behält und per Command zurücksetzt, dass eine View eines fehlenden Plugins als Platzhalter „Plugin nicht installiert“ erscheint und dass er sieht, welches Plugin das Default-Layout ersetzt, und es zurücksetzen kann. Ein Nutzer darf das Layout eines anderen weder lesen noch ändern. Spec #1 legt Layouts als Tabelle im Schema `core` fest. ADR-0033 ließ das Layout beim Neuladen zurückfallen; diese Entscheidung hebt das auf.
+Stories 58, 61 und 62 verlangen (#27), dass ein Nutzer sein Layout pro Workspace behält und per Command zurücksetzt, dass eine View eines fehlenden Plugins mit „Plugin nicht installiert“ erscheint (die Story sagt Platzhalter-Panel; das Glossar nennt sie fehlende View) und dass er sieht, welches Plugin das Default-Layout ersetzt, und es zurücksetzen kann. Ein Nutzer darf das Layout eines anderen weder lesen noch ändern. Spec #1 legt Layouts als Tabelle im Schema `core` fest. ADR-0033 ließ das Layout beim Neuladen zurückfallen; diese Entscheidung hebt das auf.
 
 ## Speichern über Operationen
 
@@ -21,7 +21,7 @@ Die Shell speichert nach jeder Änderung der Anordnung (`onDidLayoutChange` je R
 
 ## Wiederherstellen
 
-Gibt es ein gespeichertes Layout, stellt die Shell jede Region daraus her und öffnet keine View von selbst; eine geschlossene bleibt geschlossen, eine View, die nach dem Speichern hinzukam, öffnet der Nutzer über die Navigation. Eine View, deren Plugin nicht mehr aktiv ist, steht mit ihrem gespeicherten Titel als Platzhalter „Plugin nicht installiert“ da; der Nutzer kann sie verschieben, teilen, schweben lassen oder schließen.
+Gibt es ein gespeichertes Layout, stellt die Shell jede Region daraus her und öffnet keine View von selbst; eine geschlossene bleibt geschlossen, eine View, die nach dem Speichern hinzukam, öffnet der Nutzer über die Navigation. Eine View, deren Plugin nicht mehr aktiv ist, ist eine fehlende View: Sie steht mit ihrem gespeicherten Titel und „Plugin nicht installiert“ da; der Nutzer kann sie verschieben, teilen, schweben lassen oder schließen.
 
 ## Default-Layout, Ersatz und Zurücksetzen
 

@@ -13,7 +13,17 @@ const BUILD_CLIENT = new URL("./build-client.ts", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
 
-const USER = { name: "alice", password: "correct horse battery staple" };
+type ShellUser = { readonly name: string; readonly password: string };
+
+const USER: ShellUser = {
+	name: "alice",
+	password: "correct horse battery staple",
+};
+
+const MEMBER: ShellUser = {
+	name: "bob",
+	password: "battery staple correct horse",
+};
 
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -24,6 +34,15 @@ const SETUP_TIMEOUT_MS = 120_000;
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
 
 const logEntrySchema = z.looseObject({ message: z.string() });
+
+const createdUserSchema = z.object({ user: z.string() });
+
+const savedLayoutSchema = z.object({
+	regions: z.record(
+		z.string(),
+		z.looseObject({ panels: z.record(z.string(), z.unknown()) }),
+	),
+});
 
 const violationsSchema = z.array(
 	z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
@@ -39,14 +58,16 @@ const focusSchema = z.object({
 let database: FreshDatabase | undefined;
 let clientDirectory: string | undefined;
 let instance: Subprocess<"ignore", "pipe", "pipe"> | undefined;
+let instanceWithoutReference: Subprocess<"ignore", "pipe", "pipe"> | undefined;
 let browser: Browser | undefined;
 let shellUrl = "";
+let memberId = "";
 
 async function runToSuccess(
 	command: readonly string[],
 	env: Record<string, string>,
 	stdin: string,
-): Promise<void> {
+): Promise<string> {
 	const run = Bun.spawn([...command], {
 		env: { PATH: process.env.PATH ?? "", ...env },
 		stdin: new Blob([stdin]),
@@ -62,6 +83,7 @@ async function runToSuccess(
 		throw new Error(
 			`${command.join(" ")} exited with ${exitCode}: ${stdout}${stderr}`,
 		);
+	return stdout;
 }
 
 async function untilInstanceStarted(
@@ -98,18 +120,16 @@ beforeAll(async () => {
 		{ DATABASE_URL: database.url },
 		`${USER.password}\n`,
 	);
-	instance = Bun.spawn([process.execPath, MAIN], {
-		env: {
-			PATH: process.env.PATH ?? "",
-			DATABASE_URL: database.url,
-			PORT: "0",
-			PLUGINS: "default-layout,reference",
-			CLIENT_DIRECTORY: clientDirectory,
-		},
-		stdin: "ignore",
-		stdout: "pipe",
-		stderr: "pipe",
-	});
+	memberId = createdUserSchema.parse(
+		JSON.parse(
+			await runToSuccess(
+				[process.execPath, CREATE_USER, "--name", MEMBER.name],
+				{ DATABASE_URL: database.url },
+				`${MEMBER.password}\n`,
+			),
+		),
+	).user;
+	instance = startInstance("default-layout,reference");
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
 	browser = await chromium.launch();
@@ -117,19 +137,79 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await browser?.close();
-	instance?.kill("SIGKILL");
-	await instance?.exited;
+	for (const started of [instance, instanceWithoutReference]) {
+		started?.kill("SIGKILL");
+		await started?.exited;
+	}
 	await database?.drop();
 	if (clientDirectory !== undefined)
 		await rm(clientDirectory, { recursive: true, force: true });
 });
 
-async function openShell(locale: string): Promise<Page> {
+function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
+	if (database === undefined || clientDirectory === undefined)
+		throw new Error("the database or the client is missing");
+	return Bun.spawn([process.execPath, MAIN], {
+		env: {
+			PATH: process.env.PATH ?? "",
+			DATABASE_URL: database.url,
+			PORT: "0",
+			PLUGINS: plugins,
+			CLIENT_DIRECTORY: clientDirectory,
+		},
+		stdin: "ignore",
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+}
+
+async function openShell(locale: string, url = shellUrl): Promise<Page> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const context = await browser.newContext({ locale });
 	const page = await context.newPage();
-	await page.goto(shellUrl);
+	await page.goto(url);
 	return page;
+}
+
+async function createWorkspaceOfMember(name: string): Promise<string> {
+	if (database === undefined) throw new Error("the database is missing");
+	const id = crypto.randomUUID();
+	await database.sql`INSERT INTO core.workspaces (id, name, created_at) VALUES (${id}, ${name}, now())`;
+	await database.sql`INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at) VALUES (${id}, 'user', ${memberId}, 'viewer', now())`;
+	return id;
+}
+
+let instanceWithoutReferenceStarted: Promise<string> | undefined;
+
+function instanceWithoutReferenceUrl(): Promise<string> {
+	instanceWithoutReferenceStarted ??= (async () => {
+		instanceWithoutReference = startInstance("default-layout");
+		const port = await untilInstanceStarted(instanceWithoutReference.stdout);
+		return `http://localhost:${port}/`;
+	})();
+	return instanceWithoutReferenceStarted;
+}
+
+function inWorkspace(url: string, workspace: string): string {
+	return `${url}?workspace=${workspace}`;
+}
+
+function untilSaved(
+	page: Page,
+	region: Region,
+	viewId: string,
+): Promise<unknown> {
+	return page.waitForResponse((response) => {
+		if (!response.url().endsWith("/operations/core.saveLayout")) return false;
+		const saved = savedLayoutSchema.safeParse(
+			response.request().postDataJSON(),
+		);
+		return (
+			response.ok() &&
+			saved.success &&
+			saved.data.regions[region]?.panels[viewId] !== undefined
+		);
+	});
 }
 
 async function wcagViolations(page: Page): Promise<unknown> {
@@ -154,14 +234,19 @@ async function focused(page: Page): Promise<z.infer<typeof focusSchema>> {
 	);
 }
 
-async function logInByKeyboard(page: Page): Promise<void> {
+async function reloadShell(page: Page): Promise<void> {
+	await page.reload();
+	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
+}
+
+async function logInByKeyboard(page: Page, user = USER): Promise<void> {
 	await page
 		.getByRole("heading", { name: "Log in to the Workbench" })
 		.waitFor();
 	await page.keyboard.press("Tab");
-	await page.keyboard.type(USER.name);
+	await page.keyboard.type(user.name);
 	await page.keyboard.press("Tab");
-	await page.keyboard.type(USER.password);
+	await page.keyboard.type(user.password);
 	await page.keyboard.press("Enter");
 	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
 }
@@ -706,6 +791,108 @@ describe("the docking layout in a browser", () => {
 			await page.keyboard.press("Enter");
 
 			await tabOf(page, "main", "Reference").waitFor();
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+describe("the layout of a workspace in a browser", () => {
+	test(
+		"restores the layout of a workspace after a reload, while another workspace keeps its own",
+		async () => {
+			const accounts = await createWorkspaceOfMember("Accounts");
+			const travel = await createWorkspaceOfMember("Travel");
+			const page = await openShell("en-US", inWorkspace(shellUrl, accounts));
+			await logInByKeyboard(page, MEMBER);
+			const saved = untilSaved(page, "sidebar", "reference.overview");
+			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
+			await saved;
+
+			await reloadShell(page);
+			await tabOf(page, "sidebar", "Reference").waitFor();
+			const restored = await tabOf(page, "main", "Reference").count();
+			await page
+				.getByRole("combobox", { name: "Workspace" })
+				.selectOption(travel);
+			await tabOf(page, "main", "Reference").waitFor();
+
+			expect([
+				restored,
+				await tabOf(page, "sidebar", "Reference").count(),
+			]).toEqual([0, 0]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"resets the layout to the default layout by its command, also after a reload",
+		async () => {
+			const workspace = await createWorkspaceOfMember("Reset");
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, MEMBER);
+			const moved = untilSaved(page, "sidebar", "reference.overview");
+			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
+			await moved;
+
+			const reset = untilSaved(page, "main", "reference.overview");
+			await page.getByRole("button", { name: "Reset layout" }).focus();
+			await page.keyboard.press("Enter");
+			await reset;
+			await reloadShell(page);
+
+			await tabOf(page, "main", "Reference").waitFor();
+			expect(await tabOf(page, "sidebar", "Reference").count()).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"shows a view of a plugin that is not active as a placeholder without violations of WCAG 2.2 AA",
+		async () => {
+			const workspace = await createWorkspaceOfMember("Retired");
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const saved = untilSaved(page, "main", "reference.overview");
+			await logInByKeyboard(page, MEMBER);
+			await saved;
+
+			const other = await openShell(
+				"en-US",
+				inWorkspace(await instanceWithoutReferenceUrl(), workspace),
+			);
+			await logInByKeyboard(other, MEMBER);
+
+			await regionOf(other, "main").getByText("Plugin not installed").waitFor();
+			expect(
+				await Promise.all([
+					tabOf(other, "main", "Reference").count(),
+					wcagViolations(other),
+				]),
+			).toEqual([1, []]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"closes the placeholder of a view of a plugin that is not active by keyboard",
+		async () => {
+			const workspace = await createWorkspaceOfMember("Closed");
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const saved = untilSaved(page, "main", "reference.overview");
+			await logInByKeyboard(page, MEMBER);
+			await saved;
+			const other = await openShell(
+				"en-US",
+				inWorkspace(await instanceWithoutReferenceUrl(), workspace),
+			);
+			await logInByKeyboard(other, MEMBER);
+			await regionOf(other, "main").getByText("Plugin not installed").waitFor();
+
+			await chooseLayoutAction(other, "Reference", "Close view");
+
+			await tabOf(other, "main", "Reference").waitFor({ state: "detached" });
+			expect(
+				await regionOf(other, "main").getByText("Plugin not installed").count(),
+			).toBe(0);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

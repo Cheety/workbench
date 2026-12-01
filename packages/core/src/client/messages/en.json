@@ -28,5 +28,12 @@
 	"regionNavigation": "Navigation",
 	"regionMain": "Main area",
 	"regionSidebar": "Sidebar",
-	"regionStatusBar": "Status bar"
+	"regionStatusBar": "Status bar",
+	"pluginNotInstalled": "Plugin not installed",
+	"workspaceAndLayout": "Workspace and layout",
+	"workspace": "Workspace",
+	"noWorkspace": "You are a member of no workspace, so your layout is not saved.",
+	"layoutReplacesDefault": "The layout of plugin “{plugin}” replaces the default layout.",
+	"resetLayout": "Reset layout",
+	"layoutNotSaved": "The layout could not be saved."
 }

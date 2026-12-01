@@ -9,7 +9,7 @@ export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
 	const { Region } = layout;
 
 	return (
-		<div className="grid h-screen grid-rows-[auto_minmax(0,1fr)_auto]">
+		<div className="grid h-full grid-rows-[auto_minmax(0,1fr)_auto]">
 			<SkipLink href={`#${MAIN_AREA_ID}`}>{messages.skipToMain}</SkipLink>
 			<header className="flex items-center gap-4 border-b px-4 py-2">
 				<p className="font-semibold">{messages.productName}</p>
