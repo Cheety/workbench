@@ -491,6 +491,35 @@ describe("a value set on a level", () => {
 		).toMatchObject({ values: [], effective: { level: "default" } });
 	});
 
+	test.each([
+		["core.setInstanceSetting", ADMIN],
+		["core.setUserSetting", ALICE],
+	] as const)(
+		"is refused by %s for a setting that takes values only in a workspace",
+		async (operation, actor) => {
+			const harness = await startInstanceDeclaring([
+				defineSetting({ ...fontSize, levels: ["workspace"] }),
+			]);
+			const workspace = await harness.createWorkspace("Accounts", [
+				{ actor: ALICE, role: "owner" },
+			]);
+
+			const refused = await call(harness, actor, null, operation, {
+				setting: "editor.fontSize",
+				value: 16,
+			});
+
+			expect(refused).toMatchObject({
+				ok: false,
+				failure: { code: "core.setting_level_not_allowed", kind: "rejected" },
+			});
+			expect(await effectiveFontSize(harness, ALICE, workspace)).toEqual({
+				level: "default",
+				value: 14,
+			});
+		},
+	);
+
 	test("is refused for a setting no active plugin declares", async () => {
 		const harness = await startInstance();
 
