@@ -22,6 +22,7 @@
 	"float": "Schweben lassen",
 	"dock": "Andocken",
 	"popOut": "In eigenem Fenster öffnen",
+	"popOutFailed": "Der Browser hat das Fenster nicht geöffnet. Erlaube Pop-ups für diese Seite und versuche es erneut.",
 	"closeView": "View schließen",
 	"cancel": "Abbrechen",
 	"regionTopbar": "Topbar",

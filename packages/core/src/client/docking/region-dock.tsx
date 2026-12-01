@@ -92,13 +92,26 @@ const COMPONENTS = { [VIEW_COMPONENT]: DockedView };
 function RegionDock({ region }: RegionProps) {
 	const docking = useDocking();
 	const container = useRef<HTMLDivElement>(null);
+	const messages = useMessages(SHELL_MESSAGES);
 	const attached = useRef<DockviewApi | null>(null);
+	const [api, setApi] = useState<DockviewApi | null>(null);
+	const [hasPopoutFailed, setHasPopoutFailed] = useState(false);
 	useEffect(
 		() => () => {
 			if (attached.current !== null) docking.detach(region, attached.current);
 		},
 		[docking, region],
 	);
+	useEffect(() => {
+		if (api === null) return;
+		const subscriptions = [
+			api.onDidOpenPopoutWindowFail(() => setHasPopoutFailed(true)),
+			api.onDidAddPopoutGroup(() => setHasPopoutFailed(false)),
+		];
+		return () => {
+			for (const subscription of subscriptions) subscription.dispose();
+		};
+	}, [api]);
 	useEffect(() => {
 		if (container.current === null) return;
 		const observer = withoutStackingLevels(container.current);
@@ -108,21 +121,29 @@ function RegionDock({ region }: RegionProps) {
 		<RegionContext value={region}>
 			<div
 				ref={container}
-				className="h-full w-full [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
+				className="flex h-full w-full flex-col [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
 			>
-				<DockviewReact
-					theme={themeLight}
-					components={COMPONENTS}
-					defaultTabComponent={ViewTab}
-					watermarkComponent={EmptyRegion}
-					rightHeaderActionsComponent={LayoutActions}
-					popoutUrl={POPOUT_PATH}
-					noPanelsOverlay="emptyGroup"
-					onReady={({ api }) => {
-						attached.current = api;
-						docking.attach(region, api);
-					}}
-				/>
+				{hasPopoutFailed && (
+					<p role="alert" className="shrink-0 p-2 text-destructive text-sm">
+						{messages.popOutFailed}
+					</p>
+				)}
+				<div className="min-h-0 flex-1">
+					<DockviewReact
+						theme={themeLight}
+						components={COMPONENTS}
+						defaultTabComponent={ViewTab}
+						watermarkComponent={EmptyRegion}
+						rightHeaderActionsComponent={LayoutActions}
+						popoutUrl={POPOUT_PATH}
+						noPanelsOverlay="emptyGroup"
+						onReady={({ api }) => {
+							attached.current = api;
+							setApi(api);
+							docking.attach(region, api);
+						}}
+					/>
+				</div>
 			</div>
 		</RegionContext>
 	);

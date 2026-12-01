@@ -622,6 +622,30 @@ describe("the docking layout in a browser", () => {
 	);
 
 	test(
+		"tells the user when the browser blocks the window of a popped out view",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+			await page.evaluate("window.open = () => null");
+
+			await chooseLayoutAction(page, "Reference", "Pop out");
+
+			const alert = page.getByRole("alert").filter({
+				hasText:
+					"The browser did not open the window. Allow pop-ups for this site and try again.",
+			});
+			await alert.waitFor();
+			expect(
+				await Promise.all([
+					alert.count(),
+					tabOf(page, "main", "Reference").count(),
+				]),
+			).toEqual([1, 1]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"takes a popped out view back into its region when its window closes",
 		async () => {
 			const page = await openShell("en-US");

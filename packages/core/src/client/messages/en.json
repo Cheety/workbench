@@ -22,6 +22,7 @@
 	"float": "Float",
 	"dock": "Dock",
 	"popOut": "Pop out",
+	"popOutFailed": "The browser did not open the window. Allow pop-ups for this site and try again.",
 	"closeView": "Close view",
 	"cancel": "Cancel",
 	"regionTopbar": "Top bar",
