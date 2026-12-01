@@ -38,12 +38,15 @@ export const findLayoutOperation = defineOperation({
 	input: z.object({}),
 	output: z.object({ layout: layout.nullable() }),
 	execute: async (_input, ctx) => {
-		const [row] = z.array(storedLayout).parse(
-			await ctx.sql`
+		const [row] = z
+			.array(storedLayout)
+			.max(1)
+			.parse(
+				await ctx.sql`
 				SELECT layout_plugin, regions FROM core.layouts
 				WHERE workspace_id = ${ctx.workspace}
 					AND actor_kind = ${ctx.actor.kind} AND actor_id = ${ctx.actor.id}`,
-		);
+			);
 		return {
 			layout:
 				row === undefined
@@ -64,7 +67,7 @@ export const saveLayoutOperation = defineOperation({
 		const savedAt = ctx.now();
 		await ctx.sql`
 			INSERT INTO core.layouts (workspace_id, actor_kind, actor_id, layout_plugin, regions, saved_at)
-			VALUES (${ctx.workspace}, ${ctx.actor.kind}, ${ctx.actor.id}, ${layoutPlugin}, ${regions}, ${savedAt})
+			VALUES (${ctx.workspace}, ${ctx.actor.kind}, ${ctx.actor.id}, ${layoutPlugin}, ${JSON.stringify(regions)}::text::jsonb, ${savedAt})
 			ON CONFLICT (workspace_id, actor_kind, actor_id)
 			DO UPDATE SET layout_plugin = EXCLUDED.layout_plugin, regions = EXCLUDED.regions, saved_at = EXCLUDED.saved_at`;
 		return { savedAt: savedAt.toISOString() };
