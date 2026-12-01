@@ -12,11 +12,11 @@ import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { type Keyset, type PageRequest, pageOf } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
-import { findSettingName } from "./setting-name.ts";
 import {
 	countingValues,
 	type DeclaredSetting,
 	effectiveValue,
+	findSetting,
 	type JsonValue,
 	type SettingCatalog,
 	type SettingLookup,
@@ -196,9 +196,7 @@ async function listSettingsOf(
 }
 
 function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
-	const settingName = findSettingName(name);
-	const setting =
-		settingName === undefined ? undefined : catalog.get(settingName);
+	const setting = findSetting(catalog, name);
 	if (setting === undefined)
 		throw new OperationError(
 			"not_found",
@@ -340,12 +338,12 @@ export class UndeclaredSettingError extends Error {
 	}
 }
 
-export class InapplicableSettingValueError extends Error {
+export class RejectedEffectiveValueError extends Error {
 	constructor(setting: string) {
 		super(
-			`the schema of the setting ${quote(setting)} rejects the value that applies, although the core accepted it`,
+			`the schema of the setting ${quote(setting)} rejects its effective value, although the core accepted it`,
 		);
-		this.name = "InapplicableSettingValueError";
+		this.name = "RejectedEffectiveValueError";
 	}
 }
 
@@ -369,9 +367,7 @@ export function settingReaderOf(
 ): OperationContext["readSetting"] {
 	return async (definition) => {
 		const name = `${plugin}.${definition.key}`;
-		const settingName = findSettingName(name);
-		const setting =
-			settingName === undefined ? undefined : settings.get(settingName);
+		const setting = findSetting(settings, name);
 		if (setting === undefined) throw new UndeclaredSettingError(name);
 		const stored = z.array(leveledValue).parse(
 			await sql`
@@ -387,16 +383,16 @@ export function settingReaderOf(
 		);
 		const locks = await sql`
 			SELECT setting FROM core.setting_locks WHERE setting = ${name}`;
-		const applying = effectiveValue(
+		const effective = effectiveValue(
 			setting,
 			await countingValues(setting, stored),
 			locks.length > 0,
 		);
 		const parsed = await definition.schema["~standard"].validate(
-			applying.value,
+			effective.value,
 		);
 		if (parsed.issues !== undefined)
-			throw new InapplicableSettingValueError(name);
+			throw new RejectedEffectiveValueError(name);
 		return parsed.value;
 	};
 }

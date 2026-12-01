@@ -449,7 +449,7 @@ describe("a plugin reading its setting", () => {
 		return harness;
 	}
 
-	test("reads the value that applies to the actor in the workspace", async () => {
+	test("reads the effective value for the actor in the workspace", async () => {
 		const harness = await startReadingInstance();
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },

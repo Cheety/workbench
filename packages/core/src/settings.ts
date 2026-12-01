@@ -5,7 +5,11 @@ import { isRecord } from "./is-record.ts";
 import { findJsonSchemaReaderOf, type JsonSchema } from "./json-schema.ts";
 import { quote } from "./quote.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
-import { type SettingName, settingNameOf } from "./setting-name.ts";
+import {
+	findSettingName,
+	type SettingName,
+	settingNameOf,
+} from "./setting-name.ts";
 
 export type JsonValue = z.infer<ReturnType<typeof z.json>>;
 
@@ -27,6 +31,15 @@ export type SettingCatalog = ReadonlyMap<SettingName, DeclaredSetting>;
 export type SettingLookup = Pick<SettingCatalog, "get">;
 
 export const NO_SETTINGS: SettingCatalog = new Map();
+
+/** The setting the text names, or `undefined` if no active plugin declares one by it. */
+export function findSetting(
+	settings: SettingLookup,
+	text: string,
+): DeclaredSetting | undefined {
+	const name = findSettingName(text);
+	return name === undefined ? undefined : settings.get(name);
+}
 
 export function catalogSettings(
 	settings: readonly DeclaredSetting[],

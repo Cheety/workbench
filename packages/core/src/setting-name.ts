@@ -4,7 +4,7 @@ import { quote } from "./quote.ts";
 /** `<plugin>.<key>`, as the CHECK of the setting columns in `core` takes it. */
 const SETTING_NAME = /^[a-z][a-z0-9-]*\.[a-z][a-zA-Z0-9]*$/;
 
-/** The name of a setting, `<plugin>.<key>`, such as `reference.noteOrder`. */
+/** The name of a setting, `<plugin>.<key>`, such as `editor.fontSize`. */
 export type SettingName = string & z.$brand<"SettingName">;
 
 const settingNameSchema = z.string().regex(SETTING_NAME).brand<"SettingName">();
