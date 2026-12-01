@@ -2,6 +2,7 @@ import {
 	type LayoutProps,
 	LOCALES,
 	type Locale,
+	REGIONS,
 	type ShellView,
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
@@ -44,6 +45,7 @@ export async function loadClientPlugins(
 				id: `${plugin}.${view.id}`,
 				title: definition.messages[locale][view.title] ?? view.title,
 				component: view.component,
+				regions: view.regions,
 			})),
 		),
 	};
@@ -67,6 +69,7 @@ const clientPluginSchema = z.object({
 				id: z.string(),
 				title: z.string(),
 				component: component<Record<string, never>>(),
+				regions: z.tuple([z.enum(REGIONS)], z.enum(REGIONS)),
 			}),
 		)
 		.optional(),

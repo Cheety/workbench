@@ -367,6 +367,13 @@ async function builtClient(): Promise<ClientAssets | null> {
 	return loadClientAssets(clientDirectory);
 }
 
+const SECURITY_HEADERS = [
+	"Content-Type",
+	"Content-Security-Policy",
+	"X-Content-Type-Options",
+	"Referrer-Policy",
+];
+
 describe("the shell", () => {
 	test("is served at the root with a content security policy and without caching", async () => {
 		const { get } = await startTestServer("starting", await builtClient());
@@ -384,6 +391,19 @@ describe("the shell", () => {
 		);
 		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+	});
+
+	test("serves a page without scripts for a view popped out of the shell, with the security headers of the shell", async () => {
+		const { get } = await startTestServer("started", await builtClient());
+		const shell = await get("/");
+
+		const response = await get("/popout");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).not.toContain("<script");
+		expect(SECURITY_HEADERS.map((name) => response.headers.get(name))).toEqual(
+			SECURITY_HEADERS.map((name) => shell.headers.get(name)),
+		);
 	});
 
 	test("serves the assets of the bundle for a year, since their names change with their content", async () => {

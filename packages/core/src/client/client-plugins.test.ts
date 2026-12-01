@@ -30,7 +30,14 @@ describe("loading the client parts of the active plugins", () => {
 			layout: loaderOf({ messages: { en: {}, de: {} }, layout: Layout }),
 			notes: loaderOf({
 				messages: MESSAGES,
-				views: [{ id: "list", title: "notes", component: NotesView }],
+				views: [
+					{
+						id: "list",
+						title: "notes",
+						component: NotesView,
+						regions: ["main", "sidebar"],
+					},
+				],
 			}),
 		};
 
@@ -42,7 +49,14 @@ describe("loading the client parts of the active plugins", () => {
 
 		expect(plugins).toEqual({
 			layout: Layout,
-			views: [{ id: "notes.list", title: "Notizen", component: NotesView }],
+			views: [
+				{
+					id: "notes.list",
+					title: "Notizen",
+					component: NotesView,
+					regions: ["main", "sidebar"],
+				},
+			],
 		});
 	});
 
@@ -65,6 +79,36 @@ describe("loading the client parts of the active plugins", () => {
 			{
 				messages: MESSAGES,
 				views: [{ id: "list", title: 1, component: NotesView }],
+			},
+		],
+		[
+			"a view without regions",
+			{
+				messages: MESSAGES,
+				views: [{ id: "list", title: "notes", component: NotesView }],
+			},
+		],
+		[
+			"a view allowed in no region",
+			{
+				messages: MESSAGES,
+				views: [
+					{ id: "list", title: "notes", component: NotesView, regions: [] },
+				],
+			},
+		],
+		[
+			"a view allowed in a region no layout has",
+			{
+				messages: MESSAGES,
+				views: [
+					{
+						id: "list",
+						title: "notes",
+						component: NotesView,
+						regions: ["main", "basement"],
+					},
+				],
 			},
 		],
 		["a layout that is no component", { messages: MESSAGES, layout: "grid" }],

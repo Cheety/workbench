@@ -136,6 +136,18 @@ _Avoid_: Seite, Panel, Widget
 Ein fester Bereich des Layouts: Topbar, Navigation, Hauptbereich, rechte Sidebar oder Statusleiste.
 _Avoid_: Bereich, Zone, Slot
 
+**Erlaubte Region**:
+Eine Region, die eine View für sich zulässt; die erste ihrer erlaubten Regionen ist die, in der sie öffnet. Eine andere Region nimmt die View weder per Ziehen noch per Tastatur an.
+_Avoid_: Ziel-Region, Heimat
+
+**Kompakte Darstellung**:
+Die Form einer View, wenn sie zu klein für ihre volle ist; die Shell entscheidet nach der gemessenen Größe, die View erfährt es über `useLayout()`.
+_Avoid_: Mini-Ansicht, Mobilansicht
+
+**Layout-Aktion**:
+Was ein Nutzer mit einer View im Layout tut: in eine erlaubte Region verschieben, teilen, schweben lassen, andocken, in einem eigenen Fenster öffnen (Popout) oder schließen; jede ist auch per Tastatur erreichbar.
+_Avoid_: Fensteraktion, Panel-Befehl
+
 **Layout**:
 Die Anordnung von Views in Regionen, die ein Nutzer pro Workspace für sich hat.
 _Avoid_: Ansicht, Perspektive

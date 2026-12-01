@@ -1,4 +1,8 @@
 {
 	"viewTitle": "Referenz",
-	"viewDescription": "Diese View des Referenz-Plugins zeigt, wie ein Plugin der Shell eine View beiträgt."
+	"viewDescription": "Diese View des Referenz-Plugins zeigt, wie ein Plugin der Shell eine View beiträgt.",
+	"viewCompact": "Referenz-Plugin, kompakt",
+	"summaryTitle": "Referenz-Zusammenfassung",
+	"summaryDescription": "Diese zweite View läuft in der rechten Sidebar, der Navigation und dem Hauptbereich, aber nicht in der Topbar oder der Statusleiste.",
+	"summaryCompact": "Zusammenfassung, kompakt"
 }

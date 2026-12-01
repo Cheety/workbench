@@ -372,14 +372,14 @@ export function importedPlugin(
 	);
 }
 
-function packageNameOf(specifier: string): string {
+export function packageNameOf(specifier: string): string {
 	return specifier
 		.split("/")
 		.slice(0, specifier.startsWith("@") ? 2 : 1)
 		.join("/");
 }
 
-function installedPackageOf(path: string): string | undefined {
+export function installedPackageOf(path: string): string | undefined {
 	const segments = path.split(sep);
 	const start = segments.lastIndexOf(INSTALLED_DEPENDENCIES) + 1;
 	return start === 0

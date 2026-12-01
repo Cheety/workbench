@@ -2,9 +2,10 @@
 	"skipToMain": "Skip to the main area",
 	"productName": "Workbench",
 	"logOut": "Log out",
-	"navigation": "Views",
+	"navigation": "Navigation",
+	"views": "Views",
+	"openView": "Open {view}",
 	"sidebar": "Sidebar",
-	"sidebarEmpty": "No plugin shows anything here yet.",
 	"signedInAs": "Logged in as",
 	"noViews": "No active plugin provides a view."
 }
