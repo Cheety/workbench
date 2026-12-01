@@ -1373,7 +1373,9 @@ describe("the settings in a browser", () => {
 			);
 			const locked = [
 				await memberSetting
-					.getByText("Effective value: Oldest first, the value of the instance.")
+					.getByText(
+						"Effective value: Oldest first, the value of the instance.",
+					)
 					.count(),
 				await memberSetting
 					.getByLabel("Your value", { exact: true })
