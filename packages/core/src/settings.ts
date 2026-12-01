@@ -5,12 +5,13 @@ import { isRecord } from "./is-record.ts";
 import { findJsonSchemaReaderOf, type JsonSchema } from "./json-schema.ts";
 import { quote } from "./quote.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
+import { type SettingName, settingNameOf } from "./setting-name.ts";
 
 export type JsonValue = z.infer<ReturnType<typeof z.json>>;
 
 /** A setting of an active plugin as the core lists, resolves and stores it. */
 export type DeclaredSetting = {
-	readonly name: string;
+	readonly name: SettingName;
 	readonly plugin: string;
 	readonly key: string;
 	readonly schema: Readonly<Record<string, JsonValue>>;
@@ -20,7 +21,7 @@ export type DeclaredSetting = {
 };
 
 /** The settings of the active plugins by their name, `<plugin>.<key>`. */
-export type SettingCatalog = ReadonlyMap<string, DeclaredSetting>;
+export type SettingCatalog = ReadonlyMap<SettingName, DeclaredSetting>;
 
 /** Finds a setting of an active plugin by its name, `<plugin>.<key>`. */
 export type SettingLookup = Pick<SettingCatalog, "get">;
@@ -103,7 +104,7 @@ async function readSetting(
 				`settings[${position}].key must be a name in camelCase of at most ${MAX_SETTING_KEY_LENGTH} characters, such as "fontSize"`,
 			],
 		};
-	const name = `${plugin}.${key}`;
+	const name = settingNameOf(plugin, key);
 	const setting = `setting ${quote(name)}`;
 	const problems: string[] = [];
 	const validLevels = levelsOf(levels);

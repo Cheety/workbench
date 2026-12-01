@@ -12,6 +12,7 @@ import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { type Keyset, type PageRequest, pageOf } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
+import { findSettingName } from "./setting-name.ts";
 import {
 	countingValues,
 	type DeclaredSetting,
@@ -195,7 +196,9 @@ async function listSettingsOf(
 }
 
 function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
-	const setting = catalog.get(name);
+	const settingName = findSettingName(name);
+	const setting =
+		settingName === undefined ? undefined : catalog.get(settingName);
 	if (setting === undefined)
 		throw new OperationError(
 			"not_found",
@@ -366,7 +369,9 @@ export function settingReaderOf(
 ): OperationContext["readSetting"] {
 	return async (definition) => {
 		const name = `${plugin}.${definition.key}`;
-		const setting = settings.get(name);
+		const settingName = findSettingName(name);
+		const setting =
+			settingName === undefined ? undefined : settings.get(settingName);
 		if (setting === undefined) throw new UndeclaredSettingError(name);
 		const stored = z.array(leveledValue).parse(
 			await sql`
