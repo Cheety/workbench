@@ -71,8 +71,10 @@ export type DockingLayoutOptions = {
 /**
  * The docking surfaces of the regions of one layout. Without a saved layout
  * each view opens in its first allowed region; with one, each region shows
- * what was saved for it and no view opens by itself. After each change it
- * reports the arrangement of every region.
+ * what was saved for it and no view opens by itself. Once every region is
+ * attached, `startReporting()` takes the arrangement as it stands as the
+ * starting point; from then on it reports the arrangement of every region
+ * whenever it differs from the one reported last.
  */
 export class DockingLayout {
 	readonly #views: ReadonlyMap<string, ShellView>;
@@ -80,6 +82,8 @@ export class DockingLayout {
 	readonly #saved: SavedRegions | null;
 	readonly #onChange: (arranged: ArrangedRegions) => void;
 	readonly #regions = new Map<Region, DockedRegion>();
+	#reported: string | null = null;
+	#isReporting = false;
 
 	constructor({ views, locale, saved, onChange }: DockingLayoutOptions) {
 		this.#views = new Map(views.map((view) => [view.id, view]));
@@ -106,7 +110,7 @@ export class DockingLayout {
 				api.onDidDrop((event) => this.#receive(region, event)),
 				api.onDidLayoutChange(() => {
 					keepDropTarget(api);
-					this.#onChange(this.#arrangement());
+					this.#reportChange();
 				}),
 				api.onDidAddPopoutGroup(({ window }) => {
 					window.document.documentElement.lang = this.#locale;
@@ -116,7 +120,30 @@ export class DockingLayout {
 		if (this.#saved === null) this.#openViewsStartingIn(region);
 		else this.#restore(region, api, this.#saved[region]);
 		keepDropTarget(api);
-		this.#onChange(this.#arrangement());
+		this.#reportChange();
+	}
+
+	/**
+	 * Called once every region of the first render is attached. A restored
+	 * layout is not reported, since it is what was saved; without a saved
+	 * layout the arrangement of every region is reported once, so the first
+	 * display is saved whole rather than region by region.
+	 */
+	startReporting(): void {
+		if (this.#isReporting) return;
+		this.#isReporting = true;
+		const arranged = this.#arrangement();
+		this.#reported = JSON.stringify(arranged);
+		if (this.#saved === null) this.#onChange(arranged);
+	}
+
+	#reportChange(): void {
+		if (!this.#isReporting) return;
+		const arranged = this.#arrangement();
+		const serialized = JSON.stringify(arranged);
+		if (serialized === this.#reported) return;
+		this.#reported = serialized;
+		this.#onChange(arranged);
 	}
 
 	#arrangement(): ArrangedRegions {

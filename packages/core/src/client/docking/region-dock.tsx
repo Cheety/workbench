@@ -77,7 +77,7 @@ export function useDockingLayout({
 	readonly layout: LayoutApi;
 } {
 	const locale = useLocale();
-	return useMemo(() => {
+	const arranged = useMemo(() => {
 		const docking = new DockingLayout({ views, locale, saved, onChange });
 		return {
 			docking,
@@ -87,6 +87,10 @@ export function useDockingLayout({
 			},
 		};
 	}, [views, locale, saved, onChange]);
+	// The effects of the regions below run first, so every region the layout
+	// renders at once is attached when the docking layout starts reporting.
+	useEffect(() => arranged.docking.startReporting(), [arranged]);
+	return arranged;
 }
 
 export function DockingProvider({

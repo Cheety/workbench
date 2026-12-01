@@ -212,6 +212,19 @@ function untilSaved(
 	});
 }
 
+function recordSavedRegions(page: Page): (readonly string[])[] {
+	const saved: (readonly string[])[] = [];
+	page.on("request", (request) => {
+		if (!request.url().endsWith("/operations/core.saveLayout")) return;
+		saved.push(
+			Object.keys(
+				savedLayoutSchema.parse(request.postDataJSON()).regions,
+			).sort(),
+		);
+	});
+	return saved;
+}
+
 async function wcagViolations(page: Page): Promise<unknown> {
 	await page.evaluate(axe.source);
 	const violations = await page.evaluate(
@@ -842,6 +855,54 @@ describe("the layout of a workspace in a browser", () => {
 
 			await tabOf(page, "main", "Reference").waitFor();
 			expect(await tabOf(page, "sidebar", "Reference").count()).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"saves the arrangement of every region once when the workspace has no saved layout",
+		async () => {
+			const workspace = await createWorkspaceOfMember("First");
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const saved = recordSavedRegions(page);
+			const first = untilSaved(page, "main", "reference.overview");
+			await logInByKeyboard(page, MEMBER);
+			await first;
+
+			const moved = untilSaved(page, "sidebar", "reference.overview");
+			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
+			await moved;
+
+			const everyRegion = [
+				"main",
+				"navigation",
+				"sidebar",
+				"statusBar",
+				"topbar",
+			];
+			expect(saved).toEqual([everyRegion, everyRegion]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"does not save a restored layout again, only the next change of the user",
+		async () => {
+			const workspace = await createWorkspaceOfMember("Restored");
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, MEMBER);
+			const moved = untilSaved(page, "sidebar", "reference.overview");
+			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
+			await moved;
+			const saved = recordSavedRegions(page);
+			await reloadShell(page);
+			await tabOf(page, "sidebar", "Reference").waitFor();
+
+			const movedBack = untilSaved(page, "main", "reference.overview");
+			await chooseLayoutAction(page, "Reference", "Move to Main area");
+			await movedBack;
+
+			expect(saved).toHaveLength(1);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
