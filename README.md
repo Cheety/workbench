@@ -428,20 +428,21 @@ export const noteOrder = defineSetting({
 
 Die Operationen auf einem Workspace laufen unter `/api/workspaces/<workspace>/operations/<operation>`, die übrigen auf der Instanz:
 
-| Operation                    | Art        | Wo        | Wer                                      | Eingabe            | Ausgabe                                |
-| ---------------------------- | ---------- | --------- | ---------------------------------------- | ------------------ | -------------------------------------- |
-| `core.listSettings`          | `query`    | Workspace | Recht `core.setting.read` (alle drei)    | `{}`               | `settings` (siehe unten)               |
-| `core.setWorkspaceSetting`   | `mutation` | Workspace | Recht `core.setting.configure` (`owner`) | `setting`, `value` | `setting`, `level`, `value`, `setAt`   |
-| `core.clearWorkspaceSetting` | `mutation` | Workspace | Recht `core.setting.configure` (`owner`) | `setting`          | `setting`, `level`                     |
-| `core.setUserSetting`        | `mutation` | Instanz   | jeder Akteur, für sich                   | `setting`, `value` | `setting`, `level`, `value`, `setAt`   |
-| `core.clearUserSetting`      | `mutation` | Instanz   | jeder Akteur, für sich                   | `setting`          | `setting`, `level`                     |
-| `core.listInstanceSettings`  | `query`    | Instanz   | Instanz-Admin                            | `{}`               | `settings`, nur mit Werten der Instanz |
-| `core.setInstanceSetting`    | `mutation` | Instanz   | Instanz-Admin                            | `setting`, `value` | `setting`, `level`, `value`, `setAt`   |
-| `core.clearInstanceSetting`  | `mutation` | Instanz   | Instanz-Admin                            | `setting`          | `setting`, `level`                     |
-| `core.lockSetting`           | `mutation` | Instanz   | Instanz-Admin                            | `setting`          | `setting`, `isLocked`                  |
-| `core.unlockSetting`         | `mutation` | Instanz   | Instanz-Admin                            | `setting`          | `setting`, `isLocked`                  |
+| Operation                    | Art        | Wo        | Wer                                      | Eingabe            | Ausgabe                                              |
+| ---------------------------- | ---------- | --------- | ---------------------------------------- | ------------------ | ---------------------------------------------------- |
+| `core.listSettings`          | `query`    | Workspace | Recht `core.setting.read` (alle drei)    | `limit`, `cursor`  | `settings` (siehe unten), `nextCursor`               |
+| `core.setWorkspaceSetting`   | `mutation` | Workspace | Recht `core.setting.configure` (`owner`) | `setting`, `value` | `setting`, `level`, `value`, `setAt`                 |
+| `core.clearWorkspaceSetting` | `mutation` | Workspace | Recht `core.setting.configure` (`owner`) | `setting`          | `setting`, `level`                                   |
+| `core.setUserSetting`        | `mutation` | Instanz   | jeder Akteur, für sich                   | `setting`, `value` | `setting`, `level`, `value`, `setAt`                 |
+| `core.clearUserSetting`      | `mutation` | Instanz   | jeder Akteur, für sich                   | `setting`          | `setting`, `level`                                   |
+| `core.listInstanceSettings`  | `query`    | Instanz   | Instanz-Admin                            | `limit`, `cursor`  | `settings`, nur mit Werten der Instanz, `nextCursor` |
+| `core.setInstanceSetting`    | `mutation` | Instanz   | Instanz-Admin                            | `setting`, `value` | `setting`, `level`, `value`, `setAt`                 |
+| `core.clearInstanceSetting`  | `mutation` | Instanz   | Instanz-Admin                            | `setting`          | `setting`, `level`                                   |
+| `core.lockSetting`           | `mutation` | Instanz   | Instanz-Admin                            | `setting`          | `setting`, `isLocked`                                |
+| `core.unlockSetting`         | `mutation` | Instanz   | Instanz-Admin                            | `setting`          | `setting`, `isLocked`                                |
 
-- `core.listSettings` nennt jedes Setting der aktiven Plugins, sortiert nach Name, mit `setting`, `plugin`, `key`, `schema` (JSON Schema des Werts), `levels`, `default`, `values` (je gezählter Wert `level` und `value`, von der Instanz zum Nutzer), `isLocked` und `effective` (`level` ist `instance`, `workspace`, `user` oder `default`, dazu `value`), für den aufrufenden Akteur im Workspace des Aufrufs.
+- `core.listSettings` und `core.listInstanceSettings` liefern die Settings seitenweise, nach Name sortiert: höchstens `limit` (1 bis 100, ohne Angabe 100) ab dem `cursor` (ohne Angabe oder `null` ab dem ersten) und in `nextCursor` den Cursor der nächsten Seite, `null` nach der letzten. Ein Cursor, der keine Stelle unter den Settings nennt, scheitert mit `core.invalid_cursor` (422). Die Shell fragt Seite um Seite, bis `nextCursor` `null` ist.
+- `core.listSettings` nennt jedes Setting der aktiven Plugins auf der Seite, mit `setting`, `plugin`, `key`, `schema` (JSON Schema des Werts), `levels`, `default`, `values` (je gezählter Wert `level` und `value`, von der Instanz zum Nutzer), `isLocked` und `effective` (`level` ist `instance`, `workspace`, `user` oder `default`, dazu `value`), für den aufrufenden Akteur im Workspace des Aufrufs.
 - Gesetzt wird der Wert, wie das Schema des Settings ihn liefert (etwa gekürzt), und so nennt ihn auch die Antwort.
 - Ein Setting, das kein aktives Plugin deklariert, scheitert mit `core.setting_not_found` (404), eine Ebene, die das Setting nicht erlaubt, mit `core.setting_level_not_allowed` (422), ein Wert, den das Schema ablehnt oder der als `jsonb`-Text, wie Postgres ihn schreibt (mit Leerzeichen nach `:` und `,`), mehr als 64 KiB (65536 Bytes) hat, mit `core.invalid_setting_value` (422). Löschen und Sperren gelingen auch, wenn es nichts zu löschen oder die Sperre schon gibt.
 - Ein Akteur, der kein Instanz-Admin ist, erhält für Werte der Instanz und Sperren `not_instance_admin` (403), ein Mitglied ohne `core.setting.configure` für Werte des Workspace `missing_right` (403), ein Akteur ohne Mitgliedschaft `workspace_not_found` (404). Jede Mutation hinterlässt einen Audit-Eintrag, der in `setting` das Setting nennt, aber nicht den Wert; die Ebene ergibt sich aus der Operation (Migration `0054_name_settings_in_audit_entries.sql`).

@@ -24,9 +24,27 @@ const listedSettingSchema = z.object({
 
 const listedSettingsSchema = z.object({
 	settings: z.array(listedSettingSchema),
+	nextCursor: z.string().nullable(),
 });
 
 export type ListedSetting = z.infer<typeof listedSettingSchema>;
+
+/** A page of the settings and the cursor to the next, `null` after the last. */
+export type SettingPage = z.infer<typeof listedSettingsSchema>;
+
+/** The settings of every page, each page asked for after the cursor of the one before. */
+export async function everyPageOf(
+	listPage: (cursor: string | null) => Promise<SettingPage>,
+): Promise<readonly ListedSetting[]> {
+	const settings: ListedSetting[] = [];
+	let cursor: string | null = null;
+	do {
+		const page = await listPage(cursor);
+		settings.push(...page.settings);
+		cursor = page.nextCursor;
+	} while (cursor !== null);
+	return settings;
+}
 
 /** Where a value of a setting is set or cleared. */
 export type SettingTarget =
@@ -127,12 +145,15 @@ export async function listSettings(
 	session: Session,
 	workspace: string,
 ): Promise<readonly ListedSetting[]> {
-	const output = await callOperation(
-		session,
-		workspaceOperationPath(workspace, "core.listSettings"),
-		{},
+	return everyPageOf(async (cursor) =>
+		listedSettingsSchema.parse(
+			await callOperation(
+				session,
+				workspaceOperationPath(workspace, "core.listSettings"),
+				{ cursor },
+			),
+		),
 	);
-	return listedSettingsSchema.parse(output).settings;
 }
 
 /** The settings with their instance values, or `forbidden` for anyone but the instance admin. */
@@ -140,15 +161,16 @@ export async function listInstanceSettings(
 	session: Session,
 ): Promise<InstanceSettings> {
 	try {
-		const output = await callOperation(
-			session,
-			instanceOperationPath("core.listInstanceSettings"),
-			{},
+		const settings = await everyPageOf(async (cursor) =>
+			listedSettingsSchema.parse(
+				await callOperation(
+					session,
+					instanceOperationPath("core.listInstanceSettings"),
+					{ cursor },
+				),
+			),
 		);
-		return {
-			kind: "listed",
-			settings: listedSettingsSchema.parse(output).settings,
-		};
+		return { kind: "listed", settings };
 	} catch (error) {
 		if (
 			error instanceof UnexpectedResponseError &&

@@ -4043,7 +4043,24 @@
 					"required": true,
 					"content": {
 						"application/json": {
-							"schema": { "type": "object", "properties": {} }
+							"schema": {
+								"type": "object",
+								"properties": {
+									"limit": {
+										"default": 100,
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 100
+									},
+									"cursor": {
+										"default": null,
+										"anyOf": [
+											{ "type": "string", "maxLength": 400 },
+											{ "type": "null" }
+										]
+									}
+								}
+							}
 						}
 					}
 				},
@@ -4130,9 +4147,10 @@
 												],
 												"additionalProperties": false
 											}
-										}
+										},
+										"nextCursor": { "type": ["string", "null"] }
 									},
-									"required": ["settings"],
+									"required": ["settings", "nextCursor"],
 									"additionalProperties": false,
 									"$defs": {
 										"__schema0": {
@@ -4778,7 +4796,24 @@
 					"required": true,
 					"content": {
 						"application/json": {
-							"schema": { "type": "object", "properties": {} }
+							"schema": {
+								"type": "object",
+								"properties": {
+									"limit": {
+										"default": 100,
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 100
+									},
+									"cursor": {
+										"default": null,
+										"anyOf": [
+											{ "type": "string", "maxLength": 400 },
+											{ "type": "null" }
+										]
+									}
+								}
+							}
 						}
 					}
 				},
@@ -4865,9 +4900,10 @@
 												],
 												"additionalProperties": false
 											}
-										}
+										},
+										"nextCursor": { "type": ["string", "null"] }
 									},
-									"required": ["settings"],
+									"required": ["settings", "nextCursor"],
 									"additionalProperties": false,
 									"$defs": {
 										"__schema0": {

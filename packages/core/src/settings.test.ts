@@ -259,7 +259,87 @@ describe("the settings listed in a workspace", () => {
 						effective: { level: "default", value: true },
 					},
 				],
+				nextCursor: null,
 			},
+		});
+	});
+});
+
+describe("a page of the settings", () => {
+	const page = z.object({
+		settings: z.array(z.object({ setting: z.string() })),
+		nextCursor: z.string().nullable(),
+	});
+
+	test.each([
+		["core.listSettings", ALICE],
+		["core.listInstanceSettings", ADMIN],
+	])(
+		"of %s holds the first settings by name up to the limit and a cursor to the rest",
+		async (operation, actor) => {
+			const harness = await startInstance();
+			const workspace = await harness.createWorkspace("Accounts", [
+				{ actor: ALICE, role: "viewer" },
+			]);
+
+			const listed = page.parse(
+				await succeeded(
+					call(
+						harness,
+						actor,
+						operation === "core.listSettings" ? workspace : null,
+						operation,
+						{ limit: 1 },
+					),
+				),
+			);
+
+			expect(listed).toEqual({
+				settings: [expect.objectContaining({ setting: "editor.fontSize" })],
+				nextCursor: expect.any(String),
+			});
+		},
+	);
+
+	test("after the cursor of the page before holds the rest and no cursor", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+		const first = page.parse(
+			await succeeded(
+				call(harness, ALICE, workspace, "core.listSettings", { limit: 1 }),
+			),
+		);
+
+		const next = page.parse(
+			await succeeded(
+				call(harness, ALICE, workspace, "core.listSettings", {
+					limit: 1,
+					cursor: first.nextCursor,
+				}),
+			),
+		);
+
+		expect(next).toEqual({
+			settings: [expect.objectContaining({ setting: "editor.spellCheck" })],
+			nextCursor: null,
+		});
+	});
+
+	test("rejects a cursor that names no position among the settings", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const listed = await call(harness, ALICE, workspace, "core.listSettings", {
+			cursor: "not-a-cursor",
+		});
+
+		expect(listed).toMatchObject({
+			ok: false,
+			failure: { code: "core.invalid_cursor", kind: "rejected" },
 		});
 	});
 });

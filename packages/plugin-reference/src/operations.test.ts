@@ -550,6 +550,7 @@ describe("the settings of the reference plugin", () => {
 						effective: { level: "default", value: "newestFirst" },
 					},
 				],
+				nextCursor: null,
 			},
 		});
 	});

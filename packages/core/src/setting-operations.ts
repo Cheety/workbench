@@ -9,6 +9,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { type Keyset, type PageRequest, pageOf } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import {
@@ -62,7 +63,53 @@ const listedSetting = z.object({
 	}),
 });
 
-const listedSettings = z.object({ settings: z.array(listedSetting) });
+const listedSettings = z.object({
+	settings: z.array(listedSetting),
+	nextCursor: z.string().nullable(),
+});
+
+const MAX_LISTED_SETTINGS = 100;
+
+const MAX_SETTING_CURSOR_LENGTH = 400;
+
+/** A page of the settings; without a limit the first 100, without a cursor from the first. */
+const settingPageRequest = z.object({
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(MAX_LISTED_SETTINGS)
+		.default(MAX_LISTED_SETTINGS),
+	cursor: z.string().max(MAX_SETTING_CURSOR_LENGTH).nullable().default(null),
+});
+
+/** The settings in the order of their names, which the catalog keeps. */
+const settingsByName: Keyset<string, string> = {
+	list: "the settings",
+	row: z.string(),
+	position: z.string(),
+	positionOf: (name) => name,
+	encode: (name) => name,
+};
+
+/** The page of the catalog the request asks for. */
+async function settingPageOf(
+	catalog: SettingCatalog,
+	request: PageRequest,
+): Promise<{
+	readonly settings: readonly DeclaredSetting[];
+	readonly nextCursor: string | null;
+}> {
+	const page = await pageOf(settingsByName, request, async (after, upTo) =>
+		[...catalog.keys()]
+			.filter((name) => after === null || name > after)
+			.slice(0, upTo),
+	);
+	return {
+		settings: page.rows.map((name) => getSetting(catalog, name)),
+		nextCursor: page.nextCursor,
+	};
+}
 
 const MAX_SETTING_NAME_LENGTH = 200;
 
@@ -100,21 +147,29 @@ async function lockedSettings(sql: Sql): Promise<ReadonlySet<string>> {
 	return new Set(rows.map((row) => row.setting));
 }
 
+/** The names as a JSON list, which a statement unpacks into rows. */
+function namesJson(settings: readonly DeclaredSetting[]): string {
+	return JSON.stringify(settings.map((setting) => setting.name));
+}
+
 async function instanceValues(
 	sql: Sql,
+	settings: readonly DeclaredSetting[],
 ): Promise<readonly z.infer<typeof storedValue>[]> {
-	return z
-		.array(storedValue)
-		.parse(await sql`SELECT setting, value FROM core.instance_setting_values`);
+	return z.array(storedValue).parse(
+		await sql`
+			SELECT setting, value FROM core.instance_setting_values
+			WHERE setting IN (SELECT jsonb_array_elements_text(${namesJson(settings)}::text::jsonb))`,
+	);
 }
 
 async function listSettingsOf(
-	catalog: SettingCatalog,
+	page: readonly DeclaredSetting[],
 	stored: StoredValues,
 	locked: ReadonlySet<string>,
-): Promise<z.infer<typeof listedSettings>> {
+): Promise<readonly z.infer<typeof listedSetting>[]> {
 	const settings: z.infer<typeof listedSetting>[] = [];
-	for (const setting of catalog.values()) {
+	for (const setting of page) {
 		const values = await countingValues(
 			setting,
 			SETTING_LEVELS.flatMap((level) =>
@@ -136,7 +191,7 @@ async function listSettingsOf(
 			effective: effectiveValue(setting, values, isLocked),
 		});
 	}
-	return { settings };
+	return settings;
 }
 
 function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
@@ -263,11 +318,13 @@ async function upsertValue(
 async function userValues(
 	sql: Sql,
 	actor: Actor,
+	settings: readonly DeclaredSetting[],
 ): Promise<readonly z.infer<typeof storedValue>[]> {
 	return z.array(storedValue).parse(
 		await sql`
 			SELECT setting, value FROM core.user_setting_values
-			WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}`,
+			WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}
+				AND setting IN (SELECT jsonb_array_elements_text(${namesJson(settings)}::text::jsonb))`,
 	);
 }
 
@@ -356,22 +413,28 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		kind: "query",
 		target: "workspace",
 		right: settingRead.name,
-		input: z.object({}),
+		input: settingPageRequest,
 		output: listedSettings,
-		execute: async (_input, ctx) =>
-			listSettingsOf(
-				catalog,
-				{
-					instance: await instanceValues(ctx.sql),
-					workspace: z.array(storedValue).parse(
-						await ctx.sql`
-							SELECT setting, value FROM core.workspace_setting_values
-							WHERE workspace_id = ${ctx.workspace}`,
-					),
-					user: await userValues(ctx.sql, ctx.actor),
-				},
-				await lockedSettings(ctx.sql),
-			),
+		execute: async (request, ctx) => {
+			const page = await settingPageOf(catalog, request);
+			return {
+				settings: await listSettingsOf(
+					page.settings,
+					{
+						instance: await instanceValues(ctx.sql, page.settings),
+						workspace: z.array(storedValue).parse(
+							await ctx.sql`
+								SELECT setting, value FROM core.workspace_setting_values
+								WHERE workspace_id = ${ctx.workspace}
+									AND setting IN (SELECT jsonb_array_elements_text(${namesJson(page.settings)}::text::jsonb))`,
+						),
+						user: await userValues(ctx.sql, ctx.actor, page.settings),
+					},
+					await lockedSettings(ctx.sql),
+				),
+				nextCursor: page.nextCursor,
+			};
+		},
 	});
 
 	const setWorkspaceSetting = defineOperation({
@@ -410,14 +473,23 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		name: "listInstanceSettings",
 		kind: "query",
 		right: settingAdminister.name,
-		input: z.object({}),
+		input: settingPageRequest,
 		output: listedSettings,
-		execute: async (_input, ctx) =>
-			listSettingsOf(
-				catalog,
-				{ instance: await instanceValues(ctx.sql), workspace: [], user: [] },
-				await lockedSettings(ctx.sql),
-			),
+		execute: async (request, ctx) => {
+			const page = await settingPageOf(catalog, request);
+			return {
+				settings: await listSettingsOf(
+					page.settings,
+					{
+						instance: await instanceValues(ctx.sql, page.settings),
+						workspace: [],
+						user: [],
+					},
+					await lockedSettings(ctx.sql),
+				),
+				nextCursor: page.nextCursor,
+			};
+		},
 	});
 
 	const setInstanceSetting = defineInstanceOperation({
