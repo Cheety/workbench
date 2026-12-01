@@ -2,9 +2,9 @@ import {
 	type Actor,
 	defineOperation,
 	defineRight,
+	type OperationContext,
 	OperationError,
 	SETTING_LEVELS,
-	type SettingLevel,
 	type Sql,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -161,7 +161,7 @@ async function writableValue(
 			"setting_level_not_allowed",
 			`the setting ${quote(setting.name)} takes no value on the level ${quote(level)}, only on ${setting.levels.join(", ")}`,
 		);
-	if (level !== "instance" && (await isLocked(sql, setting)))
+	if (level !== "instance" && (await lockedSettings(sql)).has(setting.name))
 		throw new OperationError(
 			"conflict",
 			"setting_locked",
@@ -199,28 +199,64 @@ async function storedBytes(sql: Sql, value: JsonValue): Promise<number> {
 	return measured.bytes;
 }
 
-async function isLocked(sql: Sql, setting: DeclaredSetting): Promise<boolean> {
-	const rows = await sql`
-		SELECT 1 FROM core.setting_locks WHERE setting = ${setting.name}`;
-	return rows.length > 0;
-}
+/** Whose value of a setting it is, by the level it is set on. */
+type ValueOwner =
+	| { readonly level: "instance" }
+	| { readonly level: "workspace"; readonly workspace: string }
+	| { readonly level: "user"; readonly actor: Actor };
 
-function changed(
-	setting: DeclaredSetting,
-	level: SettingLevel,
-	value: JsonValue,
-	setAt: Date,
-): z.infer<typeof changedValue> {
+/** Sets the value of the owner, replacing the one it had. */
+async function setValue(
+	catalog: SettingCatalog,
+	ctx: Pick<OperationContext, "sql" | "now">,
+	owner: ValueOwner,
+	input: z.infer<typeof settingWithValue>,
+): Promise<z.infer<typeof changedValue>> {
+	const setting = getSetting(catalog, input.setting);
+	const value = await writableValue(ctx.sql, setting, {
+		level: owner.level,
+		value: input.value,
+	});
+	const setAt = ctx.now();
+	await upsertValue(ctx.sql, owner, setting.name, JSON.stringify(value), setAt);
 	return {
 		setting: setting.name,
-		level,
+		level: owner.level,
 		value,
 		setAt: setAt.toISOString(),
 	};
 }
 
-function storable(value: JsonValue): string {
-	return JSON.stringify(value);
+async function upsertValue(
+	sql: Sql,
+	owner: ValueOwner,
+	setting: string,
+	json: string,
+	setAt: Date,
+): Promise<void> {
+	switch (owner.level) {
+		case "instance":
+			await sql`
+				INSERT INTO core.instance_setting_values (setting, value, set_at)
+				VALUES (${setting}, ${json}::text::jsonb, ${setAt})
+				ON CONFLICT (setting)
+				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
+			return;
+		case "workspace":
+			await sql`
+				INSERT INTO core.workspace_setting_values (workspace_id, setting, value, set_at)
+				VALUES (${owner.workspace}, ${setting}, ${json}::text::jsonb, ${setAt})
+				ON CONFLICT (workspace_id, setting)
+				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
+			return;
+		case "user":
+			await sql`
+				INSERT INTO core.user_setting_values (actor_kind, actor_id, setting, value, set_at)
+				VALUES (${owner.actor.kind}, ${owner.actor.id}, ${setting}, ${json}::text::jsonb, ${setAt})
+				ON CONFLICT (actor_kind, actor_id, setting)
+				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
+			return;
+	}
 }
 
 async function userValues(
@@ -266,20 +302,13 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		right: settingConfigure.name,
 		input: settingWithValue,
 		output: changedValue,
-		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
-			const value = await writableValue(ctx.sql, setting, {
-				level: "workspace",
-				value: input.value,
-			});
-			const setAt = ctx.now();
-			await ctx.sql`
-				INSERT INTO core.workspace_setting_values (workspace_id, setting, value, set_at)
-				VALUES (${ctx.workspace}, ${setting.name}, ${storable(value)}::text::jsonb, ${setAt})
-				ON CONFLICT (workspace_id, setting)
-				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
-			return changed(setting, "workspace", value, setAt);
-		},
+		execute: (input, ctx) =>
+			setValue(
+				catalog,
+				ctx,
+				{ level: "workspace", workspace: ctx.workspace },
+				input,
+			),
 	});
 
 	const clearWorkspaceSetting = defineOperation({
@@ -318,20 +347,8 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		right: settingAdminister.name,
 		input: settingWithValue,
 		output: changedValue,
-		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
-			const value = await writableValue(ctx.sql, setting, {
-				level: "instance",
-				value: input.value,
-			});
-			const setAt = ctx.now();
-			await ctx.sql`
-				INSERT INTO core.instance_setting_values (setting, value, set_at)
-				VALUES (${setting.name}, ${storable(value)}::text::jsonb, ${setAt})
-				ON CONFLICT (setting)
-				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
-			return changed(setting, "instance", value, setAt);
-		},
+		execute: (input, ctx) =>
+			setValue(catalog, ctx, { level: "instance" }, input),
 		auditSubject: () => NO_AUDIT_SUBJECT,
 	});
 
@@ -388,20 +405,8 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		right: settingChoose.name,
 		input: settingWithValue,
 		output: changedValue,
-		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
-			const value = await writableValue(ctx.sql, setting, {
-				level: "user",
-				value: input.value,
-			});
-			const setAt = ctx.now();
-			await ctx.sql`
-				INSERT INTO core.user_setting_values (actor_kind, actor_id, setting, value, set_at)
-				VALUES (${ctx.actor.kind}, ${ctx.actor.id}, ${setting.name}, ${storable(value)}::text::jsonb, ${setAt})
-				ON CONFLICT (actor_kind, actor_id, setting)
-				DO UPDATE SET value = EXCLUDED.value, set_at = EXCLUDED.set_at`;
-			return changed(setting, "user", value, setAt);
-		},
+		execute: (input, ctx) =>
+			setValue(catalog, ctx, { level: "user", actor: ctx.actor }, input),
 		auditSubject: () => NO_AUDIT_SUBJECT,
 	});
 
