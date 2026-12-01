@@ -1,7 +1,5 @@
 import { z } from "zod";
-import { type Session, UnexpectedResponseError } from "./session.ts";
-
-const CSRF_TOKEN_HEADER = "X-CSRF-Token";
+import { callOperation, type Session } from "./session.ts";
 
 const WORKSPACE_PAGE_SIZE = 100;
 
@@ -22,23 +20,6 @@ export type Workspace = {
 };
 
 export type SavedLayout = z.infer<typeof savedLayoutSchema>;
-
-async function callOperation(
-	session: Session,
-	path: string,
-	input: unknown,
-): Promise<unknown> {
-	const response = await fetch(path, {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			[CSRF_TOKEN_HEADER]: session.csrfToken,
-		},
-		body: JSON.stringify(input),
-	});
-	if (!response.ok) throw new UnexpectedResponseError(path, response.status);
-	return response.json();
-}
 
 function workspaceOperationPath(workspace: string, operation: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;

@@ -97,6 +97,28 @@ export async function logOut(session: Session): Promise<void> {
 		throw new UnexpectedResponseError(SESSION_PATH, response.status);
 }
 
+/**
+ * Calls an operation of the HTTP API in the session, with its CSRF token, and
+ * returns the answer as unchecked JSON. Throws `UnexpectedResponseError` for
+ * any answer but 2xx.
+ */
+export async function callOperation(
+	session: Session,
+	path: string,
+	input: unknown,
+): Promise<unknown> {
+	const response = await fetch(path, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			[CSRF_TOKEN_HEADER]: session.csrfToken,
+		},
+		body: JSON.stringify(input),
+	});
+	if (!response.ok) throw new UnexpectedResponseError(path, response.status);
+	return response.json();
+}
+
 export async function listActivePlugins(): Promise<readonly string[]> {
 	const response = await fetch(PLUGIN_LIST_PATH);
 	if (!response.ok)
