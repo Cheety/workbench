@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { LocaleProvider } from "@workbench/ui";
 import { renderToStaticMarkup } from "react-dom/server";
-import { LayoutBar, type LayoutBarProps } from "./layout-bar.tsx";
+import { LayoutBar, type LayoutBarProps, nameIn } from "./layout-bar.tsx";
 
 const ACCOUNTS = {
 	id: "00000000-0000-4000-8000-00000000acc0",
@@ -122,5 +122,21 @@ describe("the bar of the shell below the layout", () => {
 		],
 	])("says how publishing ended: %o", (publication, text) => {
 		expect(textOf({ publication })).toContain(text);
+	});
+});
+
+describe("the name in the form to publish", () => {
+	test("is the text the user entered", () => {
+		const form = new FormData();
+		form.set("name", "Review");
+
+		expect(nameIn(form)).toBe("Review");
+	});
+
+	test("is empty when the field holds a file instead of text", () => {
+		const form = new FormData();
+		form.set("name", new File(["x"], "review.txt"));
+
+		expect(nameIn(form)).toBe("");
 	});
 });

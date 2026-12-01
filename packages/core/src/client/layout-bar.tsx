@@ -44,6 +44,12 @@ function publicationText(
 	}
 }
 
+/** The name the form to publish holds; a field without text holds none. */
+export function nameIn(form: FormData): string {
+	const name = form.get("name");
+	return typeof name === "string" ? name : "";
+}
+
 export function LayoutBar({
 	workspaces,
 	workspace,
@@ -63,7 +69,7 @@ export function LayoutBar({
 	const nameId = useId();
 	const publish = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		onPublish(String(new FormData(event.currentTarget).get("name") ?? ""));
+		onPublish(nameIn(new FormData(event.currentTarget)));
 	};
 	return (
 		<section
