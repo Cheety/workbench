@@ -1,0 +1,79 @@
+import { Button, useMessages } from "@workbench/ui";
+import { useId, useMemo, useRef, useState } from "react";
+import { SHELL_MESSAGES } from "./messages.ts";
+import type { Session } from "./session.ts";
+import {
+	changeSetting,
+	listInstanceSettings,
+	listSettings,
+} from "./settings-api.ts";
+import {
+	SettingsEditor,
+	type SettingsState,
+	UNOPENED_SETTINGS,
+} from "./settings-editor.ts";
+import { SettingsPanel } from "./settings-panel.tsx";
+
+export type SettingsDialogProps = {
+	readonly session: Session;
+	readonly workspace: string | null;
+};
+
+/** The command that opens the settings of the user in the workspace shown. */
+export function SettingsDialog({ session, workspace }: SettingsDialogProps) {
+	const messages = useMessages(SHELL_MESSAGES);
+	const dialog = useRef<HTMLDialogElement>(null);
+	const headingId = useId();
+	const [state, setState] = useState<SettingsState>(UNOPENED_SETTINGS);
+	const editor = useMemo(
+		() =>
+			new SettingsEditor({
+				api: {
+					listSettings: (shown) => listSettings(session, shown),
+					listInstanceSettings: () => listInstanceSettings(session),
+					changeSetting: (change) => changeSetting(session, change),
+				},
+				onChange: setState,
+			}),
+		[session],
+	);
+	return (
+		<>
+			<Button
+				variant="outline"
+				size="sm"
+				aria-haspopup="dialog"
+				onClick={() => {
+					editor.open(workspace);
+					dialog.current?.showModal();
+				}}
+			>
+				{messages.settings}
+			</Button>
+			<dialog
+				ref={dialog}
+				aria-labelledby={headingId}
+				className="m-auto max-h-[90vh] w-[min(42rem,95vw)] overflow-y-auto rounded-lg border bg-background p-4 text-foreground text-sm shadow-lg backdrop:bg-black/40"
+			>
+				<h2 id={headingId} className="mb-3 font-semibold">
+					{messages.settings}
+				</h2>
+				<SettingsPanel
+					state={state}
+					onSet={(level, setting, value) => editor.set(level, setting, value)}
+					onClear={(level, setting) => editor.clear(level, setting)}
+					onLock={(setting) => editor.lock(setting)}
+					onUnlock={(setting) => editor.unlock(setting)}
+					onShowInstance={() => editor.showInstance()}
+				/>
+				<Button
+					className="mt-3"
+					variant="ghost"
+					onClick={() => dialog.current?.close()}
+				>
+					{messages.closeSettings}
+				</Button>
+			</dialog>
+		</>
+	);
+}

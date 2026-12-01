@@ -43,9 +43,15 @@ Werte des Workspace setzt nur `owner`, weil sie für alle Mitglieder gelten, wie
 
 Die Fehler sind stabile Codes des Cores: `core.setting_not_found` (404) für ein Setting, das kein aktives Plugin deklariert, `core.setting_level_not_allowed` (422) für eine Ebene, die das Setting nicht erlaubt, `core.setting_locked` (409) und `core.invalid_setting_value` (422) für einen Wert, den das Schema ablehnt.
 
+## Settings-UI
+
+Die Shell zeigt die Settings in einem Dialog unter der Leiste des Layouts und rendert jedes Feld aus dem JSON Schema; ein Plugin bringt dafür keinen Code mit. Sie kennt die Formen, die ein Setting mit einem Wert braucht: `enum` mit Werten ohne Objekt oder Liste, `boolean`, `integer` und `number`, `string`. Für jede andere Form sagt sie, dass sie kein Feld zeigen kann, statt den Wert roh als JSON bearbeiten zu lassen. Erwogen wurde ein Editor für rohes JSON als Rückfall; er ließe Werte zu, die nur der Server prüft, und eine Form, die ein Plugin braucht, lässt sich als weiteres Feld ergänzen.
+
+`core.listSettings` sagt nicht, welche Ebenen der Akteur schreiben darf. Die Shell bietet die Felder der Ebenen Workspace und Nutzer an, die das Setting erlaubt, und meldet eine Ablehnung (403, 409, 422) nach dem Speichern, wie beim Veröffentlichen eines Workspace-Layouts (ADR-0035). Den Teil des Instanz-Admins fragt sie erst, wenn der Nutzer „Werte der Instanz und Sperren verwalten“ wählt, mit `core.listInstanceSettings`; ein 403 heißt dann, dass er kein Instanz-Admin ist. Erwogen wurde, `core.listInstanceSettings` bei jedem Öffnen des Dialogs zu fragen; dann hinterließe jeder Nutzer, der nur seinen eigenen Wert ändern will, einen Audit-Eintrag `denied`. Erwogen wurde auch, die Session um ein Feld zu ergänzen, ob der Nutzer Instanz-Admin ist; das änderte `GET /api/session` für eine Frage, die nur dieser Dialog stellt.
+
 ## Consequences
 
-- Die Settings-UI braucht nur `core.listSettings`: Schema, Ebenen, Werte, Sperre und effektiver Wert reichen, um ein Formular zu rendern. Die Beschriftung kommt aus `title` und `description` des JSON Schema, wenn das Plugin sie angibt (in zod per `.meta()`).
+- Die Settings-UI braucht für den Workspace nur `core.listSettings`: Schema, Ebenen, Werte, Sperre und effektiver Wert reichen, um ein Formular zu rendern; für Instanz und Sperren fragt sie `core.listInstanceSettings`. Die Beschriftung kommt aus `title` und `description` des JSON Schema, wenn das Plugin sie angibt (in zod per `.meta()`), sonst aus dem Namen `<plugin>.<key>`; die Werte einer Auswahl zeigt sie, wie das Schema sie nennt, nicht übersetzt.
 - Ein Plugin liest den effektiven Wert seiner Settings bisher nicht selbst über `ctx`; das folgt, sobald ein Plugin es braucht, über dieselbe Auflösung.
 - Werte von Settings eines Plugins, das nicht mehr aktiv ist, bleiben gespeichert; keine Operation erreicht sie, bis es wieder aktiv ist.
 - Der Audit-Eintrag einer Änderung nennt Operation, Akteur und bei einem Wert des Workspace den Workspace, aber weder das Setting noch den Wert; dafür bräuchte das Audit eine neue Spalte.

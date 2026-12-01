@@ -30,6 +30,16 @@ const PUBLISHER: ShellUser = {
 	password: "staple horse correct battery",
 };
 
+const CHOOSER: ShellUser = {
+	name: "erin",
+	password: "horse correct staple battery",
+};
+
+const INSTANCE_ADMIN: ShellUser = {
+	name: "dave",
+	password: "correct staple battery horse",
+};
+
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
@@ -68,6 +78,8 @@ let browser: Browser | undefined;
 let shellUrl = "";
 let memberId = "";
 let publisherId = "";
+let chooserId = "";
+let instanceAdminId = "";
 
 async function runToSuccess(
 	command: readonly string[],
@@ -144,6 +156,24 @@ beforeAll(async () => {
 			),
 		),
 	).user;
+	chooserId = createdUserSchema.parse(
+		JSON.parse(
+			await runToSuccess(
+				[process.execPath, CREATE_USER, "--name", CHOOSER.name],
+				{ DATABASE_URL: database.url },
+				`${CHOOSER.password}\n`,
+			),
+		),
+	).user;
+	instanceAdminId = createdUserSchema.parse(
+		JSON.parse(
+			await runToSuccess(
+				[process.execPath, CREATE_USER, "--name", INSTANCE_ADMIN.name],
+				{ DATABASE_URL: database.url },
+				`${INSTANCE_ADMIN.password}\n`,
+			),
+		),
+	).user;
 	instance = startInstance("default-layout,reference");
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
@@ -171,6 +201,7 @@ function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
 			PORT: "0",
 			PLUGINS: plugins,
 			CLIENT_DIRECTORY: clientDirectory,
+			INSTANCE_ADMIN_USERS: instanceAdminId,
 		},
 		stdin: "ignore",
 		stdout: "pipe",
@@ -1123,6 +1154,244 @@ describe("workspace layouts in a browser", () => {
 					.getByRole("navigation", { name: "Workspace layouts" })
 					.count(),
 			).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+const NOTE_ORDER = "reference.noteOrder";
+
+const SAVE_BUTTONS = {
+	"Value of the instance": "Save the value of the instance",
+	"Value of the workspace": "Save the value of the workspace",
+	"Your value": "Save your value",
+} as const;
+
+async function openSettings(page: Page): Promise<Locator> {
+	await page.getByRole("button", { name: "Settings", exact: true }).focus();
+	await page.keyboard.press("Enter");
+	const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+	await dialog.waitFor();
+	return dialog;
+}
+
+function workspaceSetting(dialog: Locator, setting: string): Locator {
+	return dialog
+		.getByRole("region", { name: "Settings in this workspace" })
+		.getByRole("group", { name: setting, exact: true });
+}
+
+function instanceSetting(dialog: Locator, setting: string): Locator {
+	return dialog
+		.getByRole("region", { name: "Values of the instance and locks" })
+		.getByRole("group", { name: setting, exact: true });
+}
+
+async function manageInstanceSettings(dialog: Locator): Promise<void> {
+	await dialog
+		.getByRole("button", {
+			name: "Manage the values of the instance and the locks",
+		})
+		.click();
+}
+
+async function saveValue(
+	setting: Locator,
+	field: keyof typeof SAVE_BUTTONS,
+	choice: string,
+): Promise<void> {
+	await setting
+		.getByLabel(field, { exact: true })
+		.selectOption({ label: choice });
+	await setting
+		.getByRole("button", { name: SAVE_BUTTONS[field], exact: true })
+		.click();
+}
+
+async function untilSettingSays(setting: Locator, text: string): Promise<void> {
+	await setting.getByText(text, { exact: true }).waitFor();
+}
+
+describe("the settings in a browser", () => {
+	test(
+		"shows the setting of the reference plugin, rendered from its schema, with its effective value and without violations of WCAG 2.2 AA",
+		async () => {
+			const workspace = await createWorkspace("Ordered", [
+				{ user: memberId, role: "viewer" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, MEMBER);
+
+			const setting = workspaceSetting(await openSettings(page), NOTE_ORDER);
+			await untilSettingSays(
+				setting,
+				"Effective value: newestFirst, the default.",
+			);
+
+			expect(
+				await setting
+					.getByLabel("Your value", { exact: true })
+					.locator("option")
+					.allTextContents(),
+			).toEqual(["newestFirst", "oldestFirst"]);
+			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"sets the value of the user, which counts in each of the user's workspaces, and clears it again",
+		async () => {
+			const first = await createWorkspace("Mine", [
+				{ user: chooserId, role: "viewer" },
+			]);
+			const second = await createWorkspace("Also mine", [
+				{ user: chooserId, role: "viewer" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, first));
+			await logInByKeyboard(page, CHOOSER);
+			const setting = workspaceSetting(await openSettings(page), NOTE_ORDER);
+			await saveValue(setting, "Your value", "oldestFirst");
+			await untilSettingSays(
+				setting,
+				"Effective value: oldestFirst, your value.",
+			);
+
+			const other = await openShell("en-US", inWorkspace(shellUrl, second));
+			await logInByKeyboard(other, CHOOSER);
+			const otherSetting = workspaceSetting(
+				await openSettings(other),
+				NOTE_ORDER,
+			);
+			await untilSettingSays(
+				otherSetting,
+				"Effective value: oldestFirst, your value.",
+			);
+			await otherSetting
+				.getByRole("button", { name: "Clear your value", exact: true })
+				.click();
+
+			await untilSettingSays(
+				otherSetting,
+				"Effective value: newestFirst, the default.",
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"lets the owner of a workspace set its value for every member",
+		async () => {
+			const workspace = await createWorkspace("Configured", [
+				{ user: publisherId, role: "owner" },
+				{ user: memberId, role: "viewer" },
+			]);
+			const owner = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(owner, PUBLISHER);
+			const ownerSetting = workspaceSetting(
+				await openSettings(owner),
+				NOTE_ORDER,
+			);
+			await saveValue(ownerSetting, "Value of the workspace", "oldestFirst");
+			await untilSettingSays(
+				ownerSetting,
+				"Effective value: oldestFirst, the value of the workspace.",
+			);
+
+			const member = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(member, MEMBER);
+
+			await untilSettingSays(
+				workspaceSetting(await openSettings(member), NOTE_ORDER),
+				"Effective value: oldestFirst, the value of the workspace.",
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"says that a viewer may change neither the value of the workspace nor the values of the instance",
+		async () => {
+			const workspace = await createWorkspace("Watched", [
+				{ user: memberId, role: "viewer" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, MEMBER);
+			const dialog = await openSettings(page);
+			const setting = workspaceSetting(dialog, NOTE_ORDER);
+
+			await saveValue(setting, "Value of the workspace", "oldestFirst");
+			await dialog
+				.getByText(
+					"Your role does not allow you to change the settings of this workspace.",
+				)
+				.waitFor();
+			await manageInstanceSettings(dialog);
+
+			await dialog
+				.getByText(
+					"Only the instance admin manages the values of the instance and the locks.",
+				)
+				.waitFor();
+			expect(
+				await setting
+					.getByText("Effective value: newestFirst, the default.")
+					.count(),
+			).toBe(1);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"lets the instance admin lock a setting to the value of the instance, which a member sees locked and cannot change until the lock is lifted",
+		async () => {
+			const workspace = await createWorkspace("Locked", [
+				{ user: instanceAdminId, role: "owner" },
+				{ user: memberId, role: "viewer" },
+			]);
+			const admin = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(admin, INSTANCE_ADMIN);
+			const adminDialog = await openSettings(admin);
+			await manageInstanceSettings(adminDialog);
+			const adminSetting = instanceSetting(adminDialog, NOTE_ORDER);
+			await saveValue(adminSetting, "Value of the instance", "oldestFirst");
+			await adminDialog.getByText("The setting is saved.").waitFor();
+			await adminSetting
+				.getByRole("button", { name: "Lock", exact: true })
+				.click();
+			await untilSettingSays(adminSetting, "Locked");
+
+			const member = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(member, MEMBER);
+			const memberSetting = workspaceSetting(
+				await openSettings(member),
+				NOTE_ORDER,
+			);
+			await untilSettingSays(
+				memberSetting,
+				"Locked by the instance admin: only the value of the instance counts.",
+			);
+			const locked = [
+				await memberSetting
+					.getByText("Effective value: oldestFirst, the value of the instance.")
+					.count(),
+				await memberSetting
+					.getByLabel("Your value", { exact: true })
+					.isEnabled(),
+				await wcagViolations(member),
+			];
+			await adminSetting
+				.getByRole("button", { name: "Lift the lock", exact: true })
+				.click();
+			await untilSettingSays(adminSetting, "Not locked");
+			const clear = adminSetting.getByRole("button", {
+				name: "Clear the value of the instance",
+				exact: true,
+			});
+			await clear.click();
+			await clear.waitFor({ state: "detached" });
+
+			expect(locked).toEqual([1, false, []]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

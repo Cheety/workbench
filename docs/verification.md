@@ -243,6 +243,12 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 
 Die erste Liste nennt `reference.noteOrder` mit dem JSON Schema (`"enum":["newestFirst","oldestFirst"]`), den Ebenen `instance`, `workspace` und `user`, dem Default `newestFirst`, den drei Werten in `values` und `"effective":{"level":"user","value":"oldestFirst"}`. Das Sperren durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`, das des Admins antwortet mit `"isLocked":true`. Danach scheitert der Wert des Mitglieds mit `409` und `core.setting_locked`, der Wert `sideways` des Admins mit `422` und `core.invalid_setting_value`. Die zweite Liste nennt `"isLocked":true` und `"effective":{"level":"instance","value":"oldestFirst"}`; die Werte von Workspace und Mitglied stehen weiter in `values` und in den Tabellen, je eine Zeile, ebenso die Sperre in `core.setting_locks`.
 
+Wie die Shell `reference.noteOrder` aus seinem JSON Schema rendert, wie ein Nutzer seinen Wert und der Owner den des Workspace setzt, ein Viewer und ein Nicht-Admin abgelehnt werden und der Instanz-Admin den Wert der Instanz setzt und sperrt, zeigen die Tests im Browser:
+
+```sh
+bun test packages/core/src/shell-end-to-end.test.ts -t "settings in a browser"
+```
+
 ## Mit lokalem Passwort anmelden
 
 Einen Nutzer anlegen, das Passwort aus einer Datei, und den Server wie unter [Server starten](#server-starten) starten, aber mit dem Nutzer in `INSTANCE_ADMIN_USERS`:

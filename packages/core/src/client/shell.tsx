@@ -21,6 +21,7 @@ import {
 	logOut,
 	type Session,
 } from "./session.ts";
+import { SettingsDialog } from "./settings-dialog.tsx";
 import {
 	addressShowing,
 	readAddress,
@@ -197,7 +198,7 @@ function ReadyShell({
 			return <Notice text={messages.noLayout} />;
 		case "shown":
 			return (
-				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto]">
+				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto_auto]">
 					<div className="min-h-0">
 						<ArrangedLayout
 							key={state.arrangement}
@@ -227,6 +228,9 @@ function ReadyShell({
 						onAdopt={() => workspaceLayout.adopt()}
 						onPublish={(name) => workspaceLayout.publish(name)}
 					/>
+					<div className="border-t px-4 py-1 text-sm">
+						<SettingsDialog session={session} workspace={state.workspace} />
+					</div>
 				</div>
 			);
 	}
