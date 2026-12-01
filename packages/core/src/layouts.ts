@@ -1,0 +1,72 @@
+import { defineOperation, defineRight } from "@workbench/sdk";
+import { z } from "zod";
+import { isPluginName } from "./plugin-name.ts";
+
+const MAX_REGIONS_BYTES = 256 * 1024;
+
+const MAX_REGION_NAME_LENGTH = 50;
+
+export const layoutArrange = defineRight({
+	name: "core.layout.arrange",
+	defaultRoles: ["owner", "editor", "viewer"],
+});
+
+function jsonBytes(value: unknown): number {
+	return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+}
+
+const layout = z.object({
+	layoutPlugin: z.string().refine(isPluginName, "Not a plugin name"),
+	regions: z
+		.record(z.string().min(1).max(MAX_REGION_NAME_LENGTH), z.json())
+		.refine(
+			(regions) => jsonBytes(regions) <= MAX_REGIONS_BYTES,
+			`Larger than ${MAX_REGIONS_BYTES} bytes`,
+		),
+});
+
+const storedLayout = z.object({
+	layout_plugin: z.string(),
+	regions: z.record(z.string(), z.json()),
+});
+
+export const findLayoutOperation = defineOperation({
+	name: "findLayout",
+	kind: "query",
+	target: "workspace",
+	right: layoutArrange.name,
+	input: z.object({}),
+	output: z.object({ layout: layout.nullable() }),
+	execute: async (_input, ctx) => {
+		const [row] = z.array(storedLayout).parse(
+			await ctx.sql`
+				SELECT layout_plugin, regions FROM core.layouts
+				WHERE workspace_id = ${ctx.workspace}
+					AND actor_kind = ${ctx.actor.kind} AND actor_id = ${ctx.actor.id}`,
+		);
+		return {
+			layout:
+				row === undefined
+					? null
+					: { layoutPlugin: row.layout_plugin, regions: row.regions },
+		};
+	},
+});
+
+export const saveLayoutOperation = defineOperation({
+	name: "saveLayout",
+	kind: "mutation",
+	target: "workspace",
+	right: layoutArrange.name,
+	input: layout,
+	output: z.object({ savedAt: z.iso.datetime() }),
+	execute: async ({ layoutPlugin, regions }, ctx) => {
+		const savedAt = ctx.now();
+		await ctx.sql`
+			INSERT INTO core.layouts (workspace_id, actor_kind, actor_id, layout_plugin, regions, saved_at)
+			VALUES (${ctx.workspace}, ${ctx.actor.kind}, ${ctx.actor.id}, ${layoutPlugin}, ${regions}, ${savedAt})
+			ON CONFLICT (workspace_id, actor_kind, actor_id)
+			DO UPDATE SET layout_plugin = EXCLUDED.layout_plugin, regions = EXCLUDED.regions, saved_at = EXCLUDED.saved_at`;
+		return { savedAt: savedAt.toISOString() };
+	},
+});

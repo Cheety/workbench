@@ -617,7 +617,7 @@ describe("deleting a deactivated user for good", () => {
 		expect(await api.createUser("alice", PASSWORD)).not.toBe(alice);
 	});
 
-	test("removes the memberships, sessions and Idempotency-Keys of the user", async () => {
+	test("removes the memberships, sessions, layouts and Idempotency-Keys of the user", async () => {
 		const api = await startInstance([jottings]);
 		const admin = await api.issueInstanceAdminToken();
 		const alice = await api.createUser("alice", PASSWORD);
@@ -638,6 +638,12 @@ describe("deleting a deactivated user for good", () => {
 			"jottings.writeNote",
 			{ text: "minutes of the kick-off" },
 		);
+		await onWorkspace(
+			api,
+			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
+			"core.saveLayout",
+			{ layoutPlugin: "default-layout", regions: {} },
+		);
 		await deactivate(api, admin.token, alice);
 
 		await deleteUser(api, admin.token, alice);
@@ -646,6 +652,7 @@ describe("deleting a deactivated user for good", () => {
 			await api.database.sql`
 				SELECT 'membership' AS kept FROM core.memberships WHERE actor_kind = 'user'
 				UNION ALL SELECT 'session' FROM core.sessions
+				UNION ALL SELECT 'layout' FROM core.layouts
 				UNION ALL SELECT 'idempotency key' FROM core.idempotency_keys WHERE actor_kind = 'user'`,
 		).toEqual([]);
 	});

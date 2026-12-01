@@ -20,6 +20,11 @@ import {
 	revokeInvitationOperation,
 } from "./invitations.ts";
 import {
+	findLayoutOperation,
+	layoutArrange,
+	saveLayoutOperation,
+} from "./layouts.ts";
+import {
 	grantMembershipOperation,
 	membershipManage,
 	revokeMembershipOperation,
@@ -71,6 +76,7 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		auditRead,
 		instanceAuditRead,
 		invitationManage,
+		layoutArrange,
 		membershipManage,
 		roleDefine,
 		serviceAccountManage,
@@ -80,7 +86,7 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 	]);
 	const grantedByRole = readOperations(
 		CORE_OWNER,
-		[listAuditEntries],
+		[listAuditEntries, findLayoutOperation, saveLayoutOperation],
 		rights.value,
 	);
 	const problems = [...rights.problems, ...grantedByRole.problems];
