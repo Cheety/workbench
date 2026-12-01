@@ -3,6 +3,7 @@ import {
 	type Actor,
 	definePlugin,
 	defineSetting,
+	type SettingDefinition,
 	type SettingLevel,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -67,6 +68,24 @@ async function startInstance(): Promise<OperationHarness> {
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
+	return harness;
+}
+
+async function startInstanceDeclaring(
+	settings: readonly SettingDefinition<unknown>[],
+): Promise<OperationHarness> {
+	const harness = await startOperationHarness({
+		plugins: [
+			{
+				...EDITOR,
+				loadDefinition: async () =>
+					definePlugin({ manifest: { name: "editor" }, settings }),
+			},
+		],
+		instanceAdmins: [ADMIN],
+	});
+	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
 	return harness;
 }
 
@@ -507,6 +526,48 @@ describe("a value set on a level", () => {
 			{ level: "user", value: 20 },
 			{ level: "default", value: 14 },
 		]);
+	});
+});
+
+describe("the size of a value", () => {
+	const recentSizes = defineSetting({
+		key: "recentSizes",
+		schema: z.array(z.number()),
+		levels: ["user"],
+		default: [],
+	});
+	const signature = defineSetting({
+		key: "signature",
+		schema: z.string(),
+		levels: ["user"],
+		default: "",
+	});
+
+	test("refuses a value over 65536 bytes as Postgres writes it, though its compact JSON is smaller", async () => {
+		const harness = await startInstanceDeclaring([recentSizes]);
+		const zeros = new Array(30_000).fill(0);
+
+		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
+			setting: "editor.recentSizes",
+			value: zeros,
+		});
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: { code: "core.invalid_setting_value", kind: "rejected" },
+		});
+	});
+
+	test("takes a value of exactly 65536 bytes as Postgres writes it", async () => {
+		const harness = await startInstanceDeclaring([signature]);
+		const longest = "x".repeat(65_536 - '""'.length);
+
+		const taken = await call(harness, ALICE, null, "core.setUserSetting", {
+			setting: "editor.signature",
+			value: longest,
+		});
+
+		expect(taken).toMatchObject({ ok: true });
 	});
 });
 

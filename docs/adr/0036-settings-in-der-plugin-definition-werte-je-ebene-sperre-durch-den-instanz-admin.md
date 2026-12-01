@@ -13,7 +13,7 @@ Erwogen wurden:
 
 ## Speicherung
 
-Der Core hält die Werte im Schema `core` (Migration `0053_create_settings.sql`), je Ebene eine Tabelle mit eigenem Primärschlüssel: `core.instance_setting_values` (je Setting), `core.workspace_setting_values` (je Workspace und Setting) und `core.user_setting_values` (je Akteur und Setting), dazu `core.setting_locks` (je Setting). Ein Wert ist JSON (`jsonb`), höchstens 64 KiB. Erwogen wurde eine Tabelle mit einer Spalte für die Ebene und je nach Ebene leeren Spalten für Workspace und Akteur; sie bräuchte `CHECK`-Bedingungen und Teilindizes für das, was drei Primärschlüssel ohnehin sichern.
+Der Core hält die Werte im Schema `core` (Migration `0053_create_settings.sql`), je Ebene eine Tabelle mit eigenem Primärschlüssel: `core.instance_setting_values` (je Setting), `core.workspace_setting_values` (je Workspace und Setting) und `core.user_setting_values` (je Akteur und Setting), dazu `core.setting_locks` (je Setting). Ein Wert ist JSON (`jsonb`), höchstens 64 KiB, gemessen als `jsonb`-Text, wie die `CHECK`-Bedingung der Tabellen es tut; der Core fragt Postgres nach dieser Länge, bevor er schreibt, weil `JSON.stringify` ohne Leerzeichen und Zahlen anders schreibt und ein Wert sonst an der Bedingung statt mit `core.invalid_setting_value` scheiterte. Erwogen wurde eine Tabelle mit einer Spalte für die Ebene und je nach Ebene leeren Spalten für Workspace und Akteur; sie bräuchte `CHECK`-Bedingungen und Teilindizes für das, was drei Primärschlüssel ohnehin sichern.
 
 Der Wert der Ebene Nutzer gilt je Akteur in jedem Workspace, nicht je Workspace. Story 51 spricht von „meiner Einstellung“, die vor der des Workspace gilt; ein Nutzer, der eine Schriftgröße wählt, erwartet sie in jedem Workspace. Erwogen wurde ein Wert je Nutzer und Workspace; dann müsste ein Nutzer dieselbe Wahl in jedem Workspace wiederholen, und die Ebene Workspace und die Ebene Nutzer wären nicht mehr unabhängig. Wie das Layout (ADR-0034) gilt die Ebene für jeden Akteur, auch einen Service-Account. Die Löschung eines Nutzers entfernt seine Werte.
 
@@ -41,7 +41,7 @@ Je Ebene gibt es eigene Operationen, weil eine Operation entweder auf der Instan
 
 Werte des Workspace setzt nur `owner`, weil sie für alle Mitglieder gelten, wie Mitgliedschaften und das Audit eines Workspace; eine eigene Rolle kann das Recht erhalten. Erwogen wurde `editor`; dann könnte jeder, der Inhalte bearbeitet, das Verhalten des Workspace für alle ändern. `core.listInstanceSettings` lässt den Instanz-Admin Instanzwerte und Sperren ohne Mitgliedschaft sehen, wie er Workspaces ohne Mitgliedschaft verwaltet. Erwogen wurde eine Operation `core.setSetting` mit der Ebene in der Eingabe; ihre Autorisierung hinge dann von der Eingabe ab, an der Pipeline vorbei.
 
-Die Fehler sind stabile Codes des Cores: `core.setting_not_found` (404) für ein Setting, das kein aktives Plugin deklariert, `core.setting_level_not_allowed` (422) für eine Ebene, die das Setting nicht erlaubt, `core.setting_locked` (409) und `core.invalid_setting_value` (422) für einen Wert, den das Schema ablehnt.
+Die Fehler sind stabile Codes des Cores: `core.setting_not_found` (404) für ein Setting, das kein aktives Plugin deklariert, `core.setting_level_not_allowed` (422) für eine Ebene, die das Setting nicht erlaubt, `core.setting_locked` (409) und `core.invalid_setting_value` (422) für einen Wert, den das Schema ablehnt oder der größer als 64 KiB ist.
 
 ## Settings-UI
 

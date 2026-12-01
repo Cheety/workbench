@@ -63,24 +63,13 @@ const listedSetting = z.object({
 
 const listedSettings = z.object({ settings: z.array(listedSetting) });
 
-function jsonBytes(value: unknown): number {
-	return new TextEncoder().encode(JSON.stringify(value)).byteLength;
-}
-
 const MAX_SETTING_NAME_LENGTH = 200;
 
 const namedSetting = z.object({
 	setting: z.string().min(1).max(MAX_SETTING_NAME_LENGTH),
 });
 
-const settingWithValue = namedSetting.extend({
-	value: z
-		.json()
-		.refine(
-			(value) => jsonBytes(value) <= MAX_SETTING_VALUE_BYTES,
-			`Larger than ${MAX_SETTING_VALUE_BYTES} bytes`,
-		),
-});
+const settingWithValue = namedSetting.extend({ value: z.json() });
 
 const changedValue = z.object({
 	setting: z.string(),
@@ -184,6 +173,27 @@ async function requireWritable(
 			"invalid_setting_value",
 			`the schema of the setting ${quote(setting.name)} rejects the value: ${validation.issues.map((issue) => issue.message).join("; ")}`,
 		);
+	if ((await storedBytes(sql, value)) > MAX_SETTING_VALUE_BYTES)
+		throw new OperationError(
+			"rejected",
+			"invalid_setting_value",
+			`the value of the setting ${quote(setting.name)} takes more than ${MAX_SETTING_VALUE_BYTES} bytes as jsonb text`,
+		);
+}
+
+const measuredBytes = z.object({ bytes: z.number() });
+
+/**
+ * The size the CHECK of the value columns measures. Postgres writes jsonb with
+ * spaces after `:` and `,` and numbers in full, so JSON.stringify can differ.
+ */
+async function storedBytes(sql: Sql, value: JsonValue): Promise<number> {
+	const [measured] = z
+		.tuple([measuredBytes])
+		.parse(
+			await sql`SELECT octet_length(${JSON.stringify(value)}::text::jsonb::text) AS bytes`,
+		);
+	return measured.bytes;
 }
 
 async function isLocked(sql: Sql, setting: DeclaredSetting): Promise<boolean> {
