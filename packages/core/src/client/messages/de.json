@@ -28,5 +28,12 @@
 	"regionNavigation": "Navigation",
 	"regionMain": "Hauptbereich",
 	"regionSidebar": "Rechte Sidebar",
-	"regionStatusBar": "Statusleiste"
+	"regionStatusBar": "Statusleiste",
+	"pluginNotInstalled": "Plugin nicht installiert",
+	"workspaceAndLayout": "Workspace und Layout",
+	"workspace": "Workspace",
+	"noWorkspace": "Du bist in keinem Workspace Mitglied, deshalb wird dein Layout nicht gespeichert.",
+	"layoutReplacesDefault": "Das Layout des Plugins „{plugin}“ ersetzt das Default-Layout.",
+	"resetLayout": "Layout zurücksetzen",
+	"layoutNotSaved": "Das Layout konnte nicht gespeichert werden."
 }

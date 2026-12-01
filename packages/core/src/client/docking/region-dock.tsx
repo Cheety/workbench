@@ -28,8 +28,10 @@ import {
 import { SHELL_MESSAGES } from "../messages.ts";
 import { isCompactSize, type Size } from "./compact.ts";
 import {
+	type ArrangedRegions,
 	DockingLayout,
 	type LayoutAction,
+	type SavedRegions,
 	type SplitDirection,
 	VIEW_COMPONENT,
 } from "./docking-layout.ts";
@@ -60,13 +62,23 @@ function useRegion(): Region {
 	return region;
 }
 
-export function useDockingLayout(views: readonly ShellView[]): {
+export type DockingLayoutSource = {
+	readonly views: readonly ShellView[];
+	readonly saved: SavedRegions | null;
+	readonly onChange: (arranged: ArrangedRegions) => void;
+};
+
+export function useDockingLayout({
+	views,
+	saved,
+	onChange,
+}: DockingLayoutSource): {
 	readonly docking: DockingLayout;
 	readonly layout: LayoutApi;
 } {
 	const locale = useLocale();
-	return useMemo(() => {
-		const docking = new DockingLayout(views, locale);
+	const arranged = useMemo(() => {
+		const docking = new DockingLayout({ views, locale, saved, onChange });
 		return {
 			docking,
 			layout: {
@@ -74,7 +86,11 @@ export function useDockingLayout(views: readonly ShellView[]): {
 				openView: (viewId: string) => docking.open(viewId),
 			},
 		};
-	}, [views, locale]);
+	}, [views, locale, saved, onChange]);
+	// The effects of the regions below run first, so every region the layout
+	// renders at once is attached when the docking layout starts reporting.
+	useEffect(() => arranged.docking.startReporting(), [arranged]);
+	return arranged;
 }
 
 export function DockingProvider({
@@ -173,13 +189,22 @@ function DockedView({ api }: IDockviewPanelProps) {
 	const isCompact = isCompactSize(size);
 	const layout = useMemo(() => ({ region, isCompact }), [region, isCompact]);
 	const View = docking.findView(api.id)?.component;
-	if (View === undefined) return null;
+	if (View === undefined) return <MissingView />;
 	return (
 		<ViewLayoutProvider value={layout}>
 			<div className="h-full overflow-auto p-4">
 				<View />
 			</div>
 		</ViewLayoutProvider>
+	);
+}
+
+function MissingView() {
+	const messages = useMessages(SHELL_MESSAGES);
+	return (
+		<p className="p-4 text-muted-foreground text-sm">
+			{messages.pluginNotInstalled}
+		</p>
 	);
 }
 

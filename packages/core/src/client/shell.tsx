@@ -1,12 +1,18 @@
-import type { Locale } from "@workbench/sdk/client";
+import type { Locale, ShellView } from "@workbench/sdk/client";
 import { LocaleProvider, useMessages } from "@workbench/ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type ClientPluginLoaders,
 	type ClientPlugins,
+	type LayoutPlugin,
 	loadClientPlugins,
 } from "./client-plugins.ts";
+import type {
+	ArrangedRegions,
+	SavedRegions,
+} from "./docking/docking-layout.ts";
 import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
+import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import {
@@ -15,6 +21,11 @@ import {
 	logOut,
 	type Session,
 } from "./session.ts";
+import { findLayout, listWorkspaces, saveLayout } from "./workspace-api.ts";
+import {
+	WorkspaceLayout,
+	type WorkspaceLayoutState,
+} from "./workspace-layout.ts";
 
 type ShellState =
 	| { readonly kind: "checking_session" }
@@ -93,6 +104,53 @@ function ShellContent({ loaders, locale }: ShellProps) {
 	}
 }
 
+const WORKSPACE_PARAMETER = "workspace";
+
+function workspaceInAddress(): string | null {
+	return new URLSearchParams(window.location.search).get(WORKSPACE_PARAMETER);
+}
+
+function showWorkspaceInAddress(workspace: string): void {
+	const address = new URL(window.location.href);
+	address.searchParams.set(WORKSPACE_PARAMETER, workspace);
+	window.history.replaceState(null, "", address);
+}
+
+function useWorkspaceLayout(
+	session: Session,
+	layouts: readonly LayoutPlugin[],
+): {
+	readonly state: WorkspaceLayoutState;
+	readonly workspaceLayout: WorkspaceLayout;
+} {
+	const [state, setState] = useState<WorkspaceLayoutState>({
+		kind: "loading",
+	});
+	const workspaceLayout = useMemo(
+		() =>
+			new WorkspaceLayout({
+				api: {
+					listWorkspaces: () => listWorkspaces(session),
+					findLayout: (workspace) => findLayout(session, workspace),
+					saveLayout: (workspace, layout) =>
+						saveLayout(session, workspace, layout),
+				},
+				layouts,
+				onChange: setState,
+			}),
+		[session, layouts],
+	);
+	useEffect(
+		() => workspaceLayout.start(workspaceInAddress()),
+		[workspaceLayout],
+	);
+	const workspace = state.kind === "shown" ? state.workspace : null;
+	useEffect(() => {
+		if (workspace !== null) showWorkspaceInAddress(workspace);
+	}, [workspace]);
+	return { state, workspaceLayout };
+}
+
 function ReadyShell({
 	plugins,
 	session,
@@ -105,13 +163,83 @@ function ReadyShell({
 	readonly onFailed: () => void;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const { docking, layout } = useDockingLayout(plugins.views);
-	const Layout = plugins.layout;
-	if (Layout === null) return <Notice text={messages.noLayout} />;
+	const { state, workspaceLayout } = useWorkspaceLayout(
+		session,
+		plugins.layouts,
+	);
+	const isFailed = state.kind === "failed";
+	useEffect(() => {
+		if (isFailed) onFailed();
+	}, [isFailed, onFailed]);
+
+	switch (state.kind) {
+		case "loading":
+		case "failed":
+			return <Notice text={messages.loading} />;
+		case "no_layout":
+			return <Notice text={messages.noLayout} />;
+		case "shown":
+			return (
+				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto]">
+					<div className="min-h-0">
+						<ArrangedLayout
+							key={state.arrangement}
+							layout={state.layout}
+							views={plugins.views}
+							saved={state.saved}
+							session={session}
+							onChange={(regions) => workspaceLayout.save(regions)}
+							onLoggedOut={onLoggedOut}
+							onFailed={onFailed}
+						/>
+					</div>
+					<LayoutBar
+						workspaces={state.workspaces}
+						workspace={state.workspace}
+						replacingPlugin={state.replacingPlugin}
+						isSaveFailed={state.isSaveFailed}
+						onSwitchWorkspace={(workspace) =>
+							workspaceLayout.switchWorkspace(workspace)
+						}
+						onReset={() => workspaceLayout.reset()}
+					/>
+				</div>
+			);
+	}
+}
+
+function ArrangedLayout({
+	layout: { component: Layout },
+	views,
+	saved,
+	session,
+	onChange,
+	onLoggedOut,
+	onFailed,
+}: {
+	readonly layout: LayoutPlugin;
+	readonly views: readonly ShellView[];
+	readonly saved: SavedRegions | null;
+	readonly session: Session;
+	readonly onChange: (arranged: ArrangedRegions) => void;
+	readonly onLoggedOut: () => void;
+	readonly onFailed: () => void;
+}) {
+	const latestOnChange = useRef(onChange);
+	latestOnChange.current = onChange;
+	const reportChange = useCallback(
+		(arranged: ArrangedRegions) => latestOnChange.current(arranged),
+		[],
+	);
+	const { docking, layout } = useDockingLayout({
+		views,
+		saved,
+		onChange: reportChange,
+	});
 	return (
 		<DockingProvider docking={docking}>
 			<Layout
-				views={plugins.views}
+				views={views}
 				user={session.user}
 				layout={layout}
 				logOut={() => {

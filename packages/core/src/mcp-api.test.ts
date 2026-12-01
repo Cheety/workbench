@@ -157,6 +157,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_deactivateUser",
 			"core_defineRole",
 			"core_deleteUser",
+			"core_findLayout",
 			"core_grantMembership",
 			"core_listApiTokens",
 			"core_listAuditEntries",
@@ -171,6 +172,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_revokeInvitation",
 			"core_revokeMembership",
 			"core_revokeServiceAccountApiToken",
+			"core_saveLayout",
 			"ledger_addEntry",
 			"ledger_listEntries",
 		]);

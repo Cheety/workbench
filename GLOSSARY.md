@@ -156,6 +156,18 @@ _Avoid_: Ansicht, Perspektive
 Das Layout, mit dem jeder Nutzer startet; es kommt vom Plugin `default-layout`, nicht vom Core.
 _Avoid_: Standard-Layout, Basis-Layout
 
+**Ersetzendes Layout**:
+Das Layout eines anderen Plugins als `default-layout`, das die Shell an Stelle des Default-Layouts zeigt; die Shell nennt dem Nutzer dessen Plugin. Im Code heißt dessen Plugin `replacingPlugin`.
+_Avoid_: Custom-Layout, eigenes Layout
+
+**Zurücksetzen**:
+Das Command, das im gewählten Workspace das Default-Layout in seiner Default-Anordnung zeigt und als Layout des Nutzers speichert.
+_Avoid_: Reset-Knopf, Wiederherstellen (das ist das Laden des gespeicherten Layouts)
+
+**Fehlende View**:
+Eine View, die ein gespeichertes Layout nennt, deren Plugin aber nicht aktiv ist; die Shell zeigt an ihrer Stelle ihren gespeicherten Titel und „Plugin nicht installiert“.
+_Avoid_: Platzhalter (das Wort vermeidet schon Pseudonym), Geister-View
+
 **Workspace-Layout**:
 Ein in einem Workspace veröffentlichtes Layout, das andere Mitglieder als Kopie übernehmen.
 _Avoid_: Geteiltes Layout, Layout-Vorlage

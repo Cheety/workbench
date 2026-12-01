@@ -12,7 +12,9 @@ import type {
 	IDockviewPanel,
 	PanelTransfer,
 	Position,
+	SerializedDockview,
 } from "dockview-react";
+import { isRecord } from "../../is-record.ts";
 import { POPOUT_PATH } from "./popout.ts";
 
 export const VIEW_COMPONENT = "view";
@@ -31,6 +33,12 @@ export type LayoutAction =
 	| { readonly kind: "dock" }
 	| { readonly kind: "popOut" }
 	| { readonly kind: "close" };
+
+export type SavedRegions = Readonly<Record<string, unknown>>;
+
+export type ArrangedRegions = Readonly<
+	Partial<Record<Region, SerializedDockview>>
+>;
 
 type DockedRegion = {
 	readonly api: DockviewApi;
@@ -53,14 +61,35 @@ const DIRECTION_OF_DROP: Readonly<
 	center: "within",
 };
 
+export type DockingLayoutOptions = {
+	readonly views: readonly ShellView[];
+	readonly locale: Locale;
+	readonly saved: SavedRegions | null;
+	readonly onChange: (arranged: ArrangedRegions) => void;
+};
+
+/**
+ * The docking surfaces of the regions of one layout. Without a saved layout
+ * each view opens in its first allowed region; with one, each region shows
+ * what was saved for it and no view opens by itself. Once every region is
+ * attached, `startReporting()` takes the arrangement as it stands as the
+ * starting point; from then on it reports the arrangement of every region
+ * whenever it differs from the one reported last.
+ */
 export class DockingLayout {
 	readonly #views: ReadonlyMap<string, ShellView>;
 	readonly #locale: Locale;
+	readonly #saved: SavedRegions | null;
+	readonly #onChange: (arranged: ArrangedRegions) => void;
 	readonly #regions = new Map<Region, DockedRegion>();
+	#reported: string | null = null;
+	#isReporting = false;
 
-	constructor(views: readonly ShellView[], locale: Locale) {
+	constructor({ views, locale, saved, onChange }: DockingLayoutOptions) {
 		this.#views = new Map(views.map((view) => [view.id, view]));
 		this.#locale = locale;
+		this.#saved = saved;
+		this.#onChange = onChange;
 	}
 
 	findView(viewId: string): ShellView | undefined {
@@ -79,16 +108,48 @@ export class DockingLayout {
 						event.accept();
 				}),
 				api.onDidDrop((event) => this.#receive(region, event)),
-				api.onDidLayoutChange(() => keepDropTarget(api)),
+				api.onDidLayoutChange(() => {
+					keepDropTarget(api);
+					this.#reportChange();
+				}),
 				api.onDidAddPopoutGroup(({ window }) => {
 					window.document.documentElement.lang = this.#locale;
 				}),
 			],
 		});
-		for (const view of this.#views.values())
-			if (view.regions[0] === region && this.#find(view.id) === undefined)
-				this.#addTo(region, view, undefined);
+		if (this.#saved === null) this.#openViewsStartingIn(region);
+		else this.#restore(region, api, this.#saved[region]);
 		keepDropTarget(api);
+		this.#reportChange();
+	}
+
+	/**
+	 * Called once every region of the first render is attached. A restored
+	 * layout is not reported, since it is what was saved; without a saved
+	 * layout the arrangement of every region is reported once, so the first
+	 * display is saved whole rather than region by region.
+	 */
+	startReporting(): void {
+		if (this.#isReporting) return;
+		this.#isReporting = true;
+		const arranged = this.#arrangement();
+		this.#reported = JSON.stringify(arranged);
+		if (this.#saved === null) this.#onChange(arranged);
+	}
+
+	#reportChange(): void {
+		if (!this.#isReporting) return;
+		const arranged = this.#arrangement();
+		const serialized = JSON.stringify(arranged);
+		if (serialized === this.#reported) return;
+		this.#reported = serialized;
+		this.#onChange(arranged);
+	}
+
+	#arrangement(): ArrangedRegions {
+		return Object.fromEntries(
+			[...this.#regions].map(([region, { api }]) => [region, api.toJSON()]),
+		);
 	}
 
 	detach(region: Region, api: DockviewApi): void {
@@ -111,14 +172,14 @@ export class DockingLayout {
 	}
 
 	actionsFor(viewId: string): readonly LayoutAction[] {
-		const view = this.#views.get(viewId);
+		const allowed: readonly Region[] = this.#views.get(viewId)?.regions ?? [];
 		const placed = this.#find(viewId);
-		if (view === undefined || placed === undefined) return [];
+		if (placed === undefined) return [];
 		const location = placed.docked.api.location.type;
 		const moves = REGIONS.filter(
 			(region) =>
 				region !== placed.region &&
-				view.regions.includes(region) &&
+				allowed.includes(region) &&
 				this.#regions.has(region),
 		).map((region) => ({ kind: "move", region }) as const);
 		const canSplit =
@@ -167,6 +228,28 @@ export class DockingLayout {
 		}
 	}
 
+	#openViewsStartingIn(region: Region): void {
+		for (const view of this.#views.values())
+			if (view.regions[0] === region && this.#find(view.id) === undefined)
+				this.#addTo(region, view, undefined);
+	}
+
+	#restore(region: Region, api: DockviewApi, saved: unknown): void {
+		if (saved === undefined) return;
+		if (!isSerializedRegion(saved) || !tryToRestore(api, saved)) {
+			this.#openViewsStartingIn(region);
+			return;
+		}
+		for (const [id, state] of Object.entries(saved.panels)) {
+			const view = this.#views.get(id);
+			const docked = api.getPanel(id);
+			if (docked !== undefined && view !== undefined)
+				docked.api.setTitle(view.title);
+			if (docked === undefined && this.#find(id) === undefined)
+				this.#addPanel(region, id, view?.title ?? state.title ?? id, undefined);
+		}
+	}
+
 	#accepts(region: Region, viewId: string): boolean {
 		return this.#views.get(viewId)?.regions.includes(region) ?? false;
 	}
@@ -202,13 +285,22 @@ export class DockingLayout {
 		view: ShellView,
 		placement: AddPanelPositionOptions | undefined,
 	): void {
+		this.#addPanel(region, view.id, view.title, placement);
+	}
+
+	#addPanel(
+		region: Region,
+		id: string,
+		title: string,
+		placement: AddPanelPositionOptions | undefined,
+	): void {
 		const docked = this.#regions.get(region);
 		if (docked === undefined) return;
 		const position = placement ?? inGridOf(docked.api);
 		docked.api.addPanel({
-			id: view.id,
+			id,
 			component: VIEW_COMPONENT,
-			title: view.title,
+			title,
 			...(position === undefined ? {} : { position }),
 		});
 	}
@@ -219,6 +311,36 @@ export class DockingLayout {
 			if (docked !== undefined) return { region, api, docked };
 		}
 		return undefined;
+	}
+}
+
+function isSerializedRegion(value: unknown): value is SerializedDockview {
+	return (
+		isRecord(value) &&
+		isRecord(value.panels) &&
+		Object.values(value.panels).every(isRecord) &&
+		isRecord(value.grid) &&
+		isRecord(value.grid.root) &&
+		value.grid.root.type === "branch" &&
+		Array.isArray(value.grid.root.data)
+	);
+}
+
+/**
+ * Restores a region without its popouts: a browser blocks a window that no
+ * click opened, so the views of a popout return into the grid instead.
+ * Returns whether the saved state could be restored.
+ */
+function tryToRestore(api: DockviewApi, saved: SerializedDockview): boolean {
+	try {
+		api.fromJSON({ ...saved, popoutGroups: [] });
+		return true;
+	} catch (error) {
+		// dockview has no error type of its own: it throws a plain Error for a
+		// state it cannot read, and its deserializers may fail with any Error on
+		// a node of an unexpected shape. Any Error thus means an unusable state.
+		if (error instanceof Error) return false;
+		throw error;
 	}
 }
 

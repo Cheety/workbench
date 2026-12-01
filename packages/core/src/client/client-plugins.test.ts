@@ -21,7 +21,7 @@ function loaderOf(definition: unknown): () => Promise<unknown> {
 }
 
 describe("loading the client parts of the active plugins", () => {
-	test("takes the layout of the first active plugin that has one and translates the titles of the views", async () => {
+	test("lists the layouts of the active plugins in their order of activation and translates the titles of the views", async () => {
 		const loaders: ClientPluginLoaders = {
 			"other-layout": loaderOf({
 				messages: { en: {}, de: {} },
@@ -48,7 +48,10 @@ describe("loading the client parts of the active plugins", () => {
 		);
 
 		expect(plugins).toEqual({
-			layout: Layout,
+			layouts: [
+				{ plugin: "layout", component: Layout },
+				{ plugin: "other-layout", component: OtherLayout },
+			],
 			views: [
 				{
 					id: "notes.list",
@@ -63,7 +66,7 @@ describe("loading the client parts of the active plugins", () => {
 	test("loads nothing for an active plugin without a client part whose name every object has as a property", async () => {
 		const plugins = await loadClientPlugins({}, ["constructor"], "en");
 
-		expect(plugins).toEqual({ layout: null, views: [] });
+		expect(plugins).toEqual({ layouts: [], views: [] });
 	});
 
 	test.each([
