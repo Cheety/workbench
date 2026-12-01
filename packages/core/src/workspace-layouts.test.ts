@@ -31,7 +31,7 @@ const REARRANGED_LAYOUT = {
 	},
 };
 
-function openedOutput(id: string, name: string) {
+function openedOutput(id: string, name: string): OperationResult {
 	return {
 		ok: true,
 		output: {
