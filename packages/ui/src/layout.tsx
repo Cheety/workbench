@@ -12,7 +12,6 @@ export class ViewOutsideLayoutError extends Error {
 	}
 }
 
-/** The place of the calling view in the layout; only a view the layout shows may call it. */
 export function useLayout(): ViewLayout {
 	const layout = useContext(ViewLayoutContext);
 	if (layout === null) throw new ViewOutsideLayoutError();

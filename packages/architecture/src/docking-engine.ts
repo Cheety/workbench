@@ -17,7 +17,6 @@ export type DockingEngineImport = {
 
 const DOCKING_DIRECTORY = join("core", "src", "client", "docking");
 
-// The tests of the architecture hold imports as text of their fixtures.
 const ARCHITECTURE_DIRECTORY = "architecture";
 
 const DOCKING_ENGINE = /^dockview(?:-[\w.-]+)?$/;

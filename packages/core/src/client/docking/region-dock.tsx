@@ -60,7 +60,6 @@ function useRegion(): Region {
 	return region;
 }
 
-/** Puts the views into the regions a layout renders and gives the layout its `ctx.layout`. */
 export function useDockingLayout(views: readonly ShellView[]): {
 	readonly docking: DockingLayout;
 	readonly layout: LayoutApi;
@@ -131,9 +130,6 @@ function RegionDock({ region }: RegionProps) {
 
 const STACKING_LEVEL = "aria-level";
 
-// dockview numbers the stacking order of floating views as `aria-level` on
-// their `role="dialog"`, which ARIA does not allow on a dialog, and starts at
-// the invalid level 0. Screen readers gain nothing from it, so it goes.
 function withoutStackingLevels(container: HTMLElement): MutationObserver {
 	const observer = new MutationObserver(() => {
 		for (const dialog of container.querySelectorAll(
@@ -195,7 +191,6 @@ function LayoutActions({ activePanel }: IDockviewHeaderActionsProps) {
 	const [actions, setActions] = useState<readonly LayoutAction[]>([]);
 	if (activePanel === undefined) return null;
 	const viewId = activePanel.id;
-	// A function as replacement keeps `$&` and its kin in a title as they are.
 	const label = messages.layoutActionsFor.replace(
 		"{view}",
 		() => activePanel.title ?? viewId,

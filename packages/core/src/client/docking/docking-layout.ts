@@ -15,7 +15,6 @@ import type {
 } from "dockview-react";
 import { POPOUT_PATH } from "./popout.ts";
 
-/** The name under which every region renders a view; dockview's ID of it is the ID of the view. */
 export const VIEW_COMPONENT = "view";
 
 export type SplitDirection = "right" | "below";
@@ -25,7 +24,6 @@ const SPLIT_POSITION: Readonly<Record<SplitDirection, Position>> = {
 	below: "bottom",
 };
 
-/** What a user can do with a view by keyboard, in the order the shell offers it. */
 export type LayoutAction =
 	| { readonly kind: "move"; readonly region: Region }
 	| { readonly kind: "split"; readonly direction: SplitDirection }
@@ -55,10 +53,6 @@ const DIRECTION_OF_DROP: Readonly<
 	center: "within",
 };
 
-/**
- * Keeps the views of the shell in the regions of the layout. Each region is an
- * own docking area; a view moves between them only into a region it allows.
- */
 export class DockingLayout {
 	readonly #views: ReadonlyMap<string, ShellView>;
 	readonly #locale: Locale;
@@ -97,7 +91,6 @@ export class DockingLayout {
 		keepDropTarget(api);
 	}
 
-	/** Forgets the region, unless it has been attached anew with another docking area since. */
 	detach(region: Region, api: DockviewApi): void {
 		const docked = this.#regions.get(region);
 		if (docked?.api !== api) return;
@@ -166,7 +159,6 @@ export class DockingLayout {
 				this.#dock(api, docked);
 				return;
 			case "popOut":
-				// A blocked popup leaves the view where it was; there is nothing to report.
 				void api.addPopoutGroup(docked, { popoutUrl: POPOUT_PATH });
 				return;
 			case "close":
@@ -230,7 +222,6 @@ export class DockingLayout {
 	}
 }
 
-// dockview drags a whole group without a panel ID; only a single view moves between regions.
 function draggedViewOf(data: PanelTransfer | undefined): string | undefined {
 	return data?.panelId ?? undefined;
 }
@@ -246,8 +237,6 @@ function placementOf(
 		: { direction: DIRECTION_OF_DROP[position] };
 }
 
-// A region without a group in its grid would refuse every view dragged in from
-// another region: only a group asks the shell whether to accept a foreign view.
 function keepDropTarget(api: DockviewApi): void {
 	if (findShownGridGroup(api) === undefined) api.addGroup();
 }

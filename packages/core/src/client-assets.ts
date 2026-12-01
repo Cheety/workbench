@@ -10,8 +10,6 @@ export const CLIENT_ASSETS_DIRECTORY = "assets";
 
 const SHELL_PATH = "/";
 
-// The docking layout moves the view and the stylesheets of the shell into this
-// page once it has loaded; it needs nothing of its own.
 const POPOUT_PAGE =
 	'<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>';
 
