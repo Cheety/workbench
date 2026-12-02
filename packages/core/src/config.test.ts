@@ -323,12 +323,26 @@ describe("loadConfig", () => {
 
 	test.each([
 		["an uppercase name", "workbench/Reference"],
-		["an empty entry", "workbench/reference,,acme/chat"],
 		["a name with a space", "acme/kanban board"],
 		["a package name", "@workbench/plugin-reference"],
 		["a name without publisher", "reference"],
-	])("rejects PLUGINS with %s", (_case, value) => {
-		const error = captureInvalidConfig({ DATABASE_URL, PLUGINS: value });
+	])(
+		"passes PLUGINS with %s on, for the kernel to report it as a load failure",
+		(_case, value) => {
+			const config = loadConfig({
+				env: { DATABASE_URL, PLUGINS: `${value},workbench/reference` },
+				readSecretFile: noSecretFiles,
+			});
+
+			expect(config.enabledPlugins).toEqual([value, "workbench/reference"]);
+		},
+	);
+
+	test("rejects PLUGINS with an empty entry", () => {
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			PLUGINS: "workbench/reference,,acme/chat",
+		});
 
 		expect(error.issues).toEqual([
 			{

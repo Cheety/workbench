@@ -5,7 +5,6 @@ import { z } from "zod";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
-import { isPluginId } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 const REDACTED = "[redacted]";
@@ -138,7 +137,9 @@ function integerExpectation(range: IntegerRange): string {
 const pluginIds = z
 	.string()
 	.transform((value) => value.split(",").map((name) => name.trim()))
-	.pipe(z.array(z.string().refine(isPluginId)));
+	// An entry that is no plugin ID reaches the kernel, which reports it as the
+	// load failure invalid_plugin_id and starts the other plugins (ADR-0043).
+	.pipe(z.array(z.string().min(1)));
 
 const actorIds = z
 	.string()

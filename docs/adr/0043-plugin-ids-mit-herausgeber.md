@@ -56,7 +56,17 @@ Das CLI-Kommando einer Operation ist die ID und der Name der Operation in kebab-
 
 ## Ladefehler `invalid_plugin_id`
 
-Ist `manifest.name` keine gültige Plugin-ID (ohne Herausgeber, mit anderen Zeichen als oben oder mit einem Schema-Namen über 63 Bytes), wird das Plugin mit dem eigenen Grund `invalid_plugin_id` nicht geladen, statt mit `invalid_manifest`: Das ist nach der Umstellung der häufigste Fehler eines bestehenden Plugins, und der Betreiber erkennt ihn am Grund. `PLUGINS` und `workbench.plugin.name` der `package.json` prüft der Core schon früher: Eine ungültige ID in `PLUGINS` bricht den Start ab wie jede ungültige Umgebungsvariable, ein Paket mit ungültiger ID überspringt der Kernel (`plugin package ignored`).
+Eine ungültige Plugin-ID (ohne Herausgeber, mit anderen Zeichen als oben oder mit einem Schema-Namen über 63 Bytes) ist ein Ladefehler mit dem eigenen Grund `invalid_plugin_id`, statt `invalid_manifest` oder eines Abbruchs des Starts: Das ist nach der Umstellung der häufigste Fehler eines bestehenden Plugins und seiner Instanz-Config, und der Betreiber erkennt ihn am Grund, während die übrigen Plugins starten. Der Kernel prüft die ID an zwei Stellen:
+
+- Ein Eintrag in `PLUGINS`, der keine Plugin-ID ist (etwa `reference` statt `workbench/reference`), wird beim Laden mit `invalid_plugin_id` abgelehnt. Die Instanz-Config lehnt nur noch leere Einträge ab.
+- Fehlt `manifest.name` oder ist es keine Plugin-ID, wird das Plugin mit `invalid_plugin_id` abgelehnt, auch wenn das Manifest weitere Mängel hat.
+
+`workbench.plugin.name` in der `package.json` wird selbst kein Ladefehler: Ein Ladefehler gehört zu einem in `PLUGINS` aktivierten Plugin (GLOSSARY.md, README), und ein Paket mit ungültiger ID kann nur unter genau diesem ungültigen Namen aktiviert sein. Der Kernel überspringt es deshalb wie bisher (`plugin package ignored` mit Verzeichnis und Grund), und wer es unter diesem Namen aktiviert, erhält für den Eintrag `invalid_plugin_id`; zusammen nennen beide das Paket und den Grund.
+
+Erwogen wurden:
+
+- ein Paket mit ungültiger ID entdecken und seinen Ladefehler melden, auch ohne dass `PLUGINS` es nennt. Das widerspricht der Regel, dass Mängel eines nicht aktivierten Plugins kein Ladefehler sind und von ihm kein Code läuft; eine Instanz mit vielen Paketen im Image meldete Fehler für Plugins, die niemand gewählt hat.
+- eine ungültige ID in `PLUGINS` weiter als ungültige Umgebungsvariable behandeln. Dann bricht der Start einer Instanz ab, die nach der Umstellung nur noch `reference` statt `workbench/reference` nennt, und der eigene Grund erschiene nie für die Instanz-Config.
 
 ## Generator
 

@@ -1,6 +1,7 @@
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import type { LoadFailure } from "./load-failures.ts";
+import { pluginIdProblem } from "./plugin-id.ts";
 import {
 	type InvalidPluginReason,
 	type ValidPlugin,
@@ -49,6 +50,9 @@ export function catalogPlugins(
 	return {
 		isDiscovered: (name) => declaring.has(name),
 		load: async (name) => {
+			const problem = pluginIdProblem(name);
+			if (problem !== undefined)
+				return notLoaded(invalidEnabledId(name, problem));
 			const [pluginPackage, ...others] = declaring.get(name) ?? [];
 			if (pluginPackage === undefined) return notLoaded(unknownPlugin(name));
 			if (others.length > 0)
@@ -133,6 +137,14 @@ function loadTimedOut(
 		plugin: pluginPackage.pluginId,
 		reason: "load_timed_out",
 		detail: `plugin package ${quote(pluginPackage.packageName)} did not finish loading its plugin entry within ${loadTimeout.ms} ms`,
+	};
+}
+
+function invalidEnabledId(name: string, problem: string): LoadFailure {
+	return {
+		plugin: name,
+		reason: "invalid_plugin_id",
+		detail: `plugin ${quote(name)} is enabled in the instance config, but its ID ${problem}`,
 	};
 }
 

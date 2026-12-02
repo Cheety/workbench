@@ -736,6 +736,31 @@ describe("plugin kernel", () => {
 		expect(plugins.active).toEqual(["acme/notes"]);
 	});
 
+	test.each([
+		["without a publisher", "notes", "a publisher and a name"],
+		["with an uppercase letter", "acme/Notes", "lowercase letters"],
+		["that is a package name", "@acme/plugin-notes", "a publisher and a name"],
+	])(
+		"reports an enabled plugin %s as an invalid plugin ID and loads the others",
+		async (_case, enabled, fact) => {
+			const { plugins } = await start({
+				packages: [
+					packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
+				],
+				enabledPlugins: [enabled, "acme/notes"],
+			});
+
+			expect(plugins.failures).toEqual([
+				{
+					plugin: enabled,
+					reason: "invalid_plugin_id",
+					detail: naming(JSON.stringify(enabled), "instance config", fact),
+				},
+			]);
+			expect(plugins.active).toEqual(["acme/notes"]);
+		},
+	);
+
 	test("does not load plugins that require each other", async () => {
 		const journal: string[] = [];
 
@@ -2072,11 +2097,7 @@ describe("plugin schemas", () => {
 			{
 				plugin: name,
 				reason: "invalid_plugin_id",
-				detail: naming(
-					`"@workbench/plugin-notes-${"a".repeat(45)}"`,
-					"manifest.name",
-					"63 bytes",
-				),
+				detail: naming(`"${name}"`, "instance config", "63 bytes"),
 			},
 		]);
 		expect(await pluginSchemasIn(database)).toEqual([]);
