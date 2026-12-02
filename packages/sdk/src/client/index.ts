@@ -23,12 +23,6 @@ export type ViewDefinition<M extends Messages> = {
 	readonly regions: AllowedRegions;
 };
 
-/**
- * What a plugin shows in the header, the toolbar or the footer of a region,
- * with or without a view of its own. The shell shows the contributions of one
- * place by `order`, lowest first (without one 0), then by their name
- * `<plugin>.<id>`; `id` is camelCase.
- */
 export type RegionContributionDefinition = {
 	readonly id: string;
 	readonly region: Region;
