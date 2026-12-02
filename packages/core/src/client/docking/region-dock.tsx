@@ -25,7 +25,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { SHELL_MESSAGES } from "../messages.ts";
+import { regionName, SHELL_MESSAGES, type ShellMessages } from "../messages.ts";
 import { isCompactSize, type Size } from "./compact.ts";
 import {
 	type ArrangedRegions,
@@ -36,8 +36,6 @@ import {
 	VIEW_COMPONENT,
 } from "./docking-layout.ts";
 import { POPOUT_PATH } from "./popout.ts";
-
-type ShellMessages = (typeof SHELL_MESSAGES)["en"];
 
 const DockingContext = createContext<DockingLayout | null>(null);
 
@@ -312,15 +310,4 @@ function splitLabel(
 		below: messages.splitDown,
 	};
 	return labels[direction];
-}
-
-function regionName(region: Region, messages: ShellMessages): string {
-	const names: Record<Region, string> = {
-		topbar: messages.regionTopbar,
-		navigation: messages.regionNavigation,
-		main: messages.regionMain,
-		sidebar: messages.regionSidebar,
-		statusBar: messages.regionStatusBar,
-	};
-	return names[region];
 }
