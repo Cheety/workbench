@@ -103,5 +103,7 @@
 	"shortcutReserved": "{shortcut} öffnet die Commands und lässt sich nicht wählen.",
 	"shortcutSaved": "Das Tastenkürzel ist gespeichert.",
 	"shortcutNotSaved": "Das Tastenkürzel konnte nicht gespeichert werden.",
+	"otherPersonalShortcuts": "Deine Tastenkürzel von Commands, die hier nicht angeboten werden",
+	"otherPersonalShortcut": "{command}: {shortcut}",
 	"shortcutsLoadFailed": "Deine Tastenkürzel konnten nicht geladen werden; es gelten die Defaults."
 }

@@ -67,8 +67,7 @@ export type ShortcutsDialogProps = {
 	/** The title of any command, offered or not, by its id. */
 	readonly titleOf: (command: CommandName) => string;
 	readonly shortcuts: CommandShortcuts;
-	/** The commands with a shortcut of the user's own, which may be none. */
-	readonly personal: ReadonlySet<CommandName>;
+	readonly personal: ReadonlyMap<CommandName, Shortcut | null>;
 	readonly onChange: (change: ShortcutChange) => Promise<ShortcutChangeAnswer>;
 };
 
@@ -87,8 +86,13 @@ export function ShortcutsDialog({
 }: ShortcutsDialogProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const headingId = useId();
+	const otherHeadingId = useId();
 	const [recording, setRecording] = useState<string | null>(null);
 	const [notice, setNotice] = useState<ShortcutNotice>({ kind: "none" });
+	const offeredIds = new Set(commands.map(({ id }) => id));
+	const notOffered = [...personal].flatMap(([command, own]) =>
+		own === null || offeredIds.has(command) ? [] : [{ command, own }],
+	);
 
 	const change = (shortcutChange: ShortcutChange) => {
 		onChange(shortcutChange).then(
@@ -205,6 +209,34 @@ export function ShortcutsDialog({
 					);
 				})}
 			</ul>
+			{notOffered.length === 0 ? null : (
+				<section aria-labelledby={otherHeadingId} className="mt-4">
+					<h3 id={otherHeadingId} className="mb-2 font-medium">
+						{messages.otherPersonalShortcuts}
+					</h3>
+					<ul className="grid gap-2">
+						{notOffered.map(({ command, own }) => (
+							<li key={command} className="flex flex-wrap items-center gap-2">
+								<span>
+									{filled(messages.otherPersonalShortcut, {
+										command: titleOf(command),
+										shortcut: own,
+									})}
+								</span>
+								<Button
+									variant="outline"
+									size="sm"
+									onClick={() => change({ kind: "default", command })}
+								>
+									{filled(messages.useDefaultShortcut, {
+										command: titleOf(command),
+									})}
+								</Button>
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
 			<p role="status" className="mt-3">
 				{noticeText(messages, notice)}
 			</p>

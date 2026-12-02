@@ -256,7 +256,7 @@ export function CommandCenter({
 				commands={offered.toSorted(byTitle)}
 				titleOf={(id) => titles.get(id) ?? id}
 				shortcuts={shortcuts}
-				personal={new Set(personal.keys())}
+				personal={personal}
 				onChange={change}
 			/>
 		</>
