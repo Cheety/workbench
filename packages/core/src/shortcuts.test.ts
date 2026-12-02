@@ -223,6 +223,26 @@ describe("the personal shortcuts of an actor", () => {
 			failure: { code: "core.too_many_shortcuts", kind: "rejected" },
 		});
 	});
+
+	test("change the shortcut of a command the actor already has at the 500th command", async () => {
+		const harness = await startInstance();
+		for (let index = 0; index < 500; index++)
+			await setShortcut(harness, ALICE, `many.command${index}`, null);
+
+		const result = await setShortcut(
+			harness,
+			ALICE,
+			"many.command7",
+			"Ctrl+Alt+J",
+		);
+
+		expect(result).toMatchObject({ ok: true });
+		expect(await listShortcuts(harness, ALICE)).toMatchObject({
+			shortcuts: expect.arrayContaining([
+				{ command: "many.command7", shortcut: "Ctrl+Alt+J" },
+			]),
+		});
+	});
 });
 
 function failureCodes(results: readonly OperationResult[]): readonly string[] {
