@@ -1464,6 +1464,36 @@ async function notesIn(workspace: string): Promise<number> {
 	return z.object({ notes: z.number() }).parse(row).notes;
 }
 
+const CREATE_NOTE_PATH = "/operations/reference.createNote";
+
+/**
+ * Records each path the shell fetches from now on, in the page itself: a key
+ * press that runs a command calls fetch before the next key press is handled,
+ * so the record is complete once a later key press is.
+ */
+async function recordFetches(
+	page: Page,
+): Promise<() => Promise<readonly string[]>> {
+	await page.evaluate(`(() => {
+		const fetched = [];
+		const fetchOfPage = window.fetch;
+		window.fetch = (input, init) => {
+			fetched.push(input instanceof Request ? input.url : String(input));
+			return fetchOfPage(input, init);
+		};
+		window.fetchedPaths = fetched;
+	})()`);
+	return async () =>
+		z.array(z.string()).parse(await page.evaluate("window.fetchedPaths"));
+}
+
+async function createNoteCalls(
+	fetched: () => Promise<readonly string[]>,
+): Promise<number> {
+	return (await fetched()).filter((path) => path.endsWith(CREATE_NOTE_PATH))
+		.length;
+}
+
 async function openShortcuts(page: Page): Promise<Locator> {
 	await runFromPalette(page, "keyboard shortcuts");
 	const dialog = page.getByRole("dialog", {
@@ -1578,18 +1608,15 @@ describe("the command palette in a browser", () => {
 				.waitFor();
 			const listed = await palette.getByRole("option").allTextContents();
 			await page.keyboard.press("Escape");
+			await palette.waitFor({ state: "hidden" });
+			const fetched = await recordFetches(page);
 			await page.keyboard.press("Alt+Shift+N");
 			await runFromPalette(page, "summary");
 			await untilCommandSays(page, "Show the reference summary: done.");
 
 			expect(listed).not.toContain("Create a noteAlt+Shift+N");
 			expect(listed).toContain("Show the reference summary");
-			expect(
-				await page
-					.getByRole("status")
-					.filter({ hasText: "Create a note" })
-					.count(),
-			).toBe(0);
+			expect(await createNoteCalls(fetched)).toBe(0);
 			expect(await notesIn(workspace)).toBe(0);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
@@ -1641,9 +1668,11 @@ describe("the keyboard shortcuts in a browser", () => {
 
 			await reloadShell(page);
 			await untilCreateNoteOffered(page);
+			const fetched = await recordFetches(page);
 			await page.keyboard.press("Alt+Shift+N");
 			await page.keyboard.press("Control+Alt+J");
 			await untilCommandSays(page, "Create a note: done.");
+			const callsAfterReload = await createNoteCalls(fetched);
 			const notesAfterReload = await notesIn(workspace);
 
 			const colleague = await openShell(
@@ -1662,9 +1691,10 @@ describe("the keyboard shortcuts in a browser", () => {
 			expect([
 				recorded,
 				violations,
+				callsAfterReload,
 				notesAfterReload,
 				colleagueShortcut,
-			]).toEqual([1, [], 1, 1]);
+			]).toEqual([1, [], 1, 1, 1]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
