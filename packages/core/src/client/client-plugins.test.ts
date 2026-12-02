@@ -61,7 +61,99 @@ describe("loading the client parts of the active plugins", () => {
 				},
 			],
 			settingLabels: new Map(),
+			commands: [],
 		});
+	});
+
+	test("names the commands of a plugin after it, translates their titles and keeps their default shortcuts", async () => {
+		const opened: string[] = [];
+		const loaders: ClientPluginLoaders = {
+			notes: loaderOf({
+				messages: {
+					en: { add: "Add a note", untitled: "Untitled", list: "Show notes" },
+					de: {
+						add: "Notiz anlegen",
+						untitled: "Ohne Titel",
+						list: "Notizen zeigen",
+					},
+				},
+				commands: [
+					{
+						kind: "operation",
+						id: "addNote",
+						title: "add",
+						shortcut: "Alt+Shift+N",
+						operation: "createNote",
+						input: (messages: Readonly<Record<string, string>>) => ({
+							title: messages.untitled,
+						}),
+					},
+					{
+						kind: "client",
+						id: "showList",
+						title: "list",
+						run: ({ openView }: { openView: (view: string) => void }) =>
+							openView("list"),
+					},
+				],
+			}),
+		};
+
+		const { commands } = await loadClientPlugins(loaders, ["notes"], "de");
+		const [addNote, showList] = commands;
+		showList?.action.kind === "client" &&
+			showList.action.run({ openView: (view) => opened.push(view) });
+
+		expect(
+			commands.map(({ id, title, defaultShortcut }) => ({
+				id,
+				title,
+				defaultShortcut,
+			})),
+		).toEqual([
+			{
+				id: "notes.addNote",
+				title: "Notiz anlegen",
+				defaultShortcut: "Alt+Shift+N",
+			},
+			{ id: "notes.showList", title: "Notizen zeigen", defaultShortcut: null },
+		]);
+		expect(
+			addNote?.action.kind === "operation" && {
+				operation: addNote.action.operation,
+				input: addNote.action.input(),
+			},
+		).toEqual({
+			operation: "notes.createNote",
+			input: { title: "Ohne Titel" },
+		});
+		expect(opened).toEqual(["notes.list"]);
+	});
+
+	test.each([
+		["a default shortcut typing would trigger", { shortcut: "N" }],
+		["an id that is not camelCase", { id: "add-note" }],
+		["an operation that is not camelCase", { operation: "notes.createNote" }],
+	])("refuses a client part with a command with %s", async (_case, flaw) => {
+		const loaders: ClientPluginLoaders = {
+			notes: loaderOf({
+				messages: { en: { add: "Add" }, de: { add: "Anlegen" } },
+				commands: [
+					{
+						kind: "operation",
+						id: "addNote",
+						title: "add",
+						operation: "createNote",
+						input: () => ({}),
+						...flaw,
+					},
+				],
+			}),
+		};
+
+		await expect(loadClientPlugins(loaders, ["notes"], "en")).rejects.toThrow(
+			InvalidClientPluginError,
+		);
 	});
 
 	test("translates the labels a plugin gives its settings and their choices", async () => {
@@ -103,6 +195,7 @@ describe("loading the client parts of the active plugins", () => {
 			layouts: [],
 			views: [],
 			settingLabels: new Map(),
+			commands: [],
 		});
 	});
 

@@ -1,4 +1,6 @@
+import { isShortcut, type Shortcut } from "@workbench/sdk";
 import {
+	type CommandContext,
 	type LayoutProps,
 	LOCALES,
 	type Locale,
@@ -31,10 +33,33 @@ export type SettingLabels = {
 /** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
 export type SettingLabelCatalog = ReadonlyMap<string, SettingLabels>;
 
+/** What a command does when it runs. */
+export type CommandAction =
+	| {
+			readonly kind: "operation";
+			/** The operation on the workspace shown, `<plugin>.<operation>`. */
+			readonly operation: string;
+			readonly input: () => unknown;
+	  }
+	| {
+			readonly kind: "client";
+			/** Runs the action; `openView` takes the id of a view in the shell, `<plugin>.<view>`. */
+			readonly run: (shell: CommandContext) => void;
+	  };
+
+/** A command as the shell offers it, named `<plugin>.<id>`, with its translated title. */
+export type ShellCommand = {
+	readonly id: string;
+	readonly title: string;
+	readonly defaultShortcut: Shortcut | null;
+	readonly action: CommandAction;
+};
+
 export type ClientPlugins = {
 	readonly layouts: readonly LayoutPlugin[];
 	readonly views: readonly ShellView[];
 	readonly settingLabels: SettingLabelCatalog;
+	readonly commands: readonly ShellCommand[];
 };
 
 export class InvalidClientPluginError extends Error {
@@ -69,6 +94,15 @@ export async function loadClientPlugins(
 				regions: view.regions,
 			})),
 		),
+		commands: loaded.flatMap(({ plugin, definition }) => {
+			const messages = definition.messages[locale];
+			return (definition.commands ?? []).map((command) => ({
+				id: `${plugin}.${command.id}`,
+				title: translatorOf(messages)(command.title),
+				defaultShortcut: command.shortcut ?? null,
+				action: actionOf(plugin, command, messages),
+			}));
+		}),
 		settingLabels: new Map(
 			loaded.flatMap(({ plugin, definition }) => {
 				const translated = translatorOf(definition.messages[locale]);
@@ -93,6 +127,29 @@ export async function loadClientPlugins(
 	};
 }
 
+function actionOf(
+	plugin: string,
+	command: DeclaredCommand,
+	messages: Readonly<Record<string, string>>,
+): CommandAction {
+	switch (command.kind) {
+		case "operation":
+			return {
+				kind: "operation",
+				operation: `${plugin}.${command.operation}`,
+				input: () => command.input(messages),
+			};
+		case "client":
+			return {
+				kind: "client",
+				run: (shell) =>
+					command.run({
+						openView: (viewId) => shell.openView(`${plugin}.${viewId}`),
+					}),
+			};
+	}
+}
+
 function translatorOf(
 	messages: Readonly<Record<string, string>>,
 ): (key: string) => string {
@@ -109,6 +166,34 @@ function component<Props>() {
 	return z.custom<ComponentType<Props>>(isComponent);
 }
 
+const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
+
+const commandBase = {
+	id: z.string().regex(CAMEL_CASE),
+	title: z.string(),
+	shortcut: z.string().refine(isShortcut).optional(),
+};
+
+const commandSchema = z.discriminatedUnion("kind", [
+	z.object({
+		...commandBase,
+		kind: z.literal("operation"),
+		operation: z.string().regex(CAMEL_CASE),
+		input: z.custom<(messages: Readonly<Record<string, string>>) => unknown>(
+			(value) => typeof value === "function",
+		),
+	}),
+	z.object({
+		...commandBase,
+		kind: z.literal("client"),
+		run: z.custom<(context: CommandContext) => void>(
+			(value) => typeof value === "function",
+		),
+	}),
+]);
+
+type DeclaredCommand = z.infer<typeof commandSchema>;
+
 const clientPluginSchema = z.object({
 	messages: z.record(z.enum(LOCALES), z.record(z.string(), z.string())),
 	views: z
@@ -122,6 +207,7 @@ const clientPluginSchema = z.object({
 		)
 		.optional(),
 	layout: component<LayoutProps>().optional(),
+	commands: z.array(commandSchema).optional(),
 	settings: z
 		.array(
 			z.object({
