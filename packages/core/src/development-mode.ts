@@ -7,8 +7,8 @@ const INSTALLED_DEPENDENCIES = "node_modules";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 
-export type ServerProcess = {
-	/** Resolves once the server has exited. */
+export type InstanceProcess = {
+	/** Resolves once the instance has exited. */
 	stop(): Promise<void>;
 };
 
@@ -17,22 +17,22 @@ export type DevelopmentModeOptions = {
 	readonly watchPackages: (listener: (path: string) => void) => () => void;
 	/** Throws `ClientBuildError` when the client does not build. */
 	readonly buildClient: () => Promise<void>;
-	readonly startServer: () => ServerProcess;
+	readonly startInstance: () => InstanceProcess;
 	/** How long no further change must follow before a restart. */
 	readonly settle: { readonly ms: number; readonly setTimer: SetTimer };
 	readonly logger: Logger;
 };
 
 export type DevelopmentMode = {
-	/** Stops watching, waits for the restarts already due and stops the server. */
+	/** Stops watching, waits for the restarts already due and stops the instance. */
 	stop(): Promise<void>;
 };
 
 /**
- * Builds the client, starts the server and, after each change to a source
- * file of a package, builds the client again and restarts the server. The
- * server reads the built client only when it starts, so a change to the client
- * needs a restart as well.
+ * Builds the client, starts the instance and, after each change to a source
+ * file of a package, builds the client again and restarts the instance. The
+ * instance reads the built client only when it starts, so a change to the
+ * client needs a restart as well.
  */
 export async function startDevelopmentMode(
 	options: DevelopmentModeOptions,
@@ -48,8 +48,8 @@ export async function startDevelopmentMode(
 		if (files.length === 0) return;
 		logger.info("sources changed, restarting", { files });
 		await buildClient(options);
-		await server.stop();
-		server = options.startServer();
+		await instance.stop();
+		instance = options.startInstance();
 	};
 
 	const stopWatching = options.watchPackages((path) => {
@@ -62,14 +62,14 @@ export async function startDevelopmentMode(
 		}, settle.ms);
 	});
 	await buildClient(options);
-	let server = options.startServer();
+	let instance = options.startInstance();
 
 	return {
 		stop: async () => {
 			cancelSettle?.();
 			stopWatching();
 			await restarts;
-			await server.stop();
+			await instance.stop();
 		},
 	};
 }

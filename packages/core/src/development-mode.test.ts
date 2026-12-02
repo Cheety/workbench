@@ -54,11 +54,11 @@ async function startWorkbench(): Promise<Workbench> {
 			await hold?.released;
 			if (failure !== undefined) throw new ClientBuildError(failure);
 		},
-		startServer: () => {
-			steps.push("server started");
+		startInstance: () => {
+			steps.push("instance started");
 			return {
 				stop: async () => {
-					steps.push("server stopped");
+					steps.push("instance stopped");
 				},
 			};
 		},
@@ -89,13 +89,13 @@ async function startWorkbench(): Promise<Workbench> {
 }
 
 describe("starting the development mode", () => {
-	test("builds the client before it starts the server", async () => {
+	test("builds the client before it starts the instance", async () => {
 		const workbench = await startWorkbench();
 
-		expect(workbench.steps).toEqual(["client built", "server started"]);
+		expect(workbench.steps).toEqual(["client built", "instance started"]);
 	});
 
-	test("starts the server even when the client does not build, and logs why", async () => {
+	test("starts the instance even when the client does not build, and logs why", async () => {
 		const steps: string[] = [];
 		const { logger, entries } = recordingLogger();
 
@@ -104,15 +104,15 @@ describe("starting the development mode", () => {
 			buildClient: async () => {
 				throw new ClientBuildError(["index.tsx: unexpected end of file"]);
 			},
-			startServer: () => {
-				steps.push("server started");
+			startInstance: () => {
+				steps.push("instance started");
 				return { stop: async () => {} };
 			},
 			settle: { ms: SETTLE_MS, setTimer: () => () => {} },
 			logger,
 		});
 
-		expect(steps).toEqual(["server started"]);
+		expect(steps).toEqual(["instance started"]);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
@@ -124,7 +124,7 @@ describe("starting the development mode", () => {
 });
 
 describe("a change to a source file", () => {
-	test("rebuilds the client and restarts the server once the changes settle", async () => {
+	test("rebuilds the client and restarts the instance once the changes settle", async () => {
 		const workbench = await startWorkbench();
 		workbench.change("plugin-reference/src/client/index.tsx");
 		workbench.change("plugin-reference/src/plugin.ts");
@@ -135,11 +135,11 @@ describe("a change to a source file", () => {
 
 		expect(workbench.steps).toEqual([
 			"client built",
-			"server started",
+			"instance started",
 			"client built",
-			"server stopped",
-			"server started",
-			"server stopped",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
 		]);
 		expect(workbench.logEntries).toContainEqual(
 			expect.objectContaining({
@@ -175,18 +175,18 @@ describe("a change to a source file", () => {
 
 		expect(workbench.steps).toEqual([
 			"client built",
-			"server started",
+			"instance started",
 			"client built",
-			"server stopped",
-			"server started",
+			"instance stopped",
+			"instance started",
 			"client built",
-			"server stopped",
-			"server started",
-			"server stopped",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
 		]);
 	});
 
-	test("restarts the server even when the client does not build", async () => {
+	test("restarts the instance even when the client does not build", async () => {
 		const workbench = await startWorkbench();
 		workbench.failBuildsWith(["index.tsx: unexpected end of file"]);
 		workbench.change("plugin-reference/src/client/index.tsx");
@@ -196,11 +196,11 @@ describe("a change to a source file", () => {
 
 		expect(workbench.steps).toEqual([
 			"client built",
-			"server started",
+			"instance started",
 			"client built",
-			"server stopped",
-			"server started",
-			"server stopped",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
 		]);
 	});
 });
@@ -209,11 +209,14 @@ describe("changes the development mode ignores", () => {
 	test.each([
 		["a test", "plugin-reference/src/notes.test.ts"],
 		["an installed dependency", "core/node_modules/react/index.js"],
-	])("leaves client and server alone after a change to %s", async (_, path) => {
-		const workbench = await startWorkbench();
+	])(
+		"leaves client and instance alone after a change to %s",
+		async (_, path) => {
+			const workbench = await startWorkbench();
 
-		workbench.change(path);
+			workbench.change(path);
 
-		expect(workbench.pendingTimers()).toBe(0);
-	});
+			expect(workbench.pendingTimers()).toBe(0);
+		},
+	);
 });

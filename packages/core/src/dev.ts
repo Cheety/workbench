@@ -12,7 +12,7 @@ import { createLogger } from "./logger.ts";
 
 const PACKAGES_DIRECTORY = fileURLToPath(new URL("../../", import.meta.url));
 
-const SERVER_ENTRY = fileURLToPath(new URL("./main.ts", import.meta.url));
+const INSTANCE_ENTRY = fileURLToPath(new URL("./main.ts", import.meta.url));
 
 /** Editors write a file in several steps; a restart waits for the last. */
 const SETTLE_MS = 150;
@@ -37,10 +37,10 @@ function loadConfigOrExit(): ClientBuildConfig {
 
 const { clientDirectory } = loadConfigOrExit();
 
-const servers = new Set<Bun.Subprocess>();
+const instances = new Set<Bun.Subprocess>();
 
 process.once("exit", () => {
-	for (const server of servers) server.kill();
+	for (const instance of instances) instance.kill();
 });
 
 const mode = await startDevelopmentMode({
@@ -59,19 +59,19 @@ const mode = await startDevelopmentMode({
 			packagesDirectory: PACKAGES_DIRECTORY,
 			outputDirectory: clientDirectory,
 		}),
-	startServer: () => {
+	startInstance: () => {
 		// Its own process group keeps a Ctrl-C in the terminal from reaching the
-		// server as well; the development mode stops it once.
-		const server = Bun.spawn([process.execPath, SERVER_ENTRY], {
+		// instance as well; the development mode stops it once.
+		const instance = Bun.spawn([process.execPath, INSTANCE_ENTRY], {
 			stdio: ["ignore", "inherit", "inherit"],
 			detached: true,
 		});
-		servers.add(server);
+		instances.add(instance);
 		return {
 			stop: async () => {
-				server.kill("SIGTERM");
-				await server.exited;
-				servers.delete(server);
+				instance.kill("SIGTERM");
+				await instance.exited;
+				instances.delete(instance);
 			},
 		};
 	},
