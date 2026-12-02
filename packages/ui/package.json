@@ -6,7 +6,8 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./shell": "./src/shell.ts",
-		"./styles.css": "./src/styles.css"
+		"./styles.css": "./src/styles.css",
+		"./themes": "./src/themes.ts"
 	},
 	"dependencies": {
 		"@workbench/sdk": "workspace:*",

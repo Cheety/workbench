@@ -8,6 +8,7 @@ import {
 import { CORE_EVENTS } from "./core-events.ts";
 import { CORE_JOBS } from "./core-jobs.ts";
 import { coreOperations } from "./core-operations.ts";
+import { coreSettings } from "./core-settings.ts";
 import { type EventRegistry, registerEvents } from "./event-registry.ts";
 import {
 	describeThrown,
@@ -108,7 +109,10 @@ export async function startPlugins(
 		notLoaded: failures.all.map((failure) => failure.plugin),
 	});
 
-	const settings = catalogSettings(active.flatMap((plugin) => plugin.settings));
+	const settings = catalogSettings([
+		...(await coreSettings()),
+		...active.flatMap((plugin) => plugin.settings),
+	]);
 	let deactivation: Promise<DeactivationOutcome> | undefined;
 	return {
 		active: activeNames,

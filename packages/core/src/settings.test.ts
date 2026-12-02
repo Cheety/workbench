@@ -236,6 +236,7 @@ describe("the settings listed in a workspace", () => {
 			ok: true,
 			output: {
 				settings: [
+					expect.objectContaining({ setting: "core.theme" }),
 					{
 						setting: "editor.fontSize",
 						plugin: "editor",
@@ -262,6 +263,67 @@ describe("the settings listed in a workspace", () => {
 				nextCursor: null,
 			},
 		});
+	});
+});
+
+describe("the theme", () => {
+	test("is a setting of the core, listed without any active plugin, that offers each shipped theme on the instance and user level and is light by default", async () => {
+		const harness = await startOperationHarness({ plugins: [] });
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const listed = await call(
+			harness,
+			ALICE,
+			workspace,
+			"core.listSettings",
+			{},
+		);
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				settings: [
+					{
+						setting: "core.theme",
+						plugin: "core",
+						key: "theme",
+						schema: expect.objectContaining({ enum: ["light", "dark"] }),
+						levels: ["instance", "user"],
+						default: "light",
+						values: [],
+						isLocked: false,
+						effective: { level: "default", value: "light" },
+					},
+				],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("takes a shipped theme as the user's value and refuses any other", async () => {
+		const harness = await startOperationHarness({ plugins: [] });
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+
+		const answers = [
+			await call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "dark",
+			}),
+			await call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "purple",
+			}),
+		];
+
+		expect(answers).toMatchObject([
+			{ ok: true },
+			{ ok: false, failure: { code: "core.invalid_setting_value" } },
+		]);
 	});
 });
 
@@ -295,7 +357,7 @@ describe("a page of the settings", () => {
 			);
 
 			expect(listed).toEqual({
-				settings: [expect.objectContaining({ setting: "editor.fontSize" })],
+				settings: [expect.objectContaining({ setting: "core.theme" })],
 				nextCursor: expect.any(String),
 			});
 		},
@@ -308,14 +370,14 @@ describe("a page of the settings", () => {
 		]);
 		const first = page.parse(
 			await succeeded(
-				call(harness, ALICE, workspace, "core.listSettings", { limit: 1 }),
+				call(harness, ALICE, workspace, "core.listSettings", { limit: 2 }),
 			),
 		);
 
 		const next = page.parse(
 			await succeeded(
 				call(harness, ALICE, workspace, "core.listSettings", {
-					limit: 1,
+					limit: 2,
 					cursor: first.nextCursor,
 				}),
 			),
@@ -1061,6 +1123,7 @@ describe("who sets a value or a lock", () => {
 			ok: true,
 			output: {
 				settings: [
+					{ setting: "core.theme", values: [], isLocked: false },
 					{
 						setting: "editor.fontSize",
 						values: [{ level: "instance", value: 12 }],
