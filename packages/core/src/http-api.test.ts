@@ -867,6 +867,246 @@ describe("the operations listed over HTTP", () => {
 	);
 });
 
+const EXECUTABLE_OPERATIONS_PATH = `/api/workspaces/${WORKSPACE}/operations`;
+
+const executableOperations = z.object({
+	operations: z.array(z.object({ name: z.string(), kind: z.string() })),
+});
+
+async function listExecutableOperations(
+	api: ApiInstance,
+	token: string,
+	path = EXECUTABLE_OPERATIONS_PATH,
+): Promise<Response> {
+	return fetch(`${api.url}${path}`, { headers: bearer(token) });
+}
+
+async function executableNames(response: Response): Promise<string[]> {
+	return executableOperations
+		.parse(await response.json())
+		.operations.map(({ name }) => name);
+}
+
+describe("the operations a caller may execute in a workspace, listed over HTTP", () => {
+	test("name the operations of the plugins whose right the role of the caller grants, with their kind", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+
+		const response = await listExecutableOperations(api, token);
+
+		expect(response.status).toBe(200);
+		expect(
+			executableOperations
+				.parse(await response.json())
+				.operations.filter(({ name }) => name.startsWith("ledger.")),
+		).toEqual([
+			{ name: "ledger.addEntry", kind: "mutation" },
+			{ name: "ledger.listEntries", kind: "query" },
+		]);
+	});
+
+	test("leave out every operation whose right the role of the caller lacks", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("viewer");
+
+		const names = await executableNames(
+			await listExecutableOperations(api, token),
+		);
+
+		expect(names.filter((name) => name.startsWith("ledger."))).toEqual([]);
+		expect(names).toContain("core.findLayout");
+		expect(names).not.toContain("core.publishLayout");
+	});
+
+	test("leave out the operations on the instance", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+
+		const names = await executableNames(
+			await listExecutableOperations(api, token),
+		);
+
+		expect(names).not.toContain("core.listWorkspaces");
+	});
+
+	test("leave out the operations of a custom role that does not grant their right", async () => {
+		const api = await startLedgerInstance();
+		await api.database
+			.sql`INSERT INTO core.roles (name, created_at) VALUES ('reader', now())`;
+		await api.database
+			.sql`INSERT INTO core.role_rights (role_name, right_name) VALUES ('reader', 'ledger.entry.read')`;
+		const token = await api.issueToken("reader");
+
+		const names = await executableNames(
+			await listExecutableOperations(api, token),
+		);
+
+		expect(names.filter((name) => name.startsWith("ledger."))).toEqual([
+			"ledger.listEntries",
+		]);
+	});
+
+	test("name for an instance admin without membership only the operations the instance admin may call on any workspace", async () => {
+		const api = await startLedgerInstance();
+		const { token } = await api.issueInstanceAdminToken();
+
+		const names = await executableNames(
+			await listExecutableOperations(api, token),
+		);
+
+		expect(names).toEqual(["core.grantMembership", "core.revokeMembership"]);
+	});
+
+	test("leave out the operations outside the scope of the calling token", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+		const scoped = z.object({ token: z.string() }).parse(
+			await (
+				await api.post(
+					"/api/operations/core.createApiToken",
+					JSON.stringify({
+						validDays: 1,
+						operations: ["ledger.listEntries"],
+						workspaces: null,
+					}),
+					bearer(token),
+				)
+			).json(),
+		);
+
+		const names = await executableNames(
+			await listExecutableOperations(api, scoped.token),
+		);
+
+		expect(names).toEqual(["ledger.listEntries"]);
+	});
+
+	test("answer 404 workspace_not_found to a caller without membership, as for a workspace that does not exist", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+		await api.database.sql`DELETE FROM core.memberships`;
+
+		const answers = [
+			await listExecutableOperations(api, token),
+			await listExecutableOperations(
+				api,
+				token,
+				"/api/workspaces/00000000-0000-4000-8000-0000000000ff/operations",
+			),
+		];
+
+		expect(
+			await Promise.all(
+				answers.map(async (answer) => ({
+					status: answer.status,
+					code: z.object({ code: z.string() }).parse(await answer.json()).code,
+				})),
+			),
+		).toEqual([
+			{ status: 404, code: "workspace_not_found" },
+			{ status: 404, code: "workspace_not_found" },
+		]);
+	});
+
+	test("answer 400 invalid_workspace_id when the workspace in the path is not a UUID", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+
+		const response = await listExecutableOperations(
+			api,
+			token,
+			"/api/workspaces/accounts/operations",
+		);
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({
+			code: "invalid_workspace_id",
+		});
+	});
+
+	test("are listed for the session of a user and write no audit entry", async () => {
+		const api = await startLedgerInstance();
+		const user = await api.createUser("alice", "correct horse battery staple");
+		await api.database
+			.sql`INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at) VALUES (${WORKSPACE}, 'user', ${user}, 'viewer', now())`;
+		const login = await api.post(
+			"/api/session",
+			JSON.stringify({
+				name: "alice",
+				password: "correct horse battery staple",
+			}),
+			{ "Content-Type": "application/json" },
+		);
+		const cookie = login.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+
+		const response = await fetch(`${api.url}${EXECUTABLE_OPERATIONS_PATH}`, {
+			headers: { Cookie: cookie },
+		});
+
+		expect(response.status).toBe(200);
+		expect(
+			await api.database
+				.sql`SELECT operation FROM core.audit_entries WHERE result = 'denied'`,
+		).toEqual([]);
+	});
+
+	test("are not listed without a valid token or session", async () => {
+		const api = await startLedgerInstance();
+
+		const response = await api.send("GET", EXECUTABLE_OPERATIONS_PATH);
+
+		expect(response.status).toBe(401);
+		expect(await response.json()).toMatchObject({ code: "unauthenticated" });
+	});
+
+	test("are answered with 405 allowing GET for POST, before authentication", async () => {
+		const api = await startLedgerInstance();
+
+		const response = await api.send("POST", EXECUTABLE_OPERATIONS_PATH);
+
+		expect(response.status).toBe(405);
+		expect(response.headers.get("Allow")).toBe("GET");
+		expect(await response.json()).toMatchObject({
+			code: "method_not_allowed",
+		});
+	});
+
+	test("match the schema of the list in the OpenAPI document", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+		const document = z
+			.object({
+				paths: z.object({
+					"/api/workspaces/{workspace}/operations": z.object({
+						get: z.object({
+							responses: z.object({
+								"200": z.object({
+									content: z.object({
+										"application/json": z.object({
+											schema: z.record(z.string(), z.json()),
+										}),
+									}),
+								}),
+							}),
+						}),
+					}),
+				}),
+			})
+			.parse(await describeHttpApi([ledger], setSystemTimer));
+		const documentedList = z.fromJSONSchema(
+			document.paths["/api/workspaces/{workspace}/operations"].get.responses[
+				"200"
+			].content["application/json"].schema,
+		);
+
+		const response = await listExecutableOperations(api, token);
+
+		expect(
+			documentedList.safeParse(await response.json()).error?.issues,
+		).toBeUndefined();
+	});
+});
+
 const tally: PluginPackage = {
 	packageName: "@workbench/plugin-tally",
 	pluginName: "tally",

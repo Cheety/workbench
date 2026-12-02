@@ -54,6 +54,18 @@ const OPERATION_LIST_METHOD_NOT_ALLOWED: Problem = {
 	detail: "the list of operations only accepts GET",
 };
 
+export const EXECUTABLE_OPERATION_LIST_PATH_TEMPLATE =
+	"/api/workspaces/{workspace}/operations";
+
+const EXECUTABLE_OPERATION_LIST_PATH_PATTERN =
+	/^\/api\/workspaces\/([^/]+)\/operations$/;
+
+const EXECUTABLE_OPERATION_LIST_METHOD_NOT_ALLOWED: Problem = {
+	...REQUEST_PROBLEMS.method_not_allowed,
+	detail:
+		"the list of the operations a caller may call on a workspace only accepts GET",
+};
+
 export const PLUGIN_LIST_PATH = "/api/plugins";
 
 const PLUGIN_LIST_METHOD_NOT_ALLOWED: Problem = {
@@ -171,6 +183,13 @@ export async function answerApiRequest(
 		return listOperations(api, { request, correlationId, logger });
 	if (path === PLUGIN_LIST_PATH)
 		return listPlugins(api, { request, correlationId, logger });
+	const listedWorkspace = EXECUTABLE_OPERATION_LIST_PATH_PATTERN.exec(path);
+	if (listedWorkspace !== null)
+		return listExecutableOperations(api, listedWorkspace[1] ?? "", {
+			request,
+			correlationId,
+			logger,
+		});
 	const route = routeOf(path);
 	if (route !== null && request.method !== OPERATION_METHOD) {
 		const response = problemResponse(
@@ -274,6 +293,43 @@ async function listOperations(
 	return Response.json({
 		operations: api.operations
 			.list()
+			.map(({ name, kind }) => ({ name, kind }))
+			.toSorted((left, right) => left.name.localeCompare(right.name)),
+	});
+}
+
+async function listExecutableOperations(
+	api: HttpApi,
+	segment: string,
+	incoming: Omit<ApiRequest, "path">,
+): Promise<Response> {
+	if (incoming.request.method !== LIST_METHOD)
+		return listMethodNotAllowed(
+			EXECUTABLE_OPERATION_LIST_METHOD_NOT_ALLOWED,
+			incoming.correlationId,
+		);
+	const authentication = await authenticateCaller(api, incoming);
+	if (!authentication.authenticated) return authentication.response;
+	const workspace = decodedSegment(segment);
+	if (workspace === undefined)
+		return problemResponse(
+			REQUEST_PROBLEMS.malformed_path,
+			incoming.correlationId,
+		);
+	if (!isWorkspaceId(workspace))
+		return problemResponse(
+			REQUEST_PROBLEMS.invalid_workspace_id,
+			incoming.correlationId,
+		);
+	const result = await api.pipeline.listExecutableOperations({
+		actor: authentication.actor,
+		apiToken: authentication.apiToken,
+		workspace,
+	});
+	if (!result.ok)
+		return problemResponse(result.failure, incoming.correlationId);
+	return Response.json({
+		operations: result.operations
 			.map(({ name, kind }) => ({ name, kind }))
 			.toSorted((left, right) => left.name.localeCompare(right.name)),
 	});

@@ -177,6 +177,89 @@
 				}
 			}
 		},
+		"/api/workspaces/{workspace}/operations": {
+			"get": {
+				"operationId": "listExecutableOperations",
+				"parameters": [
+					{
+						"name": "workspace",
+						"in": "path",
+						"required": true,
+						"schema": { "type": "string", "format": "uuid" }
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "the operations on the workspace the caller may call there, by the same rules as a call, sorted by name",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"operations": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": { "type": "string" },
+													"kind": { "enum": ["query", "mutation"] }
+												},
+												"required": ["name", "kind"]
+											}
+										}
+									},
+									"required": ["operations"]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"404": {
+						"description": "the workspace does not exist, or the caller may call no operation on it for want of a membership (workspace_not_found)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"default": {
+						"description": "the request failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/session": {
 			"post": {
 				"operationId": "logIn",

@@ -48,7 +48,7 @@ import type {
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { quote } from "./quote.ts";
 import type { RoleName } from "./role-name.ts";
-import { customRoleGrants, isStartRole } from "./roles.ts";
+import { customRoleGrants, customRoleRights, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import { settingReaderOf } from "./setting-operations.ts";
@@ -123,6 +123,14 @@ export type NestedCalls = {
 
 export type OperationPipeline = {
 	invoke(call: OperationCall): Promise<OperationResult>;
+	/**
+	 * The operations on the workspace the actor may call there, by the same
+	 * rules as a call, without writing an audit entry. Fails with
+	 * `workspace_not_found` where a call would, for each operation.
+	 */
+	listExecutableOperations(
+		request: ExecutableOperationsRequest,
+	): Promise<ExecutableOperationsResult>;
 	nestedCalls(): NestedCalls;
 };
 
@@ -473,6 +481,8 @@ export function createOperationPipeline(
 				begin: inOwnTransaction(options.sql),
 				recordDenial: recordNow,
 			}),
+		listExecutableOperations: (request) =>
+			listExecutableOperations(request, options),
 		nestedCalls: () => {
 			const denials: NewAuditEntry[] = [];
 			return {
@@ -849,7 +859,9 @@ type AuthorizedCaller = {
 	readonly scope: TokenScope;
 };
 
-function callerOf(call: OperationCall): AuthorizedCaller {
+function callerOf(
+	call: Pick<OperationCall, "actor" | "apiToken">,
+): AuthorizedCaller {
 	return {
 		actor: call.actor,
 		scope: call.apiToken?.scope ?? UNLIMITED_TOKEN_SCOPE,
@@ -896,7 +908,7 @@ function authorizeOnInstance(
 
 async function authorizeOnWorkspace(
 	transaction: SQL,
-	{ actor, scope }: AuthorizedCaller,
+	caller: AuthorizedCaller,
 	{
 		operation,
 		workspace,
@@ -906,33 +918,89 @@ async function authorizeOnWorkspace(
 	const membership = await findMembership(
 		transaction,
 		workspace,
-		actor,
+		caller.actor,
 		MEMBERSHIP_LOCK[operation.kind],
 	);
 	if (membership.kind === "no_workspace") throw failedCall(WORKSPACE_NOT_FOUND);
-	if (!scope.workspaces.includes(workspace))
-		throw deniedCall("workspace_outside_token_scope");
-	const { grant } = operation;
-	switch (grant.by) {
-		case "instance_admin":
-			if (isInstanceAdmin(actor))
-				return requireOperationInScope(scope, operation);
-			throw deniedCall(
-				membership.kind === "member"
-					? "not_instance_admin"
-					: "workspace_not_found",
-			);
-		case "role":
-			if (membership.kind === "not_member")
-				throw deniedCall("workspace_not_found");
-			requireOperationInScope(scope, operation);
+	const decision = decideOnWorkspace(
+		caller,
+		{ operation, workspace, membership },
+		isInstanceAdmin,
+	);
+	switch (decision.kind) {
+		case "granted":
+			return;
+		case "denied":
+			throw deniedCall(decision.reason);
+		case "role_decides":
 			if (
-				!(await roleGrants(transaction, membership.role, {
+				!(await roleGrants(transaction, decision.role, {
 					right: operation.right,
-					grantedTo: grant.grantedTo,
+					grantedTo: decision.grantedTo,
 				}))
 			)
 				throw deniedCall("missing_right");
+	}
+}
+
+type WorkspaceDecision =
+	| { readonly kind: "granted" }
+	| { readonly kind: "denied"; readonly reason: AccessDenialReason }
+	| {
+			readonly kind: "role_decides";
+			readonly role: RoleName;
+			readonly grantedTo: ReadonlySet<string>;
+	  };
+
+type MembershipOfCaller =
+	| { readonly kind: "member"; readonly role: RoleName }
+	| { readonly kind: "not_member" };
+
+/**
+ * Whether the caller may call the operation on the workspace, as far as it
+ * follows from the membership, the token scope and the instance admins;
+ * whether the role grants the right is left to the caller of this function.
+ */
+function decideOnWorkspace(
+	{ actor, scope }: AuthorizedCaller,
+	{
+		operation,
+		workspace,
+		membership,
+	}: {
+		readonly operation: WorkspaceOperation;
+		readonly workspace: string;
+		readonly membership: MembershipOfCaller;
+	},
+	isInstanceAdmin: (actor: Actor) => boolean,
+): WorkspaceDecision {
+	if (!scope.workspaces.includes(workspace))
+		return { kind: "denied", reason: "workspace_outside_token_scope" };
+	const inScope = scope.operations.includes(operation.name);
+	const { grant } = operation;
+	switch (grant.by) {
+		case "instance_admin":
+			if (!isInstanceAdmin(actor))
+				return {
+					kind: "denied",
+					reason:
+						membership.kind === "member"
+							? "not_instance_admin"
+							: "workspace_not_found",
+				};
+			return inScope
+				? { kind: "granted" }
+				: { kind: "denied", reason: "operation_outside_token_scope" };
+		case "role":
+			if (membership.kind === "not_member")
+				return { kind: "denied", reason: "workspace_not_found" };
+			if (!inScope)
+				return { kind: "denied", reason: "operation_outside_token_scope" };
+			return {
+				kind: "role_decides",
+				role: membership.role,
+				grantedTo: grant.grantedTo,
+			};
 	}
 }
 
@@ -946,6 +1014,82 @@ async function roleGrants(
 ): Promise<boolean> {
 	if (isStartRole(role)) return grantedTo.has(role);
 	return customRoleGrants(transaction, role, right);
+}
+
+/** Who asks which operations they may call on a workspace. */
+export type ExecutableOperationsRequest = {
+	readonly actor: Actor;
+	readonly apiToken: CallingToken | null;
+	readonly workspace: string;
+};
+
+export type ExecutableOperationsResult =
+	| {
+			readonly ok: true;
+			readonly operations: readonly WorkspaceOperation[];
+	  }
+	| { readonly ok: false; readonly failure: OperationFailure };
+
+async function listExecutableOperations(
+	request: ExecutableOperationsRequest,
+	options: Pick<
+		OperationPipelineOptions,
+		"sql" | "registry" | "isInstanceAdmin"
+	>,
+): Promise<ExecutableOperationsResult> {
+	const caller = callerOf(request);
+	return options.sql.begin("read only", async (transaction) => {
+		const membership = await findMembership(
+			transaction,
+			request.workspace,
+			request.actor,
+			"none",
+		);
+		if (membership.kind === "no_workspace")
+			return { ok: false, failure: WORKSPACE_NOT_FOUND };
+		const rightsOfRole = await rightsGrantedBy(transaction, membership);
+		const executable: WorkspaceOperation[] = [];
+		let isWorkspaceHidden = false;
+		for (const operation of options.registry.list()) {
+			if (operation.scope !== "workspace") continue;
+			const decision = decideOnWorkspace(
+				caller,
+				{ operation, workspace: request.workspace, membership },
+				options.isInstanceAdmin,
+			);
+			switch (decision.kind) {
+				case "granted":
+					executable.push(operation);
+					break;
+				case "denied":
+					if (DENIALS[decision.reason] === WORKSPACE_NOT_FOUND)
+						isWorkspaceHidden = true;
+					break;
+				case "role_decides":
+					if (rightsOfRole(decision.role, operation.right, decision.grantedTo))
+						executable.push(operation);
+			}
+		}
+		if (executable.length === 0 && isWorkspaceHidden)
+			return { ok: false, failure: WORKSPACE_NOT_FOUND };
+		return { ok: true, operations: executable };
+	});
+}
+
+type RightsOfRole = (
+	role: RoleName,
+	right: string,
+	grantedTo: ReadonlySet<string>,
+) => boolean;
+
+async function rightsGrantedBy(
+	transaction: SQL,
+	membership: MembershipOfCaller,
+): Promise<RightsOfRole> {
+	if (membership.kind === "not_member" || isStartRole(membership.role))
+		return (role, _right, grantedTo) => grantedTo.has(role);
+	const rights = await customRoleRights(transaction, membership.role);
+	return (_role, right) => rights.has(right);
 }
 
 type CallAccess = {

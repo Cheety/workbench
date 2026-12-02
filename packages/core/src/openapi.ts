@@ -5,6 +5,7 @@ import { coreOperations } from "./core-operations.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
 	API_VERSION,
+	EXECUTABLE_OPERATION_LIST_PATH_TEMPLATE,
 	IDEMPOTENCY_KEY_HEADER,
 	INSTANCE_OPERATION_PATH_TEMPLATE,
 	OPERATION_LIST_PATH,
@@ -75,6 +76,10 @@ export type OpenApiOperation = {
 type OpenApiListing = {
 	readonly operationId: string;
 	readonly responses: Responses;
+};
+
+type OpenApiWorkspaceListing = OpenApiListing & {
+	readonly parameters: readonly JsonSchema[];
 };
 
 type Security = readonly JsonSchema[];
@@ -228,6 +233,31 @@ const OPERATION_LISTING: OpenApiListing = {
 			content: { [JSON_CONTENT_TYPE]: { schema: OPERATION_LIST_SCHEMA } },
 		},
 		"401": UNAUTHENTICATED_RESPONSE,
+		default: {
+			description: "the request failed",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
+	},
+};
+
+const EXECUTABLE_OPERATION_LISTING: OpenApiWorkspaceListing = {
+	operationId: "listExecutableOperations",
+	parameters: [WORKSPACE_PARAMETER],
+	responses: {
+		"200": {
+			description:
+				"the operations on the workspace the caller may call there, by the same rules as a call, sorted by name",
+			headers: RESPONSE_HEADERS,
+			content: { [JSON_CONTENT_TYPE]: { schema: OPERATION_LIST_SCHEMA } },
+		},
+		"401": UNAUTHENTICATED_RESPONSE,
+		"404": {
+			description:
+				"the workspace does not exist, or the caller may call no operation on it for want of a membership (workspace_not_found)",
+			headers: RESPONSE_HEADERS,
+			content: PROBLEM_CONTENT,
+		},
 		default: {
 			description: "the request failed",
 			headers: RESPONSE_HEADERS,
@@ -633,6 +663,9 @@ export async function describeHttpApi(
 		paths: {
 			[OPERATION_LIST_PATH]: { get: OPERATION_LISTING },
 			[PLUGIN_LIST_PATH]: { get: PLUGIN_LISTING },
+			[EXECUTABLE_OPERATION_LIST_PATH_TEMPLATE]: {
+				get: EXECUTABLE_OPERATION_LISTING,
+			},
 			[SESSION_PATH]: SESSION_ITEM,
 			[INVITATION_PATH]: { post: INVITATION_REDEMPTION },
 			[OIDC_LOGIN_PATH]: { get: OIDC_LOGIN_START },
