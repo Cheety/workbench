@@ -15,8 +15,19 @@ const NOTE_ORDER: ListedSetting = {
 	effective: { level: "default", value: "newestFirst" },
 };
 
+const THEME: ListedSetting = {
+	setting: "core.theme",
+	schema: { type: "string", enum: ["light", "dark"] },
+	levels: ["instance", "user"],
+	default: "light",
+	values: [],
+	isLocked: false,
+	effective: { level: "default", value: "light" },
+};
+
 const SHOWN: SettingsState = {
 	workspace: { kind: "shown", settings: [NOTE_ORDER] },
+	personal: { kind: "none" },
 	instance: { kind: "hidden" },
 	outcome: null,
 };
@@ -245,6 +256,30 @@ describe("the settings panel of the shell", () => {
 		],
 	])("says how the list of settings stands: %o", (workspace, text) => {
 		expect(textOf({ workspace })).toContain(text);
+	});
+
+	test("offers only the value of the user for each personal setting under its own heading", () => {
+		expect(
+			textOf({
+				workspace: { kind: "none" },
+				personal: { kind: "shown", settings: [THEME] },
+			}),
+		).toContain(
+			"Deine Settings in jedem Workspace core.theme Effektiver Wert: light, der Default. Dein Wert light dark Deinen Wert speichern Werte der Instanz",
+		);
+	});
+
+	test.each([
+		[{ kind: "loading" } as const, "Die Settings werden geladen…"],
+		[{ kind: "failed" } as const, "Die Settings konnten nicht geladen werden."],
+	])("says how the list of personal settings stands: %o", (personal, text) => {
+		expect(textOf({ workspace: { kind: "none" }, personal })).toContain(
+			`Deine Settings in jedem Workspace ${text}`,
+		);
+	});
+
+	test("shows no personal settings while it shows those of a workspace", () => {
+		expect(textOf({})).not.toContain("Deine Settings in jedem Workspace");
 	});
 
 	test.each([

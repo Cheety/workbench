@@ -55,6 +55,7 @@
 	"lightTheme": "Hell",
 	"darkTheme": "Dunkel",
 	"workspaceSettings": "Settings in diesem Workspace",
+	"personalSettings": "Deine Settings in jedem Workspace",
 	"settingsLoading": "Die Settings werden geladen…",
 	"settingsLoadFailed": "Die Settings konnten nicht geladen werden.",
 	"noWorkspaceSettings": "Du bist in keinem Workspace Mitglied, deshalb zeigt die Shell hier keine Settings eines Workspace.",

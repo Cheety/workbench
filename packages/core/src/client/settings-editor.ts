@@ -11,11 +11,13 @@ import type {
 
 export type SettingsApi = {
 	listSettings(workspace: string): Promise<readonly ListedSetting[]>;
+	listPersonalSettings(): Promise<readonly ListedSetting[]>;
 	listInstanceSettings(): Promise<InstanceSettings>;
 	changeSetting(change: SettingChange): Promise<SettingChangeAnswer>;
 };
 
-export type WorkspaceSettingsState =
+/** A list of settings the dialog asks for, or `none` while it does not ask. */
+export type ListedSettingsState =
 	| { readonly kind: "none" }
 	| { readonly kind: "loading" }
 	| { readonly kind: "shown"; readonly settings: readonly ListedSetting[] }
@@ -37,8 +39,13 @@ export type SettingsOutcome =
 	| { readonly kind: "invalid" }
 	| { readonly kind: "failed" };
 
+/**
+ * In a workspace the dialog lists the settings of the user there; without
+ * one, the personal settings, which apply in every workspace and outside any.
+ */
 export type SettingsState = {
-	readonly workspace: WorkspaceSettingsState;
+	readonly workspace: ListedSettingsState;
+	readonly personal: ListedSettingsState;
 	readonly instance: InstanceSettingsState;
 	readonly outcome: SettingsOutcome | null;
 };
@@ -46,6 +53,7 @@ export type SettingsState = {
 /** The settings before the user first opens them. */
 export const UNOPENED_SETTINGS: SettingsState = {
 	workspace: { kind: "none" },
+	personal: { kind: "none" },
 	instance: { kind: "hidden" },
 	outcome: null,
 };
@@ -58,8 +66,9 @@ type Options = {
 };
 
 /**
- * The settings the shell shows in a workspace: the settings of the user there
- * and, once asked for, the instance values and locks of the instance admin.
+ * The settings the shell shows: in a workspace the settings of the user there,
+ * without one the personal settings, and, once asked for, the instance values
+ * and locks of the instance admin.
  * Sends one change at a time and lists the settings again after each.
  */
 export class SettingsEditor {
@@ -80,7 +89,7 @@ export class SettingsEditor {
 		this.#workspace = workspace;
 		this.#generation++;
 		this.#update(UNOPENED_SETTINGS);
-		void this.#listWorkspaceSettings();
+		void this.#listOwnSettings();
 	}
 
 	showInstance(): void {
@@ -140,7 +149,7 @@ export class SettingsEditor {
 		if (generation !== this.#generation) return;
 		if (outcome.kind === "changed")
 			await Promise.all([
-				this.#listWorkspaceSettings(),
+				this.#listOwnSettings(),
 				this.#state.instance.kind === "shown"
 					? this.#listInstanceSettings()
 					: undefined,
@@ -168,23 +177,29 @@ export class SettingsEditor {
 		}
 	}
 
-	async #listWorkspaceSettings(): Promise<void> {
+	/** Lists the settings of the workspace open, or without one the personal settings. */
+	async #listOwnSettings(): Promise<void> {
 		const workspace = this.#workspace;
-		if (workspace === null) return;
+		if (workspace === null)
+			await this.#list("personal", () => this.#api.listPersonalSettings());
+		else await this.#list("workspace", () => this.#api.listSettings(workspace));
+	}
+
+	async #list(
+		part: OwnSettings,
+		listSettings: () => Promise<readonly ListedSetting[]>,
+	): Promise<void> {
 		const generation = this.#generation;
-		if (this.#state.workspace.kind !== "shown")
-			this.#update({ workspace: { kind: "loading" } });
-		let listed: WorkspaceSettingsState;
+		if (this.#state[part].kind !== "shown")
+			this.#update(listedAs(part, { kind: "loading" }));
+		let listed: ListedSettingsState;
 		try {
-			listed = {
-				kind: "shown",
-				settings: await this.#api.listSettings(workspace),
-			};
+			listed = { kind: "shown", settings: await listSettings() };
 		} catch (error) {
 			reportDefect(error, this.#reportError);
 			listed = { kind: "failed" };
 		}
-		if (generation === this.#generation) this.#update({ workspace: listed });
+		if (generation === this.#generation) this.#update(listedAs(part, listed));
 	}
 
 	async #listInstanceSettings(): Promise<void> {
@@ -208,6 +223,21 @@ export class SettingsEditor {
 	#update(changed: Partial<SettingsState>): void {
 		this.#state = { ...this.#state, ...changed };
 		this.#onChange(this.#state);
+	}
+}
+
+/** Which list of the settings the user changes the dialog shows. */
+type OwnSettings = "workspace" | "personal";
+
+function listedAs(
+	part: OwnSettings,
+	listed: ListedSettingsState,
+): Partial<SettingsState> {
+	switch (part) {
+		case "workspace":
+			return { workspace: listed };
+		case "personal":
+			return { personal: listed };
 	}
 }
 

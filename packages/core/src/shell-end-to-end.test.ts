@@ -80,6 +80,18 @@ const THEME_CHOOSERS = {
 		name: "rupert",
 		password: "staple horse correct battery",
 	},
+	choosingWithoutWorkspace: {
+		name: "sybil",
+		password: "battery correct horse staple",
+	},
+	clearingWithoutWorkspace: {
+		name: "quentin",
+		password: "battery horse correct staple",
+	},
+	checkingWithoutWorkspace: {
+		name: "xavier",
+		password: "horse battery staple correct",
+	},
 } as const satisfies Record<string, ShellUser>;
 
 /** Who checks the contrast of each shipped theme; a theme added to `THEMES` needs one here. */
@@ -1622,6 +1634,27 @@ async function holdPersonalSettings(page: Page): Promise<() => Promise<void>> {
 	};
 }
 
+/** The shell of the theme chooser, who is a member of no workspace. */
+async function openShellWithoutWorkspace(chooser: ShellUser): Promise<Page> {
+	const page = await openShell("en-US");
+	await logInByKeyboard(page, chooser);
+	return page;
+}
+
+function personalSetting(dialog: Locator, setting: string): Locator {
+	return dialog
+		.getByRole("region", { name: "Your settings in every workspace" })
+		.getByRole("group", { name: setting, exact: true });
+}
+
+async function choosePersonalTheme(page: Page, theme: string): Promise<void> {
+	const dialog = await openSettings(page);
+	const setting = personalSetting(dialog, THEME);
+	await saveValue(setting, "Your value", theme);
+	await untilSettingSays(setting, `Effective value: ${theme}, your value.`);
+	await dialog.getByRole("button", { name: "Close", exact: true }).click();
+}
+
 async function chooseTheme(page: Page, theme: string): Promise<void> {
 	const dialog = await openSettings(page);
 	const setting = workspaceSetting(dialog, THEME);
@@ -1770,6 +1803,57 @@ describe("the theme in a browser", () => {
 				.locator('html[data-theme="dark"]')
 				.waitFor({ state: "attached" });
 			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"applies as soon as the user saves it while the shell shows no workspace",
+		async () => {
+			const page = await openShellWithoutWorkspace(
+				THEME_CHOOSERS.choosingWithoutWorkspace,
+			);
+
+			await choosePersonalTheme(page, THEME_CHOICES.dark);
+
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light again once the user clears their value while the shell shows no workspace",
+		async () => {
+			const page = await openShellWithoutWorkspace(
+				THEME_CHOOSERS.clearingWithoutWorkspace,
+			);
+			await choosePersonalTheme(page, THEME_CHOICES.dark);
+			const setting = personalSetting(await openSettings(page), THEME);
+
+			await setting
+				.getByRole("button", { name: "Clear your value", exact: true })
+				.click();
+
+			await untilSettingSays(setting, "Effective value: Light, the default.");
+			expect(await shownColours(page)).toEqual({
+				...LIGHT_COLOURS,
+				theme: "light",
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is offered in the settings without violations of WCAG 2.2 AA while the shell shows no workspace",
+		async () => {
+			const page = await openShellWithoutWorkspace(
+				THEME_CHOOSERS.checkingWithoutWorkspace,
+			);
+
+			const setting = personalSetting(await openSettings(page), THEME);
+
+			await untilSettingSays(setting, "Effective value: Light, the default.");
+			expect(await wcagViolations(page)).toEqual([]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
