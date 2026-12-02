@@ -278,33 +278,45 @@ describe("plugin kernel", () => {
 		);
 	});
 
-	test("does not load a plugin named core, whose operations would pass for those of the core", async () => {
-		const { plugins } = await start({
-			packages: [packageOf(definePlugin({ manifest: { name: "core" } }))],
-			enabledPlugins: ["core"],
-		});
+	test.each([
+		["without a publisher", "board", "a publisher and a name"],
+		["core, the name of the core", "core", "a publisher and a name"],
+		["with an uppercase letter", "acme/Board", "lowercase letters"],
+		["with an underscore", "acme/sticky_board", "lowercase letters"],
+		["with a hyphen at its end", "acme/board-", "single hyphens"],
+		["by no name at all", undefined, "a publisher and a name"],
+		[
+			"with a schema name over 63 bytes",
+			`acme/board-${"x".repeat(45)}`,
+			"63 bytes",
+		],
+	])(
+		"does not load a plugin whose manifest names it %s",
+		async (_case, name, fact) => {
+			const { plugins } = await start({
+				packages: [
+					{
+						packageName: "@workbench/plugin-board",
+						pluginName: "acme/board",
+						version: "1.0.0",
+						loadDefinition: async () => ({ manifest: { name } }),
+					},
+				],
+				enabledPlugins: ["acme/board"],
+			});
 
-		expect(plugins.active).toEqual([]);
-		expect(plugins.failures).toEqual([
-			{
-				plugin: "core",
-				reason: "invalid_manifest",
-				detail: naming(
-					'"@workbench/plugin-core"',
-					"manifest.name",
-					"a publisher and a name joined by a slash",
-				),
-			},
-		]);
-	});
+			expect(plugins.active).toEqual([]);
+			expect(plugins.failures).toEqual([
+				{
+					plugin: "acme/board",
+					reason: "invalid_plugin_id",
+					detail: naming('"@workbench/plugin-board"', "manifest.name", fact),
+				},
+			]);
+		},
+	);
 
 	test.each([
-		[
-			"a name that is not a plugin name",
-			{ manifest: { name: "Not A Name" } },
-			"1.0.0",
-			["manifest.name", "lowercase letters"],
-		],
 		[
 			"no manifest",
 			{ activate: () => {} },
@@ -2059,7 +2071,7 @@ describe("plugin schemas", () => {
 		expect(plugins.failures).toEqual([
 			{
 				plugin: name,
-				reason: "invalid_manifest",
+				reason: "invalid_plugin_id",
 				detail: naming(
 					`"@workbench/plugin-notes-${"a".repeat(45)}"`,
 					"manifest.name",

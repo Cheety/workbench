@@ -185,7 +185,7 @@ export default definePlugin({
 });
 ```
 
-- `name` ist die Plugin-ID, unter der die Instanz-Config und andere Plugins das Plugin ansprechen: `<herausgeber>/<name>`, etwa `workbench/reference` (ADR-0043). Herausgeber und Name bestehen je aus Kleinbuchstaben und Ziffern, Bindestriche nur einzeln dazwischen (nicht am Anfang, nicht am Ende, nicht doppelt), zusammen höchstens 54 Zeichen, damit der Name seines Schemas (`plugin_<herausgeber>__<name>`) in die 63 Bytes passt, die Postgres für Namen vorsieht. Die eingebauten Plugins haben den Herausgeber `workbench`. Die ID muss der in der `package.json` gleichen. Der Core heißt `core`, ohne Herausgeber; ein Plugin kann deshalb nicht so heißen. Die Version ist die `version` der `package.json`.
+- `name` ist die Plugin-ID, unter der die Instanz-Config und andere Plugins das Plugin ansprechen: `<herausgeber>/<name>`, etwa `workbench/reference` (ADR-0043). Herausgeber und Name bestehen je aus Kleinbuchstaben und Ziffern, Bindestriche nur einzeln dazwischen (nicht am Anfang, nicht am Ende, nicht doppelt), zusammen höchstens 54 Zeichen, damit der Name seines Schemas (`plugin_<herausgeber>__<name>`) in die 63 Bytes passt, die Postgres für Namen vorsieht. Die eingebauten Plugins haben den Herausgeber `workbench`. Ist `name` keine gültige Plugin-ID, wird das Plugin nicht geladen (`invalid_plugin_id`). Die ID muss der in der `package.json` gleichen. Der Core heißt `core`, ohne Herausgeber; ein Plugin kann deshalb nicht so heißen. Die Version ist die `version` der `package.json`.
 - `requires` nennt vorausgesetzte Plugins mit SemVer-Range (`^`, `~`, Vergleichsoperatoren, `x`/`*`, mit Leerzeichen oder `||` kombiniert).
 - `capabilities` nennt die Capabilities, die das Plugin braucht. `ctx.capability(name)` liefert nur deklarierte und wirft sonst einen Fehler. Der Core bietet `database` an (`DATABASE_CAPABILITY` aus `@workbench/sdk`) und je Event ein Event-Abo, `event:<plugin>.<Event>` (siehe [Events](#events)); ein Manifest, das eine unbekannte deklariert, ist ungültig.
 
@@ -197,20 +197,21 @@ Ein Paket, dessen `package.json` nicht lesbar ist oder `workbench.plugin` in and
 
 Kann ein Plugin nicht geladen werden, startet die Instanz trotzdem. Das Log nennt jeden Ladefehler als Eintrag `plugin not loaded` mit `plugin`, `reason` und einer ausformulierten Meldung in `detail`; der Eintrag `plugins started` fasst aktive (`active`) und nicht geladene (`notLoaded`) Plugins zusammen. Hat Code des Plugins oder der Core beim Bereitstellen einer Capability einen Fehler geworfen, steht er mit Name, Meldung und Stacktrace in `error`, ebenso im Eintrag `plugin failed to deactivate`. Fehlermeldungen eines Plugins stehen damit im Log und dürfen keine Secrets enthalten.
 
-| `reason`                 | Bedeutung                                                                                                                                      |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_manifest`       | Manifest, Rechte, Operationen, Settings, Events, Event-Abos, Jobs oder Paketversion ungültig, Einstieg nicht ladbar, Name anders als im Paket. |
-| `load_timed_out`         | Der Einstieg des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` geladen.                                                           |
-| `unknown_plugin`         | In `PLUGINS` genannt, aber kein Plugin-Paket stellt das Plugin bereit.                                                                         |
-| `duplicate_plugin`       | Mehrere Plugin-Pakete deklarieren dieselbe Plugin-ID; keines davon wird geladen.                                                               |
-| `missing_dependency`     | Kein Plugin-Paket stellt ein vorausgesetztes Plugin bereit, oder es ist nicht in `PLUGINS` aktiviert.                                          |
-| `version_mismatch`       | Die Version eines vorausgesetzten Plugins erfüllt die Range nicht.                                                                             |
-| `dependency_not_loaded`  | Ein vorausgesetztes Plugin wurde selbst nicht geladen; `detail` nennt dessen Ursache.                                                          |
-| `dependency_cycle`       | Plugins setzen einander im Kreis voraus; jedes Plugin des Kreises erhält diesen Grund.                                                         |
-| `capability_unavailable` | Der Core konnte eine deklarierte Capability nicht bereitstellen; `activate` wurde nicht aufgerufen.                                            |
-| `migration_failed`       | Das Schema des Plugins konnte nicht migriert werden; `detail` nennt die Migration und den Fehler.                                              |
-| `activation_failed`      | `activate` des Plugins ist fehlgeschlagen.                                                                                                     |
-| `activation_timed_out`   | `activate` des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` fertig.                                                              |
+| `reason`                 | Bedeutung                                                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_manifest`       | Manifest, Rechte, Operationen, Settings, Events, Event-Abos, Jobs oder Paketversion ungültig, Einstieg nicht ladbar, ID anders als im Paket. |
+| `invalid_plugin_id`      | `manifest.name` ist keine Plugin-ID: ohne Herausgeber, mit anderen Zeichen oder mit einem Schema-Namen über 63 Bytes.                        |
+| `load_timed_out`         | Der Einstieg des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` geladen.                                                         |
+| `unknown_plugin`         | In `PLUGINS` genannt, aber kein Plugin-Paket stellt das Plugin bereit.                                                                       |
+| `duplicate_plugin`       | Mehrere Plugin-Pakete deklarieren dieselbe Plugin-ID; keines davon wird geladen.                                                             |
+| `missing_dependency`     | Kein Plugin-Paket stellt ein vorausgesetztes Plugin bereit, oder es ist nicht in `PLUGINS` aktiviert.                                        |
+| `version_mismatch`       | Die Version eines vorausgesetzten Plugins erfüllt die Range nicht.                                                                           |
+| `dependency_not_loaded`  | Ein vorausgesetztes Plugin wurde selbst nicht geladen; `detail` nennt dessen Ursache.                                                        |
+| `dependency_cycle`       | Plugins setzen einander im Kreis voraus; jedes Plugin des Kreises erhält diesen Grund.                                                       |
+| `capability_unavailable` | Der Core konnte eine deklarierte Capability nicht bereitstellen; `activate` wurde nicht aufgerufen.                                          |
+| `migration_failed`       | Das Schema des Plugins konnte nicht migriert werden; `detail` nennt die Migration und den Fehler.                                            |
+| `activation_failed`      | `activate` des Plugins ist fehlgeschlagen.                                                                                                   |
+| `activation_timed_out`   | `activate` des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` fertig.                                                            |
 
 ### Plugin-Paket anlegen
 

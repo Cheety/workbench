@@ -1,7 +1,11 @@
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import type { LoadFailure } from "./load-failures.ts";
-import { type ValidPlugin, validatePlugin } from "./plugin-manifest.ts";
+import {
+	type InvalidPluginReason,
+	type ValidPlugin,
+	validatePlugin,
+} from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 
@@ -74,9 +78,10 @@ async function loadPlugin(
 	} catch (error) {
 		const thrown = describeThrown(error);
 		return notLoaded({
-			...invalidManifest(pluginPackage, [
-				`plugin entry failed to load (${summarize(thrown)})`,
-			]),
+			...invalidPlugin(pluginPackage, {
+				reason: "invalid_manifest",
+				problems: [`plugin entry failed to load (${summarize(thrown)})`],
+			}),
 			error: thrown,
 		});
 	}
@@ -91,21 +96,32 @@ async function loadPlugin(
 	);
 	return validation.valid
 		? { loaded: true, plugin: validation.plugin }
-		: notLoaded(invalidManifest(pluginPackage, validation.problems));
+		: notLoaded(invalidPlugin(pluginPackage, validation));
 }
 
 function notLoaded(failure: LoadFailure): PluginLoad {
 	return { loaded: false, failure };
 }
 
-function invalidManifest(
+const INVALID_PLUGIN_SUBJECTS: Record<InvalidPluginReason, string> = {
+	invalid_manifest: "an invalid manifest",
+	invalid_plugin_id: "an invalid plugin ID",
+};
+
+function invalidPlugin(
 	pluginPackage: PluginPackage,
-	problems: readonly string[],
+	{
+		reason,
+		problems,
+	}: {
+		readonly reason: InvalidPluginReason;
+		readonly problems: readonly string[];
+	},
 ): LoadFailure {
 	return {
 		plugin: pluginPackage.pluginName,
-		reason: "invalid_manifest",
-		detail: `plugin package ${quote(pluginPackage.packageName)} has an invalid manifest: ${problems.join("; ")}`,
+		reason,
+		detail: `plugin package ${quote(pluginPackage.packageName)} has ${INVALID_PLUGIN_SUBJECTS[reason]}: ${problems.join("; ")}`,
 	};
 }
 
