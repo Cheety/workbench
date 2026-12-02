@@ -80,7 +80,7 @@ export function CommandPalette({
 			<Input
 				role="combobox"
 				aria-label={messages.searchCommands}
-				aria-expanded="true"
+				aria-expanded={matching.length > 0}
 				aria-controls={listId}
 				aria-autocomplete="list"
 				aria-activedescendant={

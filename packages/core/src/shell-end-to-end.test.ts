@@ -1594,6 +1594,29 @@ describe("the command palette in a browser", () => {
 	);
 
 	test(
+		"marks the list of commands collapsed while no command matches the query",
+		async () => {
+			const workspace = await createWorkspace("Collapsed", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const palette = await openPalette(page);
+			const search = palette.getByRole("combobox", { name: "Search commands" });
+			const expandedWhileListed = await search.getAttribute("aria-expanded");
+
+			await page.keyboard.type("no command is called like this");
+			await palette.getByText("No command matches.").waitFor();
+
+			expect([
+				expandedWhileListed,
+				await search.getAttribute("aria-expanded"),
+			]).toEqual(["true", "false"]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"leaves out a command whose operation the role of the user does not allow, also from its shortcut",
 		async () => {
 			const workspace = await createWorkspace("Viewed", [
