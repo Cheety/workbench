@@ -50,6 +50,18 @@ export class UnexpectedResponseError extends Error {
 	}
 }
 
+/**
+ * Hands a failure to `reportError` unless the instance refused the call: a
+ * refused call is an answer the instance may give, anything else, such as an
+ * answer of the wrong form or a bug, is a defect worth reporting.
+ */
+export function reportDefect(
+	error: unknown,
+	reportError: (error: unknown) => void,
+): void {
+	if (!(error instanceof UnexpectedResponseError)) reportError(error);
+}
+
 export async function findSession(): Promise<Session | null> {
 	const response = await fetch(SESSION_PATH);
 	if (response.status === UNAUTHENTICATED_STATUS) return null;

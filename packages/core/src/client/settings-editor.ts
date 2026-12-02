@@ -1,5 +1,5 @@
 import type { SettingLevel } from "@workbench/sdk";
-import { UnexpectedResponseError } from "./session.ts";
+import { reportDefect } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
 import type {
 	InstanceSettings,
@@ -163,7 +163,7 @@ export class SettingsEditor {
 					return { kind: "forbidden", level };
 			}
 		} catch (error) {
-			this.#reportDefect(error);
+			reportDefect(error, this.#reportError);
 			return { kind: "failed" };
 		}
 	}
@@ -181,7 +181,7 @@ export class SettingsEditor {
 				settings: await this.#api.listSettings(workspace),
 			};
 		} catch (error) {
-			this.#reportDefect(error);
+			reportDefect(error, this.#reportError);
 			listed = { kind: "failed" };
 		}
 		if (generation === this.#generation) this.#update({ workspace: listed });
@@ -199,18 +199,10 @@ export class SettingsEditor {
 					? { kind: "shown", settings: answer.settings }
 					: answer;
 		} catch (error) {
-			this.#reportDefect(error);
+			reportDefect(error, this.#reportError);
 			listed = { kind: "failed" };
 		}
 		if (generation === this.#generation) this.#update({ instance: listed });
-	}
-
-	/**
-	 * The settings show every failure as `failed`; a refused call is what the
-	 * instance may answer, anything else is a defect worth reporting.
-	 */
-	#reportDefect(error: unknown): void {
-		if (!(error instanceof UnexpectedResponseError)) this.#reportError(error);
 	}
 
 	#update(changed: Partial<SettingsState>): void {
