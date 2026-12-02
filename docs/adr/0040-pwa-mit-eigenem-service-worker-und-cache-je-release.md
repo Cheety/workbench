@@ -22,7 +22,7 @@ Der Code im Browser wird mit der Bibliothek `DOM` geprüft (ADR-0032); sie kennt
 
 ## Offline-Hinweis
 
-Die Shell liest `navigator.onLine` und die Ereignisse `online` und `offline`. Ohne Verbindung zeigt sie statt der Anmeldung, des Ladens oder der Meldung „konnte nicht geladen werden“ den Offline-Hinweis; eine schon geladene Shell bleibt stehen und blendet denselben Hinweis oben ein. Kommt die Verbindung zurück und war das Laden gescheitert, fragt sie die Session neu. Erwogen wurde, einen Netzfehler am `TypeError` von `fetch` zu erkennen; der unterscheidet nicht zwischen fehlendem Netz und einer Instanz, die nicht antwortet, und für Letzteres bleibt die bisherige Meldung richtig.
+Die Shell liest `navigator.onLine` und die Ereignisse `online` und `offline`. Ohne Verbindung zeigt sie statt der Anmeldung, des Ladens oder der Meldung „konnte nicht geladen werden“ den Offline-Hinweis; eine schon geladene Shell bleibt stehen und blendet denselben Hinweis oben ein, bis ein Aufruf scheitert, den sie zum Anzeigen braucht (etwa beim Wechsel des Workspace); dann zeigt sie wie bei jedem solchen Fehler statt des Layouts den Hinweis, ohne Netz eben den Offline-Hinweis. Kommt die Verbindung zurück und war das Laden gescheitert, fragt sie die Session neu. Erwogen wurde, einen Netzfehler am `TypeError` von `fetch` zu erkennen; der unterscheidet nicht zwischen fehlendem Netz und einer Instanz, die nicht antwortet, und für Letzteres bleibt die bisherige Meldung richtig.
 
 ## Consequences
 
