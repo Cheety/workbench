@@ -593,6 +593,37 @@ describe("pages of the search", () => {
 		);
 	});
 
+	test("continues after the cursor of an object whose title and id have the longest encoding", async () => {
+		const harness = await startInstance();
+		const workspace = await harness.createWorkspace("Library", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const control = "\u0001";
+		const title = control.repeat(200);
+		await succeeded(
+			shelve(harness, workspace, [
+				{ id: `${control.repeat(199)}a`, title },
+				{ id: `${control.repeat(199)}b`, title },
+			]),
+		);
+		const first = await search(harness, {
+			actor: ALICE,
+			workspace,
+			query: control,
+			limit: 1,
+		});
+
+		const second = await search(harness, {
+			actor: ALICE,
+			workspace,
+			query: control,
+			limit: 1,
+			cursor: nextCursorOf(first),
+		});
+
+		expect(second).toEqual(found({ id: `${control.repeat(199)}b`, title }));
+	});
+
 	test("rejects a cursor that names no position", async () => {
 		const harness = await startInstance();
 		const workspace = await harness.createWorkspace("Library", [

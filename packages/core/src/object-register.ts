@@ -11,6 +11,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
 import { quote } from "./quote.ts";
+import { MAX_PLUGIN_NAME_LENGTH } from "./schema-name.ts";
 
 const MAX_TITLE_LENGTH = 200;
 
@@ -20,7 +21,23 @@ const MAX_TYPE_LENGTH = 50;
 
 const MAX_OBJECTS_AT_ONCE = 1000;
 
-const MAX_CURSOR_LENGTH = 2000;
+// JSON escapes a control character or a lone surrogate to six bytes, the most
+// any UTF-16 unit of a string takes.
+const MAX_JSON_BYTES_PER_UNIT = 6;
+
+// `["`, three `","` and `"]` frame the title, id, plugin and type of a cursor.
+const CURSOR_FRAME_BYTES = 13;
+
+const MAX_CURSOR_BYTES =
+	(MAX_TITLE_LENGTH +
+		MAX_ID_LENGTH +
+		MAX_PLUGIN_NAME_LENGTH +
+		MAX_TYPE_LENGTH) *
+		MAX_JSON_BYTES_PER_UNIT +
+	CURSOR_FRAME_BYTES;
+
+// base64url turns every three bytes into four characters, without padding.
+const MAX_CURSOR_LENGTH = Math.ceil((MAX_CURSOR_BYTES * 4) / 3);
 
 const objectKey = z.object({
 	type: z
