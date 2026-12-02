@@ -1440,6 +1440,10 @@ async function openPalette(page: Page): Promise<Locator> {
 	return palette;
 }
 
+async function untilOperationsKnown(palette: Locator): Promise<void> {
+	await palette.locator('[role="listbox"][aria-busy="false"]').waitFor();
+}
+
 async function untilCreateNoteOffered(page: Page): Promise<void> {
 	const palette = await openPalette(page);
 	await palette.getByRole("option", { name: "Create a note" }).waitFor();
@@ -1626,9 +1630,7 @@ describe("the command palette in a browser", () => {
 			await logInByKeyboard(page, MEMBER);
 
 			const palette = await openPalette(page);
-			await palette
-				.getByRole("option", { name: "Show the reference summary" })
-				.waitFor();
+			await untilOperationsKnown(palette);
 			const listed = await palette.getByRole("option").allTextContents();
 			await page.keyboard.press("Escape");
 			await palette.waitFor({ state: "hidden" });
