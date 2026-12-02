@@ -349,6 +349,9 @@ export const deleteUserOperation = defineInstanceOperation({
 			DELETE FROM core.user_setting_values
 			WHERE actor_kind = 'user' AND actor_id = ${user}`;
 		await ctx.sql`
+			DELETE FROM core.shortcuts
+			WHERE actor_kind = 'user' AND actor_id = ${user}`;
+		await ctx.sql`
 			DELETE FROM core.idempotency_keys
 			WHERE actor_kind = 'user' AND actor_id = ${user}`;
 		await ctx.sql`DELETE FROM core.sessions WHERE user_id = ${user}`;

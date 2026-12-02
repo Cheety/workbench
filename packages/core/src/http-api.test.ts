@@ -762,6 +762,7 @@ describe("the operations listed over HTTP", () => {
 			operations: [
 				{ name: "core.adoptWorkspaceLayout", kind: "mutation" },
 				{ name: "core.clearInstanceSetting", kind: "mutation" },
+				{ name: "core.clearShortcut", kind: "mutation" },
 				{ name: "core.clearUserSetting", kind: "mutation" },
 				{ name: "core.clearWorkspaceSetting", kind: "mutation" },
 				{ name: "core.createApiToken", kind: "mutation" },
@@ -784,6 +785,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listServiceAccountApiTokens", kind: "query" },
 				{ name: "core.listServiceAccounts", kind: "query" },
 				{ name: "core.listSettings", kind: "query" },
+				{ name: "core.listShortcuts", kind: "query" },
 				{ name: "core.listUsers", kind: "query" },
 				{ name: "core.listWorkspaceLayouts", kind: "query" },
 				{ name: "core.listWorkspaces", kind: "query" },
@@ -796,6 +798,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.revokeServiceAccountApiToken", kind: "mutation" },
 				{ name: "core.saveLayout", kind: "mutation" },
 				{ name: "core.setInstanceSetting", kind: "mutation" },
+				{ name: "core.setShortcut", kind: "mutation" },
 				{ name: "core.setUserSetting", kind: "mutation" },
 				{ name: "core.setWorkspaceSetting", kind: "mutation" },
 				{ name: "core.unlockSetting", kind: "mutation" },

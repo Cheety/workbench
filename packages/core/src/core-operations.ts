@@ -57,6 +57,12 @@ import {
 } from "./setting-operations.ts";
 import type { SettingCatalog } from "./settings.ts";
 import {
+	clearShortcutOperation,
+	listShortcutsOperation,
+	setShortcutOperation,
+	shortcutChoose,
+} from "./shortcuts.ts";
+import {
 	deactivateUserOperation,
 	deleteUserOperation,
 	listUsersOperation,
@@ -110,6 +116,7 @@ export function coreOperations(
 		settingChoose,
 		settingConfigure,
 		settingRead,
+		shortcutChoose,
 		userManage,
 		workspaceCreate,
 		workspaceList,
@@ -213,6 +220,9 @@ export function coreOperations(
 		instanceOperationOf(CORE_OWNER, setting.unlockSetting, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, setting.setUserSetting, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.clearUserSetting, EVERY_ACTOR),
+		instanceOperationOf(CORE_OWNER, listShortcutsOperation, EVERY_ACTOR),
+		instanceOperationOf(CORE_OWNER, setShortcutOperation, EVERY_ACTOR),
+		instanceOperationOf(CORE_OWNER, clearShortcutOperation, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),
