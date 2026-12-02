@@ -91,6 +91,7 @@ export async function startPlugins(
 ): Promise<RunningPlugins> {
 	const { logger } = options;
 	const failures = new LoadFailures(logger);
+	const declaredByCore = await coreSettings();
 
 	const packages = await discoverPackages(options);
 	const { active, notActive } = await activateEnabledPlugins(
@@ -110,7 +111,7 @@ export async function startPlugins(
 	});
 
 	const settings = catalogSettings([
-		...(await coreSettings()),
+		...declaredByCore,
 		...active.flatMap((plugin) => plugin.settings),
 	]);
 	let deactivation: Promise<DeactivationOutcome> | undefined;
