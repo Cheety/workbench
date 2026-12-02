@@ -5,6 +5,7 @@ import type { ShellCommand } from "./client-plugins.ts";
 import { type CommandShortcuts, PALETTE_SHORTCUT } from "./commands.ts";
 import type { ShortcutChange, ShortcutChangeAnswer } from "./commands-api.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
+import { reportDefect } from "./session.ts";
 
 type ShellMessages = (typeof SHELL_MESSAGES)["en"];
 
@@ -95,7 +96,10 @@ export function ShortcutsDialog({
 		onChange(shortcutChange).then(
 			(answer) =>
 				setNotice({ kind: answer === "changed" ? "saved" : "not_saved" }),
-			() => setNotice({ kind: "not_saved" }),
+			(error) => {
+				reportDefect(error, reportError);
+				setNotice({ kind: "not_saved" });
+			},
 		);
 	};
 

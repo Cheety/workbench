@@ -1,5 +1,7 @@
 import type { Shortcut } from "@workbench/sdk";
+import type { CommandContext } from "@workbench/sdk/client";
 import type { ShellCommand } from "./client-plugins.ts";
+import { reportDefect } from "./session.ts";
 
 /** The shortcut that opens the command palette; no command takes it. */
 export const PALETTE_SHORTCUT: Shortcut = "Ctrl+K";
@@ -67,4 +69,38 @@ export function matchingCommands(
 			return words.every((word) => lowered.includes(word));
 		})
 		.toSorted((left, right) => left.title.localeCompare(right.title));
+}
+
+/** What the shell needs to run a command. */
+export type CommandRunner = {
+	readonly shell: CommandContext;
+	/** Calls the operation on the workspace shown; rejects with `UnexpectedResponseError` when the instance refuses it. */
+	readonly callOperation: (operation: string, input: unknown) => Promise<void>;
+	/** Receives any failure but a refused call, such as a client action that throws. */
+	readonly reportError: (error: unknown) => void;
+};
+
+/** How running a command ended, as the shell tells the user. */
+export type CommandOutcome = "done" | "failed";
+
+/** Runs the command; a failure ends as `failed`, and a defect also goes to `reportError`. */
+export async function runCommand(
+	command: ShellCommand,
+	{ shell, callOperation, reportError }: CommandRunner,
+): Promise<CommandOutcome> {
+	const { action } = command;
+	try {
+		switch (action.kind) {
+			case "client":
+				action.run(shell);
+				break;
+			case "operation":
+				await callOperation(action.operation, action.input());
+				break;
+		}
+		return "done";
+	} catch (error) {
+		reportDefect(error, reportError);
+		return "failed";
+	}
 }

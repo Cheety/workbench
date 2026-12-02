@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ShellCommand } from "./client-plugins.ts";
 import {
+	type CommandRunner,
 	matchingCommands,
 	offeredCommands,
 	PALETTE_SHORTCUT,
 	resolveShortcuts,
+	runCommand,
 } from "./commands.ts";
+import { UnexpectedResponseError } from "./session.ts";
 
 function operationCommand(
 	id: string,
@@ -165,5 +168,82 @@ describe("the commands matching what the user types into the palette", () => {
 
 	test("are none when no title holds the typed text", () => {
 		expect(matchingCommands(commands, "publish")).toEqual([]);
+	});
+});
+
+const FORBIDDEN = new UnexpectedResponseError(
+	"/api/workspaces/travel/operations/notes.createNote",
+	403,
+);
+
+const BUG = new Error("a bug in the command");
+
+function recordingRunner(
+	callOperation: CommandRunner["callOperation"] = async () => {},
+) {
+	const reported: unknown[] = [];
+	const runner: CommandRunner = {
+		shell: { openView: () => {} },
+		callOperation,
+		reportError: (error) => reported.push(error),
+	};
+	return { runner, reported };
+}
+
+describe("running a command", () => {
+	test("calls its operation with its input and is done", async () => {
+		const calls: unknown[] = [];
+		const { runner } = recordingRunner(async (operation, input) => {
+			calls.push([operation, input]);
+		});
+		const command: ShellCommand = {
+			...operationCommand("notes.addNote", "notes.createNote"),
+			action: {
+				kind: "operation",
+				operation: "notes.createNote",
+				input: () => ({ title: "Untitled" }),
+			},
+		};
+
+		const outcome = await runCommand(command, runner);
+
+		expect([outcome, calls]).toEqual([
+			"done",
+			[["notes.createNote", { title: "Untitled" }]],
+		]);
+	});
+
+	test.each([
+		["the instance refusing the call", FORBIDDEN, []],
+		["an answer of the wrong form", BUG, [BUG]],
+	])(
+		"fails for %s and reports only a defect",
+		async (_reason, error, reports) => {
+			const { runner, reported } = recordingRunner(() => Promise.reject(error));
+
+			const outcome = await runCommand(
+				operationCommand("notes.addNote", "notes.createNote"),
+				runner,
+			);
+
+			expect([outcome, reported]).toEqual(["failed", reports]);
+		},
+	);
+
+	test("fails and reports a client action that throws", async () => {
+		const { runner, reported } = recordingRunner();
+		const command: ShellCommand = {
+			...clientCommand("notes.showList"),
+			action: {
+				kind: "client",
+				run: () => {
+					throw BUG;
+				},
+			},
+		};
+
+		const outcome = await runCommand(command, runner);
+
+		expect([outcome, reported]).toEqual(["failed", [BUG]]);
 	});
 });

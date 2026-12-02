@@ -8,6 +8,7 @@ import {
 	offeredCommands,
 	PALETTE_SHORTCUT,
 	resolveShortcuts,
+	runCommand,
 } from "./commands.ts";
 import {
 	callOnWorkspace,
@@ -17,7 +18,7 @@ import {
 	type ShortcutChange,
 } from "./commands-api.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
-import type { Session } from "./session.ts";
+import { reportDefect, type Session } from "./session.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
 
 export type CommandCenterProps = {
@@ -35,6 +36,14 @@ const NO_PERSONAL_SHORTCUTS: ReadonlyMap<string, Shortcut | null> = new Map();
 
 function withCommand(text: string, command: string): string {
 	return text.replace("{command}", () => command);
+}
+
+/** A command calling an operation ran while no workspace was shown, which the shell never offers. */
+export class NoWorkspaceShownError extends Error {
+	constructor(operation: string) {
+		super(`the operation ${operation} needs a workspace, and none is shown`);
+		this.name = "NoWorkspaceShownError";
+	}
 }
 
 function isInDialog(target: EventTarget | null): boolean {
@@ -64,17 +73,19 @@ export function CommandCenter({
 			setExecutable(NO_OPERATIONS);
 			return;
 		}
-		listExecutableOperations(workspace).then(setExecutable, () =>
-			setExecutable(NO_OPERATIONS),
-		);
+		listExecutableOperations(workspace).then(setExecutable, (error) => {
+			reportDefect(error, reportError);
+			setExecutable(NO_OPERATIONS);
+		});
 	}, [workspace]);
 	useEffect(refreshExecutable, [refreshExecutable]);
 
 	const refreshPersonal = useCallback(
 		() =>
-			listShortcuts(session).then(setPersonal, () =>
-				setOutcome(messages.shortcutsLoadFailed),
-			),
+			listShortcuts(session).then(setPersonal, (error) => {
+				reportDefect(error, reportError);
+				setOutcome(messages.shortcutsLoadFailed);
+			}),
 		[session, messages],
 	);
 	useEffect(() => {
@@ -112,33 +123,21 @@ export function CommandCenter({
 
 	const run = useCallback(
 		(command: ShellCommand) => {
-			const done = () =>
-				setOutcome(withCommand(messages.commandDone, command.title));
-			const failed = () =>
-				setOutcome(withCommand(messages.commandFailed, command.title));
-			const { action } = command;
-			switch (action.kind) {
-				case "client":
-					try {
-						action.run(shell);
-						done();
-					} catch {
-						failed();
-					}
-					return;
-				case "operation":
-					if (workspace === null) return failed();
-					Promise.resolve()
-						.then(() =>
-							callOnWorkspace(
-								session,
-								workspace,
-								action.operation,
-								action.input(),
-							),
-						)
-						.then(done, failed);
-			}
+			void runCommand(command, {
+				shell,
+				callOperation: async (operation, input) => {
+					if (workspace === null) throw new NoWorkspaceShownError(operation);
+					await callOnWorkspace(session, workspace, operation, input);
+				},
+				reportError,
+			}).then((outcome) =>
+				setOutcome(
+					withCommand(
+						outcome === "done" ? messages.commandDone : messages.commandFailed,
+						command.title,
+					),
+				),
+			);
 		},
 		[messages, shell, session, workspace],
 	);
