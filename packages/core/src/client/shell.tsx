@@ -1,4 +1,9 @@
-import type { Locale, ShellView } from "@workbench/sdk/client";
+import type {
+	CommandContext,
+	LayoutApi,
+	Locale,
+	ShellView,
+} from "@workbench/sdk/client";
 import { LocaleProvider, useMessages } from "@workbench/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -6,7 +11,10 @@ import {
 	type ClientPlugins,
 	type LayoutPlugin,
 	loadClientPlugins,
+	type ShellCommand,
 } from "./client-plugins.ts";
+import { CommandCenter } from "./command-center.tsx";
+import { RESET_LAYOUT_COMMAND } from "./commands.ts";
 import type {
 	ArrangedRegions,
 	SavedRegions,
@@ -189,6 +197,25 @@ function ReadyShell({
 	useEffect(() => {
 		if (isFailed) onFailed();
 	}, [isFailed, onFailed]);
+	const arranged = useRef<LayoutApi | null>(null);
+	const shell = useMemo(
+		(): CommandContext => ({
+			openView: (viewId) => arranged.current?.openView(viewId),
+		}),
+		[],
+	);
+	const commands = useMemo(
+		(): readonly ShellCommand[] => [
+			{
+				id: RESET_LAYOUT_COMMAND,
+				title: messages.resetLayout,
+				defaultShortcut: null,
+				action: { kind: "client", run: () => workspaceLayout.reset() },
+			},
+			...plugins.commands,
+		],
+		[messages, workspaceLayout, plugins.commands],
+	);
 
 	switch (state.kind) {
 		case "loading":
@@ -206,6 +233,7 @@ function ReadyShell({
 							views={plugins.views}
 							saved={state.saved}
 							session={session}
+							arranged={arranged}
 							onChange={(regions) => workspaceLayout.save(regions)}
 							onLoggedOut={onLoggedOut}
 							onFailed={onFailed}
@@ -228,11 +256,17 @@ function ReadyShell({
 						onAdopt={() => workspaceLayout.adopt()}
 						onPublish={(name) => workspaceLayout.publish(name)}
 					/>
-					<div className="border-t px-4 py-1 text-sm">
+					<div className="flex flex-wrap items-center gap-2 border-t px-4 py-1 text-sm">
 						<SettingsDialog
 							session={session}
 							workspace={state.workspace}
 							labels={plugins.settingLabels}
+						/>
+						<CommandCenter
+							session={session}
+							workspace={state.workspace}
+							commands={commands}
+							shell={shell}
 						/>
 					</div>
 				</div>
@@ -245,6 +279,7 @@ function ArrangedLayout({
 	views,
 	saved,
 	session,
+	arranged,
 	onChange,
 	onLoggedOut,
 	onFailed,
@@ -253,6 +288,7 @@ function ArrangedLayout({
 	readonly views: readonly ShellView[];
 	readonly saved: SavedRegions | null;
 	readonly session: Session;
+	readonly arranged: { current: LayoutApi | null };
 	readonly onChange: (arranged: ArrangedRegions) => void;
 	readonly onLoggedOut: () => void;
 	readonly onFailed: () => void;
@@ -268,6 +304,12 @@ function ArrangedLayout({
 		saved,
 		onChange: reportChange,
 	});
+	useEffect(() => {
+		arranged.current = layout;
+		return () => {
+			arranged.current = null;
+		};
+	}, [arranged, layout]);
 	return (
 		<DockingProvider docking={docking}>
 			<Layout

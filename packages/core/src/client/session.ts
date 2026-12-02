@@ -50,6 +50,13 @@ export class UnexpectedResponseError extends Error {
 	}
 }
 
+export function reportDefect(
+	error: unknown,
+	reportError: (error: unknown) => void,
+): void {
+	if (!(error instanceof UnexpectedResponseError)) reportError(error);
+}
+
 export async function findSession(): Promise<Session | null> {
 	const response = await fetch(SESSION_PATH);
 	if (response.status === UNAUTHENTICATED_STATUS) return null;

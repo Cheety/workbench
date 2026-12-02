@@ -7,6 +7,7 @@ export * from "./event.ts";
 export * from "./job.ts";
 export * from "./operation.ts";
 export * from "./setting.ts";
+export * from "./shortcut.ts";
 export * from "./user-events.ts";
 
 export const DATABASE_CAPABILITY = "database";

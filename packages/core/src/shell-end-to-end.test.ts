@@ -40,6 +40,21 @@ const INSTANCE_ADMIN: ShellUser = {
 	password: "correct staple battery horse",
 };
 
+const COMMANDER: ShellUser = {
+	name: "frank",
+	password: "battery horse staple correct",
+};
+
+const CHOOSER_OF_SHORTCUTS: ShellUser = {
+	name: "grace",
+	password: "staple battery correct horse",
+};
+
+const COLLEAGUE: ShellUser = {
+	name: "heidi",
+	password: "horse battery correct staple",
+};
+
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
@@ -80,6 +95,9 @@ let memberId = "";
 let publisherId = "";
 let chooserId = "";
 let instanceAdminId = "";
+let commanderId = "";
+let chooserOfShortcutsId = "";
+let colleagueId = "";
 
 async function runToSuccess(
 	command: readonly string[],
@@ -123,6 +141,19 @@ async function untilInstanceStarted(
 		}
 	}
 	throw new Error(`the log ended before "instance started": ${buffered}`);
+}
+
+async function createShellUser(user: ShellUser): Promise<string> {
+	if (database === undefined) throw new Error("the database is missing");
+	return createdUserSchema.parse(
+		JSON.parse(
+			await runToSuccess(
+				[process.execPath, CREATE_USER, "--name", user.name],
+				{ DATABASE_URL: database.url },
+				`${user.password}\n`,
+			),
+		),
+	).user;
 }
 
 beforeAll(async () => {
@@ -174,6 +205,9 @@ beforeAll(async () => {
 			),
 		),
 	).user;
+	commanderId = await createShellUser(COMMANDER);
+	chooserOfShortcutsId = await createShellUser(CHOOSER_OF_SHORTCUTS);
+	colleagueId = await createShellUser(COLLEAGUE);
 	instance = startInstance("default-layout,reference");
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
@@ -1394,6 +1428,353 @@ describe("the settings in a browser", () => {
 			await clear.waitFor({ state: "detached" });
 
 			expect(locked).toEqual([1, false, []]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+async function openPalette(page: Page): Promise<Locator> {
+	await page.keyboard.press("Control+K");
+	const palette = page.getByRole("dialog", { name: "Commands", exact: true });
+	await palette.waitFor();
+	return palette;
+}
+
+async function untilOperationsKnown(palette: Locator): Promise<void> {
+	await palette.locator('[role="listbox"][aria-busy="false"]').waitFor();
+}
+
+async function untilCreateNoteOffered(page: Page): Promise<void> {
+	const palette = await openPalette(page);
+	await palette.getByRole("option", { name: "Create a note" }).waitFor();
+	await page.keyboard.press("Escape");
+	await palette.waitFor({ state: "hidden" });
+}
+
+async function runFromPalette(page: Page, query: string): Promise<void> {
+	await openPalette(page);
+	await page.keyboard.type(query);
+	await page.keyboard.press("Enter");
+}
+
+async function untilCommandSays(page: Page, text: string): Promise<void> {
+	await page.getByRole("status").filter({ hasText: text }).waitFor();
+}
+
+async function notesIn(workspace: string): Promise<number> {
+	if (database === undefined) throw new Error("the database is missing");
+	const [row] = await database.sql`
+		SELECT count(*)::int AS notes FROM plugin_reference.notes WHERE workspace_id = ${workspace}`;
+	return z.object({ notes: z.number() }).parse(row).notes;
+}
+
+const CREATE_NOTE_PATH = "/operations/reference.createNote";
+
+async function recordFetches(
+	page: Page,
+): Promise<() => Promise<readonly string[]>> {
+	await page.evaluate(`(() => {
+		const fetched = [];
+		const fetchOfPage = window.fetch;
+		window.fetch = (input, init) => {
+			fetched.push(input instanceof Request ? input.url : String(input));
+			return fetchOfPage(input, init);
+		};
+		window.fetchedPaths = fetched;
+	})()`);
+	return async () =>
+		z.array(z.string()).parse(await page.evaluate("window.fetchedPaths"));
+}
+
+async function createNoteCalls(
+	fetched: () => Promise<readonly string[]>,
+): Promise<number> {
+	return (await fetched()).filter((path) => path.endsWith(CREATE_NOTE_PATH))
+		.length;
+}
+
+async function openShortcuts(page: Page): Promise<Locator> {
+	await runFromPalette(page, "keyboard shortcuts");
+	const dialog = page.getByRole("dialog", {
+		name: "Keyboard shortcuts",
+		exact: true,
+	});
+	await dialog.waitFor();
+	return dialog;
+}
+
+function shortcutOfCommand(dialog: Locator, command: string): Locator {
+	return dialog.getByRole("listitem").filter({ hasText: command });
+}
+
+describe("the command palette in a browser", () => {
+	test(
+		"lists the commands of the reference plugin and runs the one calling an operation, by keyboard and without violations of WCAG 2.2 AA",
+		async () => {
+			const workspace = await createWorkspace("Commanded", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+
+			const palette = await openPalette(page);
+			await palette
+				.getByRole("option", { name: "Create a note", exact: false })
+				.waitFor();
+			const listed = await palette.getByRole("option").allTextContents();
+			const violations = await wcagViolations(page);
+			await page.keyboard.type("create");
+			await page.keyboard.press("Enter");
+			await untilCommandSays(page, "Create a note: done.");
+
+			expect(listed).toEqual(
+				expect.arrayContaining([
+					"Create a noteAlt+Shift+N",
+					"Show the reference summary",
+					"Reset layout",
+				]),
+			);
+			expect(violations).toEqual([]);
+			expect(await notesIn(workspace)).toBe(1);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"runs a client action of the reference plugin that shows a closed view again",
+		async () => {
+			const workspace = await createWorkspace("Summarized", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await chooseLayoutAction(page, "Reference summary", "Close view");
+			await tabOf(page, "sidebar", "Reference summary").waitFor({
+				state: "detached",
+			});
+
+			await runFromPalette(page, "summary");
+
+			await tabOf(page, "sidebar", "Reference summary").waitFor();
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"moves through the commands with the arrow keys and closes on Escape, returning the focus",
+		async () => {
+			const workspace = await createWorkspace("Arrowed", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await page.getByRole("button", { name: "Commands", exact: true }).focus();
+
+			await page.keyboard.press("Enter");
+			const palette = page.getByRole("dialog", {
+				name: "Commands",
+				exact: true,
+			});
+			await palette.getByRole("option", { name: "Create a note" }).waitFor();
+			await page.keyboard.press("ArrowDown");
+			const selected = await palette
+				.getByRole("option", { selected: true })
+				.textContent();
+			await page.keyboard.press("Escape");
+			await palette.waitFor({ state: "hidden" });
+
+			expect(selected).toBe("Create a noteAlt+Shift+N");
+			expect(await focused(page)).toMatchObject({
+				tag: "button",
+				text: "Commands",
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"marks the list of commands collapsed while no command matches the query",
+		async () => {
+			const workspace = await createWorkspace("Collapsed", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const palette = await openPalette(page);
+			const search = palette.getByRole("combobox", { name: "Search commands" });
+			const expandedWhileListed = await search.getAttribute("aria-expanded");
+
+			await page.keyboard.type("no command is called like this");
+			await palette.getByText("No command matches.").waitFor();
+
+			expect([
+				expandedWhileListed,
+				await search.getAttribute("aria-expanded"),
+			]).toEqual(["true", "false"]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"leaves out a command whose operation the role of the user does not allow, also from its shortcut",
+		async () => {
+			const workspace = await createWorkspace("Viewed", [
+				{ user: memberId, role: "viewer" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, MEMBER);
+
+			const palette = await openPalette(page);
+			await untilOperationsKnown(palette);
+			const listed = await palette.getByRole("option").allTextContents();
+			await page.keyboard.press("Escape");
+			await palette.waitFor({ state: "hidden" });
+			const fetched = await recordFetches(page);
+			await page.keyboard.press("Alt+Shift+N");
+			await runFromPalette(page, "summary");
+			await untilCommandSays(page, "Show the reference summary: done.");
+
+			expect(listed).not.toContain("Create a noteAlt+Shift+N");
+			expect(listed).toContain("Show the reference summary");
+			expect(await createNoteCalls(fetched)).toBe(0);
+			expect(await notesIn(workspace)).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+describe("the keyboard shortcuts in a browser", () => {
+	test(
+		"runs a command by its default shortcut",
+		async () => {
+			const workspace = await createWorkspace("Shortcut", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+
+			await page.keyboard.press("Alt+Shift+N");
+
+			await untilCommandSays(page, "Create a note: done.");
+			expect(await notesIn(workspace)).toBe(1);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps a shortcut the user recorded by keyboard after a reload, for that user only",
+		async () => {
+			const workspace = await createWorkspace("Personal", [
+				{ user: chooserOfShortcutsId, role: "editor" },
+				{ user: colleagueId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, CHOOSER_OF_SHORTCUTS);
+			const dialog = await openShortcuts(page);
+			await dialog
+				.getByRole("button", {
+					name: "Change the shortcut of Create a note",
+					exact: true,
+				})
+				.focus();
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Control+Alt+J");
+			await dialog.getByText("The shortcut is saved.").waitFor();
+			const recorded = await shortcutOfCommand(dialog, "Create a note")
+				.getByText("Ctrl+Alt+J")
+				.count();
+			const violations = await wcagViolations(page);
+
+			await reloadShell(page);
+			await untilCreateNoteOffered(page);
+			const fetched = await recordFetches(page);
+			await page.keyboard.press("Alt+Shift+N");
+			await page.keyboard.press("Control+Alt+J");
+			await untilCommandSays(page, "Create a note: done.");
+			const callsAfterReload = await createNoteCalls(fetched);
+			const notesAfterReload = await notesIn(workspace);
+
+			const colleague = await openShell(
+				"en-US",
+				inWorkspace(shellUrl, workspace),
+			);
+			await logInByKeyboard(colleague, COLLEAGUE);
+			const colleagueDialog = await openShortcuts(colleague);
+			const colleagueShortcut = await shortcutOfCommand(
+				colleagueDialog,
+				"Create a note",
+			)
+				.getByText("Alt+Shift+N")
+				.count();
+
+			expect([
+				recorded,
+				violations,
+				callsAfterReload,
+				notesAfterReload,
+				colleagueShortcut,
+			]).toEqual([1, [], 1, 1, 1]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each([
+		["a text field", '<input type="text" aria-label="Typing">'],
+		["a text area", '<textarea aria-label="Typing"></textarea>'],
+		[
+			"an editable region",
+			'<div contenteditable="true" role="textbox" aria-label="Typing"></div>',
+		],
+	])(
+		"runs no command by its shortcut while the user types in %s, but opens the palette by Ctrl+K",
+		async (_field, markup) => {
+			const workspace = await createWorkspace("Typing", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+			await page.evaluate(
+				`document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(markup)})`,
+			);
+			await page.getByRole("textbox", { name: "Typing", exact: true }).focus();
+			const fetched = await recordFetches(page);
+
+			await page.keyboard.press("Alt+Shift+N");
+			await runFromPalette(page, "summary");
+			await untilCommandSays(page, "Show the reference summary: done.");
+
+			expect(await createNoteCalls(fetched)).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"refuses a shortcut another command has and the one that opens the palette",
+		async () => {
+			const workspace = await createWorkspace("Taken", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const dialog = await openShortcuts(page);
+			const change = dialog.getByRole("button", {
+				name: "Change the shortcut of Show the reference summary",
+				exact: true,
+			});
+
+			await change.focus();
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Alt+Shift+N");
+			await dialog
+				.getByText("Alt+Shift+N is already the shortcut of Create a note.")
+				.waitFor();
+			await page.keyboard.press("Control+K");
+
+			await dialog
+				.getByText("Ctrl+K opens the commands and cannot be chosen.")
+				.waitFor();
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

@@ -41,6 +41,22 @@ export async function customRoleGrants(
 	return grantedRow.parse(row).granted;
 }
 
+const roleRightRow = z.object({ right_name: z.string() });
+
+export async function customRoleRights(
+	sql: SQL,
+	role: RoleName,
+): Promise<ReadonlySet<string>> {
+	const rows =
+		await sql`SELECT right_name FROM core.role_rights WHERE role_name = ${role}`;
+	return new Set(
+		z
+			.array(roleRightRow)
+			.parse(rows)
+			.map((row) => row.right_name),
+	);
+}
+
 export const roleDefine = defineRight({
 	name: "core.role.define",
 	defaultRoles: [],

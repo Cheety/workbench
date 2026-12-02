@@ -1,4 +1,8 @@
-import { type Catalog, defineClientPlugin } from "@workbench/sdk/client";
+import {
+	type Catalog,
+	defineClientPlugin,
+	shortcut,
+} from "@workbench/sdk/client";
 import { useLayout, useMessages } from "@workbench/ui";
 import de from "./messages/de.json";
 import en from "./messages/en.json";
@@ -43,6 +47,22 @@ export default defineClientPlugin({
 			title: "summaryTitle",
 			component: SummaryView,
 			regions: ["sidebar", "navigation", "main"],
+		},
+	],
+	commands: [
+		{
+			kind: "operation",
+			id: "createNote",
+			title: "createNoteCommand",
+			shortcut: shortcut("Alt+Shift+N"),
+			operation: "createNote",
+			input: (messages) => ({ title: messages.untitledNote }),
+		},
+		{
+			kind: "client",
+			id: "showSummary",
+			title: "showSummaryCommand",
+			run: ({ openView }) => openView("summary"),
 		},
 	],
 	settings: [

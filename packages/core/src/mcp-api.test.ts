@@ -150,6 +150,7 @@ describe("the operations listed as MCP tools", () => {
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
 			"core_adoptWorkspaceLayout",
 			"core_clearInstanceSetting",
+			"core_clearShortcut",
 			"core_clearUserSetting",
 			"core_clearWorkspaceSetting",
 			"core_createApiToken",
@@ -172,6 +173,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_listServiceAccountApiTokens",
 			"core_listServiceAccounts",
 			"core_listSettings",
+			"core_listShortcuts",
 			"core_listUsers",
 			"core_listWorkspaceLayouts",
 			"core_listWorkspaces",
@@ -184,6 +186,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_revokeServiceAccountApiToken",
 			"core_saveLayout",
 			"core_setInstanceSetting",
+			"core_setShortcut",
 			"core_setUserSetting",
 			"core_setWorkspaceSetting",
 			"core_unlockSetting",

@@ -1,7 +1,13 @@
 import type { ComponentType } from "react";
+import type { Shortcut } from "../shortcut.ts";
 import type { AllowedRegions, LayoutApi } from "./layout.ts";
 import type { Catalog, Messages } from "./locale.ts";
 
+export {
+	InvalidShortcutError,
+	type Shortcut,
+	shortcut,
+} from "../shortcut.ts";
 export * from "./layout.ts";
 export * from "./locale.ts";
 
@@ -44,9 +50,35 @@ export type SettingLabelsDefinition<M extends Messages> = {
 	}[];
 };
 
+export type CommandContext = {
+	readonly openView: (viewId: string) => void;
+};
+
+type CommandBase<M extends Messages> = {
+	readonly id: string;
+	readonly title: keyof M & string;
+	readonly shortcut?: Shortcut;
+};
+
+export type OperationCommandDefinition<M extends Messages> = CommandBase<M> & {
+	readonly kind: "operation";
+	readonly operation: string;
+	readonly input: (messages: M) => unknown;
+};
+
+export type ClientCommandDefinition<M extends Messages> = CommandBase<M> & {
+	readonly kind: "client";
+	readonly run: (context: CommandContext) => void;
+};
+
+export type CommandDefinition<M extends Messages> =
+	| OperationCommandDefinition<M>
+	| ClientCommandDefinition<M>;
+
 export type ClientPluginDefinition<M extends Messages> = {
 	readonly messages: Catalog<M>;
 	readonly views?: readonly ViewDefinition<M>[];
+	readonly commands?: readonly CommandDefinition<M>[];
 	readonly settings?: readonly SettingLabelsDefinition<M>[];
 	readonly layout?: ComponentType<LayoutProps>;
 };

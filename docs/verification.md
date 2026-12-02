@@ -78,7 +78,7 @@ curl -si http://127.0.0.1:3123/health/live -H 'X-Correlation-ID: verify-1'
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.migrations' -c '\dt plugin_reference.*'
 ```
 
-`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_reference | 0001_create_notes.sql` bis `plugin_reference | 0003_add_holder_to_notes.sql`, und `\dt` zeigt dessen Tabelle `notes`.
+`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_reference | 0001_create_notes.sql` bis `plugin_reference | 0003_add_holder_to_notes.sql`, für den Core zuletzt `0055_create_shortcuts.sql`, und `\dt` zeigt dessen Tabelle `notes`.
 
 ## Ein Event in der Outbox ansehen
 
@@ -148,7 +148,7 @@ for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","
 curl -si http://127.0.0.1:3123/api/mcp -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' | head -1
 ```
 
-`tools/list` nennt die neununddreißig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_setWorkspaceSetting` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
+`tools/list` nennt die zweiundvierzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_setWorkspaceSetting` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
 
 ## Eine Operation per CLI aufrufen
 
@@ -163,7 +163,7 @@ bun run --silent workbench reference create-note --workspace 00000000-0000-4000-
 curl -s http://127.0.0.1:3123/api/operations -H "Authorization: Bearer $WORKBENCH_TOKEN"
 ```
 
-Die Liste nennt die neununddreißig Kommandos des Cores von `core adopt-workspace-layout` bis `core unlock-setting`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
+Die Liste nennt die zweiundvierzig Kommandos des Cores von `core adopt-workspace-layout` bis `core unlock-setting`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
 
 ## Ein Workspace-Layout veröffentlichen und übernehmen
 
@@ -247,6 +247,29 @@ Wie die Shell `reference.noteOrder` aus seinem JSON Schema rendert, wie ein Nutz
 
 ```sh
 bun test packages/core/src/shell-end-to-end.test.ts -t "settings in a browser"
+```
+
+## Commands und persönliche Tastenkürzel
+
+Server, Admin, Mitglied und Workspace wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) anlegen; dort hat das Mitglied die Rolle `reader` mit nur `reference.note.read`. Die aufrufbaren Operationen des Mitglieds und des Admins im Workspace listen, dann setzt das Mitglied ein persönliches Tastenkürzel, versucht dasselbe für ein zweites Command und listet seine Kürzel; der Admin listet seine:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" MEMBER="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" WORKSPACE="$(cat /tmp/workbench-verify.workspace)"
+curl -s "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations" -H "Authorization: Bearer $MEMBER"; echo
+curl -s "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations" -H "Authorization: Bearer $ADMIN"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"reference.createNote","shortcut":"Ctrl+Alt+J"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"reference.showSummary","shortcut":"Ctrl+Alt+J"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listShortcuts -H "Authorization: Bearer $MEMBER" -d '{}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listShortcuts -H "Authorization: Bearer $ADMIN" -d '{}'; echo
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.shortcuts'
+```
+
+Die erste Liste nennt nur `reference.listNotes`, weil `reader` kein anderes Recht hat, also weder `reference.createNote` noch eine Operation auf der Instanz. Die des Admins, der kein Mitglied ist, nennt nur `core.grantMembership` und `core.revokeMembership`. Das erste Kürzel antwortet mit Command und Kürzel, das zweite mit `409` und `core.shortcut_taken`. Die Kürzel des Mitglieds nennen `reference.createNote` mit `Ctrl+Alt+J`, die des Admins keins; `core.shortcuts` hat genau eine Zeile. Ein Kürzel wie `"J"` oder `"Alt+Ctrl+J"` scheitert mit `400` `invalid_input`.
+
+Wie die Shell die Commands des Referenz-Plugins in der Palette listet und ausführt, einem `viewer` „Notiz anlegen“ weder zeigt noch per Kürzel ausführt, und wie ein aufgezeichnetes Kürzel ein Neuladen übersteht und nur für diesen Nutzer gilt, alles per Tastatur und mit axe-core geprüft, zeigen die Tests im Browser:
+
+```sh
+bun test packages/core/src/shell-end-to-end.test.ts -t "command palette in a browser|keyboard shortcuts in a browser"
 ```
 
 ## Mit lokalem Passwort anmelden

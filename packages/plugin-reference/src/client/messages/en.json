@@ -7,5 +7,8 @@
 	"summaryCompact": "Summary, compact",
 	"noteOrder": "Order of notes",
 	"noteOrderNewestFirst": "Newest first",
-	"noteOrderOldestFirst": "Oldest first"
+	"noteOrderOldestFirst": "Oldest first",
+	"createNoteCommand": "Create a note",
+	"untitledNote": "Untitled note",
+	"showSummaryCommand": "Show the reference summary"
 }
