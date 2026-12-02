@@ -55,7 +55,7 @@ Der öffentliche Teil eines Plugins (Service-Typen, Event-Definitionen, Schemas,
 _Avoid_: Interface-Paket, API-Typen
 
 **Setting**:
-Ein Wert, den ein Plugin in seiner Plugin-Definition mit Schlüssel, Schema, erlaubten Ebenen und Default deklariert und den der Core als `<plugin>.<key>` führt; das Schema beschreibt sich als JSON Schema, aus dem die UI das Formular rendert.
+Ein Wert, den ein Plugin in seiner Plugin-Definition mit Schlüssel, Schema, erlaubten Ebenen und Default deklariert und den der Core als `<plugin>.<key>` führt, oder den der Core ebenso selbst als `core.<key>` deklariert, etwa `core.theme`; das Schema beschreibt sich als JSON Schema, aus dem die UI das Formular rendert.
 _Avoid_: Option, Präferenz, Konfiguration (das ist die Instanz-Config)
 
 **Ebene**:
@@ -143,6 +143,10 @@ _Avoid_: Frontend, App, UI (das ist das Designsystem `@workbench/ui`)
 **Client-Teil**:
 Der Teil eines Plugin-Pakets, der in der Shell läuft, mit seinen Texten, Views und gegebenenfalls einem Layout; die `package.json` nennt ihn unter `workbench.plugin.client`.
 _Avoid_: Frontend-Plugin, Client-Plugin (außer als Bezeichner im Code), Bundle
+
+**Theme**:
+Ein Satz von Werten der Design-Tokens von `@workbench/ui`, der die Farben der Shell und aller Views bestimmt, etwa `light` oder `dark`; gewählt wird es über das Setting `core.theme`.
+_Avoid_: Skin, Farbschema, Design (das ist das Designsystem `@workbench/ui`)
 
 **View**:
 Eine Oberfläche, die ein Plugin über seinen Client-Teil beiträgt und die das Layout in einer Region zeigt.

@@ -18,9 +18,10 @@ import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { OIDC_LOGIN_COOKIE } from "./oidc-api.ts";
 import { denialsOf } from "./operation-pipeline.ts";
-import type {
-	OperationScope,
-	RegisteredOperation,
+import {
+	byOperationName,
+	type OperationScope,
+	type RegisteredOperation,
 } from "./operation-registry.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
@@ -228,7 +229,7 @@ const OPERATION_LISTING: OpenApiListing = {
 	responses: {
 		"200": {
 			description:
-				"the operations of the core and the active plugins, sorted by name",
+				"the operations of the core and the active plugins, sorted by the code points of the name",
 			headers: RESPONSE_HEADERS,
 			content: { [JSON_CONTENT_TYPE]: { schema: OPERATION_LIST_SCHEMA } },
 		},
@@ -247,7 +248,7 @@ const EXECUTABLE_OPERATION_LISTING: OpenApiWorkspaceListing = {
 	responses: {
 		"200": {
 			description:
-				"the operations on the workspace the caller may call there, by the same rules as a call, sorted by name",
+				"the operations on the workspace the caller may call there, by the same rules as a call, sorted by the code points of the name",
 			headers: RESPONSE_HEADERS,
 			content: { [JSON_CONTENT_TYPE]: { schema: OPERATION_LIST_SCHEMA } },
 		},
@@ -672,7 +673,7 @@ export async function describeHttpApi(
 			[OIDC_CALLBACK_PATH]: { get: OIDC_LOGIN_CALLBACK },
 			...Object.fromEntries(
 				operations
-					.toSorted((left, right) => left.name.localeCompare(right.name))
+					.toSorted(byOperationName)
 					.map((operation) => [
 						PATH_TEMPLATES[operation.scope].replace(
 							"{operation}",

@@ -218,6 +218,7 @@ export function coreOperations(
 		),
 		instanceOperationOf(CORE_OWNER, setting.lockSetting, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, setting.unlockSetting, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, setting.listPersonalSettings, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.setUserSetting, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.clearUserSetting, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, listShortcutsOperation, EVERY_ACTOR),

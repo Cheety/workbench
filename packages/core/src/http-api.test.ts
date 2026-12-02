@@ -72,6 +72,32 @@ const ledger: PluginPackage = {
 	],
 };
 
+const listRosterUsers = defineOperation({
+	name: "listUsers",
+	kind: "query",
+	target: "workspace",
+	right: "roster.user.read",
+	input: z.object({}),
+	output: z.object({}),
+	execute: async () => ({}),
+});
+
+const listRosterUserSettings = defineOperation({
+	...listRosterUsers,
+	name: "listUserSettings",
+});
+
+const roster: PluginPackage = {
+	packageName: "@workbench/plugin-roster",
+	pluginName: "roster",
+	version: "1.0.0",
+	loadDefinition: async () => ({
+		...definePlugin({ manifest: { name: "roster" } }),
+		rights: [{ name: "roster.user.read", defaultRoles: ["owner"] }],
+		operations: [listRosterUsers, listRosterUserSettings],
+	}),
+};
+
 const instances: ApiInstance[] = [];
 
 afterEach(async () => {
@@ -82,6 +108,25 @@ async function startLedgerInstance(): Promise<ApiInstance> {
 	const instance = await startApiInstance([ledger]);
 	instances.push(instance);
 	return instance;
+}
+
+async function startRosterInstance(): Promise<ApiInstance> {
+	const instance = await startApiInstance([roster]);
+	instances.push(instance);
+	return instance;
+}
+
+const ROSTER_NAMES_BY_CODE_POINT = [
+	"roster.listUserSettings",
+	"roster.listUsers",
+];
+
+async function rosterNames(response: Response): Promise<string[]> {
+	return z
+		.object({ operations: z.array(z.object({ name: z.string() })) })
+		.parse(await response.json())
+		.operations.map(({ name }) => name)
+		.filter((name) => name.startsWith("roster."));
 }
 
 function operationPath(operation: string): string {
@@ -782,6 +827,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listInstanceAuditEntries", kind: "query" },
 				{ name: "core.listInstanceSettings", kind: "query" },
 				{ name: "core.listInvitations", kind: "query" },
+				{ name: "core.listPersonalSettings", kind: "query" },
 				{ name: "core.listServiceAccountApiTokens", kind: "query" },
 				{ name: "core.listServiceAccounts", kind: "query" },
 				{ name: "core.listSettings", kind: "query" },
@@ -806,6 +852,17 @@ describe("the operations listed over HTTP", () => {
 				{ name: "ledger.listEntries", kind: "query" },
 			],
 		});
+	});
+
+	test("sort the names by their code points, so an upper-case letter comes before a lower-case one", async () => {
+		const api = await startRosterInstance();
+		const token = await api.issueToken("owner");
+
+		const response = await fetch(`${api.url}/api/operations`, {
+			headers: bearer(token),
+		});
+
+		expect(await rosterNames(response)).toEqual(ROSTER_NAMES_BY_CODE_POINT);
 	});
 
 	test("match the schema of the list in the OpenAPI document", async () => {
@@ -906,6 +963,15 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 			{ name: "ledger.addEntry", kind: "mutation" },
 			{ name: "ledger.listEntries", kind: "query" },
 		]);
+	});
+
+	test("sort the names by their code points, so an upper-case letter comes before a lower-case one", async () => {
+		const api = await startRosterInstance();
+		const token = await api.issueToken("owner");
+
+		const response = await listExecutableOperations(api, token);
+
+		expect(await rosterNames(response)).toEqual(ROSTER_NAMES_BY_CODE_POINT);
 	});
 
 	test("leave out every operation whose right the role of the caller lacks", async () => {

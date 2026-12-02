@@ -13,7 +13,10 @@ import {
 	type OidcLogInSetup,
 } from "./oidc-api.ts";
 import type { OperationPipeline } from "./operation-pipeline.ts";
-import type { OperationRegistry } from "./operation-registry.ts";
+import {
+	byOperationName,
+	type OperationRegistry,
+} from "./operation-registry.ts";
 import {
 	type Problem,
 	problemResponse,
@@ -294,7 +297,7 @@ async function listOperations(
 		operations: api.operations
 			.list()
 			.map(({ name, kind }) => ({ name, kind }))
-			.toSorted((left, right) => left.name.localeCompare(right.name)),
+			.toSorted(byOperationName),
 	});
 }
 
@@ -331,7 +334,7 @@ async function listExecutableOperations(
 	return Response.json({
 		operations: result.operations
 			.map(({ name, kind }) => ({ name, kind }))
-			.toSorted((left, right) => left.name.localeCompare(right.name)),
+			.toSorted(byOperationName),
 	});
 }
 

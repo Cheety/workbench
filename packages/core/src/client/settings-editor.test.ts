@@ -43,13 +43,35 @@ function pending<T>(): Pending<T> {
 	return { promise, resolve };
 }
 
+const THEME: ListedSetting = {
+	setting: "core.theme",
+	schema: { type: "string", enum: ["light", "dark"] },
+	levels: ["instance", "user"],
+	default: "light",
+	values: [],
+	isLocked: false,
+	effective: { level: "default", value: "light" },
+};
+
+const CHOSEN_THEME: ListedSetting = {
+	...THEME,
+	values: [{ level: "user", value: "dark" }],
+	effective: { level: "user", value: "dark" },
+};
+
 type Instance = {
 	readonly settings: () => Promise<readonly ListedSetting[]>;
+	readonly personalSettings?: () => Promise<readonly ListedSetting[]>;
 	readonly instanceSettings?: () => Promise<InstanceSettings>;
 	readonly answer?: () => Promise<SettingChangeAnswer>;
 };
 
-function instanceApi({ settings, instanceSettings, answer }: Instance) {
+function instanceApi({
+	settings,
+	personalSettings,
+	instanceSettings,
+	answer,
+}: Instance) {
 	const listed: string[] = [];
 	const changes: SettingChange[] = [];
 	const api: SettingsApi = {
@@ -57,6 +79,7 @@ function instanceApi({ settings, instanceSettings, answer }: Instance) {
 			listed.push(workspace);
 			return settings();
 		},
+		listPersonalSettings: () => personalSettings?.() ?? Promise.resolve([]),
 		listInstanceSettings: () =>
 			instanceSettings?.() ?? Promise.resolve({ kind: "forbidden" }),
 		changeSetting: (change) => {
@@ -100,6 +123,7 @@ describe("the settings of the shell", () => {
 
 		expect(latest()).toEqual({
 			workspace: { kind: "shown", settings: [NOTE_ORDER] },
+			personal: { kind: "none" },
 			instance: { kind: "hidden" },
 			outcome: null,
 		});
@@ -113,6 +137,71 @@ describe("the settings of the shell", () => {
 		await settled();
 
 		expect([latest()?.workspace, listed]).toEqual([{ kind: "none" }, []]);
+	});
+
+	test("lists the personal settings of the user without a workspace", async () => {
+		const { api } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			personalSettings: async () => [THEME],
+		});
+		const { editor, latest } = editorOn(api);
+
+		editor.open(null);
+		await settled();
+
+		expect(latest()).toEqual({
+			workspace: { kind: "none" },
+			personal: { kind: "shown", settings: [THEME] },
+			instance: { kind: "hidden" },
+			outcome: null,
+		});
+	});
+
+	test("says when the personal settings cannot be listed and reports a defect", async () => {
+		const { api } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			personalSettings: () => Promise.reject(WRONG_FORM),
+		});
+		const { editor, latest, reported } = editorOn(api);
+
+		editor.open(null);
+		await settled();
+
+		expect([latest()?.personal, reported]).toEqual([
+			{ kind: "failed" },
+			[WRONG_FORM],
+		]);
+	});
+
+	test("sets the value of the user without a workspace and lists the personal settings again", async () => {
+		const lists = [[THEME], [CHOSEN_THEME]];
+		const { api, changes } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			personalSettings: async () => lists.shift() ?? [],
+		});
+		const { editor, latest } = editorOn(api);
+		editor.open(null);
+		await settled();
+
+		editor.set("user", "core.theme", "dark");
+		await settled();
+
+		expect([changes, latest()]).toEqual([
+			[
+				{
+					kind: "set",
+					target: { level: "user" },
+					setting: "core.theme",
+					value: "dark",
+				},
+			],
+			{
+				workspace: { kind: "none" },
+				personal: { kind: "shown", settings: [CHOSEN_THEME] },
+				instance: { kind: "hidden" },
+				outcome: { kind: "changed" },
+			},
+		]);
 	});
 
 	test.each([
@@ -175,6 +264,7 @@ describe("the settings of the shell", () => {
 			],
 			{
 				workspace: { kind: "shown", settings: [CHOSEN_ORDER] },
+				personal: { kind: "none" },
 				instance: { kind: "hidden" },
 				outcome: { kind: "changed" },
 			},
@@ -334,6 +424,7 @@ describe("the settings of the shell", () => {
 			[{ kind: "lock", setting: "reference.noteOrder" }],
 			{
 				workspace: { kind: "shown", settings: [locked] },
+				personal: { kind: "none" },
 				instance: { kind: "shown", settings: [locked] },
 				outcome: { kind: "changed" },
 			},

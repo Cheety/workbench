@@ -51,11 +51,14 @@
 	"publishing": "Das Layout wird veröffentlicht…",
 	"settings": "Settings",
 	"closeSettings": "Schließen",
+	"themeSetting": "Theme",
+	"lightTheme": "Hell",
+	"darkTheme": "Dunkel",
 	"workspaceSettings": "Settings in diesem Workspace",
+	"personalSettings": "Deine Settings in jedem Workspace",
 	"settingsLoading": "Die Settings werden geladen…",
 	"settingsLoadFailed": "Die Settings konnten nicht geladen werden.",
 	"noWorkspaceSettings": "Du bist in keinem Workspace Mitglied, deshalb zeigt die Shell hier keine Settings eines Workspace.",
-	"noSettings": "Kein aktives Plugin deklariert ein Setting.",
 	"effectiveFromInstance": "Effektiver Wert: {value}, der Wert der Instanz.",
 	"effectiveFromWorkspace": "Effektiver Wert: {value}, der Wert des Workspace.",
 	"effectiveFromUser": "Effektiver Wert: {value}, dein Wert.",
@@ -108,5 +111,6 @@
 	"shortcutNotSaved": "Das Tastenkürzel konnte nicht gespeichert werden.",
 	"otherPersonalShortcuts": "Deine Tastenkürzel von Commands, die hier nicht angeboten werden",
 	"otherPersonalShortcut": "{command}: {shortcut}",
-	"shortcutsLoadFailed": "Deine Tastenkürzel konnten nicht geladen werden; es gelten die Defaults."
+	"shortcutsLoading": "Deine Tastenkürzel werden geladen…",
+	"shortcutsLoadFailed": "Deine Tastenkürzel konnten nicht geladen werden. Bis du die Seite neu lädst, führt kein Tastenkürzel einen Command aus."
 }

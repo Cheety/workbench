@@ -201,7 +201,7 @@ function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
 		throw new OperationError(
 			"not_found",
 			"setting_not_found",
-			`no active plugin declares the setting ${quote(name)}`,
+			`no active plugin and not the core declares the setting ${quote(name)}`,
 		);
 	return setting;
 }
@@ -332,7 +332,7 @@ async function userValues(
 export class UndeclaredSettingError extends Error {
 	constructor(setting: string) {
 		super(
-			`no active plugin declares the setting ${quote(setting)}; a plugin reads only the settings it declares`,
+			`the plugin does not declare the setting ${quote(setting)}; a plugin reads only the settings it declares`,
 		);
 		this.name = "UndeclaredSettingError";
 	}
@@ -493,6 +493,38 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		},
 	});
 
+	const independentOfWorkspaces: SettingCatalog = new Map(
+		[...catalog].filter(([, setting]) => !setting.levels.includes("workspace")),
+	);
+
+	/**
+	 * The settings that take no value on the level workspace, with the values
+	 * of the instance and of the caller: what applies to the caller in every
+	 * workspace and outside of any.
+	 */
+	const listPersonalSettings = defineInstanceOperation({
+		name: "listPersonalSettings",
+		kind: "query",
+		right: settingChoose.name,
+		input: settingPageRequest,
+		output: listedSettings,
+		execute: async (request, ctx) => {
+			const page = await settingPageOf(independentOfWorkspaces, request);
+			return {
+				settings: await listSettingsOf(
+					page.settings,
+					{
+						instance: await instanceValues(ctx.sql, page.settings),
+						workspace: [],
+						user: await userValues(ctx.sql, ctx.actor, page.settings),
+					},
+					await lockedSettings(ctx.sql),
+				),
+				nextCursor: page.nextCursor,
+			};
+		},
+	});
+
 	const setInstanceSetting = defineInstanceOperation({
 		name: "setInstanceSetting",
 		kind: "mutation",
@@ -584,6 +616,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		setWorkspaceSetting,
 		clearWorkspaceSetting,
 		listInstanceSettings,
+		listPersonalSettings,
 		setInstanceSetting,
 		clearInstanceSetting,
 		lockSetting,

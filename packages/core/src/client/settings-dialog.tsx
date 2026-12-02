@@ -5,7 +5,9 @@ import { SHELL_MESSAGES } from "./messages.ts";
 import type { Session } from "./session.ts";
 import {
 	changeSetting,
+	type ListedSetting,
 	listInstanceSettings,
+	listPersonalSettings,
 	listSettings,
 } from "./settings-api.ts";
 import {
@@ -19,13 +21,22 @@ export type SettingsDialogProps = {
 	readonly session: Session;
 	readonly workspace: string | null;
 	readonly labels: SettingLabelCatalog;
+	/**
+	 * Receives the settings of the workspace, or without one the personal
+	 * settings, each time the dialog lists them, as after a change.
+	 */
+	readonly onSettingsListed: (settings: readonly ListedSetting[]) => void;
 };
 
-/** The command that opens the settings of the user in the workspace shown. */
+/**
+ * The command that opens the settings of the user in the workspace shown, or
+ * without one the personal settings.
+ */
 export function SettingsDialog({
 	session,
 	workspace,
 	labels,
+	onSettingsListed,
 }: SettingsDialogProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -36,13 +47,20 @@ export function SettingsDialog({
 			new SettingsEditor({
 				api: {
 					listSettings: (shown) => listSettings(session, shown),
+					listPersonalSettings: () => listPersonalSettings(session),
 					listInstanceSettings: () => listInstanceSettings(session),
 					changeSetting: (change) => changeSetting(session, change),
 				},
-				onChange: setState,
+				onChange: (changed) => {
+					setState(changed);
+					if (changed.workspace.kind === "shown")
+						onSettingsListed(changed.workspace.settings);
+					if (changed.personal.kind === "shown")
+						onSettingsListed(changed.personal.settings);
+				},
 				reportError,
 			}),
-		[session],
+		[session, onSettingsListed],
 	);
 	return (
 		<>

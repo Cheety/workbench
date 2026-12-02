@@ -536,6 +536,7 @@ describe("the settings of the reference plugin", () => {
 			ok: true,
 			output: {
 				settings: [
+					expect.objectContaining({ setting: "core.theme" }),
 					{
 						setting: "reference.noteOrder",
 						plugin: "reference",

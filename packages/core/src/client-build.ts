@@ -12,6 +12,9 @@ const SHELL_START = join(SHELL_DIRECTORY, "start-shell.tsx");
 
 const SHELL_ENTRY_NAME = "shell";
 
+/** Runs in the head before the first paint, so it is a classic script, not a module. */
+const THEME_HINT = join(SHELL_DIRECTORY, "theme-hint.ts");
+
 const DESIGN_SYSTEM_STYLES = Bun.resolveSync(
 	"@workbench/ui/styles.css",
 	import.meta.dir,
@@ -21,6 +24,8 @@ const DOCKING_STYLES = Bun.resolveSync(
 	"dockview-react/dist/styles/dockview.css",
 	import.meta.dir,
 );
+
+const DOCKING_THEME = join(SHELL_DIRECTORY, "docking", "docking-theme.css");
 
 const TAILWIND_CLI = join(
 	dirname(Bun.resolveSync("@tailwindcss/cli/package.json", import.meta.dir)),
@@ -58,10 +63,11 @@ export async function buildClient(options: ClientBuildOptions): Promise<void> {
 	const sources = await mkdtemp(join(tmpdir(), "workbench-client-build-"));
 	try {
 		const script = await bundleScripts(parts, sources, assetsDirectory);
+		const themeHint = await bundleThemeHint(assetsDirectory);
 		const stylesheet = await bundleStyles(parts, sources, assetsDirectory);
 		await Bun.write(
 			join(options.outputDirectory, CLIENT_INDEX_FILE),
-			shellPage(script, stylesheet),
+			shellPage({ script, themeHint, stylesheet }),
 		);
 	} finally {
 		await rm(sources, { recursive: true, force: true });
@@ -117,6 +123,24 @@ async function bundleScripts(
 	return script.path.slice(assetsDirectory.length + 1);
 }
 
+async function bundleThemeHint(assetsDirectory: string): Promise<string> {
+	const build = await Bun.build({
+		entrypoints: [THEME_HINT],
+		outdir: assetsDirectory,
+		target: "browser",
+		format: "iife",
+		minify: true,
+		naming: { entry: ASSET_NAME },
+		throw: false,
+	});
+	if (!build.success)
+		throw new ClientBuildError(build.logs.map((log) => String(log)));
+	const [hint] = build.outputs;
+	if (hint === undefined)
+		throw new ClientBuildError(["the theme hint has no bundle"]);
+	return hint.path.slice(assetsDirectory.length + 1);
+}
+
 function shellEntry(parts: readonly ClientPart[]): string {
 	const loaders = parts.map(
 		({ plugin, entry }) =>
@@ -143,6 +167,7 @@ async function bundleStyles(
 		[
 			`@import ${JSON.stringify(DOCKING_STYLES)} layer(components);`,
 			`@import ${JSON.stringify(DESIGN_SYSTEM_STYLES)};`,
+			`@import ${JSON.stringify(DOCKING_THEME)};`,
 			`@source ${JSON.stringify(SHELL_DIRECTORY)};`,
 			...parts.map(({ entry }) => `@source ${JSON.stringify(dirname(entry))};`),
 			"",
@@ -174,7 +199,13 @@ async function bundleStyles(
 	return name;
 }
 
-function shellPage(script: string, stylesheet: string): string {
+type ShellAssets = {
+	readonly script: string;
+	readonly themeHint: string;
+	readonly stylesheet: string;
+};
+
+function shellPage({ script, themeHint, stylesheet }: ShellAssets): string {
 	const assets = `/${CLIENT_ASSETS_DIRECTORY}`;
 	return [
 		"<!doctype html>",
@@ -183,6 +214,7 @@ function shellPage(script: string, stylesheet: string): string {
 		'<meta charset="utf-8">',
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',
 		"<title></title>",
+		`<script src="${assets}/${themeHint}"></script>`,
 		`<link rel="stylesheet" href="${assets}/${stylesheet}">`,
 		`<script type="module" src="${assets}/${script}"></script>`,
 		"</head>",

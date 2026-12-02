@@ -236,6 +236,7 @@ describe("the settings listed in a workspace", () => {
 			ok: true,
 			output: {
 				settings: [
+					expect.objectContaining({ setting: "core.theme" }),
 					{
 						setting: "editor.fontSize",
 						plugin: "editor",
@@ -260,6 +261,156 @@ describe("the settings listed in a workspace", () => {
 					},
 				],
 				nextCursor: null,
+			},
+		});
+	});
+});
+
+describe("the theme", () => {
+	test("is a setting of the core, listed without any active plugin, that offers each shipped theme on the instance and user level and is light by default", async () => {
+		const harness = await startOperationHarness({ plugins: [] });
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const listed = await call(
+			harness,
+			ALICE,
+			workspace,
+			"core.listSettings",
+			{},
+		);
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				settings: [
+					{
+						setting: "core.theme",
+						plugin: "core",
+						key: "theme",
+						schema: expect.objectContaining({ enum: ["light", "dark"] }),
+						levels: ["instance", "user"],
+						default: "light",
+						values: [],
+						isLocked: false,
+						effective: { level: "default", value: "light" },
+					},
+				],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("takes a shipped theme as the user's value and refuses any other", async () => {
+		const harness = await startOperationHarness({ plugins: [] });
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+
+		const answers = [
+			await call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "dark",
+			}),
+			await call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "purple",
+			}),
+		];
+
+		expect(answers).toMatchObject([
+			{ ok: true },
+			{ ok: false, failure: { code: "core.invalid_setting_value" } },
+		]);
+	});
+});
+
+describe("the settings listed for the user without a workspace", () => {
+	test("name each setting that takes no workspace value, with the values of the instance and of the caller", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, null, "core.setInstanceSetting", {
+				setting: "core.theme",
+				value: "dark",
+			}),
+		);
+		await succeeded(
+			call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "editor.spellCheck",
+				value: false,
+			}),
+		);
+		await succeeded(
+			call(harness, BOB, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "light",
+			}),
+		);
+
+		const listed = await call(
+			harness,
+			ALICE,
+			null,
+			"core.listPersonalSettings",
+			{},
+		);
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				settings: [
+					expect.objectContaining({
+						setting: "core.theme",
+						values: [{ level: "instance", value: "dark" }],
+						effective: { level: "instance", value: "dark" },
+					}),
+					expect.objectContaining({
+						setting: "editor.spellCheck",
+						levels: ["instance", "user"],
+						values: [{ level: "user", value: false }],
+						effective: { level: "user", value: false },
+					}),
+				],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("holds the instance value of a locked setting the user chose otherwise", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "dark",
+			}),
+		);
+		await succeeded(
+			call(harness, ADMIN, null, "core.lockSetting", { setting: "core.theme" }),
+		);
+
+		const listed = await call(
+			harness,
+			ALICE,
+			null,
+			"core.listPersonalSettings",
+			{
+				limit: 1,
+			},
+		);
+
+		expect(listed).toMatchObject({
+			ok: true,
+			output: {
+				settings: [
+					{
+						setting: "core.theme",
+						isLocked: true,
+						effective: { level: "default", value: "light" },
+					},
+				],
+				nextCursor: expect.any(String),
 			},
 		});
 	});
@@ -295,7 +446,7 @@ describe("a page of the settings", () => {
 			);
 
 			expect(listed).toEqual({
-				settings: [expect.objectContaining({ setting: "editor.fontSize" })],
+				settings: [expect.objectContaining({ setting: "core.theme" })],
 				nextCursor: expect.any(String),
 			});
 		},
@@ -308,14 +459,14 @@ describe("a page of the settings", () => {
 		]);
 		const first = page.parse(
 			await succeeded(
-				call(harness, ALICE, workspace, "core.listSettings", { limit: 1 }),
+				call(harness, ALICE, workspace, "core.listSettings", { limit: 2 }),
 			),
 		);
 
 		const next = page.parse(
 			await succeeded(
 				call(harness, ALICE, workspace, "core.listSettings", {
-					limit: 1,
+					limit: 2,
 					cursor: first.nextCursor,
 				}),
 			),
@@ -504,6 +655,16 @@ describe("a plugin reading its setting", () => {
 		);
 
 		expect(read).toMatchObject({ ok: false, failure: { kind: "internal" } });
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "operation failed",
+				error: expect.objectContaining({
+					name: "UndeclaredSettingError",
+					message:
+						'the plugin does not declare the setting "editor.undeclared"; a plugin reads only the settings it declares',
+				}),
+			}),
+		);
 	});
 });
 
@@ -827,6 +988,25 @@ describe("a value set on a level", () => {
 		});
 	});
 
+	test("is refused for a setting under the name of the core that the core does not declare", async () => {
+		const harness = await startInstance();
+
+		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
+			setting: "core.fontSize",
+			value: 2,
+		});
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.setting_not_found",
+				kind: "not_found",
+				detail:
+					'no active plugin and not the core declares the setting "core.fontSize"',
+			},
+		});
+	});
+
 	test("on the user level applies to the user in every workspace and to no other member", async () => {
 		const harness = await startInstance();
 		const accounts = await harness.createWorkspace("Accounts", [
@@ -1061,6 +1241,7 @@ describe("who sets a value or a lock", () => {
 			ok: true,
 			output: {
 				settings: [
+					{ setting: "core.theme", values: [], isLocked: false },
 					{
 						setting: "editor.fontSize",
 						values: [{ level: "instance", value: 12 }],

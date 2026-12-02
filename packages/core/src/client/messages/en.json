@@ -51,11 +51,14 @@
 	"publishing": "Publishing the layout…",
 	"settings": "Settings",
 	"closeSettings": "Close",
+	"themeSetting": "Theme",
+	"lightTheme": "Light",
+	"darkTheme": "Dark",
 	"workspaceSettings": "Settings in this workspace",
+	"personalSettings": "Your settings in every workspace",
 	"settingsLoading": "Loading the settings…",
 	"settingsLoadFailed": "The settings could not be loaded.",
 	"noWorkspaceSettings": "You are a member of no workspace, so the shell shows no settings of a workspace here.",
-	"noSettings": "No active plugin declares a setting.",
 	"effectiveFromInstance": "Effective value: {value}, the value of the instance.",
 	"effectiveFromWorkspace": "Effective value: {value}, the value of the workspace.",
 	"effectiveFromUser": "Effective value: {value}, your value.",
@@ -108,5 +111,6 @@
 	"shortcutNotSaved": "The shortcut could not be saved.",
 	"otherPersonalShortcuts": "Your shortcuts of commands not offered here",
 	"otherPersonalShortcut": "{command}: {shortcut}",
-	"shortcutsLoadFailed": "Your shortcuts could not be loaded; the defaults apply."
+	"shortcutsLoading": "Loading your shortcuts…",
+	"shortcutsLoadFailed": "Your shortcuts could not be loaded. Until you reload the page, no shortcut runs a command."
 }

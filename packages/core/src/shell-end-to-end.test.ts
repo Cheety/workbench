@@ -3,9 +3,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Region } from "@workbench/sdk/client";
+import { THEMES, type Theme } from "@workbench/ui/themes";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
-import { type Browser, chromium, type Locator, type Page } from "playwright";
+import {
+	type Browser,
+	chromium,
+	type Locator,
+	type Page,
+	type Route,
+} from "playwright";
 import { z } from "zod";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 
@@ -55,6 +62,50 @@ const COLLEAGUE: ShellUser = {
 	password: "horse battery correct staple",
 };
 
+const THEME_CHOOSERS = {
+	switching: { name: "ivan", password: "correct battery horse staple" },
+	reloading: { name: "judy", password: "battery correct staple horse" },
+	reloadingBeforeAnswer: {
+		name: "trent",
+		password: "horse correct battery staple",
+	},
+	poppingOut: { name: "mallory", password: "staple correct horse battery" },
+	loggingOut: { name: "peggy", password: "battery staple horse correct" },
+	reloadingAfterLogout: {
+		name: "victor",
+		password: "staple correct battery horse",
+	},
+	losingSession: { name: "walter", password: "correct staple horse battery" },
+	leavingWorkspaces: {
+		name: "rupert",
+		password: "staple horse correct battery",
+	},
+	choosingWithoutWorkspace: {
+		name: "sybil",
+		password: "battery correct horse staple",
+	},
+	clearingWithoutWorkspace: {
+		name: "quentin",
+		password: "battery horse correct staple",
+	},
+	checkingWithoutWorkspace: {
+		name: "xavier",
+		password: "horse battery staple correct",
+	},
+} as const satisfies Record<string, ShellUser>;
+
+/** Who checks the contrast of each shipped theme; a theme added to `THEMES` needs one here. */
+const CONTRAST_CHECKERS: Readonly<Record<Theme, ShellUser>> = {
+	light: { name: "niaj", password: "horse staple battery correct" },
+	dark: { name: "olivia", password: "correct horse staple battery" },
+};
+
+/** How the settings dialog in English names each shipped theme. */
+const THEME_CHOICES: Readonly<Record<Theme, string>> = {
+	light: "Light",
+	dark: "Dark",
+};
+
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
@@ -98,6 +149,7 @@ let instanceAdminId = "";
 let commanderId = "";
 let chooserOfShortcutsId = "";
 let colleagueId = "";
+const themeChooserIds = new Map<ShellUser, string>();
 
 async function runToSuccess(
 	command: readonly string[],
@@ -208,6 +260,11 @@ beforeAll(async () => {
 	commanderId = await createShellUser(COMMANDER);
 	chooserOfShortcutsId = await createShellUser(CHOOSER_OF_SHORTCUTS);
 	colleagueId = await createShellUser(COLLEAGUE);
+	for (const chooser of [
+		...Object.values(THEME_CHOOSERS),
+		...Object.values(CONTRAST_CHECKERS),
+	])
+		themeChooserIds.set(chooser, await createShellUser(chooser));
 	instance = startInstance("default-layout,reference");
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
@@ -1492,6 +1549,343 @@ describe("the settings in a browser", () => {
 	);
 });
 
+const THEME = "Theme";
+
+/** The colours of the shell in the light theme, as the browser computes its tokens. */
+const LIGHT_COLOURS = {
+	shell: { color: "oklch(0.145 0 0)", background: "oklch(1 0 0)" },
+	view: { color: "oklch(0.145 0 0)", background: "oklch(1 0 0)" },
+};
+
+/** The colours of the shell in the dark theme, as the browser computes its tokens. */
+const DARK_COLOURS = {
+	theme: "dark",
+	shell: { color: "oklch(0.985 0 0)", background: "oklch(0.145 0 0)" },
+	view: { color: "oklch(0.985 0 0)", background: "oklch(0.145 0 0)" },
+};
+
+const coloursSchema = z.object({
+	color: z.string(),
+	background: z.string(),
+});
+
+/** The colour of the text of the element and the first background behind it that is not transparent. */
+async function coloursOf(page: Page, selector: string): Promise<Colours> {
+	return coloursSchema.parse(
+		await page.evaluate(`(() => {
+			const start = document.querySelector(${JSON.stringify(selector)});
+			let current = start;
+			let background = "rgba(0, 0, 0, 0)";
+			while (current !== null && background === "rgba(0, 0, 0, 0)") {
+				background = getComputedStyle(current).backgroundColor;
+				current = current.parentElement;
+			}
+			return { color: getComputedStyle(start).color, background };
+		})()`),
+	);
+}
+
+type Colours = z.infer<typeof coloursSchema>;
+
+type ShownColours = {
+	readonly theme: string | null;
+	readonly shell: Colours;
+	readonly view: Colours;
+};
+
+async function shownColours(page: Page): Promise<ShownColours> {
+	return {
+		theme: await page.getAttribute("html", "data-theme"),
+		shell: await coloursOf(page, "body"),
+		view: await coloursOf(page, "main h2"),
+	};
+}
+
+async function openShellOfThemeChooser(chooser: ShellUser): Promise<Page> {
+	const id = themeChooserIds.get(chooser);
+	if (id === undefined) throw new Error("the theme chooser was not created");
+	const workspace = await createWorkspace(`Themed by ${chooser.name}`, [
+		{ user: id, role: "viewer" },
+	]);
+	const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+	await logInByKeyboard(page, chooser);
+	return page;
+}
+
+async function leaveEveryWorkspace(user: ShellUser): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`DELETE FROM core.memberships WHERE actor_kind = 'user' AND actor_id = ${themeChooserIds.get(user)}`;
+}
+
+const PERSONAL_SETTINGS = "**/api/operations/core.listPersonalSettings";
+
+/**
+ * Holds each request of the page for the personal settings, which name the
+ * theme, until the returned function lets them through.
+ */
+async function holdPersonalSettings(page: Page): Promise<() => Promise<void>> {
+	const held: Route[] = [];
+	await page.route(PERSONAL_SETTINGS, (route) => {
+		held.push(route);
+	});
+	return async () => {
+		await page.unroute(PERSONAL_SETTINGS);
+		for (const route of held) await route.continue();
+	};
+}
+
+/** The shell of the theme chooser, who is a member of no workspace. */
+async function openShellWithoutWorkspace(chooser: ShellUser): Promise<Page> {
+	const page = await openShell("en-US");
+	await logInByKeyboard(page, chooser);
+	return page;
+}
+
+function personalSetting(dialog: Locator, setting: string): Locator {
+	return dialog
+		.getByRole("region", { name: "Your settings in every workspace" })
+		.getByRole("group", { name: setting, exact: true });
+}
+
+async function choosePersonalTheme(page: Page, theme: string): Promise<void> {
+	const dialog = await openSettings(page);
+	const setting = personalSetting(dialog, THEME);
+	await saveValue(setting, "Your value", theme);
+	await untilSettingSays(setting, `Effective value: ${theme}, your value.`);
+	await dialog.getByRole("button", { name: "Close", exact: true }).click();
+}
+
+async function chooseTheme(page: Page, theme: string): Promise<void> {
+	const dialog = await openSettings(page);
+	const setting = workspaceSetting(dialog, THEME);
+	await saveValue(setting, "Your value", theme);
+	await untilSettingSays(setting, `Effective value: ${theme}, your value.`);
+	await dialog.getByRole("button", { name: "Close", exact: true }).click();
+}
+
+describe("the theme in a browser", () => {
+	test(
+		"applies to the shell and to the view of a plugin as soon as the user saves it",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.switching);
+
+			await chooseTheme(page, THEME_CHOICES.dark);
+
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is still chosen after a reload",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.reloading);
+			await chooseTheme(page, THEME_CHOICES.dark);
+
+			await reloadShell(page);
+
+			await page
+				.locator('html[data-theme="dark"]')
+				.waitFor({ state: "attached" });
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is shown after a reload before the instance names it",
+		async () => {
+			const page = await openShellOfThemeChooser(
+				THEME_CHOOSERS.reloadingBeforeAnswer,
+			);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			const release = await holdPersonalSettings(page);
+
+			await page.reload({ waitUntil: "domcontentloaded" });
+
+			const beforeAnswer = await page.getAttribute("html", "data-theme");
+			await release();
+			expect(beforeAnswer).toBe("dark");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"applies to a view popped out into its own window",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.poppingOut);
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				chooseLayoutAction(page, "Reference", "Pop out"),
+			]);
+			const heading = popout.getByRole("heading", {
+				name: "Reference",
+				exact: true,
+			});
+			await heading.waitFor();
+
+			await chooseTheme(page, THEME_CHOICES.dark);
+
+			await popout
+				.locator('html[data-theme="dark"]')
+				.waitFor({ state: "attached" });
+			expect(await coloursOf(popout, "h2")).toEqual(DARK_COLOURS.view);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light again on the login form after the user who chose another logs out",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.loggingOut);
+			await chooseTheme(page, THEME_CHOICES.dark);
+
+			await page.getByRole("button", { name: "Log out" }).click();
+
+			await page
+				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+			expect({
+				theme: await page.getAttribute("html", "data-theme"),
+				shell: await coloursOf(page, "body"),
+			}).toEqual({ theme: "light", shell: LIGHT_COLOURS.shell });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light on the login form after a reload once the user who chose another logged out",
+		async () => {
+			const page = await openShellOfThemeChooser(
+				THEME_CHOOSERS.reloadingAfterLogout,
+			);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			await page.getByRole("button", { name: "Log out" }).click();
+			await page
+				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+
+			await page.reload({ waitUntil: "domcontentloaded" });
+
+			expect(await coloursOf(page, "body")).toEqual(LIGHT_COLOURS.shell);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light on the login form once the session of the user who chose another ended",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.losingSession);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			await page.context().clearCookies();
+
+			await page.reload();
+
+			await page
+				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+			expect(await coloursOf(page, "body")).toEqual(LIGHT_COLOURS.shell);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is the one the user chose while the shell shows no workspace",
+		async () => {
+			const chooser = THEME_CHOOSERS.leavingWorkspaces;
+			const page = await openShellOfThemeChooser(chooser);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			await leaveEveryWorkspace(chooser);
+
+			await reloadShell(page);
+
+			await page
+				.locator('html[data-theme="dark"]')
+				.waitFor({ state: "attached" });
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"applies as soon as the user saves it while the shell shows no workspace",
+		async () => {
+			const page = await openShellWithoutWorkspace(
+				THEME_CHOOSERS.choosingWithoutWorkspace,
+			);
+
+			await choosePersonalTheme(page, THEME_CHOICES.dark);
+
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light again once the user clears their value while the shell shows no workspace",
+		async () => {
+			const page = await openShellWithoutWorkspace(
+				THEME_CHOOSERS.clearingWithoutWorkspace,
+			);
+			await choosePersonalTheme(page, THEME_CHOICES.dark);
+			const setting = personalSetting(await openSettings(page), THEME);
+
+			await setting
+				.getByRole("button", { name: "Clear your value", exact: true })
+				.click();
+
+			await untilSettingSays(setting, "Effective value: Light, the default.");
+			expect(await shownColours(page)).toEqual({
+				...LIGHT_COLOURS,
+				theme: "light",
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is offered in the settings without violations of WCAG 2.2 AA while the shell shows no workspace",
+		async () => {
+			const page = await openShellWithoutWorkspace(
+				THEME_CHOOSERS.checkingWithoutWorkspace,
+			);
+
+			const setting = personalSetting(await openSettings(page), THEME);
+
+			await untilSettingSays(setting, "Effective value: Light, the default.");
+			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each(THEMES)(
+		"%s shows the shell, its settings and a popped out view without violations of WCAG 2.2 AA",
+		async (theme) => {
+			const page = await openShellOfThemeChooser(CONTRAST_CHECKERS[theme]);
+			await chooseTheme(page, THEME_CHOICES[theme]);
+			expect(await page.getAttribute("html", "data-theme")).toBe(theme);
+			const dialog = await openSettings(page);
+			const inSettings = await wcagViolations(page);
+			await dialog.getByRole("button", { name: "Close", exact: true }).click();
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				chooseLayoutAction(page, "Reference", "Pop out"),
+			]);
+			await popout
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			expect(await popout.getAttribute("html", "data-theme")).toBe(theme);
+
+			expect({
+				inSettings,
+				inShell: await wcagViolations(page),
+				inPopout: await wcagViolations(popout),
+			}).toEqual({ inSettings: [], inShell: [], inPopout: [] });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
 async function openPalette(page: Page): Promise<Locator> {
 	await page.keyboard.press("Control+K");
 	const palette = page.getByRole("dialog", { name: "Commands", exact: true });
@@ -1564,6 +1958,44 @@ async function openShortcuts(page: Page): Promise<Locator> {
 
 function shortcutOfCommand(dialog: Locator, command: string): Locator {
 	return dialog.getByRole("listitem").filter({ hasText: command });
+}
+
+async function untilPersonalShortcutsLoaded(page: Page): Promise<void> {
+	const dialog = await openShortcuts(page);
+	await dialog.and(page.locator('[aria-busy="false"]')).waitFor();
+	await page.keyboard.press("Escape");
+	await dialog.waitFor({ state: "hidden" });
+}
+
+/** Ctrl+K reaches the shell only after every key pressed before it. */
+async function untilKeyPressesHandled(page: Page): Promise<void> {
+	const palette = await openPalette(page);
+	await page.keyboard.press("Escape");
+	await palette.waitFor({ state: "hidden" });
+}
+
+async function untilShortcutsAct(page: Page): Promise<void> {
+	await untilCreateNoteOffered(page);
+	await untilPersonalShortcutsLoaded(page);
+}
+
+const PERSONAL_SHORTCUTS = "**/api/operations/core.listShortcuts";
+
+/**
+ * Holds each request of the page for the personal shortcuts of the user until the
+ * returned function lets them through.
+ */
+async function holdPersonalShortcuts(page: Page): Promise<() => Promise<void>> {
+	const held: Route[] = [];
+	let isReleased = false;
+	await page.route(PERSONAL_SHORTCUTS, async (route) => {
+		if (isReleased) await route.continue();
+		else held.push(route);
+	});
+	return async () => {
+		isReleased = true;
+		for (const route of held) await route.continue();
+	};
 }
 
 describe("the command palette in a browser", () => {
@@ -1688,6 +2120,7 @@ describe("the command palette in a browser", () => {
 			const listed = await palette.getByRole("option").allTextContents();
 			await page.keyboard.press("Escape");
 			await palette.waitFor({ state: "hidden" });
+			await untilPersonalShortcutsLoaded(page);
 			const fetched = await recordFetches(page);
 			await page.keyboard.press("Alt+Shift+N");
 			await runFromPalette(page, "summary");
@@ -1711,7 +2144,7 @@ describe("the keyboard shortcuts in a browser", () => {
 			]);
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
 			await logInByKeyboard(page, COMMANDER);
-			await untilCreateNoteOffered(page);
+			await untilShortcutsAct(page);
 
 			await page.keyboard.press("Alt+Shift+N");
 
@@ -1722,7 +2155,79 @@ describe("the keyboard shortcuts in a browser", () => {
 	);
 
 	test(
-		"keeps a shortcut the user recorded by keyboard after a reload, for that user only",
+		"runs no command by its shortcut and shows the shortcuts as loading until the personal ones of the user are loaded",
+		async () => {
+			const workspace = await createWorkspace("Loading shortcuts", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const releasePersonalShortcuts = await holdPersonalShortcuts(page);
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+			const fetched = await recordFetches(page);
+
+			await page.keyboard.press("Alt+Shift+N");
+			const dialog = await openShortcuts(page);
+			const callsWhileLoading = await createNoteCalls(fetched);
+			const loadingShown = await dialog
+				.getByText("Loading your shortcuts…", { exact: true })
+				.count();
+			const busyWhileLoading = await dialog.getAttribute("aria-busy");
+			const violations = await wcagViolations(page);
+			await releasePersonalShortcuts();
+			await shortcutOfCommand(dialog, "Create a note").waitFor();
+			await page.keyboard.press("Escape");
+			await dialog.waitFor({ state: "hidden" });
+			await page.keyboard.press("Alt+Shift+N");
+			await untilCommandSays(page, "Create a note: done.");
+
+			expect([
+				callsWhileLoading,
+				loadingShown,
+				busyWhileLoading,
+				violations,
+				await notesIn(workspace),
+			]).toEqual([0, 1, "true", [], 1]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"runs no command by its shortcut and says so when the personal shortcuts of the user cannot be loaded",
+		async () => {
+			const workspace = await createWorkspace("Unloaded shortcuts", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await page.route(PERSONAL_SHORTCUTS, (route) =>
+				route.fulfill({ status: 500 }),
+			);
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+			await untilCommandSays(page, "Your shortcuts could not be loaded");
+			const fetched = await recordFetches(page);
+
+			await page.keyboard.press("Alt+Shift+N");
+			const dialog = await openShortcuts(page);
+
+			expect([
+				await createNoteCalls(fetched),
+				await dialog
+					.getByText(
+						"Your shortcuts could not be loaded. Until you reload the page, no shortcut runs a command.",
+						{ exact: true },
+					)
+					.count(),
+				await dialog
+					.getByRole("button", { name: "Change the shortcut" })
+					.count(),
+			]).toEqual([0, 1, 0]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps a shortcut the user recorded by keyboard in place of the default one after a reload, for that user only",
 		async () => {
 			const workspace = await createWorkspace("Personal", [
 				{ user: chooserOfShortcutsId, role: "editor" },
@@ -1746,9 +2251,11 @@ describe("the keyboard shortcuts in a browser", () => {
 			const violations = await wcagViolations(page);
 
 			await reloadShell(page);
-			await untilCreateNoteOffered(page);
+			await untilShortcutsAct(page);
 			const fetched = await recordFetches(page);
 			await page.keyboard.press("Alt+Shift+N");
+			await untilKeyPressesHandled(page);
+			const callsByDefaultAfterReload = await createNoteCalls(fetched);
 			await page.keyboard.press("Control+Alt+J");
 			await untilCommandSays(page, "Create a note: done.");
 			const callsAfterReload = await createNoteCalls(fetched);
@@ -1760,20 +2267,23 @@ describe("the keyboard shortcuts in a browser", () => {
 			);
 			await logInByKeyboard(colleague, COLLEAGUE);
 			const colleagueDialog = await openShortcuts(colleague);
-			const colleagueShortcut = await shortcutOfCommand(
+			const colleagueCreateNote = shortcutOfCommand(
 				colleagueDialog,
 				"Create a note",
-			)
+			);
+			await colleagueCreateNote.waitFor();
+			const colleagueShortcut = await colleagueCreateNote
 				.getByText("Alt+Shift+N")
 				.count();
 
 			expect([
 				recorded,
 				violations,
+				callsByDefaultAfterReload,
 				callsAfterReload,
 				notesAfterReload,
 				colleagueShortcut,
-			]).toEqual([1, [], 1, 1, 1]);
+			]).toEqual([1, [], 0, 1, 1, 1]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
@@ -1793,7 +2303,7 @@ describe("the keyboard shortcuts in a browser", () => {
 			]);
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
 			await logInByKeyboard(page, COMMANDER);
-			await untilCreateNoteOffered(page);
+			await untilShortcutsAct(page);
 			await page.evaluate(
 				`document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(markup)})`,
 			);

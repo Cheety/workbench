@@ -170,6 +170,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_listInstanceAuditEntries",
 			"core_listInstanceSettings",
 			"core_listInvitations",
+			"core_listPersonalSettings",
 			"core_listServiceAccountApiTokens",
 			"core_listServiceAccounts",
 			"core_listSettings",

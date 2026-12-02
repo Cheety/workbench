@@ -19,9 +19,9 @@ import {
 import type { ListedSetting } from "./settings-api.ts";
 import type {
 	InstanceSettingsState,
+	ListedSettingsState,
 	SettingsOutcome,
 	SettingsState,
-	WorkspaceSettingsState,
 } from "./settings-editor.ts";
 
 export type SettingsPanelProps = {
@@ -153,6 +153,11 @@ export function SettingsPanel({
 					isChanging={isChanging}
 					changes={changes}
 				/>
+				<PersonalSettings
+					personal={state.personal}
+					isChanging={isChanging}
+					changes={changes}
+				/>
 				<InstanceSettings
 					instance={state.instance}
 					isChanging={isChanging}
@@ -172,7 +177,7 @@ function WorkspaceSettings({
 	isChanging,
 	changes,
 }: {
-	readonly workspace: WorkspaceSettingsState;
+	readonly workspace: ListedSettingsState;
 	readonly isChanging: boolean;
 	readonly changes: Changes;
 }) {
@@ -197,11 +202,42 @@ function WorkspaceSettings({
 	);
 }
 
+function PersonalSettings({
+	personal,
+	isChanging,
+	changes,
+}: {
+	readonly personal: ListedSettingsState;
+	readonly isChanging: boolean;
+	readonly changes: Changes;
+}) {
+	const messages = useMessages(SHELL_MESSAGES);
+	const headingId = useId();
+	if (personal.kind === "none") return null;
+	return (
+		<section aria-labelledby={headingId} className="grid gap-2">
+			<h3 id={headingId} className="font-semibold">
+				{messages.personalSettings}
+			</h3>
+			<SettingList
+				listed={personal}
+				render={(setting) => (
+					<MemberSetting
+						setting={setting}
+						isChanging={isChanging}
+						changes={changes}
+					/>
+				)}
+			/>
+		</section>
+	);
+}
+
 function SettingList({
 	listed,
 	render,
 }: {
-	readonly listed: WorkspaceSettingsState;
+	readonly listed: ListedSettingsState;
 	readonly render: (setting: ListedSetting) => ReactNode;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
@@ -213,9 +249,7 @@ function SettingList({
 		case "failed":
 			return <p>{messages.settingsLoadFailed}</p>;
 		case "shown":
-			return listed.settings.length === 0 ? (
-				<p>{messages.noSettings}</p>
-			) : (
+			return (
 				<ul className="grid gap-3">
 					{listed.settings.map((setting) => (
 						<li key={setting.setting}>{render(setting)}</li>
