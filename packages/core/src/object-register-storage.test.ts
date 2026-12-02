@@ -4,7 +4,11 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
-import { objectsAfter, searchObjectsOperation } from "./object-register.ts";
+import {
+	objectRegisterOf,
+	objectsAfter,
+	searchObjectsOperation,
+} from "./object-register.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
@@ -134,6 +138,22 @@ function searchContext(sql: Sql, workspace: string): OperationContext {
 	};
 }
 
+const registerReads = z.object({
+	primaryKeyEntries: z.coerce.number(),
+	tableScans: z.coerce.number(),
+});
+
+async function readsOfTheRegister(
+	sql: SQL,
+): Promise<z.infer<typeof registerReads>> {
+	const [reads]: unknown[] = await sql`
+		SELECT index.idx_tup_read AS "primaryKeyEntries", tables.seq_scan AS "tableScans"
+		FROM pg_stat_user_indexes AS index
+		JOIN pg_stat_user_tables AS tables USING (relid)
+		WHERE index.schemaname = 'core' AND index.indexrelname = 'objects_pkey'`;
+	return registerReads.parse(reads);
+}
+
 describe("the table of the object register", () => {
 	test("holds only plugin, type, id, workspace and title of an object", async () => {
 		const sql = await migratedDatabase();
@@ -161,6 +181,33 @@ describe("the table of the object register", () => {
 			VALUES ('library', 'book', '7-1', ${workspace}, 'Again')`;
 
 		expect(inserted).rejects.toThrow(/duplicate key value/);
+	});
+});
+
+describe("unregistering from the object register", () => {
+	test("finds the objects through the primary key, reading only their entries and never the whole register", async () => {
+		const sql = await migratedDatabase();
+		const workspace = await seedRegister(sql);
+		const before = await readsOfTheRegister(sql);
+
+		await sql.begin(async (transaction) => {
+			await transaction`SELECT pg_stat_force_next_flush()`;
+			await objectRegisterOf({
+				transaction,
+				plugin: "library",
+				workspace,
+				operation: "removeBooks",
+				kind: "mutation",
+			}).unregister([
+				{ type: "book", id: "7-1" },
+				{ type: "book", id: "7-2" },
+			]);
+		});
+
+		expect(await readsOfTheRegister(sql)).toEqual({
+			primaryKeyEntries: before.primaryKeyEntries + 2,
+			tableScans: before.tableScans,
+		});
 	});
 });
 
