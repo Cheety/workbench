@@ -78,7 +78,7 @@ curl -si http://127.0.0.1:3123/health/live -H 'X-Correlation-ID: verify-1'
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.migrations' -c '\dt plugin_reference.*'
 ```
 
-`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_reference | 0001_create_notes.sql` bis `plugin_reference | 0003_add_holder_to_notes.sql`, und `\dt` zeigt dessen Tabelle `notes`.
+`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_reference | 0001_create_notes.sql` bis `plugin_reference | 0003_add_holder_to_notes.sql`, für den Core zuletzt `0055_create_shortcuts.sql`, und `\dt` zeigt dessen Tabelle `notes`.
 
 ## Ein Event in der Outbox ansehen
 
@@ -247,6 +247,29 @@ Wie die Shell `reference.noteOrder` aus seinem JSON Schema rendert, wie ein Nutz
 
 ```sh
 bun test packages/core/src/shell-end-to-end.test.ts -t "settings in a browser"
+```
+
+## Commands und persönliche Tastenkürzel
+
+Server, Admin, Mitglied und Workspace wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) anlegen; dort hat das Mitglied die Rolle `reader` mit nur `reference.note.read`. Die aufrufbaren Operationen des Mitglieds und des Admins im Workspace listen, dann setzt das Mitglied ein persönliches Tastenkürzel, versucht dasselbe für ein zweites Command und listet seine Kürzel; der Admin listet seine:
+
+```sh
+export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" MEMBER="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" WORKSPACE="$(cat /tmp/workbench-verify.workspace)"
+curl -s "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations" -H "Authorization: Bearer $MEMBER"; echo
+curl -s "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations" -H "Authorization: Bearer $ADMIN"; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"reference.createNote","shortcut":"Ctrl+Alt+J"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"reference.showSummary","shortcut":"Ctrl+Alt+J"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listShortcuts -H "Authorization: Bearer $MEMBER" -d '{}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listShortcuts -H "Authorization: Bearer $ADMIN" -d '{}'; echo
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.shortcuts'
+```
+
+Die erste Liste nennt nur `reference.listNotes`, weil `reader` kein anderes Recht hat, also weder `reference.createNote` noch eine Operation auf der Instanz. Die des Admins, der kein Mitglied ist, nennt nur `core.grantMembership` und `core.revokeMembership`. Das erste Kürzel antwortet mit Command und Kürzel, das zweite mit `409` und `core.shortcut_taken`. Die Kürzel des Mitglieds nennen `reference.createNote` mit `Ctrl+Alt+J`, die des Admins keins; `core.shortcuts` hat genau eine Zeile. Ein Kürzel wie `"J"` oder `"Alt+Ctrl+J"` scheitert mit `400` `invalid_input`.
+
+Wie die Shell die Commands des Referenz-Plugins in der Palette listet und ausführt, einem `viewer` „Notiz anlegen“ weder zeigt noch per Kürzel ausführt, und wie ein aufgezeichnetes Kürzel ein Neuladen übersteht und nur für diesen Nutzer gilt, alles per Tastatur und mit axe-core geprüft, zeigen die Tests im Browser:
+
+```sh
+bun test packages/core/src/shell-end-to-end.test.ts -t "command palette in a browser|keyboard shortcuts in a browser"
 ```
 
 ## Mit lokalem Passwort anmelden
