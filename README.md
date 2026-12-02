@@ -202,6 +202,16 @@ Kann ein Plugin nicht geladen werden, startet die Instanz trotzdem. Das Log nenn
 | `activation_failed`      | `activate` des Plugins ist fehlgeschlagen.                                                                                                     |
 | `activation_timed_out`   | `activate` des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` fertig.                                                              |
 
+### Plugin-Paket anlegen
+
+```sh
+bun run create-plugin --name time-tracking
+```
+
+Der Generator legt `packages/plugin-<name>` mit dem Paket `@workbench/plugin-<name>` in Version `0.1.0` an: `package.json` mit `workbench.plugin` (Name, `entry` `./src/plugin.ts`, `migrations` `./migrations`, `client` `./src/client/index.tsx`) und dem Export `./contract`, den Einstieg mit der Capability `database`, einen Test (`src/plugin.test.ts`), der das Plugin mit dem [Test-Harness](#test-harness) startet, den Contract (`src/contract/index.ts`, er exportiert den Namen des Plugins als `PLUGIN_NAME`), den Client-Teil mit einer View `overview` im Hauptbereich und ihren Texten in `en` und `de` sowie ein leeres Verzeichnis `migrations/` (ADR-0041). Danach meldet er `plugin package created` mit `package` und `directory` und ruft `bun install`, das das Paket im Workspace verknüpft und `bun.lock` ergänzt; scheitert das, meldet er `dependencies not installed` mit `exitCode` und endet mit Exit-Code 1. Das Paket besteht ohne Nacharbeit Biome, `tsc`, die Architekturtests und seinen eigenen Test und lädt, sobald `PLUGINS` es nennt; `bun dev` braucht dafür einen Neustart. Bleibt es im Repository, nennt der Test `discovers the plugins of the repository …` in `packages/core/src/main.test.ts` die Plugin-Pakete des Repositorys einzeln und muss um das neue ergänzt werden.
+
+Der Generator überschreibt nie etwas. Gibt es `packages/plugin-<name>` schon, ist der Name ungültig (wie für `manifest.name`: Kleinbuchstaben, Ziffern und Bindestriche, mit einem Buchstaben am Anfang, höchstens 56 Zeichen, nicht `core`) oder deklariert schon ein anderes Plugin-Paket das Plugin, schreibt er nichts und endet mit Exit-Code 1 und dem Log-Eintrag `plugin package not created` mit `reason` (`package_exists`, `invalid_name` oder `plugin_name_taken`) und `problem`. Fehlt `--name` oder ist eine Option unbekannt, endet er mit Exit-Code 1 und der Zeile `usage: create-plugin --name <plugin name>` auf der Standardfehlerausgabe. Seine Log-Einträge stehen auf der Standardfehlerausgabe, die Ausgabe von `bun install` auf der Standardausgabe.
+
 ### Shell
 
 Unter `GET /` liefert die Instanz die Shell aus, den React-Client im Browser, unter `GET /assets/<Datei>` dessen Skripte und Stylesheet (ADR-0032), unter `GET /popout` eine leere Seite, in die die Shell eine View als eigenes Fenster verschiebt (ADR-0033). Beide Seiten tragen `Cache-Control: no-cache` und eine Content-Security-Policy, die nur Skripte, Styles und Verbindungen zur eigenen Origin erlaubt; die Dateien unter `/assets/` tragen den Hash ihres Inhalts im Namen und `Cache-Control: public, max-age=31536000, immutable`. Ein anderer Pfad, auch eine Datei, die nicht zum gebauten Client gehört, antwortet mit 404 (`route_not_found`).
