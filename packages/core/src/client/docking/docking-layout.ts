@@ -9,14 +9,15 @@ import type {
 	DockviewApi,
 	DockviewDidDropEvent,
 	DockviewGroupPanel,
+	DockviewIDisposable,
 	IDockviewPanel,
 	PanelTransfer,
 	Position,
 	SerializedDockview,
 } from "dockview-react";
 import { isRecord } from "../../is-record.ts";
-import { mirrorTheme } from "../theme.ts";
 import { POPOUT_PATH } from "./popout.ts";
+import { mirrorTheme } from "./popout-theme.ts";
 
 export const VIEW_COMPONENT = "view";
 
@@ -43,7 +44,7 @@ export type ArrangedRegions = Readonly<
 
 type DockedRegion = {
 	readonly api: DockviewApi;
-	readonly subscriptions: readonly { dispose(): void }[];
+	readonly subscriptions: readonly DockviewIDisposable[];
 };
 
 type PlacedView = {
@@ -100,7 +101,7 @@ export class DockingLayout {
 	attach(region: Region, api: DockviewApi): void {
 		const previous = this.#regions.get(region);
 		if (previous !== undefined) this.detach(region, previous.api);
-		const popoutThemes = new Map<Window, { dispose(): void }>();
+		const popoutThemes = new Map<Window, DockviewIDisposable>();
 		this.#regions.set(region, {
 			api,
 			subscriptions: [
