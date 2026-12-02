@@ -58,7 +58,6 @@
 	"settingsLoading": "Loading the settings…",
 	"settingsLoadFailed": "The settings could not be loaded.",
 	"noWorkspaceSettings": "You are a member of no workspace, so the shell shows no settings of a workspace here.",
-	"noSettings": "No active plugin declares a setting.",
 	"effectiveFromInstance": "Effective value: {value}, the value of the instance.",
 	"effectiveFromWorkspace": "Effective value: {value}, the value of the workspace.",
 	"effectiveFromUser": "Effective value: {value}, your value.",

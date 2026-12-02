@@ -243,10 +243,6 @@ describe("the settings panel of the shell", () => {
 			{ kind: "none" } as const,
 			"Du bist in keinem Workspace Mitglied, deshalb zeigt die Shell hier keine Settings eines Workspace.",
 		],
-		[
-			{ kind: "shown", settings: [] } as const,
-			"Kein aktives Plugin deklariert ein Setting.",
-		],
 	])("says how the list of settings stands: %o", (workspace, text) => {
 		expect(textOf({ workspace })).toContain(text);
 	});

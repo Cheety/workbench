@@ -213,9 +213,7 @@ function SettingList({
 		case "failed":
 			return <p>{messages.settingsLoadFailed}</p>;
 		case "shown":
-			return listed.settings.length === 0 ? (
-				<p>{messages.noSettings}</p>
-			) : (
+			return (
 				<ul className="grid gap-3">
 					{listed.settings.map((setting) => (
 						<li key={setting.setting}>{render(setting)}</li>
