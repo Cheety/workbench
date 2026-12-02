@@ -15,7 +15,9 @@ import { createLogger } from "./logger.ts";
 
 const PACKAGES_DIRECTORY = fileURLToPath(new URL("../../", import.meta.url));
 
-const INSTANCE_ENTRY = fileURLToPath(new URL("./main.ts", import.meta.url));
+const INSTANCE_ENTRY = fileURLToPath(
+	new URL("./dev-instance.ts", import.meta.url),
+);
 
 const SETTLE_MS = 150;
 
@@ -41,12 +43,6 @@ function loadConfigOrExit(): ClientBuildConfig {
 
 const { clientDirectory } = loadConfigOrExit();
 
-const instances = new Set<Bun.Subprocess>();
-
-process.once("exit", () => {
-	for (const instance of instances) instance.kill();
-});
-
 const mode = await startDevelopmentMode({
 	packagesDirectory: PACKAGES_DIRECTORY,
 	clientDirectory,
@@ -67,10 +63,9 @@ const mode = await startDevelopmentMode({
 		}),
 	startInstance: () => {
 		const instance = Bun.spawn([process.execPath, INSTANCE_ENTRY], {
-			stdio: ["ignore", "inherit", "inherit"],
+			stdio: ["pipe", "inherit", "inherit"],
 			detached: true,
 		});
-		instances.add(instance);
 		return {
 			stop: async () => {
 				await stopInstanceProcess(
@@ -78,7 +73,6 @@ const mode = await startDevelopmentMode({
 					{ ms: STOP_GRACE_MS, setTimer: setSystemTimer },
 					logger,
 				);
-				instances.delete(instance);
 			},
 		};
 	},
