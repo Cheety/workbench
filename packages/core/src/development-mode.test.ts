@@ -20,7 +20,7 @@ type Workbench = {
 	readonly steps: string[];
 	readonly change: (path: string) => void;
 	readonly settle: () => void;
-	readonly pendingTimers: () => number;
+	readonly advance: (ms: number) => void;
 	readonly holdNextBuild: () => HeldBuild;
 	readonly failBuildsWith: (problems: readonly string[]) => void;
 	readonly crashNextBuildWith: (error: Error) => void;
@@ -31,12 +31,16 @@ type Workbench = {
 
 async function startWorkbench(): Promise<Workbench> {
 	const steps: string[] = [];
-	const timers = new Map<number, () => void>();
+	const timers = new Map<
+		number,
+		{ readonly expire: () => void; readonly deadlineMs: number }
+	>();
 	let nextTimer = 0;
+	let nowMs = 0;
 	const setTimer: SetTimer = (expire, delayMs) => {
 		expect(delayMs).toBe(SETTLE_MS);
 		const id = nextTimer++;
-		timers.set(id, expire);
+		timers.set(id, { expire, deadlineMs: nowMs + delayMs });
 		return () => timers.delete(id);
 	};
 	let onChange: (path: string) => void = () => {};
@@ -83,9 +87,16 @@ async function startWorkbench(): Promise<Workbench> {
 		settle: () => {
 			const expiring = [...timers.values()];
 			timers.clear();
-			for (const expire of expiring) expire();
+			for (const { expire } of expiring) expire();
 		},
-		pendingTimers: () => timers.size,
+		advance: (ms) => {
+			nowMs += ms;
+			for (const [id, { expire, deadlineMs }] of timers)
+				if (deadlineMs <= nowMs) {
+					timers.delete(id);
+					expire();
+				}
+		},
 		holdNextBuild: () => {
 			const started = Promise.withResolvers<void>();
 			const released = Promise.withResolvers<void>();
@@ -226,11 +237,34 @@ describe("a change to a source file", () => {
 
 	test("waits until no change follows within the settle time", async () => {
 		const workbench = await startWorkbench();
-
 		workbench.change("plugin-reference/src/plugin.ts");
-		workbench.change("plugin-reference/src/plugin.ts");
+		workbench.advance(SETTLE_MS / 2);
+		workbench.change("plugin-reference/src/contract/index.ts");
+		workbench.advance(SETTLE_MS / 2);
+		await new Promise(setImmediate);
+		workbench.change("plugin-reference/src/client/index.tsx");
+		workbench.advance(SETTLE_MS);
 
-		expect(workbench.pendingTimers()).toBe(1);
+		await workbench.mode.stop();
+
+		expect(workbench.steps).toEqual([
+			"client built",
+			"instance started",
+			"client built",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
+		]);
+		expect(workbench.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "sources changed, restarting",
+				files: [
+					"plugin-reference/src/plugin.ts",
+					"plugin-reference/src/contract/index.ts",
+					"plugin-reference/src/client/index.tsx",
+				],
+			}),
+		);
 	});
 
 	test("during a restart leads to one more restart after it", async () => {
@@ -372,10 +406,16 @@ describe("changes the development mode ignores", () => {
 		"leaves client and instance alone after a change to %s",
 		async (_, path) => {
 			const workbench = await startWorkbench();
-
 			workbench.change(path);
+			workbench.settle();
 
-			expect(workbench.pendingTimers()).toBe(0);
+			await workbench.mode.stop();
+
+			expect(workbench.steps).toEqual([
+				"client built",
+				"instance started",
+				"instance stopped",
+			]);
 		},
 	);
 });
@@ -403,19 +443,23 @@ function fakeProcess(): FakeProcess {
 }
 
 describe("stopping the process of an instance", () => {
-	test("asks it to shut down and waits until it has exited", async () => {
+	test("asks it to shut down and resolves only once it has exited", async () => {
 		const process = fakeProcess();
 		const timer = manualTimer();
 		const { logger } = recordingLogger();
-
+		const events: string[] = [];
 		const stopped = stopInstanceProcess(
 			process,
 			{ ms: GRACE_MS, setTimer: timer.setTimer },
 			logger,
-		);
+		).then(() => events.push("stopped"));
+		await new Promise(setImmediate);
+		events.push("exited");
 		process.exit();
+
 		await stopped;
 
+		expect(events).toEqual(["exited", "stopped"]);
 		expect(process.signals).toEqual(["SIGTERM"]);
 		expect(timer.isPending()).toBe(false);
 	});
