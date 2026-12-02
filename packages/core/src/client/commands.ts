@@ -68,7 +68,12 @@ export function matchingCommands(
 			const lowered = title.toLocaleLowerCase();
 			return words.every((word) => lowered.includes(word));
 		})
-		.toSorted((left, right) => left.title.localeCompare(right.title));
+		.toSorted(byTitle);
+}
+
+/** Orders commands by their title, as the user reads them in the shell. */
+export function byTitle(left: ShellCommand, right: ShellCommand): number {
+	return left.title.localeCompare(right.title);
 }
 
 /** What the shell needs to run a command. */

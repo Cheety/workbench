@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ShellCommand } from "./client-plugins.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import {
+	byTitle,
 	offeredCommands,
 	PALETTE_SHORTCUT,
 	resolveShortcuts,
@@ -227,9 +228,7 @@ export function CommandCenter({
 			/>
 			<ShortcutsDialog
 				dialog={shortcutsDialog}
-				commands={offered.toSorted((left, right) =>
-					left.title.localeCompare(right.title),
-				)}
+				commands={offered.toSorted(byTitle)}
 				titleOf={(id) => titles.get(id) ?? id}
 				shortcuts={shortcuts}
 				personal={new Set(personal.keys())}
