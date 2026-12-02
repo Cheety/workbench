@@ -190,7 +190,8 @@ function useWorkspaceLayout(
 
 /**
  * Shows the theme the user's settings name in the workspace shown, and again
- * each time the settings dialog lists them. Returns what the dialog calls.
+ * each time the settings dialog lists them. Returns the function that shows
+ * the theme among the listed settings and drops any listing still pending.
  */
 function useTheme(
 	session: Session,
