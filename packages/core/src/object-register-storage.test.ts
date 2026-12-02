@@ -180,7 +180,7 @@ describe("the table of the object register", () => {
 			INSERT INTO core.objects (plugin, type, id, workspace_id, title)
 			VALUES ('library', 'book', '7-1', ${workspace}, 'Again')`;
 
-		expect(inserted).rejects.toThrow(/duplicate key value/);
+		await expect(inserted).rejects.toThrow(/duplicate key value/);
 	});
 });
 
