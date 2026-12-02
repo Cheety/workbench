@@ -484,13 +484,22 @@ describe("registering objects", () => {
 		await succeeded(shelve(harness, alpha, [{ id: "dune", title: "Dune" }]));
 
 		const refused = await shelve(harness, beta, [
-			{ id: "dune", title: "Dune" },
+			{ id: "dune", title: "Dune Messiah" },
 		]);
 
 		expect(refused).toMatchObject({
 			ok: false,
 			failure: { code: "internal_error" },
 		});
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "operation failed",
+				reason: "execute_threw",
+				error: expect.objectContaining({
+					name: "ObjectRegisteredInAnotherWorkspaceError",
+				}),
+			}),
+		);
 		expect(
 			await search(harness, { actor: ALICE, workspace: alpha, query: "Dune" }),
 		).toEqual(found({ id: "dune", title: "Dune" }));
