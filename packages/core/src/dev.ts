@@ -17,13 +17,8 @@ const PACKAGES_DIRECTORY = fileURLToPath(new URL("../../", import.meta.url));
 
 const INSTANCE_ENTRY = fileURLToPath(new URL("./main.ts", import.meta.url));
 
-/** Editors write a file in several steps; a restart waits for the last. */
 const SETTLE_MS = 150;
 
-/**
- * Leaves a shutdown time for running handlers, jobs and deactivation hooks,
- * but keeps one that hangs from blocking the next restart for long.
- */
 const STOP_GRACE_MS = 30_000;
 
 const logger = createLogger({
@@ -69,8 +64,6 @@ const mode = await startDevelopmentMode({
 			outputDirectory: clientDirectory,
 		}),
 	startInstance: () => {
-		// Its own process group keeps a Ctrl-C in the terminal from reaching the
-		// instance as well; the development mode stops it once.
 		const instance = Bun.spawn([process.execPath, INSTANCE_ENTRY], {
 			stdio: ["ignore", "inherit", "inherit"],
 			detached: true,
@@ -93,10 +86,6 @@ const mode = await startDevelopmentMode({
 
 let isStopping = false;
 
-// `bun dev` forwards a Ctrl-C that already reached this process, so it arrives
-// twice; a listener that stays keeps the second from ending the process.
-// SIGHUP comes when the terminal closes; the instance in its own session does
-// not get it and would outlive the development mode.
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
 	process.on(signal, () => {
 		if (isStopping) return;

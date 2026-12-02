@@ -12,7 +12,6 @@ const DIRECTORY_PREFIX = "plugin-";
 
 const EXISTING_PATH = "EEXIST";
 
-/** Biome breaks a longer line, and `bun run check` would reject the package. */
 const FORMATTER_LINE_WIDTH = 80;
 
 export class InvalidPluginNameError extends Error {
@@ -39,7 +38,6 @@ export class PluginNameTakenError extends Error {
 }
 
 export type PluginPackageRequest = {
-	/** The directory that holds the packages of the repository, `packages/`. */
 	readonly packagesDirectory: string;
 	readonly pluginName: string;
 };
@@ -49,14 +47,6 @@ export type CreatedPluginPackage = {
 	readonly packageName: string;
 };
 
-/**
- * Writes a new plugin package `plugin-<name>` into the packages directory.
- *
- * Throws `InvalidPluginNameError`, `PluginNameTakenError` if another package
- * declares the plugin already, and `PluginPackageExistsError` if the directory
- * exists; in each case it writes nothing. Installing the dependencies of the
- * new package is up to the caller.
- */
 export async function createPluginPackage({
 	packagesDirectory,
 	pluginName,

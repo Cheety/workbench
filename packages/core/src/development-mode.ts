@@ -9,32 +9,21 @@ const INSTALLED_DEPENDENCIES = "node_modules";
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 
 export type InstanceProcess = {
-	/** Resolves once the instance has exited. */
 	stop(): Promise<void>;
 };
 
 export type DevelopmentModeOptions = {
-	/** Calls the listener with the path, relative to `packages/`, of each changed file; returns a function that stops watching. */
 	readonly watchPackages: (listener: (path: string) => void) => () => void;
-	/** Throws `ClientBuildError` when the client does not build. */
 	readonly buildClient: () => Promise<void>;
 	readonly startInstance: () => InstanceProcess;
-	/** How long no further change must follow before a restart. */
 	readonly settle: { readonly ms: number; readonly setTimer: SetTimer };
 	readonly logger: Logger;
 };
 
 export type DevelopmentMode = {
-	/** Stops watching, waits for the restarts already due and stops the instance. */
 	stop(): Promise<void>;
 };
 
-/**
- * Builds the client, starts the instance and, after each change to a source
- * file of a package, builds the client again and restarts the instance. The
- * instance reads the built client only when it starts, so a change to the
- * client needs a restart as well.
- */
 export async function startDevelopmentMode(
 	options: DevelopmentModeOptions,
 ): Promise<DevelopmentMode> {
@@ -88,10 +77,6 @@ export type SpawnedProcess = {
 
 export type GracePeriod = { readonly ms: number; readonly setTimer: SetTimer };
 
-/**
- * Sends `SIGTERM` to the process of an instance, `SIGKILL` once the grace
- * period has passed without it exiting, and resolves once it has exited.
- */
 export async function stopInstanceProcess(
 	process: SpawnedProcess,
 	grace: GracePeriod,

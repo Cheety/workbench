@@ -137,7 +137,6 @@ export async function validatePlugin(
 const PLUGIN_NAME_CHARACTERS =
 	"must consist of lowercase letters, digits and hyphens and start with a letter";
 
-/** Says why a plugin with this name cannot load, or `undefined` if it can. */
 export function pluginNameProblem(name: string): string | undefined {
 	if (!isPluginName(name)) return PLUGIN_NAME_CHARACTERS;
 	if (name === CORE_OWNER_NAME)
