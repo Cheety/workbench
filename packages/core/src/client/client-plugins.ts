@@ -1,4 +1,4 @@
-import { isShortcut, type Shortcut } from "@workbench/sdk";
+import { isShortcut, type Shortcut, shortcut } from "@workbench/sdk";
 import {
 	type CommandContext,
 	type LayoutProps,
@@ -171,7 +171,7 @@ const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
 const commandBase = {
 	id: z.string().regex(CAMEL_CASE),
 	title: z.string(),
-	shortcut: z.string().refine(isShortcut).optional(),
+	shortcut: z.string().refine(isShortcut).transform(shortcut).optional(),
 };
 
 const commandSchema = z.discriminatedUnion("kind", [

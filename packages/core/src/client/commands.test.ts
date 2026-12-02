@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type Shortcut, shortcut } from "@workbench/sdk";
 import type { ShellCommand } from "./client-plugins.ts";
 import {
 	type CommandRunner,
@@ -10,10 +11,14 @@ import {
 } from "./commands.ts";
 import { UnexpectedResponseError } from "./session.ts";
 
+const ALT_SHIFT_L = shortcut("Alt+Shift+L");
+
+const CTRL_ALT_J = shortcut("Ctrl+Alt+J");
+
 function operationCommand(
 	id: string,
 	operation: string,
-	defaultShortcut: string | null = null,
+	defaultShortcut: Shortcut | null = null,
 ): ShellCommand {
 	return {
 		id,
@@ -26,7 +31,7 @@ function operationCommand(
 function clientCommand(
 	id: string,
 	title = id,
-	defaultShortcut: string | null = null,
+	defaultShortcut: Shortcut | null = null,
 ): ShellCommand {
 	return {
 		id,
@@ -67,68 +72,68 @@ describe("the commands the shell offers", () => {
 describe("the shortcuts of the commands", () => {
 	test("are the defaults while the user chose none", () => {
 		const shortcuts = resolveShortcuts(
-			[clientCommand("notes.showList", "Show", "Alt+Shift+L")],
+			[clientCommand("notes.showList", "Show", ALT_SHIFT_L)],
 			new Map(),
 		);
 
 		expect([
 			shortcuts.shortcutOf("notes.showList"),
-			shortcuts.commandAt("Alt+Shift+L"),
-		]).toEqual(["Alt+Shift+L", "notes.showList"]);
+			shortcuts.commandAt(ALT_SHIFT_L),
+		]).toEqual([ALT_SHIFT_L, "notes.showList"]);
 	});
 
 	test("are the user's own over the default, which then triggers nothing", () => {
 		const shortcuts = resolveShortcuts(
-			[clientCommand("notes.showList", "Show", "Alt+Shift+L")],
-			new Map([["notes.showList", "Ctrl+Alt+J"]]),
+			[clientCommand("notes.showList", "Show", ALT_SHIFT_L)],
+			new Map([["notes.showList", CTRL_ALT_J]]),
 		);
 
 		expect([
 			shortcuts.shortcutOf("notes.showList"),
-			shortcuts.commandAt("Ctrl+Alt+J"),
-			shortcuts.commandAt("Alt+Shift+L"),
-		]).toEqual(["Ctrl+Alt+J", "notes.showList", undefined]);
+			shortcuts.commandAt(CTRL_ALT_J),
+			shortcuts.commandAt(ALT_SHIFT_L),
+		]).toEqual([CTRL_ALT_J, "notes.showList", undefined]);
 	});
 
 	test("are none for a command whose shortcut the user removed", () => {
 		const shortcuts = resolveShortcuts(
-			[clientCommand("notes.showList", "Show", "Alt+Shift+L")],
+			[clientCommand("notes.showList", "Show", ALT_SHIFT_L)],
 			new Map([["notes.showList", null]]),
 		);
 
 		expect([
 			shortcuts.shortcutOf("notes.showList"),
-			shortcuts.commandAt("Alt+Shift+L"),
+			shortcuts.commandAt(ALT_SHIFT_L),
 		]).toEqual([null, undefined]);
 	});
 
 	test("give a default the user chose for another command to that command only", () => {
 		const shortcuts = resolveShortcuts(
 			[
-				clientCommand("notes.showList", "Show", "Alt+Shift+L"),
+				clientCommand("notes.showList", "Show", ALT_SHIFT_L),
 				clientCommand("notes.addNote", "Add"),
 			],
-			new Map([["notes.addNote", "Alt+Shift+L"]]),
+			new Map([["notes.addNote", ALT_SHIFT_L]]),
 		);
 
 		expect([
 			shortcuts.shortcutOf("notes.showList"),
-			shortcuts.commandAt("Alt+Shift+L"),
+			shortcuts.commandAt(ALT_SHIFT_L),
 		]).toEqual([null, "notes.addNote"]);
 	});
 
 	test("give a default two commands declare to the first of them", () => {
 		const shortcuts = resolveShortcuts(
 			[
-				clientCommand("notes.showList", "Show", "Alt+Shift+L"),
-				clientCommand("tasks.showList", "Tasks", "Alt+Shift+L"),
+				clientCommand("notes.showList", "Show", ALT_SHIFT_L),
+				clientCommand("tasks.showList", "Tasks", ALT_SHIFT_L),
 			],
 			new Map(),
 		);
 
 		expect([
 			shortcuts.shortcutOf("tasks.showList"),
-			shortcuts.commandAt("Alt+Shift+L"),
+			shortcuts.commandAt(ALT_SHIFT_L),
 		]).toEqual([null, "notes.showList"]);
 	});
 

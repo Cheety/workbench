@@ -1,10 +1,10 @@
-import type { Shortcut } from "@workbench/sdk";
+import { type Shortcut, shortcut } from "@workbench/sdk";
 import type { CommandContext } from "@workbench/sdk/client";
 import type { ShellCommand } from "./client-plugins.ts";
 import { reportDefect } from "./session.ts";
 
 /** The shortcut that opens the command palette; no command takes it. */
-export const PALETTE_SHORTCUT: Shortcut = "Ctrl+K";
+export const PALETTE_SHORTCUT = shortcut("Ctrl+K");
 
 /**
  * The commands the shell offers in the workspace shown: every client action,

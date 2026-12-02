@@ -1,3 +1,4 @@
+import { shortcut } from "@workbench/sdk";
 import { type Catalog, defineClientPlugin } from "@workbench/sdk/client";
 import { useLayout, useMessages } from "@workbench/ui";
 import de from "./messages/de.json";
@@ -50,7 +51,7 @@ export default defineClientPlugin({
 			kind: "operation",
 			id: "createNote",
 			title: "createNoteCommand",
-			shortcut: "Alt+Shift+N",
+			shortcut: shortcut("Alt+Shift+N"),
 			operation: "createNote",
 			input: (messages) => ({ title: messages.untitledNote }),
 		},

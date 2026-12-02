@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { isShortcut, type KeyPress, shortcutOf } from "./shortcut.ts";
+import {
+	InvalidShortcutError,
+	isShortcut,
+	type KeyPress,
+	shortcut,
+	shortcutOf,
+} from "./shortcut.ts";
 
 function press(key: string, modifiers: Partial<KeyPress> = {}): KeyPress {
 	return {
@@ -42,6 +48,16 @@ describe("a shortcut written as text", () => {
 	});
 });
 
+describe("a shortcut made from text", () => {
+	test("is the text in its canonical form", () => {
+		expect(String(shortcut("Alt+Shift+N"))).toBe("Alt+Shift+N");
+	});
+
+	test("cannot be made from a text that is no shortcut", () => {
+		expect(() => shortcut("Shift+Alt+N")).toThrow(InvalidShortcutError);
+	});
+});
+
 describe("the shortcut of a key press", () => {
 	test.each([
 		[press("k", { ctrlKey: true }), "Ctrl+K"],
@@ -52,8 +68,8 @@ describe("the shortcut of a key press", () => {
 		[press("F2"), "F2"],
 	])(
 		"names the modifiers in a fixed order before the key",
-		(keyPress, shortcut) => {
-			expect(shortcutOf(keyPress)).toBe(shortcut);
+		(keyPress, expected) => {
+			expect<string | null>(shortcutOf(keyPress)).toBe(expected);
 		},
 	);
 

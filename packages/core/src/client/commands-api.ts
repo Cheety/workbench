@@ -1,4 +1,4 @@
-import type { Shortcut } from "@workbench/sdk";
+import { isShortcut, type Shortcut, shortcut } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	callOperation,
@@ -12,7 +12,10 @@ const executableOperationsSchema = z.object({
 
 const personalShortcutsSchema = z.object({
 	shortcuts: z.array(
-		z.object({ command: z.string(), shortcut: z.string().nullable() }),
+		z.object({
+			command: z.string(),
+			shortcut: z.string().refine(isShortcut).transform(shortcut).nullable(),
+		}),
 	),
 });
 

@@ -6,7 +6,9 @@
  * space bar `Space`. A shortcut holds `Ctrl`, `Alt` or `Meta`, unless its key
  * is a function key, so that typing text never triggers one.
  */
-export type Shortcut = string;
+export type Shortcut = string & { readonly [shortcutBrand]: true };
+
+declare const shortcutBrand: unique symbol;
 
 export const SHORTCUT_MODIFIERS = ["Ctrl", "Alt", "Shift", "Meta"] as const;
 
@@ -97,4 +99,19 @@ export function shortcutOf(press: KeyPress): Shortcut | null {
 		key,
 	].join("+");
 	return isShortcut(text) ? text : null;
+}
+
+export class InvalidShortcutError extends Error {
+	constructor(text: string) {
+		super(
+			`${JSON.stringify(text)} is no shortcut in its canonical form, such as "Alt+Shift+N"`,
+		);
+		this.name = "InvalidShortcutError";
+	}
+}
+
+/** The text as a shortcut; throws `InvalidShortcutError` unless it is one in its canonical form. */
+export function shortcut(text: string): Shortcut {
+	if (!isShortcut(text)) throw new InvalidShortcutError(text);
+	return text;
 }

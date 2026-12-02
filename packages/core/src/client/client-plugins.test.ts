@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { shortcut } from "@workbench/sdk";
 import {
 	type ClientPluginLoaders,
 	InvalidClientPluginError,
@@ -114,7 +115,7 @@ describe("loading the client parts of the active plugins", () => {
 			{
 				id: "notes.addNote",
 				title: "Notiz anlegen",
-				defaultShortcut: "Alt+Shift+N",
+				defaultShortcut: shortcut("Alt+Shift+N"),
 			},
 			{ id: "notes.showList", title: "Notizen zeigen", defaultShortcut: null },
 		]);
