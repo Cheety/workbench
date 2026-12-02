@@ -1967,6 +1967,13 @@ async function untilPersonalShortcutsLoaded(page: Page): Promise<void> {
 	await dialog.waitFor({ state: "hidden" });
 }
 
+/** Ctrl+K reaches the shell only after every key pressed before it. */
+async function untilKeyPressesHandled(page: Page): Promise<void> {
+	const palette = await openPalette(page);
+	await page.keyboard.press("Escape");
+	await palette.waitFor({ state: "hidden" });
+}
+
 async function untilShortcutsAct(page: Page): Promise<void> {
 	await untilCreateNoteOffered(page);
 	await untilPersonalShortcutsLoaded(page);
@@ -2220,7 +2227,7 @@ describe("the keyboard shortcuts in a browser", () => {
 	);
 
 	test(
-		"keeps a shortcut the user recorded by keyboard after a reload, for that user only",
+		"keeps a shortcut the user recorded by keyboard in place of the default one after a reload, for that user only",
 		async () => {
 			const workspace = await createWorkspace("Personal", [
 				{ user: chooserOfShortcutsId, role: "editor" },
@@ -2247,6 +2254,8 @@ describe("the keyboard shortcuts in a browser", () => {
 			await untilShortcutsAct(page);
 			const fetched = await recordFetches(page);
 			await page.keyboard.press("Alt+Shift+N");
+			await untilKeyPressesHandled(page);
+			const callsByDefaultAfterReload = await createNoteCalls(fetched);
 			await page.keyboard.press("Control+Alt+J");
 			await untilCommandSays(page, "Create a note: done.");
 			const callsAfterReload = await createNoteCalls(fetched);
@@ -2270,10 +2279,11 @@ describe("the keyboard shortcuts in a browser", () => {
 			expect([
 				recorded,
 				violations,
+				callsByDefaultAfterReload,
 				callsAfterReload,
 				notesAfterReload,
 				colleagueShortcut,
-			]).toEqual([1, [], 1, 1, 1]);
+			]).toEqual([1, [], 0, 1, 1, 1]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
