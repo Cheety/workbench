@@ -13,6 +13,7 @@ import { SHELL_MESSAGES } from "./messages.ts";
 export type CommandPaletteProps = {
 	readonly dialog: RefObject<HTMLDialogElement | null>;
 	readonly commands: readonly ShellCommand[];
+	readonly isLoading: boolean;
 	readonly shortcuts: CommandShortcuts;
 	readonly onRun: (command: ShellCommand) => void;
 };
@@ -30,6 +31,7 @@ const STEPS: Readonly<Record<string, number>> = {
 export function CommandPalette({
 	dialog,
 	commands,
+	isLoading,
 	shortcuts,
 	onRun,
 }: CommandPaletteProps) {
@@ -98,6 +100,7 @@ export function CommandPalette({
 				id={listId}
 				role="listbox"
 				aria-label={messages.commands}
+				aria-busy={isLoading}
 				className="mt-2 grid gap-1"
 			>
 				{matching.map((command, index) => {

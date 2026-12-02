@@ -20,6 +20,7 @@ import {
 	listShortcuts,
 	type ShortcutChange,
 } from "./commands-api.ts";
+import { latestRequest } from "./latest-request.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { reportDefect, type Session } from "./session.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
@@ -34,6 +35,11 @@ export type CommandCenterProps = {
 };
 
 const NO_OPERATIONS: ReadonlySet<string> = new Set();
+
+type ExecutableOperations = {
+	readonly workspace: string | null;
+	readonly operations: ReadonlySet<string>;
+};
 
 const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
 	new Map();
@@ -90,22 +96,32 @@ export function CommandCenter({
 	const messages = useMessages(SHELL_MESSAGES);
 	const palette = useRef<HTMLDialogElement>(null);
 	const shortcutsDialog = useRef<HTMLDialogElement>(null);
-	const [executable, setExecutable] =
-		useState<ReadonlySet<string>>(NO_OPERATIONS);
+	const [executable, setExecutable] = useState<ExecutableOperations>({
+		workspace: null,
+		operations: NO_OPERATIONS,
+	});
 	const [personal, setPersonal] = useState(NO_PERSONAL_SHORTCUTS);
 	const [outcome, setOutcome] = useState("");
+	const [executableRequests] = useState(latestRequest);
 
 	const refreshExecutable = useCallback(() => {
-		if (workspace === null) {
-			setExecutable(NO_OPERATIONS);
-			return;
-		}
-		listExecutableOperations(workspace).then(setExecutable, (error) => {
-			reportDefect(error, reportError);
-			setExecutable(NO_OPERATIONS);
-		});
-	}, [workspace]);
+		const isLatest = executableRequests.start();
+		if (workspace === null) return;
+		listExecutableOperations(workspace).then(
+			(operations) => {
+				if (isLatest()) setExecutable({ workspace, operations });
+			},
+			(error) => {
+				reportDefect(error, reportError);
+				if (isLatest()) setExecutable({ workspace, operations: NO_OPERATIONS });
+			},
+		);
+	}, [workspace, executableRequests]);
 	useEffect(refreshExecutable, [refreshExecutable]);
+	const isExecutableKnown =
+		workspace === null || executable.workspace === workspace;
+	const executableHere =
+		executable.workspace === workspace ? executable.operations : NO_OPERATIONS;
 
 	const refreshPersonal = useCallback(
 		() =>
@@ -140,8 +156,8 @@ export function CommandCenter({
 		[commands, messages],
 	);
 	const offered = useMemo(
-		() => offeredCommands(allCommands, executable),
-		[allCommands, executable],
+		() => offeredCommands(allCommands, executableHere),
+		[allCommands, executableHere],
 	);
 	const shortcuts = useMemo(
 		() => resolveShortcuts(allCommands, personal),
@@ -226,6 +242,7 @@ export function CommandCenter({
 			<CommandPalette
 				dialog={palette}
 				commands={offered}
+				isLoading={!isExecutableKnown}
 				shortcuts={shortcuts}
 				onRun={run}
 			/>
