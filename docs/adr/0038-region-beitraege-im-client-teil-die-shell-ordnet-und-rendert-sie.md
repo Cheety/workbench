@@ -4,7 +4,7 @@ Story 65 verlangt (#31), dass Plugins Header, Toolbar und Footer einer Region be
 
 ## Deklaration im Client-Teil
 
-Ein Plugin nennt seine Beiträge in `defineClientPlugin({ contributions })`, jeden mit `id` in camelCase, `region` aus `REGIONS`, `place` aus `REGION_PLACES` (`header`, `toolbar`, `footer`), optional einer ganzen Zahl `order` und einer Komponente ohne Props. Die Shell führt ihn als `<plugin>.<id>` und lehnt einen Client-Teil mit ungültigem Beitrag ab (`InvalidClientPluginError`). Ein Beitrag hängt an keiner View; ein Plugin ohne `views` trägt genauso bei.
+Ein Plugin nennt seine Beiträge in `defineClientPlugin({ contributions })`, jeden mit `id` in camelCase, `region` aus `REGIONS`, `place` aus `REGION_PLACES` (`header`, `toolbar`, `footer`), optional einer ganzen Zahl `order` und einer Komponente ohne Props. Die Shell führt ihn als `<plugin>.<id>` und lehnt einen Client-Teil mit ungültigem Beitrag oder zwei Beiträgen derselben `id` ab (`InvalidClientPluginError`). Ein Beitrag hängt an keiner View; ein Plugin ohne `views` trägt genauso bei.
 
 Erwogen wurden:
 
@@ -25,4 +25,3 @@ Ein deaktiviertes Plugin lädt die Shell nicht (`GET /api/plugins`); seine Beitr
 
 - Header, Toolbar und Footer stehen in jeder Region, die das Layout rendert, auch in Topbar und Statusleiste; dort nehmen sie der Docking-Fläche Höhe.
 - Ein Beitrag, der beim Rendern wirft, reißt die Shell mit wie eine View; eine Fehlergrenze je Beitrag fehlt noch.
-- Zwei Beiträge eines Plugins mit derselben `id` lehnt die Shell nicht ab, wie bei Commands.

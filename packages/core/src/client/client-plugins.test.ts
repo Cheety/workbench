@@ -301,6 +301,32 @@ describe("loading the client parts of the active plugins", () => {
 		},
 	);
 
+	test("refuses a client part with two region contributions of the same id", async () => {
+		const loaders: ClientPluginLoaders = {
+			clock: loaderOf({
+				messages: { en: {}, de: {} },
+				contributions: [
+					{
+						id: "time",
+						region: "main",
+						place: "toolbar",
+						component: ClockEntry,
+					},
+					{
+						id: "time",
+						region: "statusBar",
+						place: "footer",
+						component: ClockEntry,
+					},
+				],
+			}),
+		};
+
+		await expect(loadClientPlugins(loaders, ["clock"], "en")).rejects.toThrow(
+			InvalidClientPluginError,
+		);
+	});
+
 	test("translates the labels a plugin gives its settings and their choices", async () => {
 		const loaders: ClientPluginLoaders = {
 			notes: loaderOf({

@@ -253,6 +253,11 @@ const clientPluginSchema = z.object({
 				component: component<Record<string, never>>(),
 			}),
 		)
+		.refine(
+			(contributions) =>
+				new Set(contributions.map(({ id }) => id)).size ===
+				contributions.length,
+		)
 		.optional(),
 	settings: z
 		.array(
