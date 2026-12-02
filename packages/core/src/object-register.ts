@@ -121,18 +121,9 @@ async function register(
 		INSERT INTO core.objects (plugin, type, id, workspace_id, title)
 		SELECT ${plugin}, registered.type, registered.id, ${workspace}, registered.title
 		FROM unnest(
-			${transaction.array(
-				objects.map(({ type }) => type),
-				"TEXT",
-			)}::text[],
-			${transaction.array(
-				objects.map(({ id }) => id),
-				"TEXT",
-			)}::text[],
-			${transaction.array(
-				objects.map(({ title }) => title),
-				"TEXT",
-			)}::text[]
+			${column(transaction, objects, "type")}::text[],
+			${column(transaction, objects, "id")}::text[],
+			${column(transaction, objects, "title")}::text[]
 		) AS registered (type, id, title)
 		ON CONFLICT (plugin, type, id) DO UPDATE SET title = excluded.title
 		WHERE objects.workspace_id = excluded.workspace_id
@@ -151,16 +142,21 @@ async function unregister(
 		WHERE plugin = ${plugin} AND workspace_id = ${workspace}
 			AND (type, id) IN (
 				SELECT * FROM unnest(
-					${transaction.array(
-						objects.map(({ type }) => type),
-						"TEXT",
-					)}::text[],
-					${transaction.array(
-						objects.map(({ id }) => id),
-						"TEXT",
-					)}::text[]
+					${column(transaction, objects, "type")}::text[],
+					${column(transaction, objects, "id")}::text[]
 				)
 			)`;
+}
+
+function column<Row extends ObjectKey>(
+	transaction: SQL,
+	objects: readonly Row[],
+	field: keyof Row & string,
+) {
+	return transaction.array(
+		objects.map((object) => object[field]),
+		"TEXT",
+	);
 }
 
 export const objectSearch = defineRight({
