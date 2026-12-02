@@ -477,7 +477,7 @@ bun run create-plugin --name acme/time-tracking
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/default-layout,workbench/reference,acme/time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
 ```
 
-Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` in einem der Assets, die die Instanz ausliefert:
+Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-acme--time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` in einem der Assets, die die Instanz ausliefert:
 
 ```sh
 for asset in /tmp/workbench-verify-client/assets/*.js; do curl -s "http://127.0.0.1:3123/assets/$(basename "$asset")" | grep -q 'mein neuer Text' && basename "$asset"; done
@@ -489,7 +489,7 @@ Ein Syntaxfehler im Client-Teil ergibt `client build failed` mit `problems` und 
 kill -INT -- "-$(cat /tmp/workbench-verify-dev.pid)"
 ```
 
-Das Log endet mit `shutting down` (`"signal":"SIGTERM"`) und `plugin deactivated`; kein Prozess mit `main.ts` läuft weiter. Danach das erzeugte Paket wieder entfernen, falls es nicht bleiben soll: `rm -rf packages/plugin-time-tracking`, `git checkout bun.lock`, `bun install`.
+Das Log endet mit `shutting down` (`"signal":"SIGTERM"`) und `plugin deactivated`; kein Prozess mit `main.ts` läuft weiter. Danach das erzeugte Paket wieder entfernen, falls es nicht bleiben soll: `rm -rf packages/plugin-acme--time-tracking`, `git checkout bun.lock`, `bun install`.
 
 ## Einen Ladefehler auslösen
 

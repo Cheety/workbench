@@ -74,7 +74,7 @@ describe("generating a plugin package", () => {
 		});
 
 		expect(created).toEqual({
-			directory: join(packages, "plugin-time-tracking"),
+			directory: join(packages, "plugin-acme--time-tracking"),
 			packageName: "@acme/plugin-time-tracking",
 		});
 		expect(
@@ -168,9 +168,31 @@ describe("generating a plugin package", () => {
 });
 
 describe("generating over an existing package", () => {
+	test("creates the package of a plugin whose name another publisher's plugin has", async () => {
+		const packages = await packagesDirectory();
+		await createPluginPackage({
+			packagesDirectory: packages,
+			pluginId: "acme/time-tracking",
+		});
+
+		const created = await createPluginPackage({
+			packagesDirectory: packages,
+			pluginId: "other/time-tracking",
+		});
+
+		expect(created).toEqual({
+			directory: join(packages, "plugin-other--time-tracking"),
+			packageName: "@other/plugin-time-tracking",
+		});
+	});
+
 	test("leaves an existing package directory untouched", async () => {
 		const packages = await packagesDirectory();
-		const existing = join(packages, "plugin-time-tracking", "package.json");
+		const existing = join(
+			packages,
+			"plugin-acme--time-tracking",
+			"package.json",
+		);
 		await Bun.write(existing, '{"name":"mine"}');
 
 		const creation = createPluginPackage({
@@ -179,9 +201,9 @@ describe("generating over an existing package", () => {
 		});
 
 		await expect(creation).rejects.toBeInstanceOf(PluginPackageExistsError);
-		expect(await filesIn(join(packages, "plugin-time-tracking"))).toEqual([
-			"package.json",
-		]);
+		expect(await filesIn(join(packages, "plugin-acme--time-tracking"))).toEqual(
+			["package.json"],
+		);
 		expect(await Bun.file(existing).text()).toBe('{"name":"mine"}');
 	});
 

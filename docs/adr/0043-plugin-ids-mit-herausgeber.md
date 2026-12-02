@@ -60,7 +60,15 @@ Ist `manifest.name` keine gültige Plugin-ID (ohne Herausgeber, mit anderen Zeic
 
 ## Generator
 
-`bun run create-plugin --name <herausgeber>/<name>` legt `packages/plugin-<name>` mit dem Paket `@<herausgeber>/plugin-<name>` an; die eingebauten Plugins folgen derselben Form (`@workbench/plugin-reference`). Gibt es das Verzeichnis schon, etwa für denselben Namen eines anderen Herausgebers im selben Repository, schreibt er wie bisher nichts (`package_exists`, ADR-0041).
+`bun run create-plugin --name <herausgeber>/<name>` legt das Verzeichnis `packages/plugin-<herausgeber>--<name>` mit dem Paket `@<herausgeber>/plugin-<name>` an, für `acme/sticky-notes` also `packages/plugin-acme--sticky-notes` mit `@acme/plugin-sticky-notes`. Weil kein Abschnitt einer ID `--` enthält, ist `--` die Grenze zwischen Herausgeber und Name, und zwei Plugins gleichen Namens verschiedener Herausgeber (Story 45) bekommen verschiedene Verzeichnisse; der Paketname trennt sie über den Scope. Gibt es das Verzeichnis schon, schreibt der Generator wie bisher nichts (`package_exists`, ADR-0041).
+
+Die eingebauten Plugin-Pakete behalten ihre Verzeichnisse `packages/plugin-reference` und `packages/plugin-default-layout`; nach der Regel hießen sie `plugin-workbench--reference` und `plugin-workbench--default-layout`. Sie sind nicht generiert, und kein Code leitet aus dem Verzeichnis eine ID ab: Die ID steht in der `package.json`. Ihre Paketnamen `@workbench/plugin-reference` und `@workbench/plugin-default-layout` folgen der Regel.
+
+Erwogen wurden:
+
+- `packages/plugin-<name>` ohne Herausgeber. Dann kollidiert `other/notes` mit `acme/notes` im selben Repository.
+- `packages/plugin-<herausgeber>-<name>`. Herausgeber und Name enthalten selbst `-`; `a-b/c` und `a/b-c` fielen auf dasselbe Verzeichnis.
+- `packages/<herausgeber>/plugin-<name>`. Das Repository sucht Plugin-Pakete und Workspaces nur eine Ebene tief unter `packages/` (`packages/*`); eine zweite Ebene bräuchte eine geänderte Workspace-Konfiguration.
 
 ## Consequences
 

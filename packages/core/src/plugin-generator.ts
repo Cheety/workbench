@@ -8,6 +8,10 @@ import { systemFailureReason } from "./system-error.ts";
 
 const DIRECTORY_PREFIX = "plugin-";
 
+// No part of a plugin ID contains "--", so the directory of one plugin never
+// takes the name of another's (ADR-0043).
+const DIRECTORY_SEPARATOR = "--";
+
 const EXISTING_PATH = "EEXIST";
 
 const FORMATTER_LINE_WIDTH = 80;
@@ -48,9 +52,11 @@ export async function createPluginPackage({
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
 	const taken = packages.find((found) => found.pluginId === id);
 	if (taken !== undefined) throw new PluginIdTakenError(id, taken.packageName);
-	const directoryName = `${DIRECTORY_PREFIX}${name}`;
-	const packageName = `@${publisher}/${directoryName}`;
-	const directory = join(packagesDirectory, directoryName);
+	const packageName = `@${publisher}/${DIRECTORY_PREFIX}${name}`;
+	const directory = join(
+		packagesDirectory,
+		`${DIRECTORY_PREFIX}${publisher}${DIRECTORY_SEPARATOR}${name}`,
+	);
 	await createDirectoryOnce(directory);
 	try {
 		for (const [path, content] of Object.entries(
