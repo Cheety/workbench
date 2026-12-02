@@ -26,7 +26,7 @@ Erwogen wurden:
 
 ## Consequences
 
-- Vor der Anmeldung zeigt die Shell `light`; nach dem Neuladen zeigt sie `light`, bis `core.listSettings` antwortet. Erwogen wurde, das letzte Theme im Browser zu merken; das wäre eine zweite Quelle neben dem Setting.
-- Nach dem Abmelden setzt die Shell `light` zurück, damit die Anmeldung des nächsten Nutzers nicht das Theme des vorigen zeigt.
+- Die Shell merkt sich das zuletzt gezeigte Theme im `localStorage` des Browsers unter `workbench.theme`, als Hinweis, nicht als Quelle: Ein klassisches Skript im `<head>` der Seite setzt es vor dem ersten Zeichnen, damit ein Nutzer mit `dark` nach dem Neuladen nicht `light` aufblitzen sieht, bis `core.listPersonalSettings` antwortet; die Antwort ersetzt den Hinweis. Verworfen war das zuerst, weil es eine zweite Quelle neben dem Setting wäre; als Hinweis entscheidet es nichts, was das Setting nicht sofort wieder entscheidet. Ein Modul-Skript reicht dafür nicht, es läuft erst nach dem Parsen der Seite.
+- Nach dem Abmelden, und wenn die Shell ohne Session die Anmeldung zeigt, setzt die Shell `light` zurück und löscht den Hinweis, damit die Anmeldung des nächsten Nutzers in einem geteilten Browser nicht das Theme des vorigen zeigt. Ist die Session abgelaufen, zeigt die Seite das Theme des Hinweises nur, bis `GET /api/session` antwortet.
 - Wer ein Theme hinzufügt, ergänzt `THEMES` und einen Satz Tokens in `styles.css`; der Test mit axe-core in `shell-end-to-end.test.ts` prüft jedes mitgelieferte Theme und muss dann das neue nennen.
 - Der Wert eines Themes, das ein späteres Update entfernt, bleibt gespeichert, zählt aber nicht (ADR-0036); die Shell zeigt dann den nächsten gültigen Wert oder `light`.

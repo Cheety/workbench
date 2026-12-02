@@ -6,7 +6,13 @@ import type { Region } from "@workbench/sdk/client";
 import { THEMES, type Theme } from "@workbench/ui/themes";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
-import { type Browser, chromium, type Locator, type Page } from "playwright";
+import {
+	type Browser,
+	chromium,
+	type Locator,
+	type Page,
+	type Route,
+} from "playwright";
 import { z } from "zod";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 
@@ -59,8 +65,17 @@ const COLLEAGUE: ShellUser = {
 const THEME_CHOOSERS = {
 	switching: { name: "ivan", password: "correct battery horse staple" },
 	reloading: { name: "judy", password: "battery correct staple horse" },
+	reloadingBeforeAnswer: {
+		name: "trent",
+		password: "horse correct battery staple",
+	},
 	poppingOut: { name: "mallory", password: "staple correct horse battery" },
 	loggingOut: { name: "peggy", password: "battery staple horse correct" },
+	reloadingAfterLogout: {
+		name: "victor",
+		password: "staple correct battery horse",
+	},
+	losingSession: { name: "walter", password: "correct staple horse battery" },
 	leavingWorkspaces: {
 		name: "rupert",
 		password: "staple horse correct battery",
@@ -1590,6 +1605,23 @@ async function leaveEveryWorkspace(user: ShellUser): Promise<void> {
 	await database.sql`DELETE FROM core.memberships WHERE actor_kind = 'user' AND actor_id = ${themeChooserIds.get(user)}`;
 }
 
+const PERSONAL_SETTINGS = "**/api/operations/core.listPersonalSettings";
+
+/**
+ * Holds each request of the page for the personal settings, which name the
+ * theme, until the returned function lets them through.
+ */
+async function holdPersonalSettings(page: Page): Promise<() => Promise<void>> {
+	const held: Route[] = [];
+	await page.route(PERSONAL_SETTINGS, (route) => {
+		held.push(route);
+	});
+	return async () => {
+		await page.unroute(PERSONAL_SETTINGS);
+		for (const route of held) await route.continue();
+	};
+}
+
 async function chooseTheme(page: Page, theme: string): Promise<void> {
 	const dialog = await openSettings(page);
 	const setting = workspaceSetting(dialog, THEME);
@@ -1623,6 +1655,24 @@ describe("the theme in a browser", () => {
 				.locator('html[data-theme="dark"]')
 				.waitFor({ state: "attached" });
 			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is shown after a reload before the instance names it",
+		async () => {
+			const page = await openShellOfThemeChooser(
+				THEME_CHOOSERS.reloadingBeforeAnswer,
+			);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			const release = await holdPersonalSettings(page);
+
+			await page.reload({ waitUntil: "domcontentloaded" });
+
+			const beforeAnswer = await page.getAttribute("html", "data-theme");
+			await release();
+			expect(beforeAnswer).toBe("dark");
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
@@ -1666,6 +1716,42 @@ describe("the theme in a browser", () => {
 				theme: await page.getAttribute("html", "data-theme"),
 				shell: await coloursOf(page, "body"),
 			}).toEqual({ theme: "light", shell: LIGHT_COLOURS.shell });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light on the login form after a reload once the user who chose another logged out",
+		async () => {
+			const page = await openShellOfThemeChooser(
+				THEME_CHOOSERS.reloadingAfterLogout,
+			);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			await page.getByRole("button", { name: "Log out" }).click();
+			await page
+				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+
+			await page.reload({ waitUntil: "domcontentloaded" });
+
+			expect(await coloursOf(page, "body")).toEqual(LIGHT_COLOURS.shell);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light on the login form once the session of the user who chose another ended",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.losingSession);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			await page.context().clearCookies();
+
+			await page.reload();
+
+			await page
+				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+			expect(await coloursOf(page, "body")).toEqual(LIGHT_COLOURS.shell);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

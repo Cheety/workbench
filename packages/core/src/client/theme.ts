@@ -29,6 +29,57 @@ export function themeSettingLabels(messages: ShellMessages): SettingLabels {
 	};
 }
 
-export function applyTheme(document: Document, theme: Theme): void {
+/**
+ * Where the browser keeps the theme shown last, a hint for the next page load
+ * until the instance names the theme; the setting stays the source of truth.
+ */
+export type ThemeHints = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+const THEME_HINT_KEY = "workbench.theme";
+
+/** The local storage of the window, or none if the browser refuses it. */
+export function themeHintsOf(window: Window): ThemeHints | null {
+	try {
+		return window.localStorage;
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "SecurityError")
+			return null;
+		throw error;
+	}
+}
+
+/** Shows the theme and keeps it as the hint for the next page load. */
+export function showTheme(
+	document: Document,
+	hints: ThemeHints | null,
+	theme: Theme,
+): void {
+	applyTheme(document, theme);
+	hints?.setItem(THEME_HINT_KEY, theme);
+}
+
+/**
+ * Shows light and drops the hint, so that the next user who logs in on this
+ * browser does not see the theme of the one before.
+ */
+export function showDefaultTheme(
+	document: Document,
+	hints: ThemeHints | null,
+): void {
+	applyTheme(document, DEFAULT_THEME);
+	hints?.removeItem(THEME_HINT_KEY);
+}
+
+/** Shows the theme of the hint, if it names a shipped theme, and else nothing. */
+export function showHintedTheme(
+	document: Document,
+	hints: ThemeHints | null,
+): void {
+	const hinted = hints?.getItem(THEME_HINT_KEY);
+	const theme = THEMES.find((shipped) => shipped === hinted);
+	if (theme !== undefined) applyTheme(document, theme);
+}
+
+function applyTheme(document: Document, theme: Theme): void {
 	document.documentElement.setAttribute(THEME_ATTRIBUTE, theme);
 }

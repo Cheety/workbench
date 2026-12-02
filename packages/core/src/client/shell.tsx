@@ -5,7 +5,6 @@ import type {
 	ShellView,
 } from "@workbench/sdk/client";
 import { LocaleProvider, useMessages } from "@workbench/ui";
-import { DEFAULT_THEME } from "@workbench/ui/themes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type ClientPluginLoaders,
@@ -41,8 +40,10 @@ import {
 	type ShownAddress,
 } from "./shell-address.ts";
 import {
-	applyTheme,
+	showDefaultTheme,
+	showTheme,
 	THEME_SETTING_ID,
+	themeHintsOf,
 	themeOf,
 	themeSettingLabels,
 } from "./theme.ts";
@@ -99,6 +100,11 @@ function ShellContent({ loaders, locale }: ShellProps) {
 			() => setState({ kind: "failed" }),
 		);
 	}, []);
+
+	const isLoggedOut = state.kind === "logged_out";
+	useEffect(() => {
+		if (isLoggedOut) showDefaultTheme(document, themeHintsOf(window));
+	}, [isLoggedOut]);
 
 	const session = state.kind === "loading_plugins" ? state.session : null;
 	useEffect(() => {
@@ -190,32 +196,35 @@ function useWorkspaceLayout(
 
 /**
  * Shows the theme the user's settings name, and again each time the settings
- * dialog lists them. Returns the function that shows the theme among the
- * listed settings and drops any listing still pending.
+ * dialog lists them, keeping it as the hint for the next page load; shows
+ * light and drops the hint once the shell for the user closes. Returns the
+ * function that shows the theme among the listed settings and drops any
+ * listing still pending.
  */
 function useTheme(
 	session: Session,
 ): (settings: readonly ListedSetting[]) => void {
 	const latest = useMemo(latestRequest, []);
+	const hints = useMemo(() => themeHintsOf(window), []);
 	useEffect(() => {
 		const isLatest = latest.start();
 		listPersonalSettings(session).then(
 			(settings) => {
-				if (isLatest()) applyTheme(document, themeOf(settings));
+				if (isLatest()) showTheme(document, hints, themeOf(settings));
 			},
 			(error: unknown) => reportDefect(error, reportError),
 		);
 		return () => {
 			latest.start();
-			applyTheme(document, DEFAULT_THEME);
+			showDefaultTheme(document, hints);
 		};
-	}, [latest, session]);
+	}, [latest, session, hints]);
 	return useCallback(
 		(settings: readonly ListedSetting[]) => {
 			latest.start();
-			applyTheme(document, themeOf(settings));
+			showTheme(document, hints, themeOf(settings));
 		},
-		[latest],
+		[latest, hints],
 	);
 }
 
