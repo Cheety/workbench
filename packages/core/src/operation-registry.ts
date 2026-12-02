@@ -200,6 +200,17 @@ export function instanceAdminWorkspaceOperationOf(
 	};
 }
 
+/** The operation, with an audit entry that names the subject of its output. */
+export function auditedBy(
+	operation: WorkspaceOperation,
+	auditSubjectOf: (output: unknown) => AuditSubject,
+): WorkspaceOperation {
+	return {
+		...operation,
+		auditSubjectOf: (_input, output) => auditSubjectOf(output),
+	};
+}
+
 export function withoutIdempotencyKey(
 	operation: InstanceOperation,
 ): InstanceOperation {

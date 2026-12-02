@@ -2248,6 +2248,107 @@ describe("rights of plugins", () => {
 	});
 });
 
+const COLUMN_WIDTH = {
+	key: "columnWidth",
+	schema: z.number().int().positive(),
+	levels: ["workspace", "user"],
+	default: 240,
+};
+
+describe("settings of plugins", () => {
+	test.each([
+		[
+			"settings that are not a list",
+			{ width: COLUMN_WIDTH },
+			["settings must", "list"],
+		],
+		[
+			"a setting whose key is no name in camelCase",
+			[{ ...COLUMN_WIDTH, key: "column-width" }],
+			["settings[0].key", "camelCase"],
+		],
+		[
+			"a setting without a schema",
+			[{ ...COLUMN_WIDTH, schema: { type: "number" } }],
+			['"board.columnWidth"', "schema", "JSON Schema"],
+		],
+		[
+			"a setting whose schema does not describe itself as JSON Schema",
+			[
+				{
+					...COLUMN_WIDTH,
+					schema: {
+						"~standard": {
+							version: 1,
+							vendor: "hand-made",
+							validate: (value: unknown) => ({ value }),
+						},
+					},
+				},
+			],
+			['"board.columnWidth"', "schema", "JSON Schema"],
+		],
+		[
+			"a setting whose schema cannot be described as JSON Schema",
+			[{ ...COLUMN_WIDTH, schema: z.date(), default: 1 }],
+			['"board.columnWidth"', "cannot be described as JSON Schema"],
+		],
+		[
+			"a setting without levels",
+			[{ ...COLUMN_WIDTH, levels: [] }],
+			['"board.columnWidth"', "levels", '"instance", "workspace", "user"'],
+		],
+		[
+			"a setting with a level that does not exist",
+			[{ ...COLUMN_WIDTH, levels: ["board"] }],
+			['"board.columnWidth"', "levels", '"instance", "workspace", "user"'],
+		],
+		[
+			"a setting with a level named twice",
+			[{ ...COLUMN_WIDTH, levels: ["user", "user"] }],
+			['"board.columnWidth"', "levels", '"instance", "workspace", "user"'],
+		],
+		[
+			"a setting whose default its schema rejects",
+			[{ ...COLUMN_WIDTH, default: -1 }],
+			['"board.columnWidth"', "default"],
+		],
+		[
+			"a setting whose default is no JSON value",
+			[{ ...COLUMN_WIDTH, schema: z.any(), default: () => 240 }],
+			['"board.columnWidth"', "JSON value", "default"],
+		],
+		[
+			"a setting declared twice",
+			[COLUMN_WIDTH, COLUMN_WIDTH],
+			['"board.columnWidth"', "more than once"],
+		],
+	])("rejects a plugin with %s", async (_case, settings, facts) => {
+		const { plugins } = await start({
+			packages: [
+				{
+					packageName: "@workbench/plugin-board",
+					pluginName: "board",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "board" },
+						settings,
+					}),
+				},
+			],
+			enabledPlugins: ["board"],
+		});
+
+		expect(plugins.failures).toEqual([
+			{
+				plugin: "board",
+				reason: "invalid_manifest",
+				detail: naming('"@workbench/plugin-board"', ...facts),
+			},
+		]);
+	});
+});
+
 const cardCreated = defineEvent({
 	plugin: "board",
 	name: "CardCreated",

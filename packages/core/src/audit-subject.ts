@@ -14,6 +14,8 @@ export type AuditSubject = {
 	readonly rights: readonly string[] | null;
 	readonly apiToken: string | null;
 	readonly apiTokenLimits: AuditedApiTokenLimits | null;
+	/** The setting, `<plugin>.<key>`, whose value or lock the operation changed. */
+	readonly setting: string | null;
 };
 
 export const NO_AUDIT_SUBJECT: AuditSubject = {
@@ -23,4 +25,5 @@ export const NO_AUDIT_SUBJECT: AuditSubject = {
 	rights: null,
 	apiToken: null,
 	apiTokenLimits: null,
+	setting: null,
 };

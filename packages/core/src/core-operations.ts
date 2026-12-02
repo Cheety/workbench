@@ -30,6 +30,7 @@ import {
 	revokeMembershipOperation,
 } from "./memberships.ts";
 import {
+	auditedBy,
 	instanceAdminWorkspaceOperationOf,
 	instanceOperationOf,
 	type RegisteredOperation,
@@ -46,6 +47,15 @@ import {
 	renameServiceAccountOperation,
 	serviceAccountManage,
 } from "./service-accounts.ts";
+import {
+	settingAdminister,
+	settingAuditSubject,
+	settingChoose,
+	settingConfigure,
+	settingOperationsOf,
+	settingRead,
+} from "./setting-operations.ts";
+import type { SettingCatalog } from "./settings.ts";
 import {
 	deactivateUserOperation,
 	deleteUserOperation,
@@ -77,7 +87,15 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
-function readCoreOperations(): readonly RegisteredOperation[] {
+/**
+ * The operations of the core, with those on the settings of the active
+ * plugins. Throws InvalidCoreOperationsError if a declaration of the core
+ * itself is invalid.
+ */
+export function coreOperations(
+	settings: SettingCatalog,
+): readonly RegisteredOperation[] {
+	const setting = settingOperationsOf(settings);
 	const rights = readRights(CORE_OWNER, [
 		apiTokenManage,
 		auditRead,
@@ -88,6 +106,10 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		membershipManage,
 		roleDefine,
 		serviceAccountManage,
+		settingAdminister,
+		settingChoose,
+		settingConfigure,
+		settingRead,
 		userManage,
 		workspaceCreate,
 		workspaceList,
@@ -102,13 +124,26 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 			listWorkspaceLayoutsOperation,
 			getWorkspaceLayoutOperation,
 			adoptWorkspaceLayoutOperation,
+			setting.listSettings,
 		],
 		rights.value,
 	);
-	const problems = [...rights.problems, ...grantedByRole.problems];
+	const settingChanges = readOperations(
+		CORE_OWNER,
+		[setting.setWorkspaceSetting, setting.clearWorkspaceSetting],
+		rights.value,
+	);
+	const problems = [
+		...rights.problems,
+		...grantedByRole.problems,
+		...settingChanges.problems,
+	];
 	if (problems.length > 0) throw new InvalidCoreOperationsError(problems);
 	return [
 		...grantedByRole.value,
+		...settingChanges.value.map((operation) =>
+			auditedBy(operation, settingAuditSubject),
+		),
 		instanceAdminWorkspaceOperationOf(CORE_OWNER, grantMembershipOperation),
 		instanceAdminWorkspaceOperationOf(CORE_OWNER, revokeMembershipOperation),
 		instanceOperationOf(CORE_OWNER, createWorkspaceOperation, INSTANCE_ADMIN),
@@ -163,6 +198,21 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		instanceOperationOf(CORE_OWNER, deactivateUserOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, deleteUserOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, listUsersOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			setting.listInstanceSettings,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(CORE_OWNER, setting.setInstanceSetting, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			setting.clearInstanceSetting,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(CORE_OWNER, setting.lockSetting, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, setting.unlockSetting, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, setting.setUserSetting, EVERY_ACTOR),
+		instanceOperationOf(CORE_OWNER, setting.clearUserSetting, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),
@@ -171,6 +221,3 @@ function readCoreOperations(): readonly RegisteredOperation[] {
 		instanceOperationOf(CORE_OWNER, revokeApiTokenOperation, EVERY_ACTOR),
 	];
 }
-
-export const CORE_OPERATIONS: readonly RegisteredOperation[] =
-	readCoreOperations();

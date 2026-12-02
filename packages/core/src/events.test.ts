@@ -322,6 +322,7 @@ async function startLedgerComposedAsInstance() {
 		cancellation: database.cancellation,
 		instance: {
 			operations: plugins.operations,
+			settings: plugins.settings,
 			events: plugins.events,
 			jobs: plugins.jobs,
 			hasCoreSchema: () => true,
@@ -413,6 +414,7 @@ async function startInstanceOn(
 	const pipeline = createOperationPipeline({
 		...sources,
 		registry: plugins.operations,
+		settings: plugins.settings,
 		newAuditEntryId: () => crypto.randomUUID(),
 		newEventId: () => crypto.randomUUID(),
 		eventsCommitted: () => {},

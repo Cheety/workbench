@@ -469,3 +469,89 @@ describe("access to the notes of the reference plugin", () => {
 		});
 	});
 });
+
+describe("the settings of the reference plugin", () => {
+	test.each([
+		["the user", "core.setUserSetting", false],
+		["the workspace", "core.setWorkspaceSetting", true],
+	])(
+		"list the oldest notes first once %s chooses so",
+		async (_chooser, operation, isOnWorkspace) => {
+			let minute = 0;
+			harness = await startOperationHarness({
+				plugins: [await pluginPackageAt(join(import.meta.dir, ".."))],
+				now: () => new Date(Date.UTC(2026, 10, 26, 8, minute++)),
+			});
+			await createAliceAndBob(harness);
+			const workspace = await harness.createWorkspace("Alpha", [
+				{ actor: ALICE, role: "owner" },
+			]);
+			for (const title of ["Oldest", "Newest"])
+				await harness.call({
+					actor: ALICE,
+					workspace,
+					operation: "reference.createNote",
+					input: { title },
+				});
+			await harness.call({
+				actor: ALICE,
+				workspace: isOnWorkspace ? workspace : null,
+				operation,
+				input: { setting: "reference.noteOrder", value: "oldestFirst" },
+			});
+
+			const listed = await harness.call({
+				actor: ALICE,
+				workspace,
+				operation: "reference.listNotes",
+				input: { limit: 10 },
+			});
+
+			expect(listed).toEqual({
+				ok: true,
+				output: {
+					notes: [
+						expect.objectContaining({ title: "Oldest" }),
+						expect.objectContaining({ title: "Newest" }),
+					],
+				},
+			});
+		},
+	);
+
+	test("offer the order of the listed notes on every level, newest first by default", async () => {
+		const reference = await startReference();
+		const workspace = await reference.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const listed = await reference.call({
+			actor: ALICE,
+			workspace,
+			operation: "core.listSettings",
+			input: {},
+		});
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				settings: [
+					{
+						setting: "reference.noteOrder",
+						plugin: "reference",
+						key: "noteOrder",
+						schema: expect.objectContaining({
+							enum: ["newestFirst", "oldestFirst"],
+						}),
+						levels: ["instance", "workspace", "user"],
+						default: "newestFirst",
+						values: [],
+						isLocked: false,
+						effective: { level: "default", value: "newestFirst" },
+					},
+				],
+				nextCursor: null,
+			},
+		});
+	});
+});

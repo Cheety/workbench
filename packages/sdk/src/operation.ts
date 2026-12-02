@@ -1,5 +1,6 @@
 import type { EventDefinition } from "./event.ts";
 import type { JobDefinition } from "./job.ts";
+import type { SettingDefinition } from "./setting.ts";
 
 export const OPERATION_KINDS = ["query", "mutation"] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
@@ -80,6 +81,13 @@ export type OperationContext = {
 		job: JobDefinition<Payload>,
 		payload: Payload,
 	): Promise<void>;
+	/**
+	 * The value of a setting of the calling plugin that applies to the actor in
+	 * the workspace: the user's before the workspace's before the instance's
+	 * before the default, only the instance's while the instance admin locks
+	 * it. Throws if the plugin does not declare the setting.
+	 */
+	readSetting<Value>(setting: SettingDefinition<Value>): Promise<Value>;
 };
 
 export type OperationDefinition<Input, Output> = {

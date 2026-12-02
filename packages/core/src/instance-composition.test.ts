@@ -6,7 +6,7 @@ import {
 	type OidcConfig,
 	Secret,
 } from "./config.ts";
-import { CORE_OPERATIONS } from "./core-operations.ts";
+import { coreOperations } from "./core-operations.ts";
 import { registerEvents } from "./event-registry.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import { answerApiRequest, type HttpApi } from "./http-api.ts";
@@ -18,6 +18,7 @@ import { registerJobs } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
+import { NO_SETTINGS } from "./settings.ts";
 import {
 	FAKE_OIDC_CLIENT_ID,
 	FAKE_OIDC_CLIENT_SECRET,
@@ -79,7 +80,8 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		sql,
 		cancellation,
 		instance: {
-			operations: registerOperations(CORE_OPERATIONS),
+			operations: registerOperations(coreOperations(NO_SETTINGS)),
+			settings: NO_SETTINGS,
 			events: registerEvents({ active: [], notActive: [] }),
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,

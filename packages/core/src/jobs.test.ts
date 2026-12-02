@@ -365,6 +365,7 @@ async function startBillingComposedAsInstance() {
 		cancellation: database.cancellation,
 		instance: {
 			operations: plugins.operations,
+			settings: plugins.settings,
 			events: plugins.events,
 			jobs: plugins.jobs,
 			hasCoreSchema: () => true,

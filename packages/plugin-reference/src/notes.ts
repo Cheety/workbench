@@ -3,6 +3,7 @@ import {
 	type AccessedObject,
 	defineOperation,
 	defineRight,
+	defineSetting,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type Note, noteCreated } from "./contract/index.ts";
@@ -32,6 +33,13 @@ function noteOf(row: z.infer<typeof noteRow>): Note {
 		createdAt: row.created_at.toISOString(),
 	};
 }
+
+export const noteOrder = defineSetting({
+	key: "noteOrder",
+	schema: z.enum(["newestFirst", "oldestFirst"]),
+	levels: ["instance", "workspace", "user"],
+	default: "newestFirst",
+});
 
 export const noteCreate = defineRight({
 	name: "reference.note.create",
@@ -74,11 +82,18 @@ export const listNotes = defineOperation({
 	input: z.object({ limit: z.number().int().min(1).max(MAX_LISTED_NOTES) }),
 	output: z.object({ notes: z.array(note) }),
 	execute: async ({ limit }, ctx) => {
-		const rows = await ctx.sql`
-			SELECT id, title, created_at FROM notes
-			WHERE workspace_id = ${ctx.workspace}
-			ORDER BY created_at DESC, id DESC
-			LIMIT ${limit}`;
+		const rows =
+			(await ctx.readSetting(noteOrder)) === "oldestFirst"
+				? await ctx.sql`
+					SELECT id, title, created_at FROM notes
+					WHERE workspace_id = ${ctx.workspace}
+					ORDER BY created_at ASC, id ASC
+					LIMIT ${limit}`
+				: await ctx.sql`
+					SELECT id, title, created_at FROM notes
+					WHERE workspace_id = ${ctx.workspace}
+					ORDER BY created_at DESC, id DESC
+					LIMIT ${limit}`;
 		return { notes: z.array(noteRow).parse(rows).map(noteOf) };
 	},
 });

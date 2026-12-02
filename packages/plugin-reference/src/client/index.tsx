@@ -45,4 +45,14 @@ export default defineClientPlugin({
 			regions: ["sidebar", "navigation", "main"],
 		},
 	],
+	settings: [
+		{
+			key: "noteOrder",
+			label: "noteOrder",
+			choices: [
+				{ value: "newestFirst", label: "noteOrderNewestFirst" },
+				{ value: "oldestFirst", label: "noteOrderOldestFirst" },
+			],
+		},
+	],
 });

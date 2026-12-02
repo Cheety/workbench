@@ -18,6 +18,7 @@ import { quote } from "./quote.ts";
 import { readRights } from "./rights.ts";
 import type { Migration } from "./schema-migrations.ts";
 import { MAX_PLUGIN_NAME_LENGTH } from "./schema-name.ts";
+import { type DeclaredSetting, readSettings } from "./settings.ts";
 
 const SEMVER_VERSION =
 	/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
@@ -37,6 +38,7 @@ export type ValidPlugin = {
 	readonly requires: ReadonlyMap<string, string>;
 	readonly capabilities: readonly string[];
 	readonly operations: readonly RegisteredOperation[];
+	readonly settings: readonly DeclaredSetting[];
 	readonly events: readonly RegisteredEvent[];
 	readonly subscriptions: readonly RegisteredSubscription[];
 	readonly jobs: readonly RegisteredJob[];
@@ -56,10 +58,10 @@ export type PluginValidation =
 	| { readonly valid: true; readonly plugin: ValidPlugin }
 	| { readonly valid: false; readonly problems: readonly string[] };
 
-export function validatePlugin(
+export async function validatePlugin(
 	{ declaredName, version, definition, loadMigrations }: UnvalidatedPlugin,
 	offeredCapabilities: readonly string[],
-): PluginValidation {
+): Promise<PluginValidation> {
 	if (!isRecord(definition)) {
 		return {
 			valid: false,
@@ -77,6 +79,7 @@ export function validatePlugin(
 		definition.operations,
 		rights.value,
 	);
+	const settings = await readSettings(declaredName, definition.settings);
 	const events = readEvents(declaredName, definition.events);
 	const subscriptions = readSubscriptions(
 		declaredName,
@@ -96,6 +99,7 @@ export function validatePlugin(
 		...hookProblems(definition, "deactivate"),
 		...rights.problems,
 		...operations.problems,
+		...settings.problems,
 		...events.problems,
 		...subscriptions.problems,
 		...jobs.problems,
@@ -113,6 +117,7 @@ export function validatePlugin(
 			requires: requires.value,
 			capabilities: capabilities.value,
 			operations: operations.value,
+			settings: settings.value,
 			events: events.value,
 			subscriptions: subscriptions.value,
 			jobs: jobs.value,

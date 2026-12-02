@@ -130,6 +130,7 @@ async function startBellPipeline(
 	return createOperationPipeline({
 		sql: pool,
 		registry: plugins.operations,
+		settings: plugins.settings,
 		events: plugins.events,
 		jobs: plugins.jobs,
 		now: () => createdAt,

@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { DATABASE_CAPABILITY, OPERATION_KINDS } from "@workbench/sdk";
 import { OIDC_CALLBACK_PATH, OIDC_LOGIN_PATH } from "./config.ts";
-import { CORE_OPERATIONS } from "./core-operations.ts";
+import { coreOperations } from "./core-operations.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
 	API_VERSION,
@@ -22,6 +22,7 @@ import type {
 	RegisteredOperation,
 } from "./operation-registry.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
+import type { ValidPlugin } from "./plugin-manifest.ts";
 import {
 	PROBLEM_CONTENT_TYPE,
 	type Problem,
@@ -36,6 +37,7 @@ import {
 	SESSION_COOKIE,
 	SESSION_PATH,
 } from "./session-api.ts";
+import { catalogSettings } from "./settings.ts";
 
 export const OPENAPI_DOCUMENT_PATH = fileURLToPath(
 	new URL("../../../docs/openapi.json", import.meta.url),
@@ -658,13 +660,18 @@ async function operationsOf(
 		ms: LOAD_TIMEOUT_MS,
 		setTimer,
 	});
-	const operations: RegisteredOperation[] = [...CORE_OPERATIONS];
+	const plugins: ValidPlugin[] = [];
 	for (const { pluginName } of packages) {
 		const load = await catalog.load(pluginName);
 		if (!load.loaded) throw new HttpApiDescriptionError(load.failure.detail);
-		operations.push(...load.plugin.operations);
+		plugins.push(load.plugin);
 	}
-	return operations;
+	return [
+		...coreOperations(
+			catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
+		),
+		...plugins.flatMap((plugin) => plugin.operations),
+	];
 }
 
 function describeOperation(operation: RegisteredOperation): OpenApiOperation {

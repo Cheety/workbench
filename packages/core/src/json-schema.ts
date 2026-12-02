@@ -12,13 +12,25 @@ export function jsonSchemaReaderOf(
 	schema: unknown,
 	direction: SchemaDirection,
 ): () => JsonSchema {
+	return findJsonSchemaReaderOf(schema, direction) ?? (() => ANY_JSON);
+}
+
+/**
+ * The reader of the JSON Schema a Standard Schema describes itself as, or
+ * `undefined` for a schema that offers none (Standard JSON Schema).
+ */
+export function findJsonSchemaReaderOf(
+	schema: unknown,
+	direction: SchemaDirection,
+): (() => JsonSchema) | undefined {
+	if (!isRecord(schema)) return undefined;
+	const standard = schema["~standard"];
+	if (!isRecord(standard) || !isRecord(standard.jsonSchema)) return undefined;
+	const { jsonSchema } = standard;
+	const convert = jsonSchema[direction];
+	if (typeof convert !== "function") return undefined;
 	return () => {
-		if (!isRecord(schema)) return ANY_JSON;
-		const standard = schema["~standard"];
-		if (!isRecord(standard) || !isRecord(standard.jsonSchema)) return ANY_JSON;
-		const convert = standard.jsonSchema[direction];
-		if (typeof convert !== "function") return ANY_JSON;
-		const converted: unknown = convert.call(standard.jsonSchema, {
+		const converted: unknown = convert.call(jsonSchema, {
 			target: JSON_SCHEMA_TARGET,
 		});
 		if (!isRecord(converted)) throw new InvalidJsonSchemaError(direction);
