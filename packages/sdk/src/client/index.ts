@@ -50,33 +50,22 @@ export type SettingLabelsDefinition<M extends Messages> = {
 	}[];
 };
 
-/** What a client action of a command may do in the shell. */
 export type CommandContext = {
-	/** Shows a view of the plugin, by the id its definition gives it. */
 	readonly openView: (viewId: string) => void;
 };
 
 type CommandBase<M extends Messages> = {
-	/** The id in camelCase; the shell names the command `<plugin>.<id>`. */
 	readonly id: string;
 	readonly title: keyof M & string;
-	/** The shortcut every user has until they choose one of their own. */
 	readonly shortcut?: Shortcut;
 };
 
-/**
- * A command that calls an operation of the plugin, named in camelCase, on the
- * workspace shown, with the input the function makes from the texts of the
- * user's language. The shell offers it only to a user who may call the
- * operation there.
- */
 export type OperationCommandDefinition<M extends Messages> = CommandBase<M> & {
 	readonly kind: "operation";
 	readonly operation: string;
 	readonly input: (messages: M) => unknown;
 };
 
-/** A command that only acts in the shell. */
 export type ClientCommandDefinition<M extends Messages> = CommandBase<M> & {
 	readonly kind: "client";
 	readonly run: (context: CommandContext) => void;

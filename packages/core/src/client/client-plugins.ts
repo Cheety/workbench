@@ -34,21 +34,17 @@ export type SettingLabels = {
 /** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
 export type SettingLabelCatalog = ReadonlyMap<string, SettingLabels>;
 
-/** What a command does when it runs. */
 export type CommandAction =
 	| {
 			readonly kind: "operation";
-			/** The operation on the workspace shown, `<plugin>.<operation>`. */
 			readonly operation: string;
 			readonly input: () => unknown;
 	  }
 	| {
 			readonly kind: "client";
-			/** Runs the action; `openView` takes the id of a view in the shell, `<plugin>.<view>`. */
 			readonly run: (shell: CommandContext) => void;
 	  };
 
-/** A command as the shell offers it, named `<plugin>.<id>`, with its translated title. */
 export type ShellCommand = {
 	readonly id: CommandName;
 	readonly title: string;

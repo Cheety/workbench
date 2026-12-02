@@ -30,7 +30,6 @@ function workspacePath(workspace: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}`;
 }
 
-/** The names of the operations the user may call on the workspace. */
 export async function listExecutableOperations(
 	workspace: string,
 ): Promise<ReadonlySet<string>> {
@@ -44,7 +43,6 @@ export async function listExecutableOperations(
 	);
 }
 
-/** Calls an operation on the workspace; throws `UnexpectedResponseError` unless it succeeds. */
 export async function callOnWorkspace(
 	session: Session,
 	workspace: string,
@@ -58,7 +56,6 @@ export async function callOnWorkspace(
 	);
 }
 
-/** The shortcuts the user chose, by command; `null` for a command they took the shortcut from. */
 export async function listShortcuts(
 	session: Session,
 ): Promise<ReadonlyMap<CommandName, Shortcut | null>> {
@@ -70,10 +67,8 @@ export async function listShortcuts(
 	);
 }
 
-/** How the instance answered a change: `taken` (409) when another command of the user has the shortcut. */
 export type ShortcutChangeAnswer = "changed" | "taken";
 
-/** A change of the shortcut of a command: one of the user's own, which may be none, or back to the default. */
 export type ShortcutChange =
 	| {
 			readonly kind: "own";
@@ -96,7 +91,6 @@ function callOf(session: Session, change: ShortcutChange): Promise<unknown> {
 	}
 }
 
-/** Changes a shortcut; throws `UnexpectedResponseError` for an answer it cannot name. */
 export async function changeShortcut(
 	session: Session,
 	change: ShortcutChange,

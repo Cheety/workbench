@@ -43,7 +43,6 @@ export async function customRoleGrants(
 
 const roleRightRow = z.object({ right_name: z.string() });
 
-/** The rights a custom role grants. */
 export async function customRoleRights(
 	sql: SQL,
 	role: RoleName,

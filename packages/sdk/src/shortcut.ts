@@ -1,18 +1,9 @@
-/**
- * A keyboard shortcut as text: the modifiers that are held, in the order
- * `Ctrl`, `Alt`, `Shift`, `Meta`, then the key, joined by `+`, such as
- * `Alt+Shift+N`. The key is a single character, a letter in uppercase, or the
- * name the browser gives it (`ArrowUp`, `Enter`, `F2`); `+` is `Plus` and the
- * space bar `Space`. A shortcut holds `Ctrl`, `Alt` or `Meta`, unless its key
- * is a function key, so that typing text never triggers one.
- */
 export type Shortcut = string & { readonly [shortcutBrand]: true };
 
 declare const shortcutBrand: unique symbol;
 
 export const SHORTCUT_MODIFIERS = ["Ctrl", "Alt", "Shift", "Meta"] as const;
 
-/** The keys and modifiers of a key press, as a `KeyboardEvent` holds them. */
 export type KeyPress = {
 	readonly key: string;
 	readonly code?: string;
@@ -58,10 +49,6 @@ const KEYS_WITHOUT_SHORTCUT: ReadonlySet<string> = new Set([
 	"Process",
 ]);
 
-/**
- * Whether the key never makes a shortcut, such as a modifier, a lock or a
- * dead key: one a user presses on the way to a shortcut.
- */
 export function isKeyWithoutShortcut(key: string): boolean {
 	return KEYS_WITHOUT_SHORTCUT.has(key);
 }
@@ -80,7 +67,6 @@ function holdsTypingModifier(modifiers: readonly string[]): boolean {
 	return modifiers.some((modifier) => modifier !== "Shift");
 }
 
-/** Whether the text is a shortcut in its canonical form. */
 export function isShortcut(text: string): text is Shortcut {
 	if (text.length > MAX_SHORTCUT_LENGTH) return false;
 	const parts = text.split("+");
@@ -102,7 +88,6 @@ function keyOf(press: KeyPress): string {
 	return place?.[1] ?? place?.[2] ?? press.key;
 }
 
-/** The shortcut the key press makes, or `null` for one that makes none. */
 export function shortcutOf(press: KeyPress): Shortcut | null {
 	const pressed = keyOf(press);
 	const named = KEYS_NAMED_BY_SHORTCUT[pressed] ?? pressed;
@@ -130,7 +115,6 @@ export class InvalidShortcutError extends Error {
 	}
 }
 
-/** The text as a shortcut; throws `InvalidShortcutError` unless it is one in its canonical form. */
 export function shortcut(text: string): Shortcut {
 	if (!isShortcut(text)) throw new InvalidShortcutError(text);
 	return text;

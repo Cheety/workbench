@@ -4,18 +4,12 @@ import { type CommandName, commandName } from "../command-name.ts";
 import type { ShellCommand } from "./client-plugins.ts";
 import { reportDefect } from "./session.ts";
 
-/** The command of the shell that shows the default layout again. */
 export const RESET_LAYOUT_COMMAND = commandName("core.resetLayout");
 
-/** The command of the shell that opens the dialog of the keyboard shortcuts. */
 export const CHANGE_SHORTCUTS_COMMAND = commandName("core.changeShortcuts");
 
 import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 
-/**
- * The commands the shell offers in the workspace shown: every client action,
- * and a command calling an operation only if the user may call it there.
- */
 export function offeredCommands(
 	commands: readonly ShellCommand[],
 	executableOperations: ReadonlySet<string>,
@@ -26,19 +20,11 @@ export function offeredCommands(
 	);
 }
 
-/** Which shortcut triggers which command for the user. */
 export type CommandShortcuts = {
-	/** The shortcut of the command, `null` for none. */
 	shortcutOf(command: CommandName): Shortcut | null;
-	/** The command the shortcut triggers, `undefined` for none. */
 	commandAt(shortcut: Shortcut): CommandName | undefined;
 };
 
-/**
- * The shortcuts of the commands: the user's own, which may be none, before
- * the default; a default goes to the first command declaring it, unless the
- * user chose it for a command or it opens the palette.
- */
 export function resolveShortcuts(
 	commands: readonly ShellCommand[],
 	personal: ReadonlyMap<CommandName, Shortcut | null>,
@@ -64,7 +50,6 @@ export function resolveShortcuts(
 	};
 }
 
-/** The commands whose title holds each word of the query, in any case, sorted by title. */
 export function matchingCommands(
 	commands: readonly ShellCommand[],
 	query: string,
@@ -78,24 +63,18 @@ export function matchingCommands(
 		.toSorted(byTitle);
 }
 
-/** Orders commands by their title, as the user reads them in the shell. */
 export function byTitle(left: ShellCommand, right: ShellCommand): number {
 	return left.title.localeCompare(right.title);
 }
 
-/** What the shell needs to run a command. */
 export type CommandRunner = {
 	readonly shell: CommandContext;
-	/** Calls the operation on the workspace shown; rejects with `UnexpectedResponseError` when the instance refuses it. */
 	readonly callOperation: (operation: string, input: unknown) => Promise<void>;
-	/** Receives any failure but a refused call, such as a client action that throws. */
 	readonly reportError: (error: unknown) => void;
 };
 
-/** How running a command ended, as the shell tells the user. */
 export type CommandOutcome = "done" | "failed";
 
-/** Runs the command; a failure ends as `failed`, and a defect also goes to `reportError`. */
 export async function runCommand(
 	command: ShellCommand,
 	{ shell, callOperation, reportError }: CommandRunner,

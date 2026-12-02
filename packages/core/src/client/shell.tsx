@@ -288,7 +288,6 @@ function ArrangedLayout({
 	readonly views: readonly ShellView[];
 	readonly saved: SavedRegions | null;
 	readonly session: Session;
-	/** Holds the layout shown, for the commands that open a view. */
 	readonly arranged: { current: LayoutApi | null };
 	readonly onChange: (arranged: ArrangedRegions) => void;
 	readonly onLoggedOut: () => void;

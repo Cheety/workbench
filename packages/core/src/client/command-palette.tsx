@@ -23,11 +23,6 @@ const STEPS: Readonly<Record<string, number>> = {
 	ArrowUp: -1,
 };
 
-/**
- * The command palette: a modal dialog with a combobox that filters the
- * commands as the user types; the arrow keys choose one, Enter runs it,
- * Escape closes the dialog.
- */
 export function CommandPalette({
 	dialog,
 	commands,

@@ -15,7 +15,6 @@ import { reportDefect } from "./session.ts";
 
 type ShellMessages = (typeof SHELL_MESSAGES)["en"];
 
-/** What the dialog tells the user about the shortcut they are changing. */
 export type ShortcutNotice =
 	| { readonly kind: "none" }
 	| { readonly kind: "recording"; readonly command: string }
@@ -62,20 +61,13 @@ function noticeText(messages: ShellMessages, notice: ShortcutNotice): string {
 
 export type ShortcutsDialogProps = {
 	readonly dialog: RefObject<HTMLDialogElement | null>;
-	/** The commands whose shortcut the user changes here. */
 	readonly commands: readonly ShellCommand[];
-	/** The title of any command, offered or not, by its id. */
 	readonly titleOf: (command: CommandName) => string;
 	readonly shortcuts: CommandShortcuts;
 	readonly personal: ReadonlyMap<CommandName, Shortcut | null>;
 	readonly onChange: (change: ShortcutChange) => Promise<ShortcutChangeAnswer>;
 };
 
-/**
- * The dialog of the keyboard shortcuts: each command with its shortcut and
- * buttons to record a new one by pressing it, to remove it and to go back to
- * the default.
- */
 export function ShortcutsDialog({
 	dialog,
 	commands,

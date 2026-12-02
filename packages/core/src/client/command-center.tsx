@@ -27,9 +27,7 @@ import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
 
 export type CommandCenterProps = {
 	readonly session: Session;
-	/** The workspace shown, on which a command calls its operation; `null` for none. */
 	readonly workspace: string | null;
-	/** The commands of the shell and of the active plugins. */
 	readonly commands: readonly ShellCommand[];
 	readonly shell: CommandContext;
 };
@@ -48,7 +46,6 @@ function withCommand(text: string, command: string): string {
 	return text.replace("{command}", () => command);
 }
 
-/** A command calling an operation ran while no workspace was shown, which the shell never offers. */
 export class NoWorkspaceShownError extends Error {
 	constructor(operation: string) {
 		super(`the operation ${operation} needs a workspace, and none is shown`);
@@ -72,7 +69,6 @@ const INPUT_TYPES_WITHOUT_TEXT: ReadonlySet<string> = new Set([
 	"submit",
 ]);
 
-/** Whether the user types text into the target, where a key press belongs to the text. */
 function isTyping(target: EventTarget | null): boolean {
 	if (!(target instanceof HTMLElement)) return false;
 	if (target.isContentEditable || target instanceof HTMLTextAreaElement)
@@ -83,10 +79,6 @@ function isTyping(target: EventTarget | null): boolean {
 	);
 }
 
-/**
- * The commands of the shell: the palette, the dialog of the keyboard
- * shortcuts, the shortcuts themselves and what the last command did.
- */
 export function CommandCenter({
 	session,
 	workspace,

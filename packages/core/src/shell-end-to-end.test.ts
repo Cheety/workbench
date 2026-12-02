@@ -1470,11 +1470,6 @@ async function notesIn(workspace: string): Promise<number> {
 
 const CREATE_NOTE_PATH = "/operations/reference.createNote";
 
-/**
- * Records each path the shell fetches from now on, in the page itself: a key
- * press that runs a command calls fetch before the next key press is handled,
- * so the record is complete once a later key press is.
- */
 async function recordFetches(
 	page: Page,
 ): Promise<() => Promise<readonly string[]>> {

@@ -43,7 +43,6 @@ export type OperationHarnessOptions = {
 	readonly random?: () => number;
 	readonly newCorrelationId?: () => string;
 	readonly instanceAdmins?: readonly Actor[];
-	/** How many connections the calls share, so that calls can run concurrently; one if left out. */
 	readonly connections?: number;
 };
 

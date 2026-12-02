@@ -123,11 +123,6 @@ export type NestedCalls = {
 
 export type OperationPipeline = {
 	invoke(call: OperationCall): Promise<OperationResult>;
-	/**
-	 * The operations on the workspace the actor may call there, by the same
-	 * rules as a call, without writing an audit entry. Fails with
-	 * `workspace_not_found` where a call would, for each operation.
-	 */
 	listExecutableOperations(
 		request: ExecutableOperationsRequest,
 	): Promise<ExecutableOperationsResult>;
@@ -956,11 +951,6 @@ type MembershipOfCaller =
 	| { readonly kind: "member"; readonly role: RoleName }
 	| { readonly kind: "not_member" };
 
-/**
- * Whether the caller may call the operation on the workspace, as far as it
- * follows from the membership, the token scope and the instance admins;
- * whether the role grants the right is left to the caller of this function.
- */
 function decideOnWorkspace(
 	{ actor, scope }: AuthorizedCaller,
 	{
@@ -1016,7 +1006,6 @@ async function roleGrants(
 	return customRoleGrants(transaction, role, right);
 }
 
-/** Who asks which operations they may call on a workspace. */
 export type ExecutableOperationsRequest = {
 	readonly actor: Actor;
 	readonly apiToken: CallingToken | null;
