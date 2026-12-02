@@ -19,8 +19,10 @@ afterEach(async () => {
 	for (const harness of harnesses.splice(0)) await harness.stop();
 });
 
-async function startInstance(): Promise<OperationHarness> {
-	const harness = await startOperationHarness({ plugins: [] });
+const CONCURRENT_CALLS = 10;
+
+async function startInstance(connections = 1): Promise<OperationHarness> {
+	const harness = await startOperationHarness({ plugins: [], connections });
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
@@ -203,5 +205,46 @@ describe("the personal shortcuts of an actor", () => {
 			ok: false,
 			failure: { code: "core.too_many_shortcuts", kind: "rejected" },
 		});
+	});
+});
+
+function failureCodes(results: readonly OperationResult[]): readonly string[] {
+	return results
+		.map((result) => (result.ok ? "ok" : result.failure.code))
+		.toSorted();
+}
+
+describe("the personal shortcuts of an actor under concurrent changes", () => {
+	test("go to one command when several take the same shortcut at once, refusing the others as taken", async () => {
+		const harness = await startInstance(CONCURRENT_CALLS);
+
+		const results = await Promise.all(
+			Array.from({ length: CONCURRENT_CALLS }, (_, index) =>
+				setShortcut(harness, ALICE, `many.command${index}`, "Ctrl+Alt+J"),
+			),
+		);
+
+		expect(failureCodes(results)).toEqual([
+			...Array<string>(CONCURRENT_CALLS - 1).fill("core.shortcut_taken"),
+			"ok",
+		]);
+	});
+
+	test("stay at most 500 when several commands get one at once", async () => {
+		const harness = await startInstance(CONCURRENT_CALLS);
+		const free = CONCURRENT_CALLS / 2;
+		for (let index = 0; index < 500 - free; index++)
+			await setShortcut(harness, ALICE, `many.command${index}`, null);
+
+		const results = await Promise.all(
+			Array.from({ length: CONCURRENT_CALLS }, (_, index) =>
+				setShortcut(harness, ALICE, `more.command${index}`, null),
+			),
+		);
+
+		expect(failureCodes(results)).toEqual([
+			...Array<string>(free).fill("core.too_many_shortcuts"),
+			...Array<string>(free).fill("ok"),
+		]);
 	});
 });

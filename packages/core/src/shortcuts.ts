@@ -14,6 +14,12 @@ export const MAX_SHORTCUTS_OF_AN_ACTOR = 500;
 
 const MAX_COMMAND_LENGTH = 200;
 
+/**
+ * The first key of the advisory lock that serializes the changes of one
+ * actor's shortcuts; the second is a hash of the actor.
+ */
+const SHORTCUTS_LOCK_SPACE = 0x73686f72;
+
 const COMMAND_NAME = /^[a-z][a-z0-9-]*\.[a-z][a-zA-Z0-9]*$/;
 
 export const shortcutChoose = defineRight({
@@ -67,6 +73,10 @@ export const setShortcutOperation = defineInstanceOperation({
 	output: personalShortcut,
 	execute: async (chosen, ctx) => {
 		const { kind, id } = ctx.actor;
+		// Under read committed, two calls could both find the shortcut free and
+		// the count below 500; one lock per actor makes them take turns.
+		await ctx.sql`
+			SELECT pg_advisory_xact_lock(${SHORTCUTS_LOCK_SPACE}, hashtext(${`${kind}:${id}`}))`;
 		if (chosen.shortcut !== null) {
 			const [holder] = z
 				.array(takenBy)

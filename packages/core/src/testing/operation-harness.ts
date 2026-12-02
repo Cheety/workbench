@@ -1,4 +1,5 @@
 import type { Actor } from "@workbench/sdk";
+import { SQL } from "bun";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
@@ -42,6 +43,8 @@ export type OperationHarnessOptions = {
 	readonly random?: () => number;
 	readonly newCorrelationId?: () => string;
 	readonly instanceAdmins?: readonly Actor[];
+	/** How many connections the calls share, so that calls can run concurrently; one if left out. */
+	readonly connections?: number;
 };
 
 export type HarnessMember = {
@@ -187,8 +190,12 @@ function harnessOf(
 	const newId = options.newId ?? sequentialIds(OPERATION_ID_GROUP);
 	const random = options.random ?? (() => FIXED_RANDOM);
 	const newJobId = sequentialIds(JOB_ID_GROUP);
+	const calls =
+		options.connections === undefined
+			? database.sql
+			: new SQL(database.url, { max: options.connections });
 	const pipeline: OperationPipeline = createOperationPipeline({
-		sql: database.sql,
+		sql: calls,
 		registry: plugins.operations,
 		settings: plugins.settings,
 		events: plugins.events,
@@ -276,6 +283,7 @@ function harnessOf(
 			try {
 				await plugins.deactivate();
 			} finally {
+				if (calls !== database.sql) await calls.close();
 				await database.drop();
 			}
 		},
