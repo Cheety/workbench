@@ -42,7 +42,7 @@ import {
 } from "./shell-address.ts";
 import {
 	applyTheme,
-	THEME_SETTING,
+	THEME_SETTING_ID,
 	themeOf,
 	themeSettingLabels,
 } from "./theme.ts";
@@ -246,7 +246,7 @@ function ReadyShell({
 	const settingLabels = useMemo(
 		() =>
 			new Map([
-				[THEME_SETTING, themeSettingLabels(messages)],
+				[THEME_SETTING_ID, themeSettingLabels(messages)],
 				...plugins.settingLabels,
 			]),
 		[messages, plugins.settingLabels],

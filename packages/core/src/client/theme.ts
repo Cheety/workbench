@@ -8,11 +8,11 @@ import type { SettingLabels } from "./client-plugins.ts";
 import type { ShellMessages } from "./messages.ts";
 import type { ListedSetting } from "./settings-api.ts";
 
-export const THEME_SETTING = "core.theme";
+export const THEME_SETTING_ID = "core.theme";
 
 /** The effective theme among the listed settings, light if none names a shipped theme. */
 export function themeOf(settings: readonly ListedSetting[]): Theme {
-	const value = settings.find((listed) => listed.setting === THEME_SETTING)
+	const value = settings.find((listed) => listed.setting === THEME_SETTING_ID)
 		?.effective.value;
 	return THEMES.find((theme) => theme === value) ?? DEFAULT_THEME;
 }
