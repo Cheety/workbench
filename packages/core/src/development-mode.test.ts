@@ -21,6 +21,8 @@ type Workbench = {
 	readonly pendingTimers: () => number;
 	readonly holdNextBuild: () => HeldBuild;
 	readonly failBuildsWith: (problems: readonly string[]) => void;
+	readonly crashNextBuildWith: (error: Error) => void;
+	readonly crashNextInstanceStartWith: (error: Error) => void;
 	readonly logEntries: readonly Record<string, unknown>[];
 	readonly mode: DevelopmentMode;
 };
@@ -40,6 +42,8 @@ async function startWorkbench(): Promise<Workbench> {
 		| { readonly start: () => void; readonly released: Promise<void> }
 		| undefined;
 	let failure: readonly string[] | undefined;
+	let buildCrash: Error | undefined;
+	let instanceStartCrash: Error | undefined;
 	const { logger, entries } = recordingLogger();
 	const mode = await startDevelopmentMode({
 		watchPackages: (listener) => {
@@ -52,9 +56,15 @@ async function startWorkbench(): Promise<Workbench> {
 			held = undefined;
 			hold?.start();
 			await hold?.released;
+			const crash = buildCrash;
+			buildCrash = undefined;
+			if (crash !== undefined) throw crash;
 			if (failure !== undefined) throw new ClientBuildError(failure);
 		},
 		startInstance: () => {
+			const crash = instanceStartCrash;
+			instanceStartCrash = undefined;
+			if (crash !== undefined) throw crash;
 			steps.push("instance started");
 			return {
 				stop: async () => {
@@ -82,6 +92,12 @@ async function startWorkbench(): Promise<Workbench> {
 		},
 		failBuildsWith: (problems) => {
 			failure = problems;
+		},
+		crashNextBuildWith: (error) => {
+			buildCrash = error;
+		},
+		crashNextInstanceStartWith: (error) => {
+			instanceStartCrash = error;
 		},
 		logEntries: entries,
 		mode,
@@ -193,6 +209,93 @@ describe("a change to a source file", () => {
 		workbench.settle();
 
 		await workbench.mode.stop();
+
+		expect(workbench.steps).toEqual([
+			"client built",
+			"instance started",
+			"client built",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
+		]);
+	});
+});
+
+describe("a restart that fails", () => {
+	test("is logged when the client build crashes, and the next change restarts again", async () => {
+		const workbench = await startWorkbench();
+		const build = workbench.holdNextBuild();
+		workbench.crashNextBuildWith(new Error("bundler crashed"));
+		workbench.change("plugin-reference/src/plugin.ts");
+		workbench.settle();
+		await build.started;
+		workbench.change("plugin-reference/src/plugin.ts");
+		workbench.settle();
+		build.release();
+
+		await workbench.mode.stop();
+
+		expect(workbench.steps).toEqual([
+			"client built",
+			"instance started",
+			"client built",
+			"client built",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
+		]);
+		expect(workbench.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "restart failed",
+				error: expect.objectContaining({ message: "bundler crashed" }),
+			}),
+		);
+	});
+
+	test("is logged when the instance does not start, and the next change starts it", async () => {
+		const workbench = await startWorkbench();
+		const build = workbench.holdNextBuild();
+		workbench.crashNextInstanceStartWith(new Error("spawn failed"));
+		workbench.change("plugin-reference/src/plugin.ts");
+		workbench.settle();
+		await build.started;
+		workbench.change("plugin-reference/src/plugin.ts");
+		workbench.settle();
+		build.release();
+
+		await workbench.mode.stop();
+
+		expect(workbench.steps).toEqual([
+			"client built",
+			"instance started",
+			"client built",
+			"instance stopped",
+			"client built",
+			"instance started",
+			"instance stopped",
+		]);
+		expect(workbench.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "restart failed",
+				error: expect.objectContaining({ message: "spawn failed" }),
+			}),
+		);
+	});
+});
+
+describe("stopping the development mode", () => {
+	test("finishes a running restart before it stops the instance", async () => {
+		const workbench = await startWorkbench();
+		const build = workbench.holdNextBuild();
+		workbench.change("plugin-reference/src/plugin.ts");
+		workbench.settle();
+		await build.started;
+		const stopped = workbench.mode.stop();
+		build.release();
+
+		await stopped;
 
 		expect(workbench.steps).toEqual([
 			"client built",

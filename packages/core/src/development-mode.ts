@@ -1,5 +1,6 @@
 import { sep } from "node:path";
 import { ClientBuildError } from "./client-build.ts";
+import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
 
@@ -48,7 +49,8 @@ export async function startDevelopmentMode(
 		if (files.length === 0) return;
 		logger.info("sources changed, restarting", { files });
 		await buildClient(options);
-		await instance.stop();
+		await instance?.stop();
+		instance = undefined;
 		instance = options.startInstance();
 	};
 
@@ -58,18 +60,20 @@ export async function startDevelopmentMode(
 		cancelSettle?.();
 		cancelSettle = settle.setTimer(() => {
 			cancelSettle = undefined;
-			restarts = restarts.then(restartAfterChanges);
+			restarts = restarts.then(restartAfterChanges).catch((error: unknown) => {
+				logger.error("restart failed", { error: describeThrown(error) });
+			});
 		}, settle.ms);
 	});
 	await buildClient(options);
-	let instance = options.startInstance();
+	let instance: InstanceProcess | undefined = options.startInstance();
 
 	return {
 		stop: async () => {
 			cancelSettle?.();
 			stopWatching();
 			await restarts;
-			await instance.stop();
+			await instance?.stop();
 		},
 	};
 }
