@@ -8,7 +8,7 @@ import {
 	subscribedEventOf,
 } from "@workbench/sdk";
 import { isRecord } from "./is-record.ts";
-import { isPluginName } from "./plugin-name.ts";
+import { isOwnerName } from "./owner.ts";
 import { quote } from "./quote.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
 
@@ -53,7 +53,7 @@ export function isEventSubscriptionCapability(capability: string): boolean {
 	const parts = event === undefined ? undefined : eventNameParts(event);
 	return (
 		parts !== undefined &&
-		isPluginName(parts.plugin) &&
+		isOwnerName(parts.plugin) &&
 		isEventDefinitionName(parts.name)
 	);
 }
@@ -118,7 +118,7 @@ function readDefinition(
 	subject: string,
 ): DefinitionRead {
 	const { plugin, name, version, payload } = candidate;
-	if (!isPluginName(plugin))
+	if (!isOwnerName(plugin))
 		return invalid(
 			`${subject}.plugin must be the name of the publishing plugin`,
 		);

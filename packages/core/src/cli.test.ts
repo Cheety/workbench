@@ -40,7 +40,7 @@ const closeBook = defineOperation({
 	name: "closeBook",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.book.close",
+	right: "acme/ledger.book.close",
 	input: z.object({ year: z.number().int() }),
 	output: z.object({ year: z.number().int() }),
 	execute: async ({ year }) => {
@@ -56,7 +56,7 @@ const stampBook = defineOperation({
 	name: "stampBook",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.book.stamp",
+	right: "acme/ledger.book.stamp",
 	input: z.object({ year: z.number().int() }),
 	output: z.object({ year: z.number().int() }),
 	execute: async ({ year }) => {
@@ -72,7 +72,7 @@ const annotateBook = defineOperation({
 	name: "annotateBook",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.book.annotate",
+	right: "acme/ledger.book.annotate",
 	input: z.object({
 		remarks: z.record(
 			z.string(),
@@ -89,7 +89,7 @@ const readBook = defineOperation({
 	name: "readBook",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.book.read",
+	right: "acme/ledger.book.read",
 	input: z.object({}),
 	output: z.object({ title: z.string() }),
 	execute: async () => ({ title: "\u009b31mred\u007f\u001b[0m" }),
@@ -97,17 +97,17 @@ const readBook = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginName: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 		}),
 		rights: [
-			{ name: "ledger.book.close", defaultRoles: ["owner"] },
-			{ name: "ledger.book.stamp", defaultRoles: ["owner"] },
-			{ name: "ledger.book.annotate", defaultRoles: ["owner"] },
-			{ name: "ledger.book.read", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.book.close", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.book.stamp", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.book.annotate", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.book.read", defaultRoles: ["owner"] },
 		],
 		operations: [closeBook, stampBook, annotateBook, readBook],
 	}),
@@ -293,16 +293,16 @@ describe("the command line listing the operations", () => {
 		expect(listed).toEqual(
 			expect.arrayContaining([
 				...coreOperations(NO_SETTINGS).map(({ name, kind }) => [name, kind]),
-				["reference.createNote", "mutation"],
-				["reference.listNotes", "query"],
-				["reference.renameNote", "mutation"],
+				["workbench/reference.createNote", "mutation"],
+				["workbench/reference.listNotes", "query"],
+				["workbench/reference.renameNote", "mutation"],
 			]),
 		);
 		expect(listed.map(([name]) => name)).toEqual(
 			listed.map(([name]) => name).toSorted(),
 		);
 		expect(lines).toContain(
-			"reference create-note\treference.createNote\tmutation",
+			"workbench/reference create-note\tworkbench/reference.createNote\tmutation",
 		);
 		expect(lines).toContain(
 			"core list-instance-audit-entries\tcore.listInstanceAuditEntries\tquery",
@@ -338,7 +338,7 @@ describe("an operation on the instance on the command line", () => {
 
 		const run = await runCli(
 			[
-				"reference",
+				"workbench/reference",
 				"create-note",
 				"--input",
 				JSON.stringify({ title: "Plan" }),
@@ -361,13 +361,17 @@ describe("an operation of the reference plugin on the command line and over HTTP
 			overHttpApi,
 			await overHttpApi.issueToken("owner"),
 			{
-				operation: "reference.createNote",
+				operation: "workbench/reference.createNote",
 				workspace: API_INSTANCE_WORKSPACE,
 				input,
 			},
 		);
 		const run = await runCli(
-			callArgs(["reference", "create-note"], API_INSTANCE_WORKSPACE, input),
+			callArgs(
+				["workbench/reference", "create-note"],
+				API_INSTANCE_WORKSPACE,
+				input,
+			),
 			await accessTo(overCliApi),
 		);
 
@@ -385,14 +389,14 @@ describe("an operation of the reference plugin on the command line and over HTTP
 		const api = await startReferenceInstance();
 		const access = await accessTo(api);
 		const created = await runCli(
-			callArgs(["reference", "create-note"], API_INSTANCE_WORKSPACE, {
+			callArgs(["workbench/reference", "create-note"], API_INSTANCE_WORKSPACE, {
 				title: "Plan",
 			}),
 			access,
 		);
 
 		const listed = await overHttp(api, access.WORKBENCH_TOKEN, {
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { limit: 10 },
 		});
@@ -405,32 +409,32 @@ describe("an operation of the reference plugin on the command line and over HTTP
 			case: "an empty title",
 			input: { title: " " },
 			code: "invalid_input",
-			command: ["reference", "create-note"] as const,
-			operation: "reference.createNote",
+			command: ["workbench/reference", "create-note"] as const,
+			operation: "workbench/reference.createNote",
 			workspace: API_INSTANCE_WORKSPACE,
 		},
 		{
 			case: "a workspace that does not exist",
 			input: { title: "Plan" },
 			code: "workspace_not_found",
-			command: ["reference", "create-note"] as const,
-			operation: "reference.createNote",
+			command: ["workbench/reference", "create-note"] as const,
+			operation: "workbench/reference.createNote",
 			workspace: UNKNOWN_WORKSPACE,
 		},
 		{
 			case: "a workspace that is not a UUID",
 			input: { title: "Plan" },
 			code: "invalid_workspace_id",
-			command: ["reference", "create-note"] as const,
-			operation: "reference.createNote",
+			command: ["workbench/reference", "create-note"] as const,
+			operation: "workbench/reference.createNote",
 			workspace: "accounts",
 		},
 		{
 			case: "an operation the plugin does not have",
 			input: { title: "Plan" },
 			code: "unknown_operation",
-			command: ["reference", "archive-note"] as const,
-			operation: "reference.archiveNote",
+			command: ["workbench/reference", "archive-note"] as const,
+			operation: "workbench/reference.archiveNote",
 			workspace: API_INSTANCE_WORKSPACE,
 		},
 	])(
@@ -463,7 +467,7 @@ describe("a domain error of a plugin on the command line and over HTTP", () => {
 		const api = await startInstance([ledger]);
 		const access = await accessTo(api);
 		const call = {
-			operation: "ledger.closeBook",
+			operation: "acme/ledger.closeBook",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { year: 2025 },
 		};
@@ -472,12 +476,12 @@ describe("a domain error of a plugin on the command line and over HTTP", () => {
 		);
 
 		const run = await runCli(
-			callArgs(["ledger", "close-book"], call.workspace, call.input),
+			callArgs(["acme/ledger", "close-book"], call.workspace, call.input),
 			access,
 		);
 
 		expect(failedOverHttp).toEqual({
-			code: "ledger.book_already_closed",
+			code: "acme/ledger.book_already_closed",
 			detail: "the book of 2025 is already closed",
 			issues: [],
 		});
@@ -485,7 +489,7 @@ describe("a domain error of a plugin on the command line and over HTTP", () => {
 			exitCode: 1,
 			stdout: "",
 			stderr: [
-				"ledger.book_already_closed: the book of 2025 is already closed",
+				"acme/ledger.book_already_closed: the book of 2025 is already closed",
 				`correlation id: ${lastCorrelationIdIn(api)}`,
 				"",
 			].join("\n"),
@@ -498,7 +502,7 @@ describe("control characters in what the instance answers", () => {
 		const api = await startInstance([ledger]);
 
 		const run = await runCli(
-			callArgs(["ledger", "stamp-book"], API_INSTANCE_WORKSPACE, {
+			callArgs(["acme/ledger", "stamp-book"], API_INSTANCE_WORKSPACE, {
 				year: 2025,
 			}),
 			await accessTo(api),
@@ -508,7 +512,7 @@ describe("control characters in what the instance answers", () => {
 			exitCode: 1,
 			stdout: "",
 			stderr: [
-				"ledger.book_already_stamped: the book of 2025 is \\x1b[31malready stamped\\x1b[0m\\x9b2J",
+				"acme/ledger.book_already_stamped: the book of 2025 is \\x1b[31malready stamped\\x1b[0m\\x9b2J",
 				`correlation id: ${lastCorrelationIdIn(api)}`,
 				"",
 			].join("\n"),
@@ -519,7 +523,7 @@ describe("control characters in what the instance answers", () => {
 		const api = await startInstance([ledger]);
 
 		const run = await runCli(
-			callArgs(["ledger", "annotate-book"], API_INSTANCE_WORKSPACE, {
+			callArgs(["acme/ledger", "annotate-book"], API_INSTANCE_WORKSPACE, {
 				remarks: { "\u001b[8m": "secret" },
 			}),
 			await accessTo(api),
@@ -541,7 +545,7 @@ describe("control characters in what the instance answers", () => {
 		const api = await startInstance([ledger]);
 
 		const run = await runCli(
-			callArgs(["ledger", "read-book"], API_INSTANCE_WORKSPACE, {}),
+			callArgs(["acme/ledger", "read-book"], API_INSTANCE_WORKSPACE, {}),
 			await accessTo(api),
 		);
 
@@ -561,7 +565,7 @@ describe("an idempotency key on the command line and over HTTP", () => {
 		const api = await startReferenceInstance();
 		const access = await accessTo(api);
 		const response = await api.post(
-			`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/reference.createNote`,
+			`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/workbench/reference.createNote`,
 			JSON.stringify({ title: "Plan" }),
 			{
 				Authorization: `Bearer ${access.WORKBENCH_TOKEN}`,
@@ -572,9 +576,13 @@ describe("an idempotency key on the command line and over HTTP", () => {
 
 		const run = await runCli(
 			[
-				...callArgs(["reference", "create-note"], API_INSTANCE_WORKSPACE, {
-					title: "Plan",
-				}),
+				...callArgs(
+					["workbench/reference", "create-note"],
+					API_INSTANCE_WORKSPACE,
+					{
+						title: "Plan",
+					},
+				),
 				"--idempotency-key",
 				"retry-1",
 			],
@@ -582,7 +590,7 @@ describe("an idempotency key on the command line and over HTTP", () => {
 		);
 
 		const listed = await overHttp(api, access.WORKBENCH_TOKEN, {
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { limit: 10 },
 		});
@@ -597,7 +605,7 @@ describe("an input on the command line", () => {
 		const api = await startReferenceInstance();
 		const access = await accessTo(api);
 		const call = {
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { title: "" },
 		};
@@ -606,7 +614,11 @@ describe("an input on the command line", () => {
 		);
 
 		const run = await runCli(
-			callArgs(["reference", "create-note"], call.workspace, call.input),
+			callArgs(
+				["workbench/reference", "create-note"],
+				call.workspace,
+				call.input,
+			),
 			access,
 		);
 
@@ -632,7 +644,7 @@ describe("an input on the command line", () => {
 
 		const run = await runCli(
 			[
-				"reference",
+				"workbench/reference",
 				"create-note",
 				"--workspace",
 				API_INSTANCE_WORKSPACE,
@@ -661,9 +673,13 @@ describe("an input on the command line", () => {
 
 			const run = await runCli(
 				[
-					...callArgs(["reference", "create-note"], API_INSTANCE_WORKSPACE, {
-						title: "Plan",
-					}),
+					...callArgs(
+						["workbench/reference", "create-note"],
+						API_INSTANCE_WORKSPACE,
+						{
+							title: "Plan",
+						},
+					),
 					"--idempotency-key",
 					key,
 				],
@@ -683,11 +699,11 @@ describe("an input on the command line", () => {
 
 	test.each([
 		{ case: "no command", args: [] },
-		{ case: "only a plugin", args: ["reference"] },
+		{ case: "only a plugin", args: ["workbench/reference"] },
 		{
 			case: "an operation in camelCase",
 			args: [
-				"reference",
+				"workbench/reference",
 				"createNote",
 				"--workspace",
 				API_INSTANCE_WORKSPACE,
@@ -698,7 +714,7 @@ describe("an input on the command line", () => {
 		{
 			case: "the name of the operation as one word",
 			args: [
-				"reference.createNote",
+				"workbench/reference.createNote",
 				"--workspace",
 				API_INSTANCE_WORKSPACE,
 				"--input",
@@ -707,7 +723,12 @@ describe("an input on the command line", () => {
 		},
 		{
 			case: "no input",
-			args: ["reference", "create-note", "--workspace", API_INSTANCE_WORKSPACE],
+			args: [
+				"workbench/reference",
+				"create-note",
+				"--workspace",
+				API_INSTANCE_WORKSPACE,
+			],
 		},
 		{ case: "an unknown option", args: ["operations", "--verbose"] },
 	])(
@@ -738,7 +759,7 @@ describe("the API token of the command line", () => {
 		const run = await runCliIn(home, ["operations"], {});
 
 		expect(run.exitCode).toBe(0);
-		expect(run.stdout).toContain("reference create-note\t");
+		expect(run.stdout).toContain("workbench/reference create-note\t");
 	});
 
 	test("comes from the file that WORKBENCH_CONFIG names", async () => {
@@ -779,9 +800,13 @@ describe("the API token of the command line", () => {
 		const runs = [
 			await runCli(["operations"], access),
 			await runCli(
-				callArgs(["reference", "create-note"], API_INSTANCE_WORKSPACE, {
-					title: "",
-				}),
+				callArgs(
+					["workbench/reference", "create-note"],
+					API_INSTANCE_WORKSPACE,
+					{
+						title: "",
+					},
+				),
 				access,
 			),
 		];

@@ -7,9 +7,9 @@ import type { ShellCommand } from "./client-plugins.ts";
 import { resolveShortcuts } from "./commands.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
 
-const CREATE_NOTE = commandName("reference.createNote");
+const CREATE_NOTE = commandName("workbench/reference.createNote");
 
-const SHOW_SUMMARY = commandName("reference.showSummary");
+const SHOW_SUMMARY = commandName("workbench/reference.showSummary");
 
 const CTRL_ALT_J = shortcut("Ctrl+Alt+J");
 

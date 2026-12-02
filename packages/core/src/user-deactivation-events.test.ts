@@ -38,12 +38,12 @@ type Received = Pick<
 function roster(received: Received[]): PluginPackage {
 	return {
 		packageName: "@workbench/plugin-roster",
-		pluginName: "roster",
+		pluginName: "acme/roster",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
 				manifest: {
-					name: "roster",
+					name: "acme/roster",
 					capabilities: [eventSubscriptionCapability(userDeactivated)],
 				},
 				subscriptions: [

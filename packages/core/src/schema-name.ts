@@ -4,12 +4,12 @@ declare const schemaNameBrand: unique symbol;
 
 export type SchemaName = string & { readonly [schemaNameBrand]: true };
 
-const MAX_SCHEMA_NAME_LENGTH = 63;
+export const MAX_SCHEMA_NAME_LENGTH = 63;
 
-const PLUGIN_SCHEMA_PREFIX = "plugin_";
+export const PLUGIN_SCHEMA_PREFIX = "plugin_";
 
-export const MAX_PLUGIN_NAME_LENGTH =
-	MAX_SCHEMA_NAME_LENGTH - PLUGIN_SCHEMA_PREFIX.length;
+/** Stands for the slash of a plugin ID, which no schema name may contain. */
+export const PLUGIN_SCHEMA_SEPARATOR = "__";
 
 export const SCHEMA_NAME_PATTERN = `^[a-z][a-z0-9_]{0,${MAX_SCHEMA_NAME_LENGTH - 1}}$`;
 
@@ -31,6 +31,9 @@ export function schemaName(value: string): SchemaName {
 
 export const CORE_SCHEMA = schemaName("core");
 
+/** `plugin_<publisher>__<name>`, with `_` for `-`; throws InvalidSchemaNameError for a malformed or too long plugin ID. */
 export function pluginSchemaName(plugin: string): SchemaName {
-	return schemaName(`${PLUGIN_SCHEMA_PREFIX}${plugin.replaceAll("-", "_")}`);
+	return schemaName(
+		`${PLUGIN_SCHEMA_PREFIX}${plugin.replace("/", PLUGIN_SCHEMA_SEPARATOR).replaceAll("-", "_")}`,
+	);
 }

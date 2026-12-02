@@ -25,6 +25,7 @@ import {
 	type OperationScope,
 	type RegisteredOperation,
 } from "./operation-registry.ts";
+import { PLUGIN_ID_SEPARATOR } from "./plugin-id.ts";
 import {
 	MAX_BODY_BYTES,
 	type Problem,
@@ -42,6 +43,11 @@ const MCP_METHOD = "POST";
 const SERVER_INFO = { name: "workbench", version: API_VERSION };
 
 const TOOL_NAME_SEPARATOR = "_";
+
+// MCP clients take only letters, digits, "_" and "-" in a tool name. No part of
+// an operation name contains "_", so "__" for the slash of the plugin ID and
+// "_" for the dot keep two operations apart (ADR-0043).
+const TOOL_PUBLISHER_SEPARATOR = "__";
 
 const IS_READ_ONLY: Record<OperationKind, boolean> = {
 	query: true,
@@ -108,7 +114,9 @@ function mcpServerFor(mcpRequest: McpRequest): Server {
 }
 
 function toolNameOf(operationName: string): string {
-	return operationName.replace(OPERATION_NAME_SEPARATOR, TOOL_NAME_SEPARATOR);
+	return operationName
+		.replace(PLUGIN_ID_SEPARATOR, TOOL_PUBLISHER_SEPARATOR)
+		.replace(OPERATION_NAME_SEPARATOR, TOOL_NAME_SEPARATOR);
 }
 
 function findOperationOfTool(

@@ -44,17 +44,17 @@ export const noteOrder = defineSetting({
 });
 
 export const noteCreate = defineRight({
-	name: "reference.note.create",
+	name: "workbench/reference.note.create",
 	defaultRoles: ["owner", "editor"],
 });
 
 export const noteRead = defineRight({
-	name: "reference.note.read",
+	name: "workbench/reference.note.read",
 	defaultRoles: ["owner", "editor", "viewer"],
 });
 
 export const noteEdit = defineRight({
-	name: "reference.note.edit",
+	name: "workbench/reference.note.edit",
 	defaultRoles: ["owner", "editor"],
 });
 

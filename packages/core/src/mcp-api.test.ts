@@ -24,7 +24,7 @@ const addEntry = defineOperation({
 	name: "addEntry",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({ amount: z.number().int() }),
 	output: entry,
 	execute: async ({ amount }, ctx) => {
@@ -44,7 +44,7 @@ const listEntries = defineOperation({
 	name: "listEntries",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ entries: z.array(entry) }),
 	execute: async (_input, ctx) => {
@@ -56,15 +56,15 @@ const listEntries = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginName: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 		}),
 		rights: [
-			{ name: "ledger.entry.add", defaultRoles: ["owner"] },
-			{ name: "ledger.entry.read", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.add", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.read", defaultRoles: ["owner"] },
 		],
 		operations: [addEntry, listEntries],
 	}),
@@ -148,6 +148,8 @@ describe("the operations listed as MCP tools", () => {
 		const { tools } = await client.listTools();
 
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+			"acme__ledger_addEntry",
+			"acme__ledger_listEntries",
 			"core_adoptWorkspaceLayout",
 			"core_clearInstanceSetting",
 			"core_clearShortcut",
@@ -192,10 +194,10 @@ describe("the operations listed as MCP tools", () => {
 			"core_setUserSetting",
 			"core_setWorkspaceSetting",
 			"core_unlockSetting",
-			"ledger_addEntry",
-			"ledger_listEntries",
 		]);
-		const addEntryTool = tools.find((tool) => tool.name === "ledger_addEntry");
+		const addEntryTool = tools.find(
+			(tool) => tool.name === "acme__ledger_addEntry",
+		);
 		expect(
 			Object.keys(addEntryTool?.inputSchema.properties ?? {}).toSorted(),
 		).toEqual(["idempotencyKey", "input", "workspace"]);
@@ -245,7 +247,7 @@ describe("the idempotency key of an MCP tool", () => {
 			await api.issueToken("owner"),
 		);
 		const call = {
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: {
 				workspace: WORKSPACE,
 				input: { amount: 42 },
@@ -257,7 +259,7 @@ describe("the idempotency key of an MCP tool", () => {
 		const repeated = await client.callTool(call);
 
 		const listed = await client.callTool({
-			name: "ledger_listEntries",
+			name: "acme__ledger_listEntries",
 			arguments: { workspace: WORKSPACE, input: {} },
 		});
 		expect(textOf(repeated)).toEqual(textOf(first));
@@ -271,7 +273,7 @@ describe("the idempotency key of an MCP tool", () => {
 			await api.issueToken("owner"),
 		);
 		await client.callTool({
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: {
 				workspace: WORKSPACE,
 				input: { amount: 42 },
@@ -280,7 +282,7 @@ describe("the idempotency key of an MCP tool", () => {
 		});
 
 		const result = await client.callTool({
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: {
 				workspace: WORKSPACE,
 				input: { amount: 7 },
@@ -307,7 +309,7 @@ describe("the idempotency key of an MCP tool", () => {
 			);
 
 			const result = await client.callTool({
-				name: "ledger_addEntry",
+				name: "acme__ledger_addEntry",
 				arguments: {
 					workspace: WORKSPACE,
 					input: { amount: 42 },
@@ -335,7 +337,7 @@ describe("the idempotency key of an MCP tool calling a query", () => {
 		);
 
 		const result = await client.callTool({
-			name: "ledger_listEntries",
+			name: "acme__ledger_listEntries",
 			arguments: { workspace: WORKSPACE, input: {}, idempotencyKey: key },
 		});
 
@@ -352,7 +354,7 @@ describe("an operation called as an MCP tool", () => {
 		);
 
 		const result = await client.callTool({
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: { workspace: WORKSPACE, input: { amount: 42 } },
 		});
 
@@ -369,13 +371,13 @@ describe("an operation called as an MCP tool", () => {
 			await api.issueToken("owner"),
 		);
 		const added = await client.callTool({
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: { workspace: WORKSPACE, input: { amount: 42 } },
 		});
 		const { id } = entry.parse(textOf(added).json);
 
 		const result = await client.callTool({
-			name: "ledger_listEntries",
+			name: "acme__ledger_listEntries",
 			arguments: { workspace: WORKSPACE, input: {} },
 		});
 
@@ -388,7 +390,7 @@ describe("an operation called as an MCP tool", () => {
 			await api.issueIdentifiedToken("owner");
 		const client = await mcp.connectedClient(api.url, token);
 		await client.callTool({
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: { workspace: WORKSPACE, input: { amount: 42 } },
 		});
 
@@ -406,7 +408,7 @@ describe("an operation called as an MCP tool", () => {
 						occurredAt: "2026-11-26T08:00:00.000Z",
 						actor: { kind: "service_account", id: serviceAccountId },
 						apiTokenId,
-						operation: "ledger.addEntry",
+						operation: "acme/ledger.addEntry",
 						workspace: WORKSPACE,
 						result: "succeeded",
 						member: null,
@@ -464,18 +466,18 @@ describe("a failing MCP tool call", () => {
 		);
 
 		const result = await client.callTool({
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: { workspace: WORKSPACE, input: { amount: 0 } },
 		});
 
 		expect(textOf(result)).toEqual({
 			isError: true,
 			json: {
-				type: "urn:workbench:problem:ledger.empty_entry",
+				type: "urn:workbench:problem:acme/ledger.empty_entry",
 				title: "Unprocessable Content",
 				status: 422,
 				detail: "an entry needs an amount other than zero",
-				code: "ledger.empty_entry",
+				code: "acme/ledger.empty_entry",
 				correlationId: expect.any(String),
 				issues: [],
 			},
@@ -490,7 +492,7 @@ describe("a failing MCP tool call", () => {
 		);
 
 		const result = await client.callTool({
-			name: "ledger_addEntry",
+			name: "acme__ledger_addEntry",
 			arguments: { workspace: WORKSPACE, input: { amount: "a lot" } },
 		});
 
@@ -513,7 +515,7 @@ describe("a failing MCP tool call", () => {
 			);
 
 			const result = await client.callTool({
-				name: "ledger_listEntries",
+				name: "acme__ledger_listEntries",
 				arguments: args,
 			});
 
@@ -525,10 +527,10 @@ describe("a failing MCP tool call", () => {
 	);
 
 	test.each([
-		{ case: "a tool no plugin registered", name: "ledger_closeBook" },
+		{ case: "a tool no plugin registered", name: "acme__ledger_closeBook" },
 		{
 			case: "the name of an operation instead of its tool",
-			name: "ledger.listEntries",
+			name: "acme/ledger.listEntries",
 		},
 	])("answers unknown_operation for $case", async ({ name }) => {
 		const api = await startLedgerInstance();
@@ -556,7 +558,7 @@ describe("an MCP request with a body over 1 MiB", () => {
 
 		const response = await api.post(
 			MCP_PATH,
-			toolsCall("ledger_addEntry", {
+			toolsCall("acme__ledger_addEntry", {
 				workspace: WORKSPACE,
 				input: { amount: 42, padding: "x".repeat(1024 * 1024) },
 			}),
@@ -565,7 +567,7 @@ describe("an MCP request with a body over 1 MiB", () => {
 
 		expect(response.status).toBe(413);
 		expect(
-			await api.database.sql`SELECT amount FROM plugin_ledger.entries`,
+			await api.database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 		).toEqual([]);
 	});
 });
@@ -596,7 +598,7 @@ describe("an MCP request without a valid token", () => {
 
 			const response = await api.post(
 				MCP_PATH,
-				toolsCall("ledger_addEntry", {
+				toolsCall("acme__ledger_addEntry", {
 					workspace: WORKSPACE,
 					input: { amount: 42 },
 				}),
@@ -616,7 +618,7 @@ describe("an MCP request without a valid token", () => {
 				}),
 			);
 			expect(
-				await api.database.sql`SELECT amount FROM plugin_ledger.entries`,
+				await api.database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 			).toEqual([]);
 		},
 	);

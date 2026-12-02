@@ -54,7 +54,7 @@ async function seedRegister(sql: SQL): Promise<string> {
 		FROM generate_series(1, ${WORKSPACES}) AS n`;
 	await sql`
 		INSERT INTO core.objects (plugin, type, id, workspace_id, title)
-		SELECT 'library', 'book', w || '-' || o,
+		SELECT 'acme/library', 'book', w || '-' || o,
 			('00000000-0000-4000-8000-' || lpad(w::text, 12, '0'))::uuid,
 			'Volume ' || lpad(o::text, 4, '0')
 		FROM generate_series(1, ${WORKSPACES}) AS w, generate_series(1, ${OBJECTS_PER_WORKSPACE}) AS o`;
@@ -178,7 +178,7 @@ describe("the table of the object register", () => {
 
 		const inserted = sql`
 			INSERT INTO core.objects (plugin, type, id, workspace_id, title)
-			VALUES ('library', 'book', '7-1', ${workspace}, 'Again')`;
+			VALUES ('acme/library', 'book', '7-1', ${workspace}, 'Again')`;
 
 		await expect(inserted).rejects.toThrow(/duplicate key value/);
 	});
@@ -194,7 +194,7 @@ describe("unregistering from the object register", () => {
 			await transaction`SELECT pg_stat_force_next_flush()`;
 			await objectRegisterOf({
 				transaction,
-				plugin: "library",
+				plugin: "acme/library",
 				workspace,
 				operation: "removeBooks",
 				kind: "mutation",
@@ -216,7 +216,12 @@ describe("the search of the object register", () => {
 		["the first page", null],
 		[
 			"a page after a cursor",
-			{ title: "Volume 0100", id: "7-100", plugin: "library", type: "book" },
+			{
+				title: "Volume 0100",
+				id: "7-100",
+				plugin: "acme/library",
+				type: "book",
+			},
 		],
 	])(
 		"reads %s through the index on workspace and title, never the whole register",

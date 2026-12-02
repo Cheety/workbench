@@ -10,7 +10,7 @@ export type Note = {
 };
 
 export const noteCreated = defineEvent({
-	plugin: "reference",
+	plugin: "workbench/reference",
 	name: "NoteCreated",
 	version: 1,
 	payload: z.object({ noteId: z.string() }),

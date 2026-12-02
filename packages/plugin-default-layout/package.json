@@ -5,7 +5,7 @@
 	"type": "module",
 	"workbench": {
 		"plugin": {
-			"name": "default-layout",
+			"name": "workbench/default-layout",
 			"entry": "./src/plugin.ts",
 			"client": "./src/client/index.tsx"
 		}

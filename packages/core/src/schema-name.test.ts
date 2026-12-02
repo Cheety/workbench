@@ -19,10 +19,19 @@ describe("schema names", () => {
 
 		expect(String(schemaName(longest))).toBe(longest);
 	});
+});
 
-	test("name the schema of a plugin after the plugin, with underscores for hyphens", () => {
-		expect(pluginSchemaName("sticky-notes")).toBe(
-			schemaName("plugin_sticky_notes"),
+describe("the schema of a plugin", () => {
+	test("is named after publisher and name, joined by two underscores, with underscores for hyphens", () => {
+		expect(pluginSchemaName("acme/sticky-notes")).toBe(
+			schemaName("plugin_acme__sticky_notes"),
 		);
+	});
+
+	test.each([
+		["a-b/c", "a/b-c"],
+		["a/b-c", "a-b/c"],
+	])("of %p differs from the schema of %p", (one, other) => {
+		expect(pluginSchemaName(one)).not.toBe(pluginSchemaName(other));
 	});
 });

@@ -109,7 +109,7 @@ async function startInstance(
 			PATH: process.env.PATH ?? "",
 			DATABASE_URL: database.url,
 			PORT: String(port),
-			PLUGINS: "default-layout,reference",
+			PLUGINS: "workbench/default-layout,workbench/reference",
 			CLIENT_DIRECTORY: clientDirectory,
 		},
 		stdin: "ignore",

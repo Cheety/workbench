@@ -15,11 +15,17 @@ const ALICE: Actor = {
 const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
 
 const SPLIT_LAYOUT = {
-	layoutPlugin: "default-layout",
-	regions: { main: { panels: { "reference.main": { id: "reference.main" } } } },
+	layoutPlugin: "workbench/default-layout",
+	regions: {
+		main: {
+			panels: {
+				"workbench/reference.main": { id: "workbench/reference.main" },
+			},
+		},
+	},
 };
 
-const EMPTY_LAYOUT = { layoutPlugin: "default-layout", regions: {} };
+const EMPTY_LAYOUT = { layoutPlugin: "workbench/default-layout", regions: {} };
 
 const harnesses: OperationHarness[] = [];
 
@@ -170,7 +176,7 @@ describe("the layout of a user in a workspace", () => {
 		]);
 
 		const result = await saveLayout(harness, ALICE, workspace, {
-			layoutPlugin: "default-layout",
+			layoutPlugin: "workbench/default-layout",
 			regions: { main: "x".repeat(256 * 1024) },
 		});
 

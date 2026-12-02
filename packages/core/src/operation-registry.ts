@@ -17,8 +17,7 @@ import type { Secret } from "./config.ts";
 import { TAKES_IDEMPOTENCY_KEY } from "./idempotency-keys.ts";
 import { isRecord } from "./is-record.ts";
 import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
-import { describeOwner, type Owner, ownerName } from "./owner.ts";
-import { isPluginName } from "./plugin-name.ts";
+import { describeOwner, isOwnerName, type Owner, ownerName } from "./owner.ts";
 import { quote } from "./quote.ts";
 import { type DeclaredRights, isRightOf } from "./rights.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
@@ -263,7 +262,7 @@ export function findQualifiedOperationName(
 	if (separator < 0) return undefined;
 	const plugin = operation.slice(0, separator);
 	const name = operation.slice(separator + OPERATION_NAME_SEPARATOR.length);
-	if (!isPluginName(plugin) || !OPERATION_NAME.test(name)) return undefined;
+	if (!isOwnerName(plugin) || !OPERATION_NAME.test(name)) return undefined;
 	return { plugin, name };
 }
 

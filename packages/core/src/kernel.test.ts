@@ -43,7 +43,7 @@ function packageOf(
 	version = "1.0.0",
 ): PluginPackage {
 	return {
-		packageName: `@workbench/plugin-${definition.manifest.name}`,
+		packageName: `@workbench/plugin-${definition.manifest.name.split("/").at(-1)}`,
 		pluginName: definition.manifest.name,
 		version,
 		loadDefinition: async () => definition,
@@ -188,15 +188,15 @@ describe("plugin kernel", () => {
 
 		const { plugins } = await start({
 			packages: [
-				packageOf(recordingPlugin(journal, { name: "notes" })),
-				packageOf(recordingPlugin(journal, { name: "board" })),
+				packageOf(recordingPlugin(journal, { name: "acme/notes" })),
+				packageOf(recordingPlugin(journal, { name: "acme/board" })),
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 		});
 
-		expect(plugins.active).toEqual(["notes"]);
+		expect(plugins.active).toEqual(["acme/notes"]);
 		expect(plugins.failures).toEqual([]);
-		expect(journal).toEqual(["activate notes"]);
+		expect(journal).toEqual(["activate acme/notes"]);
 	});
 
 	test("activates required plugins first and deactivates in reverse order, only on shutdown", async () => {
@@ -205,24 +205,27 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "notes" }), "1.4.0"),
+				packageOf(recordingPlugin(journal, { name: "acme/notes" }), "1.4.0"),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 		const journalAtStart = [...journal];
 
 		const outcome = await plugins.deactivate();
 
-		expect(journalAtStart).toEqual(["activate notes", "activate board"]);
+		expect(journalAtStart).toEqual([
+			"activate acme/notes",
+			"activate acme/board",
+		]);
 		expect(journal).toEqual([
-			"activate notes",
-			"activate board",
-			"deactivate board",
-			"deactivate notes",
+			"activate acme/notes",
+			"activate acme/board",
+			"deactivate acme/board",
+			"deactivate acme/notes",
 		]);
 		expect(outcome).toBe("clean");
 	});
@@ -232,23 +235,26 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
-						manifest: { name: "board", requires: { notes: "not a range" } },
+						manifest: {
+							name: "acme/board",
+							requires: { "acme/notes": "not a range" },
+						},
 						activate: "soon",
 					}),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		const failure: LoadFailure = {
-			plugin: "board",
+			plugin: "acme/board",
 			reason: "invalid_manifest",
 			detail: naming(
 				'"@workbench/plugin-board"',
-				"manifest.requires.notes",
+				"manifest.requires.acme/notes",
 				"SemVer range",
 				"activate",
 				"function",
@@ -267,7 +273,7 @@ describe("plugin kernel", () => {
 			expect.objectContaining({
 				message: "plugins started",
 				active: [],
-				notLoaded: ["board"],
+				notLoaded: ["acme/board"],
 			}),
 		);
 	});
@@ -286,7 +292,7 @@ describe("plugin kernel", () => {
 				detail: naming(
 					'"@workbench/plugin-core"',
 					"manifest.name",
-					'not be "core"',
+					"a publisher and a name joined by a slash",
 				),
 			},
 		]);
@@ -313,31 +319,33 @@ describe("plugin kernel", () => {
 		],
 		[
 			"a name other than the one package.json declares",
-			{ manifest: { name: "notes" } },
+			{ manifest: { name: "acme/notes" } },
 			"1.0.0",
-			['manifest.name "notes"', '"board"', "package.json"],
+			['manifest.name "acme/notes"', '"acme/board"', "package.json"],
 		],
 		[
-			"a required plugin that is not a plugin name",
-			{ manifest: { name: "board", requires: { "Not A Name": "^1.0.0" } } },
+			"a required plugin that is not a plugin ID",
+			{
+				manifest: { name: "acme/board", requires: { "Not A Name": "^1.0.0" } },
+			},
 			"1.0.0",
-			["manifest.requires", '"Not A Name"', "not a plugin name"],
+			["manifest.requires", '"Not A Name"', "not a plugin ID"],
 		],
 		[
 			"a capability the instance does not offer",
-			{ manifest: { name: "board", capabilities: ["teleport"] } },
+			{ manifest: { name: "acme/board", capabilities: ["teleport"] } },
 			"1.0.0",
 			["manifest.capabilities", '"teleport"', "does not offer"],
 		],
 		[
 			"a package version that is not SemVer",
-			{ manifest: { name: "board" } },
+			{ manifest: { name: "acme/board" } },
 			"one",
 			["package.json version", "SemVer version"],
 		],
 		[
 			"no package version",
-			{ manifest: { name: "board" } },
+			{ manifest: { name: "acme/board" } },
 			undefined,
 			["package.json version", "SemVer version"],
 		],
@@ -348,17 +356,17 @@ describe("plugin kernel", () => {
 				packages: [
 					{
 						packageName: "@workbench/plugin-board",
-						pluginName: "board",
+						pluginName: "acme/board",
 						version,
 						loadDefinition: async () => definition,
 					},
 				],
-				enabledPlugins: ["board"],
+				enabledPlugins: ["acme/board"],
 			});
 
 			expect(plugins.failures).toEqual([
 				expect.objectContaining({
-					plugin: "board",
+					plugin: "acme/board",
 					reason: "invalid_manifest",
 					detail: naming('"@workbench/plugin-board"', ...facts),
 				}),
@@ -377,21 +385,21 @@ describe("plugin kernel", () => {
 		});
 
 		const { plugins } = await start({
-			packages: [tracked("board"), tracked("notes")],
-			enabledPlugins: ["notes"],
+			packages: [tracked("acme/board"), tracked("acme/notes")],
+			enabledPlugins: ["acme/notes"],
 		});
 
-		expect(loaded).toEqual(["notes"]);
-		expect(plugins.active).toEqual(["notes"]);
+		expect(loaded).toEqual(["acme/notes"]);
+		expect(plugins.active).toEqual(["acme/notes"]);
 	});
 
 	test("reports no load failure for a broken plugin the instance config does not enable", async () => {
 		const { plugins, entries } = await start({
 			packages: [
-				packageOf(definePlugin({ manifest: { name: "board" } }), "one"),
-				packageOf(definePlugin({ manifest: { name: "notes" } })),
+				packageOf(definePlugin({ manifest: { name: "acme/board" } }), "one"),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([]);
@@ -404,20 +412,20 @@ describe("plugin kernel", () => {
 		const { plugins } = await start({
 			packages: [
 				{
-					packageName: "notes",
-					pluginName: "board",
+					packageName: "acme/notes",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({ manifest: { name: 7 } }),
 				},
-				packageOf(definePlugin({ manifest: { name: "notes" } })),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 
 		expect(plugins.failures.map((failure) => failure.plugin)).toEqual([
-			"board",
+			"acme/board",
 		]);
-		expect(plugins.active).toEqual(["notes"]);
+		expect(plugins.active).toEqual(["acme/notes"]);
 	});
 
 	test("tells the operator what a plugin entry threw when it could not be loaded", async () => {
@@ -425,18 +433,18 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: () =>
 						Promise.reject(new SyntaxError("Unexpected token '}'")),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming(
 					'"@workbench/plugin-board"',
@@ -455,7 +463,7 @@ describe("plugin kernel", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "plugin not loaded",
-				plugin: "board",
+				plugin: "acme/board",
 				error: expect.objectContaining({
 					name: "SyntaxError",
 					message: "Unexpected token '}'",
@@ -472,15 +480,21 @@ describe("plugin kernel", () => {
 				packages: [
 					packageOf(
 						definePlugin({
-							manifest: { name: "board", requires: { notes: range } },
+							manifest: {
+								name: "acme/board",
+								requires: { "acme/notes": range },
+							},
 						}),
 					),
-					packageOf(definePlugin({ manifest: { name: "notes" } }), "1.4.0"),
+					packageOf(
+						definePlugin({ manifest: { name: "acme/notes" } }),
+						"1.4.0",
+					),
 				],
-				enabledPlugins: ["board", "notes"],
+				enabledPlugins: ["acme/board", "acme/notes"],
 			});
 
-			expect(plugins.active).toEqual(["notes", "board"]);
+			expect(plugins.active).toEqual(["acme/notes", "acme/board"]);
 		},
 	);
 
@@ -497,12 +511,12 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board", requires: { notes: range } },
+						manifest: { name: "acme/board", requires: { "acme/notes": range } },
 					}),
 				),
-				packageOf(definePlugin({ manifest: { name: "notes" } }), "1.4.0"),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } }), "1.4.0"),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([]);
@@ -519,21 +533,21 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board", requires: { notes: range } },
+						manifest: { name: "acme/board", requires: { "acme/notes": range } },
 					}),
 				),
-				packageOf(definePlugin({ manifest: { name: "notes" } }), "1.4.0"),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } }), "1.4.0"),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([
 			expect.objectContaining({
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming(
 					'"@workbench/plugin-board"',
-					"manifest.requires.notes",
+					"manifest.requires.acme/notes",
 					"SemVer range",
 				),
 			}),
@@ -547,19 +561,24 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "missing_dependency",
-				detail: naming('"board"', '"notes"', "^1.0.0", "no plugin package"),
+				detail: naming(
+					'"acme/board"',
+					'"acme/notes"',
+					"^1.0.0",
+					"no plugin package",
+				),
 			},
 		]);
 		expect(plugins.active).toEqual([]);
@@ -573,20 +592,20 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "notes" })),
+				packageOf(recordingPlugin(journal, { name: "acme/notes" })),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "missing_dependency",
-				detail: naming('"board"', '"notes"', "^1.0.0", "not enabled"),
+				detail: naming('"acme/board"', '"acme/notes"', "^1.0.0", "not enabled"),
 			},
 		]);
 		expect(journal).toEqual([]);
@@ -597,22 +616,25 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board", requires: { notes: "^2.0.0" } },
+						manifest: {
+							name: "acme/board",
+							requires: { "acme/notes": "^2.0.0" },
+						},
 					}),
 				),
-				packageOf(definePlugin({ manifest: { name: "notes" } }), "1.4.0"),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } }), "1.4.0"),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "version_mismatch",
-				detail: naming('"board"', '"notes"', "^2.0.0", "1.4.0"),
+				detail: naming('"acme/board"', '"acme/notes"', "^2.0.0", "1.4.0"),
 			},
 		]);
-		expect(plugins.active).toEqual(["notes"]);
+		expect(plugins.active).toEqual(["acme/notes"]);
 	});
 
 	test("does not load plugins that depend on a plugin that was not loaded and names the cause", async () => {
@@ -622,38 +644,38 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					recordingPlugin(journal, {
-						name: "cards",
-						requires: { board: "^1.0.0" },
+						name: "acme/cards",
+						requires: { "acme/board": "^1.0.0" },
 					}),
 				),
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^2.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^2.0.0" },
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "notes" }), "1.4.0"),
+				packageOf(recordingPlugin(journal, { name: "acme/notes" }), "1.4.0"),
 			],
-			enabledPlugins: ["cards", "board", "notes"],
+			enabledPlugins: ["acme/cards", "acme/board", "acme/notes"],
 		});
 
 		expect(plugins.failures).toContainEqual({
-			plugin: "cards",
+			plugin: "acme/cards",
 			reason: "dependency_not_loaded",
 			detail: naming(
-				'"cards"',
-				'"board"',
+				'"acme/cards"',
+				'"acme/board"',
 				"not loaded",
-				'"notes"',
+				'"acme/notes"',
 				"^2.0.0",
 				"1.4.0",
 			),
 		});
 		expect(plugins.failures.map((failure) => failure.plugin)).toEqual([
-			"board",
-			"cards",
+			"acme/board",
+			"acme/cards",
 		]);
-		expect(journal).toEqual(["activate notes"]);
+		expect(journal).toEqual(["activate acme/notes"]);
 	});
 
 	test("does not load a plugin that requires a plugin with an invalid manifest", async () => {
@@ -661,20 +683,23 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board", requires: { notes: "^1.0.0" } },
+						manifest: {
+							name: "acme/board",
+							requires: { "acme/notes": "^1.0.0" },
+						},
 					}),
 				),
-				packageOf(definePlugin({ manifest: { name: "notes" } }), "one"),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } }), "one"),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 
 		expect(plugins.failures).toContainEqual({
-			plugin: "board",
+			plugin: "acme/board",
 			reason: "dependency_not_loaded",
 			detail: naming(
-				'"board"',
-				'"notes"',
+				'"acme/board"',
+				'"acme/notes"',
 				"not loaded",
 				'"@workbench/plugin-notes"',
 				"package.json version",
@@ -685,18 +710,18 @@ describe("plugin kernel", () => {
 
 	test("reports an enabled plugin that no plugin package provides", async () => {
 		const { plugins } = await start({
-			packages: [packageOf(definePlugin({ manifest: { name: "notes" } }))],
-			enabledPlugins: ["ghost", "notes"],
+			packages: [packageOf(definePlugin({ manifest: { name: "acme/notes" } }))],
+			enabledPlugins: ["acme/ghost", "acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "ghost",
+				plugin: "acme/ghost",
 				reason: "unknown_plugin",
-				detail: naming('"ghost"', "no plugin package"),
+				detail: naming('"acme/ghost"', "no plugin package"),
 			},
 		]);
-		expect(plugins.active).toEqual(["notes"]);
+		expect(plugins.active).toEqual(["acme/notes"]);
 	});
 
 	test("does not load plugins that require each other", async () => {
@@ -706,30 +731,36 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
 				packageOf(
 					recordingPlugin(journal, {
-						name: "notes",
-						requires: { board: "^1.0.0" },
+						name: "acme/notes",
+						requires: { "acme/board": "^1.0.0" },
 					}),
 				),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 
 		expect(byPlugin(plugins.failures)).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "dependency_cycle",
-				detail: naming('"board"', "board -> notes -> board"),
+				detail: naming(
+					'"acme/board"',
+					"acme/board -> acme/notes -> acme/board",
+				),
 			},
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "dependency_cycle",
-				detail: naming('"notes"', "board -> notes -> board"),
+				detail: naming(
+					'"acme/notes"',
+					"acme/board -> acme/notes -> acme/board",
+				),
 			},
 		]);
 		expect(journal).toEqual([]);
@@ -743,12 +774,12 @@ describe("plugin kernel", () => {
 
 		const { plugins } = await start({
 			packages: [
-				requiring("cards", "board"),
-				requiring("board", "notes"),
-				requiring("notes", "tags"),
-				requiring("tags", "board"),
+				requiring("acme/cards", "acme/board"),
+				requiring("acme/board", "acme/notes"),
+				requiring("acme/notes", "acme/tags"),
+				requiring("acme/tags", "acme/board"),
 			],
-			enabledPlugins: ["cards", "board", "notes", "tags"],
+			enabledPlugins: ["acme/cards", "acme/board", "acme/notes", "acme/tags"],
 		});
 
 		expect(
@@ -757,37 +788,52 @@ describe("plugin kernel", () => {
 				reason,
 			})),
 		).toEqual([
-			{ plugin: "board", reason: "dependency_cycle" },
-			{ plugin: "cards", reason: "dependency_not_loaded" },
-			{ plugin: "notes", reason: "dependency_cycle" },
-			{ plugin: "tags", reason: "dependency_cycle" },
+			{ plugin: "acme/board", reason: "dependency_cycle" },
+			{ plugin: "acme/cards", reason: "dependency_not_loaded" },
+			{ plugin: "acme/notes", reason: "dependency_cycle" },
+			{ plugin: "acme/tags", reason: "dependency_cycle" },
 		]);
 		expect(
-			plugins.failures.find(({ plugin }) => plugin === "board")?.detail,
-		).toEqual(naming('"board"', "board -> notes -> tags -> board"));
+			plugins.failures.find(({ plugin }) => plugin === "acme/board")?.detail,
+		).toEqual(
+			naming(
+				'"acme/board"',
+				"acme/board -> acme/notes -> acme/tags -> acme/board",
+			),
+		);
 	});
 
 	test.each([
 		[
 			"was rejected for another cycle first",
-			{ cards: ["board"], board: ["notes", "cards"], notes: ["board"] },
+			{
+				"acme/cards": ["acme/board"],
+				"acme/board": ["acme/notes", "acme/cards"],
+				"acme/notes": ["acme/board"],
+			},
 			{
 				board:
-					/: (board -> cards -> board|cards -> board -> cards|board -> notes -> board|notes -> board -> notes)$/,
-				cards: /: (board -> cards -> board|cards -> board -> cards)$/,
-				notes: /: (board -> notes -> board|notes -> board -> notes)$/,
+					/: (acme\/board -> acme\/cards -> acme\/board|acme\/cards -> acme\/board -> acme\/cards|acme\/board -> acme\/notes -> acme\/board|acme\/notes -> acme\/board -> acme\/notes)$/,
+				cards:
+					/: (acme\/board -> acme\/cards -> acme\/board|acme\/cards -> acme\/board -> acme\/cards)$/,
+				notes:
+					/: (acme\/board -> acme\/notes -> acme\/board|acme\/notes -> acme\/board -> acme\/notes)$/,
 			},
 		],
 		[
 			"was rejected before the plugin was reached",
-			{ cards: ["board", "notes"], board: ["cards"], notes: ["board"] },
+			{
+				"acme/cards": ["acme/board", "acme/notes"],
+				"acme/board": ["acme/cards"],
+				"acme/notes": ["acme/board"],
+			},
 			{
 				board:
-					/: (board -> cards -> board|cards -> board -> cards|board -> cards -> notes -> board|cards -> notes -> board -> cards|notes -> board -> cards -> notes)$/,
+					/: (acme\/board -> acme\/cards -> acme\/board|acme\/cards -> acme\/board -> acme\/cards|acme\/board -> acme\/cards -> acme\/notes -> acme\/board|acme\/cards -> acme\/notes -> acme\/board -> acme\/cards|acme\/notes -> acme\/board -> acme\/cards -> acme\/notes)$/,
 				cards:
-					/: (board -> cards -> board|cards -> board -> cards|board -> cards -> notes -> board|cards -> notes -> board -> cards|notes -> board -> cards -> notes)$/,
+					/: (acme\/board -> acme\/cards -> acme\/board|acme\/cards -> acme\/board -> acme\/cards|acme\/board -> acme\/cards -> acme\/notes -> acme\/board|acme\/cards -> acme\/notes -> acme\/board -> acme\/cards|acme\/notes -> acme\/board -> acme\/cards -> acme\/notes)$/,
 				notes:
-					/: (board -> cards -> notes -> board|cards -> notes -> board -> cards|notes -> board -> cards -> notes)$/,
+					/: (acme\/board -> acme\/cards -> acme\/notes -> acme\/board|acme\/cards -> acme\/notes -> acme\/board -> acme\/cards|acme\/notes -> acme\/board -> acme\/cards -> acme\/notes)$/,
 			},
 		],
 	])(
@@ -811,17 +857,17 @@ describe("plugin kernel", () => {
 
 			expect(byPlugin(plugins.failures)).toEqual([
 				{
-					plugin: "board",
+					plugin: "acme/board",
 					reason: "dependency_cycle",
 					detail: expect.stringMatching(cycleOf.board),
 				},
 				{
-					plugin: "cards",
+					plugin: "acme/cards",
 					reason: "dependency_cycle",
 					detail: expect.stringMatching(cycleOf.cards),
 				},
 				{
-					plugin: "notes",
+					plugin: "acme/notes",
 					reason: "dependency_cycle",
 					detail: expect.stringMatching(cycleOf.notes),
 				},
@@ -834,33 +880,33 @@ describe("plugin kernel", () => {
 
 		const { plugins } = await start({
 			packages: [
-				packageOf(recordingPlugin(journal, { name: "notes" })),
+				packageOf(recordingPlugin(journal, { name: "acme/notes" })),
 				{
-					...packageOf(recordingPlugin(journal, { name: "notes" })),
+					...packageOf(recordingPlugin(journal, { name: "acme/notes" })),
 					packageName: "@workbench/plugin-notes-copy",
 				},
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
 			],
-			enabledPlugins: ["notes", "board"],
+			enabledPlugins: ["acme/notes", "acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "duplicate_plugin",
 				detail: naming(
-					'"notes"',
+					'"acme/notes"',
 					'"@workbench/plugin-notes"',
 					'"@workbench/plugin-notes-copy"',
 				),
 			},
 			expect.objectContaining({
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "dependency_not_loaded",
 			}),
 		]);
@@ -870,18 +916,18 @@ describe("plugin kernel", () => {
 	test("ignores plugin packages that declare the same plugin name while the instance config does not enable it", async () => {
 		const { plugins } = await start({
 			packages: [
-				packageOf(definePlugin({ manifest: { name: "notes" } })),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
 				{
-					...packageOf(definePlugin({ manifest: { name: "notes" } })),
+					...packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
 					packageName: "@workbench/plugin-notes-copy",
 				},
-				packageOf(definePlugin({ manifest: { name: "board" } })),
+				packageOf(definePlugin({ manifest: { name: "acme/board" } })),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([]);
-		expect(plugins.active).toEqual(["board"]);
+		expect(plugins.active).toEqual(["acme/board"]);
 	});
 
 	test("does not load a plugin whose activation fails, nor the plugins requiring it", async () => {
@@ -891,33 +937,33 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "notes" },
+						manifest: { name: "acme/notes" },
 						activate: () => {
 							throw new TypeError("notes table is missing");
 						},
 						deactivate: () => {
-							journal.push("deactivate notes");
+							journal.push("deactivate acme/notes");
 						},
 					}),
 				),
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "cards" })),
+				packageOf(recordingPlugin(journal, { name: "acme/cards" })),
 			],
-			enabledPlugins: ["board", "notes", "cards"],
+			enabledPlugins: ["acme/board", "acme/notes", "acme/cards"],
 		});
 		await plugins.deactivate();
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "activation_failed",
 				detail: naming(
-					'"notes"',
+					'"acme/notes"',
 					"activate",
 					"TypeError",
 					"notes table is missing",
@@ -929,23 +975,23 @@ describe("plugin kernel", () => {
 				},
 			},
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "dependency_not_loaded",
 				detail: naming(
-					'"board"',
-					'"notes"',
+					'"acme/board"',
+					'"acme/notes"',
 					"not loaded",
 					"TypeError",
 					"notes table is missing",
 				),
 			},
 		]);
-		expect(plugins.active).toEqual(["cards"]);
-		expect(journal).toEqual(["activate cards", "deactivate cards"]);
+		expect(plugins.active).toEqual(["acme/cards"]);
+		expect(journal).toEqual(["activate acme/cards", "deactivate acme/cards"]);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				message: "plugin not loaded",
-				plugin: "notes",
+				plugin: "acme/notes",
 				error: expect.objectContaining({ message: "notes table is missing" }),
 			}),
 		);
@@ -957,18 +1003,18 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "notes" },
+						manifest: { name: "acme/notes" },
 						activate: () => {
 							journal.push("notes opened its index");
 							throw new Error("notes table is missing");
 						},
 						deactivate: () => {
-							journal.push("deactivate notes");
+							journal.push("deactivate acme/notes");
 						},
 					}),
 				),
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 		});
 
 		await plugins.deactivate();
@@ -982,20 +1028,20 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "notes" },
+						manifest: { name: "acme/notes" },
 						activate: () => Promise.reject("notes table is missing"),
 					}),
 				),
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "activation_failed",
 				detail: naming(
-					'"notes"',
+					'"acme/notes"',
 					"activate",
 					"unknown",
 					"notes table is missing",
@@ -1014,25 +1060,25 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "notes" },
+						manifest: { name: "acme/notes" },
 						activate: () => {
 							activating.resolve();
 							return hanging();
 						},
 						deactivate: () => {
-							journal.push("deactivate notes");
+							journal.push("deactivate acme/notes");
 						},
 					}),
 				),
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "cards" })),
+				packageOf(recordingPlugin(journal, { name: "acme/cards" })),
 			],
-			enabledPlugins: ["notes", "board", "cards"],
+			enabledPlugins: ["acme/notes", "acme/board", "acme/cards"],
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 		await activating.promise;
@@ -1042,24 +1088,24 @@ describe("plugin kernel", () => {
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "activation_timed_out",
-				detail: naming('"notes"', "activating", "5000 ms"),
+				detail: naming('"acme/notes"', "activating", "5000 ms"),
 			},
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "dependency_not_loaded",
 				detail: naming(
-					'"board"',
-					'"notes"',
+					'"acme/board"',
+					'"acme/notes"',
 					"not loaded",
 					"activating",
 					"5000 ms",
 				),
 			},
 		]);
-		expect(plugins.active).toEqual(["cards"]);
-		expect(journal).toEqual(["activate cards", "deactivate cards"]);
+		expect(plugins.active).toEqual(["acme/cards"]);
+		expect(journal).toEqual(["activate acme/cards", "deactivate acme/cards"]);
 	});
 
 	test("ignores an activation that fails after it has timed out", async () => {
@@ -1071,7 +1117,7 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "notes" },
+						manifest: { name: "acme/notes" },
 						activate: () => {
 							activating.resolve();
 							return activation.promise;
@@ -1079,7 +1125,7 @@ describe("plugin kernel", () => {
 					}),
 				),
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 		await activating.promise;
@@ -1099,12 +1145,15 @@ describe("plugin kernel", () => {
 		const timers = manualTimer();
 		const { plugins, entries } = await start({
 			packages: [
-				packageOf(recordingPlugin(journal, { name: "notes" })),
+				packageOf(recordingPlugin(journal, { name: "acme/notes" })),
 				packageOf(
-					definePlugin({ manifest: { name: "board" }, deactivate: hanging }),
+					definePlugin({
+						manifest: { name: "acme/board" },
+						deactivate: hanging,
+					}),
 				),
 			],
-			enabledPlugins: ["notes", "board"],
+			enabledPlugins: ["acme/notes", "acme/board"],
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 		const timerSet = timers.set();
@@ -1115,12 +1164,12 @@ describe("plugin kernel", () => {
 		const outcome = await deactivating;
 
 		expect(outcome).toBe("incomplete");
-		expect(journal).toEqual(["activate notes", "deactivate notes"]);
+		expect(journal).toEqual(["activate acme/notes", "deactivate acme/notes"]);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
 				message: "plugin deactivation timed out",
-				plugin: "board",
+				plugin: "acme/board",
 				timeoutMs: 5000,
 			}),
 		);
@@ -1130,10 +1179,10 @@ describe("plugin kernel", () => {
 		const timers = manualTimer();
 		const { plugins } = await start({
 			packages: [
-				packageOf(definePlugin({ manifest: { name: "notes" } })),
-				packageOf(definePlugin({ manifest: { name: "board" } })),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
+				packageOf(definePlugin({ manifest: { name: "acme/board" } })),
 			],
-			enabledPlugins: ["notes", "board"],
+			enabledPlugins: ["acme/notes", "acme/board"],
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 
@@ -1159,10 +1208,10 @@ describe("plugin kernel", () => {
 
 		await start({
 			packages: [
-				packageOf(capturing({ name: "notes", capabilities: ["clock"] })),
-				packageOf(capturing({ name: "board" })),
+				packageOf(capturing({ name: "acme/notes", capabilities: ["clock"] })),
+				packageOf(capturing({ name: "acme/board" })),
 			],
-			enabledPlugins: ["notes", "board"],
+			enabledPlugins: ["acme/notes", "acme/board"],
 			capabilityProviders: {
 				clock: () => {
 					provided.push("clock");
@@ -1175,18 +1224,18 @@ describe("plugin kernel", () => {
 			},
 		});
 
-		expect(contexts.get("notes")?.capability("clock")).toBe(clock);
-		expect(() => contexts.get("notes")?.capability("vault")).toThrow(
+		expect(contexts.get("acme/notes")?.capability("clock")).toBe(clock);
+		expect(() => contexts.get("acme/notes")?.capability("vault")).toThrow(
 			UndeclaredCapabilityError,
 		);
-		expect(() => contexts.get("notes")?.capability("vault")).toThrow(
-			/"notes".*"vault"/,
+		expect(() => contexts.get("acme/notes")?.capability("vault")).toThrow(
+			/"acme\/notes".*"vault"/,
 		);
-		expect(() => contexts.get("board")?.capability("clock")).toThrow(
+		expect(() => contexts.get("acme/board")?.capability("clock")).toThrow(
 			UndeclaredCapabilityError,
 		);
-		expect(() => contexts.get("board")?.capability("clock")).toThrow(
-			/"board".*"clock"/,
+		expect(() => contexts.get("acme/board")?.capability("clock")).toThrow(
+			/"acme\/board".*"clock"/,
 		);
 		expect(provided).toEqual(["clock"]);
 	});
@@ -1195,27 +1244,27 @@ describe("plugin kernel", () => {
 		const journal: string[] = [];
 		const { plugins, entries } = await start({
 			packages: [
-				packageOf(recordingPlugin(journal, { name: "notes" })),
+				packageOf(recordingPlugin(journal, { name: "acme/notes" })),
 				packageOf(
 					definePlugin({
-						manifest: { name: "board" },
+						manifest: { name: "acme/board" },
 						deactivate: () =>
 							Promise.reject(new RangeError("queue not drained")),
 					}),
 				),
 			],
-			enabledPlugins: ["notes", "board"],
+			enabledPlugins: ["acme/notes", "acme/board"],
 		});
 
 		const outcome = await plugins.deactivate();
 
 		expect(outcome).toBe("incomplete");
-		expect(journal).toEqual(["activate notes", "deactivate notes"]);
+		expect(journal).toEqual(["activate acme/notes", "deactivate acme/notes"]);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
 				message: "plugin failed to deactivate",
-				plugin: "board",
+				plugin: "acme/board",
 				error: {
 					name: "RangeError",
 					message: "queue not drained",
@@ -1228,8 +1277,8 @@ describe("plugin kernel", () => {
 	test("deactivates each plugin once, however often shutdown asks", async () => {
 		const journal: string[] = [];
 		const { plugins } = await start({
-			packages: [packageOf(recordingPlugin(journal, { name: "notes" }))],
-			enabledPlugins: ["notes"],
+			packages: [packageOf(recordingPlugin(journal, { name: "acme/notes" }))],
+			enabledPlugins: ["acme/notes"],
 		});
 
 		const outcomes = await Promise.all([
@@ -1238,19 +1287,19 @@ describe("plugin kernel", () => {
 		]);
 
 		expect(outcomes).toEqual(["clean", "clean"]);
-		expect(journal).toEqual(["activate notes", "deactivate notes"]);
+		expect(journal).toEqual(["activate acme/notes", "deactivate acme/notes"]);
 	});
 
 	test("tells the operator which plugin package it could not read and loads the others", async () => {
 		const { plugins, entries } = await start({
-			packages: [packageOf(definePlugin({ manifest: { name: "notes" } }))],
+			packages: [packageOf(definePlugin({ manifest: { name: "acme/notes" } }))],
 			unreadable: [
 				{
 					directory: "/app/packages/plugin-board",
 					problem: "package.json is not valid JSON",
 				},
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 		});
 
 		expect(entries).toContainEqual(
@@ -1261,7 +1310,7 @@ describe("plugin kernel", () => {
 				problem: "package.json is not valid JSON",
 			}),
 		);
-		expect(plugins.active).toEqual(["notes"]);
+		expect(plugins.active).toEqual(["acme/notes"]);
 		expect(plugins.failures).toEqual([]);
 	});
 
@@ -1273,7 +1322,7 @@ describe("plugin kernel", () => {
 
 		const plugins = await startPlugins({
 			discover: () => Promise.reject(failure),
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 			capabilityProviders: {},
 			migrateSchemas: migratingIntoFreshDatabase(),
 			hookTimeout: NEVER_EXPIRING,
@@ -1299,12 +1348,15 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board", requires: { notes: "^1.0.0" } },
+						manifest: {
+							name: "acme/board",
+							requires: { "acme/notes": "^1.0.0" },
+						},
 					}),
 				),
-				packageOf(definePlugin({ manifest: { name: "notes" } }), "1.4.0"),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } }), "1.4.0"),
 			],
-			enabledPlugins: ["board", "notes"],
+			enabledPlugins: ["acme/board", "acme/notes"],
 		});
 
 		await plugins.deactivate();
@@ -1319,24 +1371,24 @@ describe("plugin kernel", () => {
 				expect.objectContaining({
 					level: "info",
 					message: "plugins resolved",
-					activationOrder: ["notes", "board"],
+					activationOrder: ["acme/notes", "acme/board"],
 				}),
 				expect.objectContaining({
 					level: "info",
 					message: "plugin activated",
-					plugin: "notes",
+					plugin: "acme/notes",
 					version: "1.4.0",
 				}),
 				expect.objectContaining({
 					level: "info",
 					message: "plugin activated",
-					plugin: "board",
+					plugin: "acme/board",
 					version: "1.0.0",
 				}),
 				expect.objectContaining({
 					level: "info",
 					message: "plugins started",
-					active: ["notes", "board"],
+					active: ["acme/notes", "acme/board"],
 					notLoaded: [],
 				}),
 			]),
@@ -1346,8 +1398,8 @@ describe("plugin kernel", () => {
 				.filter(({ message }) => message === "plugin deactivated")
 				.map(({ level, plugin }) => ({ level, plugin })),
 		).toEqual([
-			{ level: "info", plugin: "board" },
-			{ level: "info", plugin: "notes" },
+			{ level: "info", plugin: "acme/board" },
+			{ level: "info", plugin: "acme/notes" },
 		]);
 	});
 
@@ -1360,19 +1412,19 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "notes",
+					pluginName: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: () => new Promise(() => {}),
 				},
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "cards" })),
+				packageOf(recordingPlugin(journal, { name: "acme/cards" })),
 			],
-			enabledPlugins: ["notes", "board", "cards"],
+			enabledPlugins: ["acme/notes", "acme/board", "acme/cards"],
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 		await timerSet;
@@ -1381,29 +1433,29 @@ describe("plugin kernel", () => {
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "load_timed_out",
 				detail: naming('"@workbench/plugin-notes"', "plugin entry", "5000 ms"),
 			},
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "dependency_not_loaded",
 				detail: naming(
-					'"board"',
-					'"notes"',
+					'"acme/board"',
+					'"acme/notes"',
 					"not loaded",
 					"plugin entry",
 					"5000 ms",
 				),
 			},
 		]);
-		expect(plugins.active).toEqual(["cards"]);
-		expect(journal).toEqual(["activate cards"]);
+		expect(plugins.active).toEqual(["acme/cards"]);
+		expect(journal).toEqual(["activate acme/cards"]);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
 				message: "plugin not loaded",
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "load_timed_out",
 			}),
 		);
@@ -1418,12 +1470,12 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "notes",
+					pluginName: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: () => loading.promise,
 				},
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 		await timerSet;
@@ -1446,32 +1498,32 @@ describe("plugin kernel", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "notes" },
+						manifest: { name: "acme/notes" },
 						activate: () => {
-							journal.push("activate notes");
+							journal.push("activate acme/notes");
 							stop.abort();
 						},
 						deactivate: () => {
-							journal.push("deactivate notes");
+							journal.push("deactivate acme/notes");
 						},
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "board" })),
-				packageOf(recordingPlugin(journal, { name: "cards" })),
+				packageOf(recordingPlugin(journal, { name: "acme/board" })),
+				packageOf(recordingPlugin(journal, { name: "acme/cards" })),
 			],
-			enabledPlugins: ["notes", "board", "cards"],
+			enabledPlugins: ["acme/notes", "acme/board", "acme/cards"],
 			stopSignal: stop.signal,
 		});
 		await plugins.deactivate();
 
-		expect(plugins.active).toEqual(["notes"]);
+		expect(plugins.active).toEqual(["acme/notes"]);
 		expect(plugins.failures).toEqual([]);
-		expect(journal).toEqual(["activate notes", "deactivate notes"]);
+		expect(journal).toEqual(["activate acme/notes", "deactivate acme/notes"]);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "info",
 				message: "plugin start stopped",
-				notActivated: ["board", "cards"],
+				notActivated: ["acme/board", "acme/cards"],
 			}),
 		);
 	});
@@ -1485,15 +1537,15 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "notes",
+					pluginName: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: async () => {
-						loaded.push("notes");
-						return definePlugin({ manifest: { name: "notes" } });
+						loaded.push("acme/notes");
+						return definePlugin({ manifest: { name: "acme/notes" } });
 					},
 				},
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 			stopSignal: stop.signal,
 		});
 
@@ -1509,14 +1561,14 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "notes",
+					pluginName: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: () => {
 						throw new SyntaxError("Unexpected token '}'");
 					},
 				},
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 
@@ -1533,17 +1585,20 @@ describe("plugin kernel", () => {
 		const { plugins, entries } = await start({
 			packages: [
 				packageOf(
-					recordingPlugin(journal, { name: "notes", capabilities: ["clock"] }),
+					recordingPlugin(journal, {
+						name: "acme/notes",
+						capabilities: ["clock"],
+					}),
 				),
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "cards" })),
+				packageOf(recordingPlugin(journal, { name: "acme/cards" })),
 			],
-			enabledPlugins: ["notes", "board", "cards"],
+			enabledPlugins: ["acme/notes", "acme/board", "acme/cards"],
 			capabilityProviders: {
 				clock: () => {
 					throw new RangeError("clock offline");
@@ -1554,10 +1609,10 @@ describe("plugin kernel", () => {
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "capability_unavailable",
 				detail: naming(
-					'"notes"',
+					'"acme/notes"',
 					'capability "clock"',
 					"RangeError",
 					"clock offline",
@@ -1569,25 +1624,25 @@ describe("plugin kernel", () => {
 				},
 			},
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "dependency_not_loaded",
 				detail: naming(
-					'"board"',
-					'"notes"',
+					'"acme/board"',
+					'"acme/notes"',
 					"not loaded",
 					'"clock"',
 					"clock offline",
 				),
 			},
 		]);
-		expect(plugins.active).toEqual(["cards"]);
-		expect(journal).toEqual(["activate cards"]);
+		expect(plugins.active).toEqual(["acme/cards"]);
+		expect(journal).toEqual(["activate acme/cards"]);
 		expect(timers.pendingCount()).toBe(0);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
 				message: "plugin not loaded",
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "capability_unavailable",
 			}),
 		);
@@ -1652,29 +1707,37 @@ describe("plugin schemas", () => {
 			packages: [
 				withMigrations(
 					packageOf(
-						observing({ name: "sticky-notes", capabilities: ["database"] }),
+						observing({
+							name: "acme/sticky-notes",
+							capabilities: ["database"],
+						}),
 					),
 					[CREATE_NOTES],
 				),
-				packageOf(observing({ name: "board", capabilities: ["database"] })),
-				packageOf(observing({ name: "cards" })),
+				packageOf(
+					observing({ name: "acme/board", capabilities: ["database"] }),
+				),
+				packageOf(observing({ name: "acme/cards" })),
 			],
-			enabledPlugins: ["cards", "sticky-notes", "board"],
+			enabledPlugins: ["acme/cards", "acme/sticky-notes", "acme/board"],
 			migrateSchemas: migratingInto(database),
 		});
 
 		const migrated = {
-			schemas: ["plugin_board", "plugin_sticky_notes"],
+			schemas: ["plugin_acme__board", "plugin_acme__sticky_notes"],
 			applied: [
-				{ schema: "plugin_sticky_notes", migration: "0001_create_notes.sql" },
+				{
+					schema: "plugin_acme__sticky_notes",
+					migration: "0001_create_notes.sql",
+				},
 			],
 		};
 		expect(seenAtActivation).toHaveLength(3);
 		expect(seenAtActivation).toEqual(
 			expect.arrayContaining([
-				{ plugin: "cards", ...migrated },
-				{ plugin: "sticky-notes", ...migrated },
-				{ plugin: "board", ...migrated },
+				{ plugin: "acme/cards", ...migrated },
+				{ plugin: "acme/sticky-notes", ...migrated },
+				{ plugin: "acme/board", ...migrated },
 			]),
 		);
 	});
@@ -1684,20 +1747,22 @@ describe("plugin schemas", () => {
 
 		await start({
 			packages: [
-				packageOf(plugin({ name: "sticky-notes", capabilities: ["database"] })),
-				packageOf(plugin({ name: "cards" })),
+				packageOf(
+					plugin({ name: "acme/sticky-notes", capabilities: ["database"] }),
+				),
+				packageOf(plugin({ name: "acme/cards" })),
 			],
-			enabledPlugins: ["sticky-notes", "cards"],
+			enabledPlugins: ["acme/sticky-notes", "acme/cards"],
 		});
 
-		expect(contexts.get("sticky-notes")?.capability("database")).toEqual({
-			schema: schemaName("plugin_sticky_notes"),
+		expect(contexts.get("acme/sticky-notes")?.capability("database")).toEqual({
+			schema: schemaName("plugin_acme__sticky_notes"),
 		});
-		expect(() => contexts.get("cards")?.capability("database")).toThrow(
+		expect(() => contexts.get("acme/cards")?.capability("database")).toThrow(
 			UndeclaredCapabilityError,
 		);
-		expect(() => contexts.get("cards")?.capability("database")).toThrow(
-			'plugin "cards" did not declare the capability "database" in its manifest',
+		expect(() => contexts.get("acme/cards")?.capability("database")).toThrow(
+			'plugin "acme/cards" did not declare the capability "database" in its manifest',
 		);
 	});
 
@@ -1709,7 +1774,7 @@ describe("plugin schemas", () => {
 				withMigrations(
 					packageOf(
 						recordingPlugin(journal, {
-							name: "notes",
+							name: "acme/notes",
 							capabilities: ["database"],
 						}),
 					),
@@ -1717,27 +1782,27 @@ describe("plugin schemas", () => {
 				),
 				packageOf(
 					recordingPlugin(journal, {
-						name: "board",
-						requires: { notes: "^1.0.0" },
+						name: "acme/board",
+						requires: { "acme/notes": "^1.0.0" },
 					}),
 				),
 				packageOf(
 					recordingPlugin(journal, {
-						name: "cards",
+						name: "acme/cards",
 						capabilities: ["database"],
 					}),
 				),
 			],
-			enabledPlugins: ["notes", "board", "cards"],
+			enabledPlugins: ["acme/notes", "acme/board", "acme/cards"],
 		});
 
 		const failure: LoadFailure = {
-			plugin: "notes",
+			plugin: "acme/notes",
 			reason: "migration_failed",
 			detail: naming(
-				'"notes"',
+				'"acme/notes"',
 				'"0001_create_notes.sql"',
-				'"plugin_notes"',
+				'"plugin_acme__notes"',
 				"PostgresError",
 				"syntax error",
 			),
@@ -1746,19 +1811,19 @@ describe("plugin schemas", () => {
 		expect(plugins.failures).toEqual([
 			failure,
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "dependency_not_loaded",
 				detail: naming(
-					'"board"',
-					'"notes"',
+					'"acme/board"',
+					'"acme/notes"',
 					"not loaded",
 					'"0001_create_notes.sql"',
 					"syntax error",
 				),
 			},
 		]);
-		expect(plugins.active).toEqual(["cards"]);
-		expect(journal).toEqual(["activate cards"]);
+		expect(plugins.active).toEqual(["acme/cards"]);
+		expect(journal).toEqual(["activate acme/cards"]);
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
@@ -1775,28 +1840,28 @@ describe("plugin schemas", () => {
 			packages: [
 				packageOf(
 					recordingPlugin(journal, {
-						name: "notes",
+						name: "acme/notes",
 						capabilities: ["database"],
 					}),
 				),
-				packageOf(recordingPlugin(journal, { name: "cards" })),
+				packageOf(recordingPlugin(journal, { name: "acme/cards" })),
 			],
-			enabledPlugins: ["notes", "cards"],
+			enabledPlugins: ["acme/notes", "acme/cards"],
 			migrateSchemas: migratingInto(PostgresGate.create()),
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "migration_failed",
-				detail: naming('"notes"', "schema", "PostgresError"),
+				detail: naming('"acme/notes"', "schema", "PostgresError"),
 				error: expect.objectContaining({
 					name: "PostgresError",
 					message: expect.any(String),
 				}),
 			},
 		]);
-		expect(journal).toEqual(["activate cards"]);
+		expect(journal).toEqual(["activate acme/cards"]);
 	});
 
 	test("attributes a failed migration to the plugin owning its schema, not to the plugin migrated before it", async () => {
@@ -1807,7 +1872,7 @@ describe("plugin schemas", () => {
 				withMigrations(
 					packageOf(
 						recordingPlugin(journal, {
-							name: "cards",
+							name: "acme/cards",
 							capabilities: ["database"],
 						}),
 					),
@@ -1816,21 +1881,24 @@ describe("plugin schemas", () => {
 				withMigrations(
 					packageOf(
 						recordingPlugin(journal, {
-							name: "notes",
+							name: "acme/notes",
 							capabilities: ["database"],
 						}),
 					),
 					[BROKEN_CREATE_NOTES],
 				),
 			],
-			enabledPlugins: ["cards", "notes"],
+			enabledPlugins: ["acme/cards", "acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([
-			expect.objectContaining({ plugin: "notes", reason: "migration_failed" }),
+			expect.objectContaining({
+				plugin: "acme/notes",
+				reason: "migration_failed",
+			}),
 		]);
-		expect(plugins.active).toEqual(["cards"]);
-		expect(journal).toEqual(["activate cards"]);
+		expect(plugins.active).toEqual(["acme/cards"]);
+		expect(journal).toEqual(["activate acme/cards"]);
 	});
 
 	test("neither activates the plugins nor reports them as not loaded when the migration run is stopped", async () => {
@@ -1843,7 +1911,7 @@ describe("plugin schemas", () => {
 				{
 					...packageOf(
 						recordingPlugin(journal, {
-							name: "notes",
+							name: "acme/notes",
 							capabilities: ["database"],
 						}),
 					),
@@ -1852,9 +1920,9 @@ describe("plugin schemas", () => {
 						return [CREATE_NOTES];
 					},
 				},
-				packageOf(recordingPlugin(journal, { name: "cards" })),
+				packageOf(recordingPlugin(journal, { name: "acme/cards" })),
 			],
-			enabledPlugins: ["notes", "cards"],
+			enabledPlugins: ["acme/notes", "acme/cards"],
 			migrateSchemas: migratingInto(database, stop.signal),
 			stopSignal: stop.signal,
 		});
@@ -1867,7 +1935,7 @@ describe("plugin schemas", () => {
 			expect.objectContaining({
 				level: "info",
 				message: "plugin start stopped",
-				notActivated: ["notes", "cards"],
+				notActivated: ["acme/notes", "acme/cards"],
 			}),
 		);
 	});
@@ -1880,7 +1948,7 @@ describe("plugin schemas", () => {
 				{
 					...packageOf(
 						definePlugin({
-							manifest: { name: "notes", capabilities: ["database"] },
+							manifest: { name: "acme/notes", capabilities: ["database"] },
 						}),
 					),
 					loadMigrations: () =>
@@ -1891,32 +1959,32 @@ describe("plugin schemas", () => {
 				withMigrations(
 					packageOf(
 						definePlugin({
-							manifest: { name: "cards", capabilities: ["database"] },
+							manifest: { name: "acme/cards", capabilities: ["database"] },
 						}),
 					),
 					[CREATE_NOTES],
 				),
 			],
-			enabledPlugins: ["notes", "cards"],
+			enabledPlugins: ["acme/notes", "acme/cards"],
 			migrateSchemas: migratingInto(database),
 		});
 
 		expect(plugins.failures).toEqual([
 			expect.objectContaining({
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "migration_failed",
 				detail: naming(
-					'"notes"',
+					'"acme/notes"',
 					"schema",
 					'"create_notes.sql"',
 					"does not start with a number",
 				),
 			}),
 		]);
-		expect(plugins.active).toEqual(["cards"]);
-		expect(await pluginSchemasIn(database)).toEqual(["plugin_cards"]);
+		expect(plugins.active).toEqual(["acme/cards"]);
+		expect(await pluginSchemasIn(database)).toEqual(["plugin_acme__cards"]);
 		expect(await appliedMigrationsIn(database)).toEqual([
-			{ schema: "plugin_cards", migration: "0001_create_notes.sql" },
+			{ schema: "plugin_acme__cards", migration: "0001_create_notes.sql" },
 		]);
 	});
 
@@ -1929,18 +1997,18 @@ describe("plugin schemas", () => {
 				{
 					...packageOf(
 						definePlugin({
-							manifest: { name: "notes", capabilities: ["database"] },
+							manifest: { name: "acme/notes", capabilities: ["database"] },
 						}),
 					),
 					loadDefinition: async () => {
 						stop.abort();
 						return definePlugin({
-							manifest: { name: "notes", capabilities: ["database"] },
+							manifest: { name: "acme/notes", capabilities: ["database"] },
 						});
 					},
 				},
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 			migrateSchemas: migratingInto(database),
 			stopSignal: stop.signal,
 		});
@@ -1953,16 +2021,16 @@ describe("plugin schemas", () => {
 		const { plugins } = await start({
 			packages: [
 				withMigrations(
-					packageOf(definePlugin({ manifest: { name: "notes" } })),
+					packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
 					[CREATE_NOTES],
 				),
 			],
-			enabledPlugins: ["notes"],
+			enabledPlugins: ["acme/notes"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "notes",
+				plugin: "acme/notes",
 				reason: "invalid_manifest",
 				detail: naming(
 					'"@workbench/plugin-notes"',
@@ -1976,7 +2044,7 @@ describe("plugin schemas", () => {
 
 	test("does not load a plugin whose name is too long for the name of its schema, and migrates nothing for it", async () => {
 		const database = await freshDatabase();
-		const name = `notes-${"a".repeat(51)}`;
+		const name = `acme/notes-${"a".repeat(45)}`;
 
 		const { plugins } = await start({
 			packages: [
@@ -1993,9 +2061,9 @@ describe("plugin schemas", () => {
 				plugin: name,
 				reason: "invalid_manifest",
 				detail: naming(
-					`"@workbench/plugin-${name}"`,
+					`"@workbench/plugin-notes-${"a".repeat(45)}"`,
 					"manifest.name",
-					"56 characters",
+					"63 bytes",
 				),
 			},
 		]);
@@ -2012,21 +2080,26 @@ describe("plugin schemas in Postgres", () => {
 				withMigrations(
 					packageOf(
 						definePlugin({
-							manifest: { name: "sticky-notes", capabilities: ["database"] },
+							manifest: {
+								name: "acme/sticky-notes",
+								capabilities: ["database"],
+							},
 						}),
 					),
 					[CREATE_NOTES],
 				),
-				packageOf(definePlugin({ manifest: { name: "cards" } })),
+				packageOf(definePlugin({ manifest: { name: "acme/cards" } })),
 			],
-			enabledPlugins: ["sticky-notes", "cards"],
+			enabledPlugins: ["acme/sticky-notes", "acme/cards"],
 			migrateSchemas: migratingInto(database),
 		});
 
 		const tables = await database.sql<{ table_name: string }[]>`
 			SELECT table_name FROM information_schema.tables
-			WHERE table_schema = 'plugin_sticky_notes'`;
-		expect(await pluginSchemasIn(database)).toEqual(["plugin_sticky_notes"]);
+			WHERE table_schema = 'plugin_acme__sticky_notes'`;
+		expect(await pluginSchemasIn(database)).toEqual([
+			"plugin_acme__sticky_notes",
+		]);
 		expect(tables.map((row) => row.table_name)).toEqual(["notes"]);
 	});
 });
@@ -2035,7 +2108,7 @@ const createCard = defineOperation({
 	name: "createCard",
 	kind: "mutation",
 	target: "workspace",
-	right: "board.card.create",
+	right: "acme/board.card.create",
 	input: z.object({ title: z.string() }),
 	output: z.object({ id: z.string() }),
 	execute: async () => ({ id: "card-1" }),
@@ -2045,16 +2118,16 @@ const listCards = defineOperation({
 	name: "listCards",
 	kind: "query",
 	target: "workspace",
-	right: "board.card.read",
+	right: "acme/board.card.read",
 	input: z.object({}),
 	output: z.object({ ids: z.array(z.string()) }),
 	execute: async () => ({ ids: [] }),
 });
 
 const BOARD_RIGHTS: readonly RightDefinition[] = [
-	{ name: "board.card.create", defaultRoles: ["owner", "editor"] },
-	{ name: "board.card.read", defaultRoles: ["owner", "editor", "viewer"] },
-	{ name: "board.card.list", defaultRoles: [] },
+	{ name: "acme/board.card.create", defaultRoles: ["owner", "editor"] },
+	{ name: "acme/board.card.read", defaultRoles: ["owner", "editor", "viewer"] },
+	{ name: "acme/board.card.list", defaultRoles: [] },
 ];
 
 describe("operations of plugins", () => {
@@ -2063,20 +2136,20 @@ describe("operations of plugins", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board" },
+						manifest: { name: "acme/board" },
 						rights: BOARD_RIGHTS,
 						operations: [createCard, listCards],
 					}),
 				),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect([
-			plugins.operations.find("board.createCard")?.name,
-			plugins.operations.find("board.listCards")?.name,
+			plugins.operations.find("acme/board.createCard")?.name,
+			plugins.operations.find("acme/board.listCards")?.name,
 			plugins.operations.find("createCard"),
-		]).toEqual(["board.createCard", "board.listCards", undefined]);
+		]).toEqual(["acme/board.createCard", "acme/board.listCards", undefined]);
 	});
 
 	test("are not registered for a plugin that is not loaded", async () => {
@@ -2084,43 +2157,55 @@ describe("operations of plugins", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board", requires: { missing: "^1.0.0" } },
+						manifest: {
+							name: "acme/board",
+							requires: { "acme/missing": "^1.0.0" },
+						},
 						rights: BOARD_RIGHTS,
 						operations: [createCard],
 					}),
 				),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
-		expect(plugins.operations.find("board.createCard")).toBeUndefined();
+		expect(plugins.operations.find("acme/board.createCard")).toBeUndefined();
 	});
 
 	test.each([
 		[
 			"an operation name declared twice",
-			[createCard, listCards, { ...listCards, right: "board.card.list" }],
-			['"board.listCards"', "more than once"],
+			[createCard, listCards, { ...listCards, right: "acme/board.card.list" }],
+			['"acme/board.listCards"', "more than once"],
 		],
 		[
 			"an operation without a right",
 			[{ ...createCard, right: undefined }],
-			['"board.createCard"', "exactly one right", 'plugin "board"'],
+			['"acme/board.createCard"', "exactly one right", 'plugin "acme/board"'],
 		],
 		[
 			"an operation with several rights",
-			[{ ...createCard, right: ["board.card.create", "board.card.edit"] }],
-			['"board.createCard"', "exactly one right", 'plugin "board"'],
+			[
+				{
+					...createCard,
+					right: ["acme/board.card.create", "acme/board.card.edit"],
+				},
+			],
+			['"acme/board.createCard"', "exactly one right", 'plugin "acme/board"'],
 		],
 		[
 			"an operation with a right of another plugin",
-			[{ ...createCard, right: "chat.message.send" }],
-			['"board.createCard"', "exactly one right", 'plugin "board"'],
+			[{ ...createCard, right: "acme/chat.message.send" }],
+			['"acme/board.createCard"', "exactly one right", 'plugin "acme/board"'],
 		],
 		[
 			"an operation with a right its plugin does not declare",
-			[{ ...createCard, right: "board.card.archive" }],
-			['"board.createCard"', '"board.card.archive"', "declares in rights"],
+			[{ ...createCard, right: "acme/board.card.archive" }],
+			[
+				'"acme/board.createCard"',
+				'"acme/board.card.archive"',
+				"declares in rights",
+			],
 		],
 		[
 			"an operation name that is not a verb and an object in camelCase",
@@ -2130,27 +2215,27 @@ describe("operations of plugins", () => {
 		[
 			"an operation of unknown kind",
 			[{ ...createCard, kind: "command" }],
-			['"board.createCard"', "kind", '"query"', '"mutation"'],
+			['"acme/board.createCard"', "kind", '"query"', '"mutation"'],
 		],
 		[
 			"an operation with an unknown target",
 			[{ ...createCard, target: "instance" }],
-			['"board.createCard"', "target", '"object"', '"workspace"'],
+			['"acme/board.createCard"', "target", '"object"', '"workspace"'],
 		],
 		[
 			"an operation without an input schema",
 			[{ ...createCard, input: { title: "string" } }],
-			['"board.createCard"', "input", "schema"],
+			['"acme/board.createCard"', "input", "schema"],
 		],
 		[
 			"an operation without an output schema",
 			[{ ...createCard, output: undefined }],
-			['"board.createCard"', "output", "schema"],
+			['"acme/board.createCard"', "output", "schema"],
 		],
 		[
 			"an operation that cannot be executed",
 			[{ ...createCard, execute: "INSERT" }],
-			['"board.createCard"', "execute function"],
+			['"acme/board.createCard"', "execute function"],
 		],
 		[
 			"operations that are not a list",
@@ -2167,26 +2252,26 @@ describe("operations of plugins", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
-						manifest: { name: "board" },
+						manifest: { name: "acme/board" },
 						rights: BOARD_RIGHTS,
 						operations,
 					}),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
-		expect(plugins.operations.find("board.createCard")).toBeUndefined();
+		expect(plugins.operations.find("acme/board.createCard")).toBeUndefined();
 	});
 });
 
@@ -2199,48 +2284,63 @@ describe("rights of plugins", () => {
 		],
 		[
 			"a right of another plugin",
-			[{ name: "chat.message.send", defaultRoles: ["owner"] }],
-			["rights[0]", 'plugin "board"'],
+			[{ name: "acme/chat.message.send", defaultRoles: ["owner"] }],
+			["rights[0]", 'plugin "acme/board"'],
 		],
 		[
 			"a right without default roles",
-			[{ name: "board.card.create" }],
-			['"board.card.create"', "default roles", '"owner", "editor", "viewer"'],
+			[{ name: "acme/board.card.create" }],
+			[
+				'"acme/board.card.create"',
+				"default roles",
+				'"owner", "editor", "viewer"',
+			],
 		],
 		[
 			"a right with a role that is no start role",
-			[{ name: "board.card.create", defaultRoles: ["admin"] }],
-			['"board.card.create"', "default roles", '"owner", "editor", "viewer"'],
+			[{ name: "acme/board.card.create", defaultRoles: ["admin"] }],
+			[
+				'"acme/board.card.create"',
+				"default roles",
+				'"owner", "editor", "viewer"',
+			],
 		],
 		[
 			"a right with a default role named twice",
-			[{ name: "board.card.create", defaultRoles: ["owner", "owner"] }],
-			['"board.card.create"', "default roles", '"owner", "editor", "viewer"'],
+			[{ name: "acme/board.card.create", defaultRoles: ["owner", "owner"] }],
+			[
+				'"acme/board.card.create"',
+				"default roles",
+				'"owner", "editor", "viewer"',
+			],
 		],
 		[
 			"a right declared twice",
 			[
-				{ name: "board.card.create", defaultRoles: ["owner"] },
-				{ name: "board.card.create", defaultRoles: ["editor"] },
+				{ name: "acme/board.card.create", defaultRoles: ["owner"] },
+				{ name: "acme/board.card.create", defaultRoles: ["editor"] },
 			],
-			['"board.card.create"', "more than once"],
+			['"acme/board.card.create"', "more than once"],
 		],
 	])("rejects a plugin with %s", async (_case, rights, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
-					loadDefinition: async () => ({ manifest: { name: "board" }, rights }),
+					loadDefinition: async () => ({
+						manifest: { name: "acme/board" },
+						rights,
+					}),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
@@ -2270,7 +2370,7 @@ describe("settings of plugins", () => {
 		[
 			"a setting without a schema",
 			[{ ...COLUMN_WIDTH, schema: { type: "number" } }],
-			['"board.columnWidth"', "schema", "JSON Schema"],
+			['"acme/board.columnWidth"', "schema", "JSON Schema"],
 		],
 		[
 			"a setting whose schema does not describe itself as JSON Schema",
@@ -2286,62 +2386,62 @@ describe("settings of plugins", () => {
 					},
 				},
 			],
-			['"board.columnWidth"', "schema", "JSON Schema"],
+			['"acme/board.columnWidth"', "schema", "JSON Schema"],
 		],
 		[
 			"a setting whose schema cannot be described as JSON Schema",
 			[{ ...COLUMN_WIDTH, schema: z.date(), default: 1 }],
-			['"board.columnWidth"', "cannot be described as JSON Schema"],
+			['"acme/board.columnWidth"', "cannot be described as JSON Schema"],
 		],
 		[
 			"a setting without levels",
 			[{ ...COLUMN_WIDTH, levels: [] }],
-			['"board.columnWidth"', "levels", '"instance", "workspace", "user"'],
+			['"acme/board.columnWidth"', "levels", '"instance", "workspace", "user"'],
 		],
 		[
 			"a setting with a level that does not exist",
-			[{ ...COLUMN_WIDTH, levels: ["board"] }],
-			['"board.columnWidth"', "levels", '"instance", "workspace", "user"'],
+			[{ ...COLUMN_WIDTH, levels: ["acme/board"] }],
+			['"acme/board.columnWidth"', "levels", '"instance", "workspace", "user"'],
 		],
 		[
 			"a setting with a level named twice",
 			[{ ...COLUMN_WIDTH, levels: ["user", "user"] }],
-			['"board.columnWidth"', "levels", '"instance", "workspace", "user"'],
+			['"acme/board.columnWidth"', "levels", '"instance", "workspace", "user"'],
 		],
 		[
 			"a setting whose default its schema rejects",
 			[{ ...COLUMN_WIDTH, default: -1 }],
-			['"board.columnWidth"', "default"],
+			['"acme/board.columnWidth"', "default"],
 		],
 		[
 			"a setting whose default is no JSON value",
 			[{ ...COLUMN_WIDTH, schema: z.any(), default: () => 240 }],
-			['"board.columnWidth"', "JSON value", "default"],
+			['"acme/board.columnWidth"', "JSON value", "default"],
 		],
 		[
 			"a setting declared twice",
 			[COLUMN_WIDTH, COLUMN_WIDTH],
-			['"board.columnWidth"', "more than once"],
+			['"acme/board.columnWidth"', "more than once"],
 		],
 	])("rejects a plugin with %s", async (_case, settings, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
-						manifest: { name: "board" },
+						manifest: { name: "acme/board" },
 						settings,
 					}),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
@@ -2350,7 +2450,7 @@ describe("settings of plugins", () => {
 });
 
 const cardCreated = defineEvent({
-	plugin: "board",
+	plugin: "acme/board",
 	name: "CardCreated",
 	version: 1,
 	payload: z.object({ cardId: z.string() }),
@@ -2361,12 +2461,12 @@ const countCard = defineEventSubscription({
 	handle: async () => {},
 });
 
-const CARD_CREATED_CAPABILITY = "event:board.CardCreated";
+const CARD_CREATED_CAPABILITY = "event:acme/board.CardCreated";
 
 const statisticsCountingCards = packageOf(
 	definePlugin({
 		manifest: {
-			name: "statistics",
+			name: "acme/statistics",
 			capabilities: [eventSubscriptionCapability(cardCreated)],
 		},
 		subscriptions: [countCard],
@@ -2378,51 +2478,59 @@ describe("events of plugins", () => {
 		const { plugins } = await start({
 			packages: [
 				packageOf(
-					definePlugin({ manifest: { name: "board" }, events: [cardCreated] }),
+					definePlugin({
+						manifest: { name: "acme/board" },
+						events: [cardCreated],
+					}),
 				),
 				packageOf(
 					definePlugin({
 						manifest: {
-							name: "statistics",
+							name: "acme/statistics",
 							capabilities: [eventSubscriptionCapability(cardCreated)],
 						},
 						subscriptions: [countCard],
 					}),
 				),
 			],
-			enabledPlugins: ["board", "statistics"],
+			enabledPlugins: ["acme/board", "acme/statistics"],
 		});
 
 		expect(plugins.failures).toEqual([]);
-		expect(plugins.events.findEvent("board.CardCreated")).toEqual(
-			expect.objectContaining({ name: "board.CardCreated", version: 1 }),
+		expect(plugins.events.findEvent("acme/board.CardCreated")).toEqual(
+			expect.objectContaining({ name: "acme/board.CardCreated", version: 1 }),
 		);
 		expect(plugins.events.findEvent("CardCreated")).toBeUndefined();
 		expect(
 			plugins.events
 				.subscriptions()
 				.map(({ subscriber, event }) => ({ subscriber, event })),
-		).toEqual([{ subscriber: "statistics", event: "board.CardCreated" }]);
+		).toEqual([
+			{ subscriber: "acme/statistics", event: "acme/board.CardCreated" },
+		]);
 	});
 
 	test("warns the operator of a subscription to an event that no active plugin declares, and loads the subscribing plugin all the same", async () => {
 		const { plugins, entries } = await start({
 			packages: [
 				packageOf(
-					definePlugin({ manifest: { name: "board" }, events: [cardCreated] }),
+					definePlugin({
+						manifest: { name: "acme/board" },
+						events: [cardCreated],
+					}),
 				),
 				statisticsCountingCards,
 			],
-			enabledPlugins: ["statistics"],
+			enabledPlugins: ["acme/statistics"],
 		});
 
-		expect(plugins.active).toEqual(["statistics"]);
+		expect(plugins.active).toEqual(["acme/statistics"]);
 		expect(plugins.failures).toEqual([]);
 		expect(entries.filter((entry) => entry.level === "warn")).toEqual([
 			expect.objectContaining({
 				message: "subscribed event not declared",
-				subscriber: "statistics",
-				event: "board.CardCreated",
+				subscriber: "acme/statistics",
+				event: "acme/board.CardCreated",
 			}),
 		]);
 	});
@@ -2431,11 +2539,14 @@ describe("events of plugins", () => {
 		const { entries } = await start({
 			packages: [
 				packageOf(
-					definePlugin({ manifest: { name: "board" }, events: [cardCreated] }),
+					definePlugin({
+						manifest: { name: "acme/board" },
+						events: [cardCreated],
+					}),
 				),
 				statisticsCountingCards,
 			],
-			enabledPlugins: ["board", "statistics"],
+			enabledPlugins: ["acme/board", "acme/statistics"],
 		});
 
 		expect(entries.filter((entry) => entry.level === "warn")).toEqual([]);
@@ -2446,21 +2557,21 @@ describe("events of plugins", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "statistics" },
+						manifest: { name: "acme/statistics" },
 						subscriptions: [countCard],
 					}),
 				),
 			],
-			enabledPlugins: ["statistics"],
+			enabledPlugins: ["acme/statistics"],
 		});
 
 		const failure: LoadFailure = {
-			plugin: "statistics",
+			plugin: "acme/statistics",
 			reason: "invalid_manifest",
 			detail: naming(
 				'"@workbench/plugin-statistics"',
-				'"board.CardCreated"',
-				'"event:board.CardCreated"',
+				'"acme/board.CardCreated"',
+				'"event:acme/board.CardCreated"',
 				"manifest.capabilities",
 			),
 		};
@@ -2478,23 +2589,23 @@ describe("events of plugins", () => {
 				packageOf(
 					definePlugin({
 						manifest: {
-							name: "statistics",
-							capabilities: ["event:board.CardArchived"],
+							name: "acme/statistics",
+							capabilities: ["event:acme/board.CardArchived"],
 						},
 						subscriptions: [countCard],
 					}),
 				),
 			],
-			enabledPlugins: ["statistics"],
+			enabledPlugins: ["acme/statistics"],
 		});
 
 		expect(plugins.failures).toEqual([
 			expect.objectContaining({
-				plugin: "statistics",
+				plugin: "acme/statistics",
 				reason: "invalid_manifest",
 				detail: naming(
 					'"@workbench/plugin-statistics"',
-					'capability "event:board.CardCreated"',
+					'capability "event:acme/board.CardCreated"',
 				),
 			}),
 		]);
@@ -2508,7 +2619,7 @@ describe("events of plugins", () => {
 				packageOf(
 					definePlugin({
 						manifest: {
-							name: "statistics",
+							name: "acme/statistics",
 							capabilities: [CARD_CREATED_CAPABILITY],
 						},
 						subscriptions: [countCard],
@@ -2518,11 +2629,11 @@ describe("events of plugins", () => {
 					}),
 				),
 			],
-			enabledPlugins: ["statistics"],
+			enabledPlugins: ["acme/statistics"],
 		});
 
 		expect(contexts[0]?.capability(CARD_CREATED_CAPABILITY)).toEqual({
-			event: "board.CardCreated",
+			event: "acme/board.CardCreated",
 		});
 	});
 
@@ -2532,8 +2643,8 @@ describe("events of plugins", () => {
 				packageOf(
 					definePlugin({
 						manifest: {
-							name: "board",
-							requires: { missing: "^1.0.0" },
+							name: "acme/board",
+							requires: { "acme/missing": "^1.0.0" },
 							capabilities: [CARD_CREATED_CAPABILITY],
 						},
 						events: [cardCreated],
@@ -2541,18 +2652,18 @@ describe("events of plugins", () => {
 					}),
 				),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
-		expect(plugins.events.findEvent("board.CardCreated")).toBeUndefined();
+		expect(plugins.events.findEvent("acme/board.CardCreated")).toBeUndefined();
 		expect(plugins.events.subscriptions()).toEqual([]);
 	});
 
 	test.each([
 		[
 			"an event under the name of another plugin",
-			{ events: [{ ...cardCreated, plugin: "chat" }] },
-			["events[0]", '"board"', "plugin"],
+			{ events: [{ ...cardCreated, plugin: "acme/chat" }] },
+			["events[0]", '"acme/board"', "plugin"],
 		],
 		[
 			"an event name that is not in PascalCase",
@@ -2562,22 +2673,22 @@ describe("events of plugins", () => {
 		[
 			"an event without a version",
 			{ events: [{ ...cardCreated, version: undefined }] },
-			['"board.CardCreated"', "version", "positive integer"],
+			['"acme/board.CardCreated"', "version", "positive integer"],
 		],
 		[
 			"an event with a version below 1",
 			{ events: [{ ...cardCreated, version: 0 }] },
-			['"board.CardCreated"', "version", "positive integer"],
+			['"acme/board.CardCreated"', "version", "positive integer"],
 		],
 		[
 			"an event without a payload schema",
 			{ events: [{ ...cardCreated, payload: { cardId: "string" } }] },
-			['"board.CardCreated"', "payload", "schema"],
+			['"acme/board.CardCreated"', "payload", "schema"],
 		],
 		[
 			"an event declared twice",
 			{ events: [cardCreated, { ...cardCreated, version: 2 }] },
-			['"board.CardCreated"', "declared more than once"],
+			['"acme/board.CardCreated"', "declared more than once"],
 		],
 		[
 			"events that are not a list",
@@ -2591,7 +2702,9 @@ describe("events of plugins", () => {
 		],
 		[
 			"a subscription to something that is not an event definition",
-			{ subscriptions: [{ event: "board.CardCreated", handle: () => {} }] },
+			{
+				subscriptions: [{ event: "acme/board.CardCreated", handle: () => {} }],
+			},
 			["subscriptions[0].event must", "event definition"],
 		],
 		[
@@ -2615,12 +2728,12 @@ describe("events of plugins", () => {
 		[
 			"a subscription without a handler",
 			{ subscriptions: [{ event: cardCreated }] },
-			['"board.CardCreated"', "handle function"],
+			['"acme/board.CardCreated"', "handle function"],
 		],
 		[
 			"two subscriptions to the same event",
 			{ subscriptions: [countCard, countCard] },
-			['"board.CardCreated"', "subscribed to more than once"],
+			['"acme/board.CardCreated"', "subscribed to more than once"],
 		],
 		[
 			"subscriptions that are not a list",
@@ -2629,36 +2742,36 @@ describe("events of plugins", () => {
 		],
 		[
 			"a subscription that is not an object",
-			{ subscriptions: ["board.CardCreated"] },
+			{ subscriptions: ["acme/board.CardCreated"] },
 			["subscriptions[0] must", "event subscription"],
 		],
 		[
 			"an event capability that names no event",
-			{ manifest: { name: "board", capabilities: ["event:board"] } },
-			["manifest.capabilities", '"event:board"', "does not offer"],
+			{ manifest: { name: "acme/board", capabilities: ["event:acme/board"] } },
+			["manifest.capabilities", '"event:acme/board"', "does not offer"],
 		],
 	])("rejects a plugin with %s", async (_case, declared, facts) => {
 		const { plugins } = await start({
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: {
-							name: "board",
+							name: "acme/board",
 							capabilities: [CARD_CREATED_CAPABILITY],
 						},
 						...declared,
 					}),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
@@ -2678,15 +2791,18 @@ describe("jobs of a plugin", () => {
 		const { plugins } = await start({
 			packages: [
 				packageOf(
-					definePlugin({ manifest: { name: "board" }, jobs: [archiveCards] }),
+					definePlugin({
+						manifest: { name: "acme/board" },
+						jobs: [archiveCards],
+					}),
 				),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([]);
-		expect(plugins.jobs.find("board.archiveCards")).toEqual(
-			expect.objectContaining({ name: "board.archiveCards" }),
+		expect(plugins.jobs.find("acme/board.archiveCards")).toEqual(
+			expect.objectContaining({ name: "acme/board.archiveCards" }),
 		);
 		expect(plugins.jobs.find("archiveCards")).toBeUndefined();
 	});
@@ -2696,15 +2812,18 @@ describe("jobs of a plugin", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board", requires: { missing: "^1.0.0" } },
+						manifest: {
+							name: "acme/board",
+							requires: { "acme/missing": "^1.0.0" },
+						},
 						jobs: [archiveCards],
 					}),
 				),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
-		expect(plugins.jobs.find("board.archiveCards")).toBeUndefined();
+		expect(plugins.jobs.find("acme/board.archiveCards")).toBeUndefined();
 	});
 
 	test.each([
@@ -2716,32 +2835,32 @@ describe("jobs of a plugin", () => {
 		[
 			"a job without a payload schema",
 			{ jobs: [{ ...archiveCards, payload: { boardId: "string" } }] },
-			['"board.archiveCards"', "payload", "schema"],
+			['"acme/board.archiveCards"', "payload", "schema"],
 		],
 		[
 			"a job without a limit of its attempts",
 			{ jobs: [{ ...archiveCards, maxAttempts: undefined }] },
-			['"board.archiveCards"', "maxAttempts", "1 to 25"],
+			['"acme/board.archiveCards"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a job with no attempt at all",
 			{ jobs: [{ ...archiveCards, maxAttempts: 0 }] },
-			['"board.archiveCards"', "maxAttempts", "1 to 25"],
+			['"acme/board.archiveCards"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a job with more attempts than the queue allows",
 			{ jobs: [{ ...archiveCards, maxAttempts: 26 }] },
-			['"board.archiveCards"', "maxAttempts", "1 to 25"],
+			['"acme/board.archiveCards"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a job without a run function",
 			{ jobs: [{ ...archiveCards, run: undefined }] },
-			['"board.archiveCards"', "run function"],
+			['"acme/board.archiveCards"', "run function"],
 		],
 		[
 			"a job declared twice",
 			{ jobs: [archiveCards, archiveCards] },
-			['"board.archiveCards"', "more than once"],
+			['"acme/board.archiveCards"', "more than once"],
 		],
 		[
 			"jobs that are not a list",
@@ -2758,20 +2877,20 @@ describe("jobs of a plugin", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
-						manifest: { name: "board" },
+						manifest: { name: "acme/board" },
 						...declared,
 					}),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
@@ -2792,24 +2911,27 @@ describe("cron jobs of a plugin", () => {
 			packages: [
 				packageOf(
 					definePlugin({
-						manifest: { name: "board" },
+						manifest: { name: "acme/board" },
 						jobs: [archiveCards],
 						cronJobs: [sendDigest],
 					}),
 				),
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([]);
 		expect(plugins.jobs.names()).toEqual(
-			expect.arrayContaining(["board.archiveCards", "board.sendDigest"]),
+			expect.arrayContaining([
+				"acme/board.archiveCards",
+				"acme/board.sendDigest",
+			]),
 		);
 		expect(plugins.jobs.cronJobs().map((job) => job.name)).toContain(
-			"board.sendDigest",
+			"acme/board.sendDigest",
 		);
 		expect(plugins.jobs.cronJobs().map((job) => job.name)).not.toContain(
-			"board.archiveCards",
+			"acme/board.archiveCards",
 		);
 	});
 
@@ -2822,32 +2944,32 @@ describe("cron jobs of a plugin", () => {
 		[
 			"a cron job without a schedule",
 			{ cronJobs: [{ ...sendDigest, schedule: undefined }] },
-			['"board.sendDigest"', "schedule", "five fields"],
+			['"acme/board.sendDigest"', "schedule", "five fields"],
 		],
 		[
 			"a cron job whose schedule names an hour that does not exist",
 			{ cronJobs: [{ ...sendDigest, schedule: "0 24 * * *" }] },
-			['"board.sendDigest"', 'hour "24"', "0 to 23"],
+			['"acme/board.sendDigest"', 'hour "24"', "0 to 23"],
 		],
 		[
 			"a cron job whose schedule never falls due",
 			{ cronJobs: [{ ...sendDigest, schedule: "0 0 30 2 *" }] },
-			['"board.sendDigest"', "never falls due"],
+			['"acme/board.sendDigest"', "never falls due"],
 		],
 		[
 			"a cron job without a limit of its attempts",
 			{ cronJobs: [{ ...sendDigest, maxAttempts: undefined }] },
-			['"board.sendDigest"', "maxAttempts", "1 to 25"],
+			['"acme/board.sendDigest"', "maxAttempts", "1 to 25"],
 		],
 		[
 			"a cron job without a run function",
 			{ cronJobs: [{ ...sendDigest, run: undefined }] },
-			['"board.sendDigest"', "run function"],
+			['"acme/board.sendDigest"', "run function"],
 		],
 		[
 			"a cron job declared twice",
 			{ cronJobs: [sendDigest, sendDigest] },
-			['"board.sendDigest"', "more than once"],
+			['"acme/board.sendDigest"', "more than once"],
 		],
 		[
 			"a cron job under the name of one of its jobs",
@@ -2855,7 +2977,7 @@ describe("cron jobs of a plugin", () => {
 				jobs: [archiveCards],
 				cronJobs: [{ ...sendDigest, name: "archiveCards" }],
 			},
-			'job "board.archiveCards" is declared more than once',
+			'job "acme/board.archiveCards" is declared more than once',
 		],
 		[
 			"cron jobs that are not a list",
@@ -2872,20 +2994,20 @@ describe("cron jobs of a plugin", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "board",
+					pluginName: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
-						manifest: { name: "board" },
+						manifest: { name: "acme/board" },
 						...declared,
 					}),
 				},
 			],
-			enabledPlugins: ["board"],
+			enabledPlugins: ["acme/board"],
 		});
 
 		expect(plugins.failures).toEqual([
 			{
-				plugin: "board",
+				plugin: "acme/board",
 				reason: "invalid_manifest",
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},

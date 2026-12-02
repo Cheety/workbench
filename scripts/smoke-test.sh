@@ -53,11 +53,12 @@ for manifest in "$root"/packages/*/package.json; do
 	migrations="$(jq --raw-output '.workbench.plugin.migrations // empty' "$manifest")"
 	[ -n "$migrations" ] || continue
 	for file in "$(dirname "$manifest")/$migrations"/*.sql; do
-		if [ -f "$file" ]; then expected_migrations+=$'\n'"plugin_${plugin//-/_}/$(basename "$file")"; fi
+		schema="${plugin/\//__}"
+		if [ -f "$file" ]; then expected_migrations+=$'\n'"plugin_${schema//-/_}/$(basename "$file")"; fi
 	done
 done
 expected_migrations="$(LC_ALL=C sort <<<"$expected_migrations")"
-[[ " ${plugins[*]} " == *" reference "* ]] || fail "no plugin package provides the plugin reference"
+[[ " ${plugins[*]} " == *" workbench/reference "* ]] || fail "no plugin package provides the plugin workbench/reference"
 enabled_plugins="$(IFS=,; echo "${plugins[*]}")"
 
 prepare() {
@@ -94,7 +95,7 @@ create_owner_token() {
 
 create_note() {
 	curl "${curl_limits[@]}" --silent --output "$work/$1.note" --write-out '%{http_code}' \
-		--request POST "http://127.0.0.1:$2/api/workspaces/$workspace/operations/reference.createNote" \
+		--request POST "http://127.0.0.1:$2/api/workspaces/$workspace/operations/workbench/reference.createNote" \
 		--header "Authorization: Bearer $3" --data '{"title":"Smoke"}'
 }
 
@@ -151,7 +152,7 @@ for index in "${!projects[@]}"; do
 	tokens[$project]="$(create_owner_token "$project")"
 
 	status="$(create_note "$project" "$port" "${tokens[$project]}")"
-	[ "$status" = 200 ] || fail "$project answers reference.createNote with $status: $(cat "$work/$project.note")"
+	[ "$status" = 200 ] || fail "$project answers workbench/reference.createNote with $status: $(cat "$work/$project.note")"
 	grep -q '"title":"Smoke"' "$work/$project.note" || fail "$project returned $(cat "$work/$project.note")"
 done
 

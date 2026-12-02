@@ -383,7 +383,7 @@ const writeNote = defineOperation({
 	name: "writeNote",
 	kind: "mutation",
 	target: "workspace",
-	right: "jottings.note.write",
+	right: "acme/jottings.note.write",
 	input: z.object({ text: z.string() }),
 	output: z.object({ id: z.string() }),
 	execute: async ({ text }, ctx) => {
@@ -397,7 +397,7 @@ const listNotes = defineOperation({
 	name: "listNotes",
 	kind: "query",
 	target: "workspace",
-	right: "jottings.note.write",
+	right: "acme/jottings.note.write",
 	input: z.object({}),
 	output: z.object({
 		notes: z.array(
@@ -430,13 +430,13 @@ const listNotes = defineOperation({
 
 const jottings: PluginPackage = {
 	packageName: "@workbench/plugin-jottings",
-	pluginName: "jottings",
+	pluginName: "acme/jottings",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "jottings", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/jottings", capabilities: [DATABASE_CAPABILITY] },
 			rights: [
-				{ name: "jottings.note.write", defaultRoles: ["owner", "editor"] },
+				{ name: "acme/jottings.note.write", defaultRoles: ["owner", "editor"] },
 			],
 			operations: [writeNote, listNotes],
 			settings: [
@@ -542,7 +542,7 @@ describe("deleting a deactivated user for good", () => {
 		await onWorkspace(
 			api,
 			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
-			"jottings.writeNote",
+			"acme/jottings.writeNote",
 			{ text: "minutes of the kick-off" },
 		);
 		await deactivate(api, admin.token, alice);
@@ -563,7 +563,7 @@ describe("deleting a deactivated user for good", () => {
 			entries: [
 				{ operation: "core.deleteUser", member: null },
 				{ operation: "core.deactivateUser", member: pseudonymous },
-				{ actor: pseudonymous, operation: "jottings.writeNote" },
+				{ actor: pseudonymous, operation: "acme/jottings.writeNote" },
 				{ actor: pseudonymous, result: "logged_in" },
 				{ operation: "core.grantMembership", member: pseudonymous },
 			],
@@ -571,7 +571,7 @@ describe("deleting a deactivated user for good", () => {
 		const notes = await onWorkspace(
 			api,
 			{ Authorization: `Bearer ${owner}` },
-			"jottings.listNotes",
+			"acme/jottings.listNotes",
 			{},
 		);
 		expect(await notes.json()).toEqual({
@@ -643,23 +643,26 @@ describe("deleting a deactivated user for good", () => {
 				"X-CSRF-Token": session.csrfToken,
 				"Idempotency-Key": "first-note",
 			},
-			"jottings.writeNote",
+			"acme/jottings.writeNote",
 			{ text: "minutes of the kick-off" },
 		);
 		await onWorkspace(
 			api,
 			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
 			"core.saveLayout",
-			{ layoutPlugin: "default-layout", regions: {} },
+			{ layoutPlugin: "workbench/default-layout", regions: {} },
 		);
 		await api.post(
 			"/api/operations/core.setUserSetting",
-			JSON.stringify({ setting: "jottings.wordWrap", value: false }),
+			JSON.stringify({ setting: "acme/jottings.wordWrap", value: false }),
 			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
 		);
 		await api.post(
 			"/api/operations/core.setShortcut",
-			JSON.stringify({ command: "jottings.writeNote", shortcut: "Ctrl+Alt+J" }),
+			JSON.stringify({
+				command: "acme/jottings.writeNote",
+				shortcut: "Ctrl+Alt+J",
+			}),
 			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
 		);
 		await deactivate(api, admin.token, alice);

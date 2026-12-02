@@ -9,21 +9,21 @@ import {
 } from "./region-contributions.tsx";
 
 const SEARCH: RegionContribution = {
-	id: "notes.search",
+	id: "acme/notes.search",
 	region: "main",
 	place: "toolbar",
 	component: () => <button type="button">Search notes</button>,
 };
 
 const CLOCK: RegionContribution = {
-	id: "clock.time",
+	id: "acme/clock.time",
 	region: "main",
 	place: "toolbar",
 	component: () => <span>12:00</span>,
 };
 
 const STATUS: RegionContribution = {
-	id: "clock.status",
+	id: "acme/clock.status",
 	region: "statusBar",
 	place: "footer",
 	component: () => <span>Synchronised</span>,

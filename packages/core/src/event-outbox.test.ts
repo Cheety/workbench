@@ -49,7 +49,7 @@ const NOT_STOPPED = new AbortController().signal;
 const NEVER_EXPIRING: HookTimeout = { ms: 10_000, setTimer: () => () => {} };
 
 const labelRenamed = defineEvent({
-	plugin: "board",
+	plugin: "acme/board",
 	name: "LabelRenamed",
 	version: 1,
 	payload: z.object({ labelId: z.string() }),
@@ -84,7 +84,7 @@ function registryOfBoardPublishing<Payload>(
 	...subscribers: readonly EventParticipant[]
 ): EventRegistry {
 	const board: EventParticipant = {
-		events: readEvents("board", [event]).value,
+		events: readEvents("acme/board", [event]).value,
 		subscriptions: [],
 	};
 	return registerEvents({ active: [board, ...subscribers], notActive: [] });
@@ -189,7 +189,7 @@ async function recordLabelRenamedBeforeTheEventSequence(
 ): Promise<void> {
 	await sql`
 		INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
-		VALUES (${id}, 'board.LabelRenamed', 1, ${NOW}, ${WORKSPACE}, ${{ labelId: "label-1" }})`;
+		VALUES (${id}, 'acme/board.LabelRenamed', 1, ${NOW}, ${WORKSPACE}, ${{ labelId: "label-1" }})`;
 	await sql`
 		INSERT INTO core.event_deliveries (event_id, subscriber, next_attempt_at)
 		VALUES (${id}, 'search', ${NOW})`;
@@ -203,7 +203,7 @@ async function publish<Payload>(
 	await sql.begin((transaction) =>
 		recordEvent(transaction, events, {
 			id: EVENT,
-			publisher: "board",
+			publisher: "acme/board",
 			definition,
 			payload,
 			occurredAt: NOW,
@@ -220,7 +220,7 @@ async function publishLabelRenamed(
 	await sql.begin((transaction) =>
 		recordEvent(transaction, events, {
 			id,
-			publisher: "board",
+			publisher: "acme/board",
 			definition: labelRenamed,
 			payload: { labelId: "label-1" },
 			occurredAt: NOW,
@@ -254,7 +254,12 @@ async function deliveredPayloads<Payload>(
 function boardEvent<Payload>(
 	payload: EventDefinition<Payload>["payload"],
 ): EventDefinition<Payload> {
-	return defineEvent({ plugin: "board", name: "CardDue", version: 1, payload });
+	return defineEvent({
+		plugin: "acme/board",
+		name: "CardDue",
+		version: 1,
+		payload,
+	});
 }
 
 const HANDLER_LOCK = 4711;
@@ -457,7 +462,7 @@ describe("event delivery", () => {
 		expect(failuresIn(entries)).toEqual([
 			expect.objectContaining({
 				eventId: EVENT,
-				event: "board.LabelRenamed",
+				event: "acme/board.LabelRenamed",
 				subscriber: "search",
 				reason: "handler_timed_out",
 				timeoutMs: 250,
@@ -830,7 +835,7 @@ describe("a delivery that fails outside its handler", () => {
 		expect(failuresIn(entries)).toEqual([
 			expect.objectContaining({
 				eventId: EVENT,
-				event: "board.LabelRenamed",
+				event: "acme/board.LabelRenamed",
 				subscriber: "search",
 				reason: "delivery_failed",
 				error: expect.objectContaining({ name: "PostgresError" }),
@@ -1020,7 +1025,7 @@ describe("a handler whose time is up while a statement of it is running", () => 
 		expect(notCancelled()).toEqual([
 			expect.objectContaining({
 				eventId: EVENT,
-				event: "board.LabelRenamed",
+				event: "acme/board.LabelRenamed",
 				subscriber: "search",
 				error: expect.objectContaining({ name: "PostgresError" }),
 			}),
@@ -1144,7 +1149,7 @@ async function insertLabelRenamedDeliveredAt(
 	await sql`
 		WITH recorded AS (
 			INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
-			SELECT gen_random_uuid(), 'board.LabelRenamed', 1, ${deliveredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
+			SELECT gen_random_uuid(), 'acme/board.LabelRenamed', 1, ${deliveredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
 			FROM generate_series(1, ${count})
 			RETURNING id, sequence
 		)
@@ -1305,7 +1310,7 @@ async function insertLabelRenamedOpenFor(
 	await sql`
 		WITH recorded AS (
 			INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
-			SELECT gen_random_uuid(), 'board.LabelRenamed', 1, ${occurredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
+			SELECT gen_random_uuid(), 'acme/board.LabelRenamed', 1, ${occurredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
 			FROM generate_series(1, ${count})
 			RETURNING id, sequence
 		)
@@ -1345,7 +1350,7 @@ describe("a delivery whose handler keeps failing", () => {
 				level: "error",
 				message: "event dead-lettered",
 				eventId: EVENT,
-				event: "board.LabelRenamed",
+				event: "acme/board.LabelRenamed",
 				subscriber: "search",
 				reason: "handler_threw",
 				error: expect.objectContaining({ message: "the index is locked" }),

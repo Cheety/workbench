@@ -8,7 +8,7 @@ import {
 	PluginPackageExistsError,
 } from "./plugin-generator.ts";
 
-const USAGE = "usage: create-plugin --name <plugin name>";
+const USAGE = "usage: create-plugin --name <publisher>/<name>";
 
 type Refusal = new (...args: never[]) => Error;
 

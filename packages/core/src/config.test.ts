@@ -305,24 +305,28 @@ describe("loadConfig", () => {
 		expect(config.enabledPlugins).toEqual([]);
 	});
 
-	test("reads PLUGINS as a comma-separated list of plugin names", () => {
+	test("reads PLUGINS as a comma-separated list of plugin IDs", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL, PLUGINS: "reference, kanban-board,chat2" },
+			env: {
+				DATABASE_URL,
+				PLUGINS: "workbench/reference, acme/kanban-board,4you/chat2",
+			},
 			readSecretFile: noSecretFiles,
 		});
 
 		expect(config.enabledPlugins).toEqual([
-			"reference",
-			"kanban-board",
-			"chat2",
+			"workbench/reference",
+			"acme/kanban-board",
+			"4you/chat2",
 		]);
 	});
 
 	test.each([
-		["an uppercase name", "Reference"],
-		["an empty entry", "reference,,chat"],
-		["a name with a space", "kanban board"],
+		["an uppercase name", "workbench/Reference"],
+		["an empty entry", "workbench/reference,,acme/chat"],
+		["a name with a space", "acme/kanban board"],
 		["a package name", "@workbench/plugin-reference"],
+		["a name without publisher", "reference"],
 	])("rejects PLUGINS with %s", (_case, value) => {
 		const error = captureInvalidConfig({ DATABASE_URL, PLUGINS: value });
 
@@ -330,7 +334,7 @@ describe("loadConfig", () => {
 			{
 				variable: "PLUGINS",
 				problem:
-					"must be a comma-separated list of plugin names (lowercase letters, digits and hyphens, starting with a letter)",
+					"must be a comma-separated list of plugin IDs (publisher/name, each of lowercase letters and digits with single hyphens between them)",
 			},
 		]);
 	});

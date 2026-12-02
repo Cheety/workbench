@@ -25,7 +25,7 @@ import {
 	type QualifiedOperationName,
 	qualifiedOperationName,
 } from "./operation-registry.ts";
-import { isPluginName } from "./plugin-name.ts";
+import { isOwnerName } from "./owner.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 const USAGE = [
@@ -127,7 +127,7 @@ function readInvocation(args: readonly string[]): ParsedInvocation {
 		plugin === undefined ||
 		operation === undefined ||
 		rest.length > 0 ||
-		!isPluginName(plugin) ||
+		!isOwnerName(plugin) ||
 		!KEBAB_CASE_OPERATION.test(operation)
 	)
 		return { ok: false, problem: "the command is not valid" };
@@ -236,7 +236,9 @@ function operationPathOf({
 			: OPERATION_PATH_TEMPLATE.replace("{workspace}", () =>
 					encodeURIComponent(workspace),
 				);
-	return template.replace("{operation}", () => encodeURIComponent(operation));
+	return template.replace("{operation}", () =>
+		operation.split("/").map(encodeURIComponent).join("/"),
+	);
 }
 
 function findListing(body: unknown): string | undefined {

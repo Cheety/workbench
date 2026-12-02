@@ -10,13 +10,13 @@ export type RightsRead = {
 	readonly problems: readonly string[];
 };
 
-const RIGHT_NAME = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
+const RIGHT_PATH = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 
 export function isRightOf(owner: Owner, right: unknown): right is string {
 	return (
 		typeof right === "string" &&
 		right.startsWith(`${ownerName(owner)}.`) &&
-		RIGHT_NAME.test(right)
+		RIGHT_PATH.test(right.slice(ownerName(owner).length + 1))
 	);
 }
 

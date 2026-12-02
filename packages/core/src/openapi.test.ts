@@ -22,7 +22,7 @@ const renameLabel = defineOperation({
 	name: "renameLabel",
 	kind: "mutation",
 	target: "workspace",
-	right: "board.label.edit",
+	right: "acme/board.label.edit",
 	input: z.object({ label: z.string().min(1) }),
 	output: z.object({ label: z.string() }),
 	execute: async ({ label }) => ({ label }),
@@ -37,7 +37,7 @@ const moveLabel = defineOperation({
 const opaqueSchema = {
 	"~standard": {
 		version: 1,
-		vendor: "board",
+		vendor: "acme/board",
 		validate: (value: unknown) => ({ value }),
 	},
 } as const;
@@ -46,7 +46,7 @@ const countLabels = defineOperation({
 	name: "countLabels",
 	kind: "query",
 	target: "workspace",
-	right: "board.label.read",
+	right: "acme/board.label.read",
 	input: opaqueSchema,
 	output: opaqueSchema,
 	execute: async () => 0,
@@ -54,13 +54,13 @@ const countLabels = defineOperation({
 
 const board: PluginPackage = {
 	packageName: "@workbench/plugin-board",
-	pluginName: "board",
+	pluginName: "acme/board",
 	version: "1.0.0",
 	loadDefinition: async () => ({
-		...definePlugin({ manifest: { name: "board" } }),
+		...definePlugin({ manifest: { name: "acme/board" } }),
 		rights: [
-			{ name: "board.label.edit", defaultRoles: ["owner"] },
-			{ name: "board.label.read", defaultRoles: ["owner"] },
+			{ name: "acme/board.label.edit", defaultRoles: ["owner"] },
+			{ name: "acme/board.label.read", defaultRoles: ["owner"] },
 		],
 		operations: [renameLabel, countLabels, moveLabel],
 	}),
@@ -69,7 +69,7 @@ const board: PluginPackage = {
 const findLabels = defineOperation({
 	...countLabels,
 	name: "findLabels",
-	right: "tagging.label.read",
+	right: "acme/tagging.label.read",
 });
 
 const findLabelSets = defineOperation({
@@ -79,16 +79,16 @@ const findLabelSets = defineOperation({
 
 const tagging: PluginPackage = {
 	packageName: "@workbench/plugin-tagging",
-	pluginName: "tagging",
+	pluginName: "acme/tagging",
 	version: "1.0.0",
 	loadDefinition: async () => ({
-		...definePlugin({ manifest: { name: "tagging" } }),
-		rights: [{ name: "tagging.label.read", defaultRoles: ["owner"] }],
+		...definePlugin({ manifest: { name: "acme/tagging" } }),
+		rights: [{ name: "acme/tagging.label.read", defaultRoles: ["owner"] }],
 		operations: [findLabels, findLabelSets],
 	}),
 };
 
-const RENAME_LABEL_PATH = `/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/board.renameLabel`;
+const RENAME_LABEL_PATH = `/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/acme/board.renameLabel`;
 
 const AUDIT_PATH =
 	"/api/workspaces/{workspace}/operations/core.listAuditEntries";
@@ -191,8 +191,9 @@ describe("the OpenAPI document of the HTTP API", () => {
 		const document = await describeHttpApi([board], setSystemTimer);
 
 		const operation =
-			document.paths["/api/workspaces/{workspace}/operations/board.renameLabel"]
-				?.post;
+			document.paths[
+				"/api/workspaces/{workspace}/operations/acme/board.renameLabel"
+			]?.post;
 
 		expect(document).toMatchObject({
 			openapi: "3.1.1",
@@ -208,7 +209,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 				},
 			},
 		});
-		expect(operation?.operationId).toBe("board.renameLabel");
+		expect(operation?.operationId).toBe("acme/board.renameLabel");
 		expect(operation?.requestBody.required).toBe(true);
 		expect(Object.keys(operation?.responses ?? {})).toEqual([
 			"200",
@@ -287,13 +288,13 @@ describe("the OpenAPI document of the HTTP API", () => {
 	test.each([
 		[
 			"a workspace",
-			"board.renameLabel",
+			"acme/board.renameLabel",
 			["missing_right", "operation_outside_token_scope", "invalid_csrf_token"],
 			["workspace_not_found"],
 		],
 		[
 			"an object",
-			"board.moveLabel",
+			"acme/board.moveLabel",
 			[
 				"missing_right",
 				"operation_outside_token_scope",
@@ -469,7 +470,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 			document.paths[`/api/workspaces/{workspace}/operations/${operation}`]
 				?.post?.parameters;
 
-		expect(parametersOf("board.renameLabel")).toEqual([
+		expect(parametersOf("acme/board.renameLabel")).toEqual([
 			{
 				name: "workspace",
 				in: "path",
@@ -484,7 +485,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 			}),
 			CSRF_TOKEN_PARAMETER,
 		]);
-		expect(parametersOf("board.countLabels")).toEqual([
+		expect(parametersOf("acme/board.countLabels")).toEqual([
 			{
 				name: "workspace",
 				in: "path",
@@ -499,8 +500,9 @@ describe("the OpenAPI document of the HTTP API", () => {
 		const document = await describeHttpApi([board], setSystemTimer);
 
 		expect(
-			document.paths["/api/workspaces/{workspace}/operations/board.countLabels"]
-				?.post?.requestBody.content["application/json"]?.schema,
+			document.paths[
+				"/api/workspaces/{workspace}/operations/acme/board.countLabels"
+			]?.post?.requestBody.content["application/json"]?.schema,
 		).toEqual({});
 	});
 
@@ -587,8 +589,8 @@ describe("the OpenAPI document of the HTTP API", () => {
 		);
 
 		expect(paths).toEqual([
-			"/api/workspaces/{workspace}/operations/tagging.findLabelSets",
-			"/api/workspaces/{workspace}/operations/tagging.findLabels",
+			"/api/workspaces/{workspace}/operations/acme/tagging.findLabelSets",
+			"/api/workspaces/{workspace}/operations/acme/tagging.findLabels",
 		]);
 	});
 

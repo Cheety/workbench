@@ -36,10 +36,10 @@ function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
 }
 
 const MIGRATION_FAILED: LoadFailure = {
-	plugin: "notes",
+	plugin: "acme/notes",
 	reason: "migration_failed",
 	detail:
-		'plugin "notes" was not activated because its schema could not be migrated: boom',
+		'plugin "acme/notes" was not activated because its schema could not be migrated: boom',
 };
 
 function steps(
@@ -94,7 +94,7 @@ describe("instance start", () => {
 			steps({
 				startPlugins: async () => ({
 					...pluginsWith(),
-					active: ["default-layout", "notes"],
+					active: ["workbench/default-layout", "acme/notes"],
 				}),
 			}),
 			logger,
@@ -105,7 +105,7 @@ describe("instance start", () => {
 
 		expect({ before, after: instance.activePlugins() }).toEqual({
 			before: [],
-			after: ["default-layout", "notes"],
+			after: ["workbench/default-layout", "acme/notes"],
 		});
 	});
 
@@ -185,7 +185,7 @@ describe("instance start", () => {
 		[
 			"the schema of a plugin is not migrated",
 			{ startPlugins: async () => pluginsWith(MIGRATION_FAILED) },
-			{ reason: "plugin_schema_not_migrated", plugins: ["notes"] },
+			{ reason: "plugin_schema_not_migrated", plugins: ["acme/notes"] },
 		],
 		[
 			"the plugin service accounts cannot be provided",
@@ -223,7 +223,7 @@ describe("instance start", () => {
 			steps({
 				startPlugins: async () => ({
 					...pluginsWith(),
-					active: ["notes", "board"],
+					active: ["acme/notes", "board"],
 					jobs: registerJobs([archiveLabels]),
 				}),
 				providePluginServiceAccounts: (plugins) => {
@@ -244,7 +244,7 @@ describe("instance start", () => {
 		await running;
 
 		expect({ provided, whileProviding, status: instance.status() }).toEqual({
-			provided: [["notes", "board"]],
+			provided: [["acme/notes", "board"]],
 			whileProviding: { status: "starting", jobs: [] },
 			status: "started",
 		});
@@ -384,12 +384,12 @@ describe("instance start", () => {
 });
 
 const renameLabel: RegisteredOperation = {
-	name: "board.renameLabel",
-	owner: { kind: "plugin", name: "board" },
+	name: "acme/board.renameLabel",
+	owner: { kind: "plugin", name: "acme/board" },
 	kind: "mutation",
 	scope: "workspace",
 	target: "workspace",
-	right: "board.label.edit",
+	right: "acme/board.label.edit",
 	takesIdempotencyKey: true,
 	grant: { by: "role", grantedTo: new Set(["owner"]) },
 	validateInput: async (value) => ({ valid: true, value }),
@@ -415,8 +415,8 @@ const indexLabel: RegisteredSubscription = {
 
 const archiveLabels: RegisteredJob = {
 	kind: "enqueued",
-	owner: pluginOwner("board"),
-	name: "board.archiveLabels",
+	owner: pluginOwner("acme/board"),
+	name: "acme/board.archiveLabels",
 	maxAttempts: 3,
 	validatePayload: async (value) => ({ valid: true, value }),
 	run: async () => {},
@@ -433,11 +433,11 @@ const registries: [
 		"operations",
 		{ operations: registerOperations([renameLabel]) },
 		(instance) => ({
-			operation: instance.operations.find("board.renameLabel")?.name,
+			operation: instance.operations.find("acme/board.renameLabel")?.name,
 			listed: instance.operations.list().map((operation) => operation.name),
 		}),
 		{ operation: undefined, listed: [] },
-		{ operation: "board.renameLabel", listed: ["board.renameLabel"] },
+		{ operation: "acme/board.renameLabel", listed: ["acme/board.renameLabel"] },
 	],
 	[
 		"events and their subscriptions",
@@ -458,11 +458,11 @@ const registries: [
 		"jobs",
 		{ jobs: registerJobs([archiveLabels]) },
 		(instance) => ({
-			job: instance.jobs.find("board.archiveLabels")?.name,
+			job: instance.jobs.find("acme/board.archiveLabels")?.name,
 			names: instance.jobs.names(),
 		}),
 		{ job: undefined, names: [] },
-		{ job: "board.archiveLabels", names: ["board.archiveLabels"] },
+		{ job: "acme/board.archiveLabels", names: ["acme/board.archiveLabels"] },
 	],
 ];
 

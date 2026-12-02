@@ -1,3 +1,3 @@
 import { definePlugin } from "@workbench/sdk";
 
-export default definePlugin({ manifest: { name: "default-layout" } });
+export default definePlugin({ manifest: { name: "workbench/default-layout" } });

@@ -2,11 +2,9 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import corePackage from "../package.json";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
-import { pluginNameProblem } from "./plugin-manifest.ts";
+import { PLUGIN_ID_SEPARATOR, pluginIdProblem } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
-
-const PACKAGE_SCOPE = "@workbench";
 
 const DIRECTORY_PREFIX = "plugin-";
 
@@ -16,7 +14,7 @@ const FORMATTER_LINE_WIDTH = 80;
 
 export class InvalidPluginNameError extends Error {
 	constructor(pluginName: string, problem: string) {
-		super(`the plugin name ${quote(pluginName)} ${problem}`);
+		super(`the plugin ID ${quote(pluginName)} ${problem}`);
 		this.name = "InvalidPluginNameError";
 	}
 }
@@ -51,20 +49,21 @@ export async function createPluginPackage({
 	packagesDirectory,
 	pluginName,
 }: PluginPackageRequest): Promise<CreatedPluginPackage> {
-	const problem = pluginNameProblem(pluginName);
+	const problem = pluginIdProblem(pluginName);
 	if (problem !== undefined)
 		throw new InvalidPluginNameError(pluginName, problem);
+	const [publisher = "", name = ""] = pluginName.split(PLUGIN_ID_SEPARATOR);
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
 	const taken = packages.find((found) => found.pluginName === pluginName);
 	if (taken !== undefined)
 		throw new PluginNameTakenError(pluginName, taken.packageName);
-	const directoryName = `${DIRECTORY_PREFIX}${pluginName}`;
-	const packageName = `${PACKAGE_SCOPE}/${directoryName}`;
+	const directoryName = `${DIRECTORY_PREFIX}${name}`;
+	const packageName = `@${publisher}/${directoryName}`;
 	const directory = join(packagesDirectory, directoryName);
 	await createDirectoryOnce(directory);
 	try {
 		for (const [path, content] of Object.entries(
-			filesOf(pluginName, packageName),
+			filesOf({ pluginName, name, packageName }),
 		))
 			await Bun.write(join(directory, path), content);
 	} catch (error) {
@@ -84,11 +83,18 @@ async function createDirectoryOnce(directory: string): Promise<void> {
 	}
 }
 
-function filesOf(
-	pluginName: string,
-	packageName: string,
-): Record<string, string> {
-	const title = titleOf(pluginName);
+type GeneratedNames = {
+	readonly pluginName: string;
+	readonly name: string;
+	readonly packageName: string;
+};
+
+function filesOf({
+	pluginName,
+	name,
+	packageName,
+}: GeneratedNames): Record<string, string> {
+	const title = titleOf(name);
 	return {
 		"package.json": packageJsonOf(pluginName, packageName),
 		"migrations/.gitkeep": "",
@@ -101,8 +107,8 @@ function filesOf(
 	};
 }
 
-function titleOf(pluginName: string): string {
-	const words = pluginName.split("-").join(" ");
+function titleOf(name: string): string {
+	const words = name.split("-").join(" ");
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 

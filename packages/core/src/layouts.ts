@@ -4,7 +4,7 @@ import {
 	type OperationContext,
 } from "@workbench/sdk";
 import { z } from "zod";
-import { isPluginName } from "./plugin-name.ts";
+import { isPluginId } from "./plugin-id.ts";
 
 const MAX_REGIONS_BYTES = 256 * 1024;
 
@@ -20,7 +20,7 @@ function jsonBytes(value: unknown): number {
 }
 
 export const layoutSchema = z.object({
-	layoutPlugin: z.string().refine(isPluginName, "Not a plugin name"),
+	layoutPlugin: z.string().refine(isPluginId, "Not a plugin ID"),
 	regions: z
 		.record(z.string().min(1).max(MAX_REGION_NAME_LENGTH), z.json())
 		.refine(

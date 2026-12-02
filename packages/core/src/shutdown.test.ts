@@ -352,7 +352,7 @@ describe("instance shutdown", () => {
 		const plugins = await startedPlugins(
 			[
 				definePlugin({
-					manifest: { name: "notes" },
+					manifest: { name: "acme/notes" },
 					deactivate: async () => {
 						throw new Error("file handle leaked");
 					},
@@ -383,7 +383,7 @@ describe("instance shutdown", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "plugin failed to deactivate",
-				plugin: "notes",
+				plugin: "acme/notes",
 				error: expect.objectContaining({ message: "file handle leaked" }),
 			}),
 		);

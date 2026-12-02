@@ -27,7 +27,7 @@ const addEntry = defineOperation({
 	name: "addEntry",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({ amount: z.number().int() }),
 	output: entry,
 	execute: async ({ amount }, ctx) => {
@@ -58,7 +58,7 @@ const listEntries = defineOperation({
 	name: "listEntries",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ entries: z.array(entry) }),
 	execute: async (_input, ctx) => {
@@ -83,7 +83,7 @@ const auditEntries = defineOperation({
 	input: {
 		"~standard": {
 			version: 1,
-			vendor: "ledger",
+			vendor: "acme/ledger",
 			validate: () => {
 				throw new Error("the audit schema is broken");
 			},
@@ -94,7 +94,7 @@ const auditEntries = defineOperation({
 const purgeEntries = defineOperation({
 	...addEntry,
 	name: "purgeEntries",
-	right: "ledger.entry.purge",
+	right: "acme/ledger.entry.purge",
 	execute: async () => ({
 		id: "00000000-0000-4000-8000-00000000ffff",
 		amount: 0,
@@ -166,16 +166,16 @@ const probeClient = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginName: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 		}),
 		rights: [
-			{ name: "ledger.entry.add", defaultRoles: ["owner"] },
-			{ name: "ledger.entry.read", defaultRoles: ["owner"] },
-			{ name: "ledger.entry.purge", defaultRoles: [] },
+			{ name: "acme/ledger.entry.add", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.read", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.purge", defaultRoles: [] },
 		],
 		operations: [
 			addEntry,
@@ -230,13 +230,13 @@ describe("an actor calling an operation", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 42 },
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
@@ -257,7 +257,7 @@ describe("an actor calling an operation", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 7 },
 		});
 
@@ -276,7 +276,7 @@ describe("an actor calling an operation", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: "a lot" },
 		});
 
@@ -300,20 +300,20 @@ describe("an actor calling an operation", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 0 },
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
 		expect(added).toEqual({
 			ok: false,
 			failure: {
-				code: "ledger.zero_amount",
+				code: "acme/ledger.zero_amount",
 				kind: "rejected",
 				detail: "an entry needs an amount other than zero",
 				issues: [],
@@ -331,13 +331,13 @@ describe("an actor calling an operation", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: -5 },
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
@@ -356,7 +356,7 @@ describe("an actor calling an operation", () => {
 				level: "error",
 				message: "operation failed",
 				correlationId: "harness-call-1",
-				operation: "ledger.addEntry",
+				operation: "acme/ledger.addEntry",
 				reason: "execute_threw",
 				error: expect.objectContaining({
 					name: "Error",
@@ -375,7 +375,7 @@ describe("an actor calling an operation", () => {
 		const audited = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.auditEntries",
+			operation: "acme/ledger.auditEntries",
 			input: {},
 		});
 
@@ -387,7 +387,7 @@ describe("an actor calling an operation", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "operation failed",
-				operation: "ledger.auditEntries",
+				operation: "acme/ledger.auditEntries",
 				reason: "pipeline_failed",
 				error: expect.objectContaining({
 					message: "the audit schema is broken",
@@ -405,13 +405,13 @@ describe("an actor calling an operation", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addMalformedEntry",
+			operation: "acme/ledger.addMalformedEntry",
 			input: { amount: 5 },
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
@@ -423,7 +423,7 @@ describe("an actor calling an operation", () => {
 		expect(harness.logEntries).toContainEqual(
 			expect.objectContaining({
 				message: "operation failed",
-				operation: "ledger.addMalformedEntry",
+				operation: "acme/ledger.addMalformedEntry",
 				reason: "invalid_output",
 			}),
 		);
@@ -438,13 +438,13 @@ describe("an actor calling an operation", () => {
 		const sneaked = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.sneakEntry",
+			operation: "acme/ledger.sneakEntry",
 			input: {},
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
@@ -456,7 +456,7 @@ describe("an actor calling an operation", () => {
 		expect(harness.logEntries).toContainEqual(
 			expect.objectContaining({
 				message: "operation failed",
-				operation: "ledger.sneakEntry",
+				operation: "acme/ledger.sneakEntry",
 				reason: "execute_threw",
 			}),
 		);
@@ -471,7 +471,7 @@ describe("an actor calling an operation", () => {
 		const probed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.probeClient",
+			operation: "acme/ledger.probeClient",
 			input: {},
 		});
 
@@ -490,7 +490,7 @@ describe("an actor calling an operation", () => {
 		const called = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.closeBooks",
+			operation: "acme/ledger.closeBooks",
 			input: {},
 		});
 
@@ -499,7 +499,7 @@ describe("an actor calling an operation", () => {
 			failure: {
 				code: "unknown_operation",
 				kind: "not_found",
-				detail: 'no operation is named "ledger.closeBooks"',
+				detail: 'no operation is named "acme/ledger.closeBooks"',
 				issues: [],
 			},
 		});
@@ -514,7 +514,7 @@ describe("an actor calling an operation", () => {
 		const called = await harness.call({
 			actor: ALICE,
 			workspace: id,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
@@ -542,7 +542,7 @@ describe("the right of an operation", () => {
 			const purged = await harness.call({
 				actor: ALICE,
 				workspace,
-				operation: "ledger.purgeEntries",
+				operation: "acme/ledger.purgeEntries",
 				input: { amount: 1 },
 			});
 
@@ -566,7 +566,7 @@ describe("the right of an operation", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: "a lot" },
 		});
 
@@ -587,13 +587,13 @@ describe("a denial raised through ctx.auth", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addForeignEntry",
+			operation: "acme/ledger.addForeignEntry",
 			input: { amount: 5 },
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 		const audited = await harness.call({
@@ -613,7 +613,7 @@ describe("a denial raised through ctx.auth", () => {
 			output: {
 				entries: [
 					expect.objectContaining({
-						operation: "ledger.addForeignEntry",
+						operation: "acme/ledger.addForeignEntry",
 						result: "denied",
 					}),
 				],
@@ -633,13 +633,13 @@ describe("an operation on an object", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addUncheckedEntry",
+			operation: "acme/ledger.addUncheckedEntry",
 			input: { amount: 5 },
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
@@ -652,7 +652,7 @@ describe("an operation on an object", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "operation failed",
-				operation: "ledger.addUncheckedEntry",
+				operation: "acme/ledger.addUncheckedEntry",
 				reason: "object_access_unchecked",
 			}),
 		);

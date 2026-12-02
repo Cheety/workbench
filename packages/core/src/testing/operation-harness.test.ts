@@ -30,7 +30,7 @@ const describeCall = defineOperation({
 	name: "describeCall",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({
 		actor: z.object({ kind: z.string(), id: z.string() }),
@@ -52,7 +52,7 @@ const drawId = defineOperation({
 	name: "drawId",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({}),
 	output: z.object({ id: z.string() }),
 	execute: async (_input, ctx) => ({ id: ctx.newId() }),
@@ -62,7 +62,7 @@ const nameDatabase = defineOperation({
 	name: "nameDatabase",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ name: z.string() }),
 	execute: async (_input, ctx) => {
@@ -73,20 +73,20 @@ const nameDatabase = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginName: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
-		...definePlugin({ manifest: { name: "ledger" } }),
+		...definePlugin({ manifest: { name: "acme/ledger" } }),
 		rights: [
-			{ name: "ledger.entry.add", defaultRoles: ["owner"] },
-			{ name: "ledger.entry.read", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.add", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.read", defaultRoles: ["owner"] },
 		],
 		operations: [describeCall, drawId, nameDatabase],
 	}),
 };
 
 const idDrawn = defineEvent({
-	plugin: "journal",
+	plugin: "acme/journal",
 	name: "IdDrawn",
 	version: 1,
 	payload: z.object({ id: z.string() }),
@@ -105,7 +105,7 @@ function followingUpOnDrawnIds(drawn: string[]): PluginPackage[] {
 		name: "drawIdAndFollowUp",
 		kind: "mutation",
 		target: "workspace",
-		right: "journal.entry.add",
+		right: "acme/journal.entry.add",
 		input: z.object({}),
 		output: z.object({ id: z.string() }),
 		execute: async (_input, ctx) => {
@@ -118,11 +118,11 @@ function followingUpOnDrawnIds(drawn: string[]): PluginPackage[] {
 	return [
 		{
 			packageName: "@workbench/plugin-journal",
-			pluginName: "journal",
+			pluginName: "acme/journal",
 			version: "1.0.0",
 			loadDefinition: async () => ({
-				...definePlugin({ manifest: { name: "journal" } }),
-				rights: [{ name: "journal.entry.add", defaultRoles: ["owner"] }],
+				...definePlugin({ manifest: { name: "acme/journal" } }),
+				rights: [{ name: "acme/journal.entry.add", defaultRoles: ["owner"] }],
 				operations: [drawIdAndFollowUp],
 				events: [idDrawn],
 				jobs: [drawIdLater],
@@ -130,12 +130,12 @@ function followingUpOnDrawnIds(drawn: string[]): PluginPackage[] {
 		},
 		{
 			packageName: "@workbench/plugin-tally",
-			pluginName: "tally",
+			pluginName: "acme/tally",
 			version: "1.0.0",
 			loadDefinition: async () =>
 				definePlugin({
 					manifest: {
-						name: "tally",
+						name: "acme/tally",
 						capabilities: [eventSubscriptionCapability(idDrawn)],
 					},
 					subscriptions: [
@@ -153,11 +153,11 @@ function followingUpOnDrawnIds(drawn: string[]): PluginPackage[] {
 
 const unstoppable: PluginPackage = {
 	packageName: "@workbench/plugin-unstoppable",
-	pluginName: "unstoppable",
+	pluginName: "acme/unstoppable",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "unstoppable" },
+			manifest: { name: "acme/unstoppable" },
 			deactivate: () => {
 				throw new Error("cannot stop");
 			},
@@ -171,7 +171,7 @@ async function databaseOf(harness: OperationHarness): Promise<string> {
 		workspace: await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]),
-		operation: "ledger.nameDatabase",
+		operation: "acme/ledger.nameDatabase",
 		input: {},
 	});
 	return z
@@ -229,7 +229,7 @@ describe("the operation harness", () => {
 		expect(harness.logEntries).toContainEqual(
 			expect.objectContaining({
 				message: "plugin failed to deactivate",
-				plugin: "unstoppable",
+				plugin: "acme/unstoppable",
 			}),
 		);
 		expect(await existingDatabasesNamed(database)).toEqual([]);
@@ -244,7 +244,7 @@ describe("the operation harness", () => {
 		const described = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.describeCall",
+			operation: "acme/ledger.describeCall",
 			input: {},
 		});
 
@@ -282,7 +282,7 @@ describe("the operation harness", () => {
 		const described = await harness.call({
 			actor: AGENT,
 			workspace,
-			operation: "ledger.describeCall",
+			operation: "acme/ledger.describeCall",
 			input: {},
 		});
 
@@ -309,7 +309,7 @@ describe("the operation harness", () => {
 		const call = {
 			actor: ALICE,
 			workspace,
-			operation: "ledger.drawId",
+			operation: "acme/ledger.drawId",
 			input: {},
 		};
 
@@ -363,7 +363,7 @@ describe("the operation harness", () => {
 			const first = await harness.call({
 				actor: ALICE,
 				workspace,
-				operation: "journal.drawIdAndFollowUp",
+				operation: "acme/journal.drawIdAndFollowUp",
 				input: {},
 			});
 			await followUp(harness);
@@ -371,7 +371,7 @@ describe("the operation harness", () => {
 			const second = await harness.call({
 				actor: ALICE,
 				workspace,
-				operation: "ledger.drawId",
+				operation: "acme/ledger.drawId",
 				input: {},
 			});
 
@@ -413,7 +413,7 @@ describe("the operation harness", () => {
 		await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.drawId",
+			operation: "acme/ledger.drawId",
 			input: {},
 		});
 

@@ -1,3 +1,4 @@
+import { isPluginId, PLUGIN_ID_PATTERN } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import {
 	CORE_SCHEMA,
@@ -12,6 +13,13 @@ export type Owner =
 export const CORE_OWNER: Owner = { kind: "core" };
 
 export const CORE_OWNER_NAME = "core";
+
+/** `core` or a plugin ID: what precedes the dot in the names of operations, rights, events, settings and commands. */
+export const OWNER_NAME_PATTERN = `(?:${CORE_OWNER_NAME}|${PLUGIN_ID_PATTERN})`;
+
+export function isOwnerName(value: unknown): value is string {
+	return value === CORE_OWNER_NAME || isPluginId(value);
+}
 
 export function pluginOwner(name: string): Owner {
 	return { kind: "plugin", name };

@@ -30,8 +30,12 @@ _Avoid_: Workspace-Paket
 Der Teil des Core, der die Plugin-Pakete entdeckt, Manifeste prüft, `requires` auflöst, die Schemas der Plugins mit der Capability `database` migriert und die in der Instanz-Config aktivierten Plugins aktiviert und beim Shutdown deaktiviert.
 _Avoid_: Plugin-Manager, Loader, Plugin-Host
 
+**Plugin-ID**:
+Der Name eines Plugins in der Form `herausgeber/name`, etwa `workbench/reference`; Herausgeber und Name aus Kleinbuchstaben, Ziffern und einzelnen Bindestrichen. Operationen, Rechte, Events, Settings, Commands, Jobs und das Schema `plugin_<herausgeber>__<name>` tragen sie (ADR-0043).
+_Avoid_: Plugin-Name (ohne Herausgeber), Paketname (das ist der Name des Plugin-Pakets, etwa `@workbench/plugin-reference`), Slug
+
 **Manifest**:
-Die Selbstbeschreibung eines Plugins, die der Kernel vor der Aktivierung prüft: Name, vorausgesetzte Plugins (`requires`) und Capabilities.
+Die Selbstbeschreibung eines Plugins, die der Kernel vor der Aktivierung prüft: Plugin-ID, vorausgesetzte Plugins (`requires`) und Capabilities.
 _Avoid_: Plugin-Config, Descriptor
 
 **Instanz-Config**:
@@ -213,11 +217,11 @@ Die Anordnung von Views in Regionen, die ein Nutzer pro Workspace für sich hat.
 _Avoid_: Ansicht, Perspektive
 
 **Default-Layout**:
-Das Layout, mit dem jeder Nutzer startet; es kommt vom Plugin `default-layout`, nicht vom Core.
+Das Layout, mit dem jeder Nutzer startet; es kommt vom Plugin `workbench/default-layout`, nicht vom Core.
 _Avoid_: Standard-Layout, Basis-Layout
 
 **Ersetzendes Layout**:
-Das Layout eines anderen Plugins als `default-layout`, das die Shell an Stelle des Default-Layouts zeigt; die Shell nennt dem Nutzer dessen Plugin. Im Code heißt dessen Plugin `replacingPlugin`.
+Das Layout eines anderen Plugins als `workbench/default-layout`, das die Shell an Stelle des Default-Layouts zeigt; die Shell nennt dem Nutzer dessen Plugin. Im Code heißt dessen Plugin `replacingPlugin`.
 _Avoid_: Custom-Layout, eigenes Layout
 
 **Zurücksetzen**:
@@ -251,11 +255,11 @@ Eine fachliche Aktion auf dem Server mit Eingabe-Schema, Autorisierung und Ergeb
 _Avoid_: Action, Endpoint, Use Case (in der Plugin-Sprache)
 
 **MCP-Tool**:
-Die Form, in der eine Operation einem MCP-Client erscheint: ein Tool je Operation, benannt nach ihr, mit dem Workspace, ihrer Eingabe und, bei einer Mutation, einem Idempotency-Key als Argumenten.
+Die Form, in der eine Operation einem MCP-Client erscheint: ein Tool je Operation, benannt nach ihr mit `__` statt `/` und `_` statt `.` (`workbench__reference_createNote`), mit dem Workspace, ihrer Eingabe und, bei einer Mutation, einem Idempotency-Key als Argumenten.
 _Avoid_: Function, Werkzeug, Skill
 
 **CLI-Kommando**:
-Die Form, in der eine Operation auf der Kommandozeile erscheint: der Name des Plugins und der Name der Operation in kebab-case als zwei Wörter, etwa `reference create-note`, mit dem Workspace, ihrer Eingabe und, bei einer Mutation, einem Idempotency-Key als Optionen.
+Die Form, in der eine Operation auf der Kommandozeile erscheint: die Plugin-ID (beim Core `core`) und der Name der Operation in kebab-case als zwei Wörter, etwa `workbench/reference create-note`, mit dem Workspace, ihrer Eingabe und, bei einer Mutation, einem Idempotency-Key als Optionen.
 _Avoid_: Command ohne Zusatz (das ist der Eintrag im Client; im Code heißt das CLI-Kommando `cliCommand`), Befehl, Subcommand
 
 **Idempotency-Key**:

@@ -11,7 +11,10 @@ import {
 } from "./notes.ts";
 
 export default definePlugin({
-	manifest: { name: "reference", capabilities: [DATABASE_CAPABILITY] },
+	manifest: {
+		name: "workbench/reference",
+		capabilities: [DATABASE_CAPABILITY],
+	},
 	rights: [noteCreate, noteRead, noteEdit],
 	operations: [createNote, listNotes, renameNote],
 	settings: [noteOrder],

@@ -10,8 +10,8 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
+import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-import { MAX_PLUGIN_NAME_LENGTH } from "./schema-name.ts";
 
 const MAX_TITLE_LENGTH = 200;
 
@@ -26,10 +26,7 @@ const MAX_JSON_BYTES_PER_UNIT = 6;
 const CURSOR_FRAME_BYTES = 13;
 
 const MAX_CURSOR_BYTES =
-	(MAX_TITLE_LENGTH +
-		MAX_ID_LENGTH +
-		MAX_PLUGIN_NAME_LENGTH +
-		MAX_TYPE_LENGTH) *
+	(MAX_TITLE_LENGTH + MAX_ID_LENGTH + MAX_PLUGIN_ID_LENGTH + MAX_TYPE_LENGTH) *
 		MAX_JSON_BYTES_PER_UNIT +
 	CURSOR_FRAME_BYTES;
 

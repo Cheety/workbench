@@ -1224,7 +1224,7 @@
 									"command": {
 										"type": "string",
 										"maxLength": 200,
-										"pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-zA-Z0-9]*$"
+										"pattern": "^(?:core|[a-z0-9]+(?:-[a-z0-9]+)*\\/[a-z0-9]+(?:-[a-z0-9]+)*)\\.[a-z][a-zA-Z0-9]*$"
 									}
 								},
 								"required": ["command"]
@@ -5567,7 +5567,7 @@
 													"command": {
 														"type": "string",
 														"maxLength": 200,
-														"pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-zA-Z0-9]*$"
+														"pattern": "^(?:core|[a-z0-9]+(?:-[a-z0-9]+)*\\/[a-z0-9]+(?:-[a-z0-9]+)*)\\.[a-z][a-zA-Z0-9]*$"
 													},
 													"shortcut": {
 														"anyOf": [
@@ -7245,7 +7245,7 @@
 									"limit": { "type": "integer", "minimum": 1, "maximum": 100 },
 									"cursor": {
 										"anyOf": [
-											{ "type": "string", "maxLength": 4066 },
+											{ "type": "string", "maxLength": 4058 },
 											{ "type": "null" }
 										]
 									}
@@ -7565,7 +7565,7 @@
 									"command": {
 										"type": "string",
 										"maxLength": 200,
-										"pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-zA-Z0-9]*$"
+										"pattern": "^(?:core|[a-z0-9]+(?:-[a-z0-9]+)*\\/[a-z0-9]+(?:-[a-z0-9]+)*)\\.[a-z][a-zA-Z0-9]*$"
 									},
 									"shortcut": {
 										"anyOf": [
@@ -7595,7 +7595,7 @@
 										"command": {
 											"type": "string",
 											"maxLength": 200,
-											"pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-zA-Z0-9]*$"
+											"pattern": "^(?:core|[a-z0-9]+(?:-[a-z0-9]+)*\\/[a-z0-9]+(?:-[a-z0-9]+)*)\\.[a-z][a-zA-Z0-9]*$"
 										},
 										"shortcut": {
 											"anyOf": [
@@ -8144,9 +8144,9 @@
 				}
 			}
 		},
-		"/api/workspaces/{workspace}/operations/reference.createNote": {
+		"/api/workspaces/{workspace}/operations/workbench/reference.createNote": {
 			"post": {
-				"operationId": "reference.createNote",
+				"operationId": "workbench/reference.createNote",
 				"parameters": [
 					{
 						"name": "workspace",
@@ -8289,9 +8289,9 @@
 				}
 			}
 		},
-		"/api/workspaces/{workspace}/operations/reference.listNotes": {
+		"/api/workspaces/{workspace}/operations/workbench/reference.listNotes": {
 			"post": {
-				"operationId": "reference.listNotes",
+				"operationId": "workbench/reference.listNotes",
 				"parameters": [
 					{
 						"name": "workspace",
@@ -8433,9 +8433,9 @@
 				}
 			}
 		},
-		"/api/workspaces/{workspace}/operations/reference.renameNote": {
+		"/api/workspaces/{workspace}/operations/workbench/reference.renameNote": {
 			"post": {
-				"operationId": "reference.renameNote",
+				"operationId": "workbench/reference.renameNote",
 				"parameters": [
 					{
 						"name": "workspace",
