@@ -1984,10 +1984,12 @@ describe("the keyboard shortcuts in a browser", () => {
 			);
 			await logInByKeyboard(colleague, COLLEAGUE);
 			const colleagueDialog = await openShortcuts(colleague);
-			const colleagueShortcut = await shortcutOfCommand(
+			const colleagueCreateNote = shortcutOfCommand(
 				colleagueDialog,
 				"Create a note",
-			)
+			);
+			await colleagueCreateNote.waitFor();
+			const colleagueShortcut = await colleagueCreateNote
 				.getByText("Alt+Shift+N")
 				.count();
 
