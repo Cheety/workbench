@@ -2,6 +2,7 @@ import { type Shortcut, shortcutOf } from "@workbench/sdk";
 import type { CommandContext } from "@workbench/sdk/client";
 import { Button, useMessages } from "@workbench/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CommandName } from "../command-name.ts";
 import type { ShellCommand } from "./client-plugins.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import {
@@ -34,7 +35,8 @@ export type CommandCenterProps = {
 
 const NO_OPERATIONS: ReadonlySet<string> = new Set();
 
-const NO_PERSONAL_SHORTCUTS: ReadonlyMap<string, Shortcut | null> = new Map();
+const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
+	new Map();
 
 function withCommand(text: string, command: string): string {
 	return text.replace("{command}", () => command);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { shortcut } from "@workbench/sdk";
+import { commandName } from "../command-name.ts";
 import {
 	type ClientPluginLoaders,
 	InvalidClientPluginError,
@@ -113,11 +114,15 @@ describe("loading the client parts of the active plugins", () => {
 			})),
 		).toEqual([
 			{
-				id: "notes.addNote",
+				id: commandName("notes.addNote"),
 				title: "Notiz anlegen",
 				defaultShortcut: shortcut("Alt+Shift+N"),
 			},
-			{ id: "notes.showList", title: "Notizen zeigen", defaultShortcut: null },
+			{
+				id: commandName("notes.showList"),
+				title: "Notizen zeigen",
+				defaultShortcut: null,
+			},
 		]);
 		expect(
 			addNote?.action.kind === "operation" && {

@@ -10,7 +10,7 @@ import {
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
 import { z } from "zod";
-import { CAMEL_CASE } from "../command-name.ts";
+import { CAMEL_CASE, type CommandName, commandName } from "../command-name.ts";
 import { isRecord } from "../is-record.ts";
 
 export type ClientPluginLoaders = Readonly<
@@ -50,7 +50,7 @@ export type CommandAction =
 
 /** A command as the shell offers it, named `<plugin>.<id>`, with its translated title. */
 export type ShellCommand = {
-	readonly id: string;
+	readonly id: CommandName;
 	readonly title: string;
 	readonly defaultShortcut: Shortcut | null;
 	readonly action: CommandAction;
@@ -98,7 +98,7 @@ export async function loadClientPlugins(
 		commands: loaded.flatMap(({ plugin, definition }) => {
 			const messages = definition.messages[locale];
 			return (definition.commands ?? []).map((command) => ({
-				id: `${plugin}.${command.id}`,
+				id: commandName(`${plugin}.${command.id}`),
 				title: translatorOf(messages)(command.title),
 				defaultShortcut: command.shortcut ?? null,
 				action: actionOf(plugin, command, messages),

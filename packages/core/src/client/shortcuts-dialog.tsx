@@ -5,6 +5,7 @@ import {
 } from "@workbench/sdk";
 import { Button, useMessages } from "@workbench/ui";
 import { type KeyboardEvent, type RefObject, useId, useState } from "react";
+import type { CommandName } from "../command-name.ts";
 import type { ShellCommand } from "./client-plugins.ts";
 import { type CommandShortcuts, PALETTE_SHORTCUT } from "./commands.ts";
 import type { ShortcutChange, ShortcutChangeAnswer } from "./commands-api.ts";
@@ -63,10 +64,10 @@ export type ShortcutsDialogProps = {
 	/** The commands whose shortcut the user changes here. */
 	readonly commands: readonly ShellCommand[];
 	/** The title of any command, offered or not, by its id. */
-	readonly titleOf: (command: string) => string;
+	readonly titleOf: (command: CommandName) => string;
 	readonly shortcuts: CommandShortcuts;
 	/** The commands with a shortcut of the user's own, which may be none. */
-	readonly personal: ReadonlySet<string>;
+	readonly personal: ReadonlySet<CommandName>;
 	readonly onChange: (change: ShortcutChange) => Promise<ShortcutChangeAnswer>;
 };
 

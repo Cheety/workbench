@@ -1,13 +1,14 @@
 import { type Shortcut, shortcut } from "@workbench/sdk";
 import type { CommandContext } from "@workbench/sdk/client";
+import { type CommandName, commandName } from "../command-name.ts";
 import type { ShellCommand } from "./client-plugins.ts";
 import { reportDefect } from "./session.ts";
 
 /** The command of the shell that shows the default layout again. */
-export const RESET_LAYOUT_COMMAND = "core.resetLayout";
+export const RESET_LAYOUT_COMMAND = commandName("core.resetLayout");
 
 /** The command of the shell that opens the dialog of the keyboard shortcuts. */
-export const CHANGE_SHORTCUTS_COMMAND = "core.changeShortcuts";
+export const CHANGE_SHORTCUTS_COMMAND = commandName("core.changeShortcuts");
 
 /** The shortcut that opens the command palette; no command takes it. */
 export const PALETTE_SHORTCUT = shortcut("Ctrl+K");
@@ -29,9 +30,9 @@ export function offeredCommands(
 /** Which shortcut triggers which command for the user. */
 export type CommandShortcuts = {
 	/** The shortcut of the command, `null` for none. */
-	shortcutOf(command: string): Shortcut | null;
+	shortcutOf(command: CommandName): Shortcut | null;
 	/** The command the shortcut triggers, `undefined` for none. */
-	commandAt(shortcut: Shortcut): string | undefined;
+	commandAt(shortcut: Shortcut): CommandName | undefined;
 };
 
 /**
@@ -41,19 +42,20 @@ export type CommandShortcuts = {
  */
 export function resolveShortcuts(
 	commands: readonly ShellCommand[],
-	personal: ReadonlyMap<string, Shortcut | null>,
+	personal: ReadonlyMap<CommandName, Shortcut | null>,
 ): CommandShortcuts {
-	const commandsAt = new Map<Shortcut, string>([[PALETTE_SHORTCUT, ""]]);
+	const commandsAt = new Map<Shortcut, CommandName>();
 	for (const [command, shortcut] of personal)
-		if (shortcut !== null) commandsAt.set(shortcut, command);
+		if (shortcut !== null && shortcut !== PALETTE_SHORTCUT)
+			commandsAt.set(shortcut, command);
 	for (const { id, defaultShortcut } of commands)
 		if (
 			!personal.has(id) &&
 			defaultShortcut !== null &&
+			defaultShortcut !== PALETTE_SHORTCUT &&
 			!commandsAt.has(defaultShortcut)
 		)
 			commandsAt.set(defaultShortcut, id);
-	commandsAt.delete(PALETTE_SHORTCUT);
 	const shortcutsOf = new Map(
 		[...commandsAt].map(([shortcut, command]) => [command, shortcut]),
 	);

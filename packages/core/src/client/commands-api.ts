@@ -1,6 +1,11 @@
 import { isShortcut, type Shortcut, shortcut } from "@workbench/sdk";
 import { z } from "zod";
 import {
+	type CommandName,
+	commandName,
+	isCommandName,
+} from "../command-name.ts";
+import {
 	callOperation,
 	type Session,
 	UnexpectedResponseError,
@@ -13,7 +18,7 @@ const executableOperationsSchema = z.object({
 const personalShortcutsSchema = z.object({
 	shortcuts: z.array(
 		z.object({
-			command: z.string(),
+			command: z.string().refine(isCommandName).transform(commandName),
 			shortcut: z.string().refine(isShortcut).transform(shortcut).nullable(),
 		}),
 	),
@@ -56,7 +61,7 @@ export async function callOnWorkspace(
 /** The shortcuts the user chose, by command; `null` for a command they took the shortcut from. */
 export async function listShortcuts(
 	session: Session,
-): Promise<ReadonlyMap<string, Shortcut | null>> {
+): Promise<ReadonlyMap<CommandName, Shortcut | null>> {
 	const listed = personalShortcutsSchema.parse(
 		await callOperation(session, "/api/operations/core.listShortcuts", {}),
 	);
@@ -72,10 +77,10 @@ export type ShortcutChangeAnswer = "changed" | "taken";
 export type ShortcutChange =
 	| {
 			readonly kind: "own";
-			readonly command: string;
+			readonly command: CommandName;
 			readonly shortcut: Shortcut | null;
 	  }
-	| { readonly kind: "default"; readonly command: string };
+	| { readonly kind: "default"; readonly command: CommandName };
 
 function callOf(session: Session, change: ShortcutChange): Promise<unknown> {
 	switch (change.kind) {
