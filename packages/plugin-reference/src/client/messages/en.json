@@ -10,5 +10,6 @@
 	"noteOrderOldestFirst": "Oldest first",
 	"createNoteCommand": "Create a note",
 	"untitledNote": "Untitled note",
-	"showSummaryCommand": "Show the reference summary"
+	"showSummaryCommand": "Show the reference summary",
+	"toolbarEntry": "The reference plugin contributes this entry to the toolbar of the main area."
 }

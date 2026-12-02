@@ -25,7 +25,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { SHELL_MESSAGES } from "../messages.ts";
+import { regionName, SHELL_MESSAGES, type ShellMessages } from "../messages.ts";
+import { RegionContributionBar } from "../region-contributions.tsx";
 import { isCompactSize, type Size } from "./compact.ts";
 import {
 	type ArrangedRegions,
@@ -36,8 +37,6 @@ import {
 	VIEW_COMPONENT,
 } from "./docking-layout.ts";
 import { POPOUT_PATH } from "./popout.ts";
-
-type ShellMessages = (typeof SHELL_MESSAGES)["en"];
 
 const DockingContext = createContext<DockingLayout | null>(null);
 
@@ -122,23 +121,28 @@ function RegionDock({ region }: RegionProps) {
 	}, []);
 	return (
 		<RegionContext value={region}>
-			<div
-				ref={container}
-				className="h-full w-full [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
-			>
-				<DockviewReact
-					theme={themeLight}
-					components={COMPONENTS}
-					defaultTabComponent={ViewTab}
-					watermarkComponent={EmptyRegion}
-					rightHeaderActionsComponent={LayoutActions}
-					popoutUrl={POPOUT_PATH}
-					noPanelsOverlay="emptyGroup"
-					onReady={({ api }) => {
-						attached.current = api;
-						docking.attach(region, api);
-					}}
-				/>
+			<div className="flex h-full w-full flex-col">
+				<RegionContributionBar region={region} place="header" />
+				<RegionContributionBar region={region} place="toolbar" />
+				<div
+					ref={container}
+					className="min-h-0 w-full flex-1 [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
+				>
+					<DockviewReact
+						theme={themeLight}
+						components={COMPONENTS}
+						defaultTabComponent={ViewTab}
+						watermarkComponent={EmptyRegion}
+						rightHeaderActionsComponent={LayoutActions}
+						popoutUrl={POPOUT_PATH}
+						noPanelsOverlay="emptyGroup"
+						onReady={({ api }) => {
+							attached.current = api;
+							docking.attach(region, api);
+						}}
+					/>
+				</div>
+				<RegionContributionBar region={region} place="footer" />
 			</div>
 		</RegionContext>
 	);
@@ -312,15 +316,4 @@ function splitLabel(
 		below: messages.splitDown,
 	};
 	return labels[direction];
-}
-
-function regionName(region: Region, messages: ShellMessages): string {
-	const names: Record<Region, string> = {
-		topbar: messages.regionTopbar,
-		navigation: messages.regionNavigation,
-		main: messages.regionMain,
-		sidebar: messages.regionSidebar,
-		statusBar: messages.regionStatusBar,
-	};
-	return names[region];
 }

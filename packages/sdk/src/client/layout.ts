@@ -10,6 +10,10 @@ export const REGIONS = [
 
 export type Region = (typeof REGIONS)[number];
 
+export const REGION_PLACES = ["header", "toolbar", "footer"] as const;
+
+export type RegionPlace = (typeof REGION_PLACES)[number];
+
 export type AllowedRegions = readonly [Region, ...Region[]];
 
 export type RegionProps = {

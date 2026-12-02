@@ -23,6 +23,7 @@ import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
 import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
+import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
 	findSession,
 	listActivePlugins,
@@ -227,17 +228,19 @@ function ReadyShell({
 			return (
 				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto_auto]">
 					<div className="min-h-0">
-						<ArrangedLayout
-							key={state.arrangement}
-							layout={state.layout}
-							views={plugins.views}
-							saved={state.saved}
-							session={session}
-							arranged={arranged}
-							onChange={(regions) => workspaceLayout.save(regions)}
-							onLoggedOut={onLoggedOut}
-							onFailed={onFailed}
-						/>
+						<RegionContributionsProvider contributions={plugins.contributions}>
+							<ArrangedLayout
+								key={state.arrangement}
+								layout={state.layout}
+								views={plugins.views}
+								saved={state.saved}
+								session={session}
+								arranged={arranged}
+								onChange={(regions) => workspaceLayout.save(regions)}
+								onLoggedOut={onLoggedOut}
+								onFailed={onFailed}
+							/>
+						</RegionContributionsProvider>
 					</div>
 					<LayoutBar
 						workspaces={state.workspaces}

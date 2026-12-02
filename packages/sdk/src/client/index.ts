@@ -1,6 +1,11 @@
 import type { ComponentType } from "react";
 import type { Shortcut } from "../shortcut.ts";
-import type { AllowedRegions, LayoutApi } from "./layout.ts";
+import type {
+	AllowedRegions,
+	LayoutApi,
+	Region,
+	RegionPlace,
+} from "./layout.ts";
 import type { Catalog, Messages } from "./locale.ts";
 
 export {
@@ -16,6 +21,14 @@ export type ViewDefinition<M extends Messages> = {
 	readonly title: keyof M & string;
 	readonly component: ComponentType;
 	readonly regions: AllowedRegions;
+};
+
+export type RegionContributionDefinition = {
+	readonly id: string;
+	readonly region: Region;
+	readonly place: RegionPlace;
+	readonly order?: number;
+	readonly component: ComponentType;
 };
 
 export type ShellView = {
@@ -79,6 +92,7 @@ export type ClientPluginDefinition<M extends Messages> = {
 	readonly messages: Catalog<M>;
 	readonly views?: readonly ViewDefinition<M>[];
 	readonly commands?: readonly CommandDefinition<M>[];
+	readonly contributions?: readonly RegionContributionDefinition[];
 	readonly settings?: readonly SettingLabelsDefinition<M>[];
 	readonly layout?: ComponentType<LayoutProps>;
 };

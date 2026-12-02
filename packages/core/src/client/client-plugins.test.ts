@@ -13,6 +13,10 @@ const OtherLayout = () => null;
 
 const NotesView = () => null;
 
+const ClockEntry = () => null;
+
+const NotesEntry = () => null;
+
 const MESSAGES = {
 	en: { notes: "Notes" },
 	de: { notes: "Notizen" },
@@ -64,6 +68,7 @@ describe("loading the client parts of the active plugins", () => {
 			],
 			settingLabels: new Map(),
 			commands: [],
+			contributions: [],
 		});
 	});
 
@@ -162,6 +167,166 @@ describe("loading the client parts of the active plugins", () => {
 		);
 	});
 
+	test("lists a region contribution of a plugin without a view under the name of the plugin", async () => {
+		const loaders: ClientPluginLoaders = {
+			clock: loaderOf({
+				messages: { en: {}, de: {} },
+				contributions: [
+					{
+						id: "time",
+						region: "main",
+						place: "toolbar",
+						component: ClockEntry,
+					},
+				],
+			}),
+		};
+
+		const plugins = await loadClientPlugins(loaders, ["clock"], "en");
+
+		expect(plugins.contributions).toEqual([
+			{
+				id: "clock.time",
+				region: "main",
+				place: "toolbar",
+				component: ClockEntry,
+			},
+		]);
+	});
+
+	test.each([
+		["one order of activation", ["clock", "notes"]],
+		["the other order of activation", ["notes", "clock"]],
+	])(
+		"orders the region contributions by their order, then by name, in %s",
+		async (_case, active) => {
+			const loaders: ClientPluginLoaders = {
+				clock: loaderOf({
+					messages: { en: {}, de: {} },
+					contributions: [
+						{
+							id: "time",
+							region: "main",
+							place: "toolbar",
+							component: ClockEntry,
+						},
+						{
+							id: "alarm",
+							region: "main",
+							place: "toolbar",
+							order: 10,
+							component: ClockEntry,
+						},
+					],
+				}),
+				notes: loaderOf({
+					messages: MESSAGES,
+					contributions: [
+						{
+							id: "count",
+							region: "main",
+							place: "toolbar",
+							component: NotesEntry,
+						},
+						{
+							id: "search",
+							region: "main",
+							place: "toolbar",
+							order: -5,
+							component: NotesEntry,
+						},
+					],
+				}),
+			};
+
+			const plugins = await loadClientPlugins(loaders, active, "en");
+
+			expect(plugins.contributions.map(({ id }) => id)).toEqual([
+				"notes.search",
+				"clock.time",
+				"notes.count",
+				"clock.alarm",
+			]);
+		},
+	);
+
+	test("leaves out the region contributions of a plugin that is not active", async () => {
+		const loaders: ClientPluginLoaders = {
+			clock: loaderOf({
+				messages: { en: {}, de: {} },
+				contributions: [
+					{
+						id: "time",
+						region: "main",
+						place: "toolbar",
+						component: ClockEntry,
+					},
+				],
+			}),
+			notes: loaderOf({ messages: MESSAGES }),
+		};
+
+		const plugins = await loadClientPlugins(loaders, ["notes"], "en");
+
+		expect(plugins.contributions).toEqual([]);
+	});
+
+	test.each([
+		["an id that is not camelCase", { id: "current-time" }],
+		["a region no layout has", { region: "basement" }],
+		["a place a region does not have", { place: "sidebar" }],
+		["an order that is no integer", { order: 1.5 }],
+		["no component", { component: "clock" }],
+	])(
+		"refuses a client part with a region contribution with %s",
+		async (_case, flaw) => {
+			const loaders: ClientPluginLoaders = {
+				clock: loaderOf({
+					messages: { en: {}, de: {} },
+					contributions: [
+						{
+							id: "time",
+							region: "main",
+							place: "toolbar",
+							component: ClockEntry,
+							...flaw,
+						},
+					],
+				}),
+			};
+
+			await expect(loadClientPlugins(loaders, ["clock"], "en")).rejects.toThrow(
+				InvalidClientPluginError,
+			);
+		},
+	);
+
+	test("refuses a client part with two region contributions of the same id", async () => {
+		const loaders: ClientPluginLoaders = {
+			clock: loaderOf({
+				messages: { en: {}, de: {} },
+				contributions: [
+					{
+						id: "time",
+						region: "main",
+						place: "toolbar",
+						component: ClockEntry,
+					},
+					{
+						id: "time",
+						region: "statusBar",
+						place: "footer",
+						component: ClockEntry,
+					},
+				],
+			}),
+		};
+
+		await expect(loadClientPlugins(loaders, ["clock"], "en")).rejects.toThrow(
+			InvalidClientPluginError,
+		);
+	});
+
 	test("translates the labels a plugin gives its settings and their choices", async () => {
 		const loaders: ClientPluginLoaders = {
 			notes: loaderOf({
@@ -202,6 +367,7 @@ describe("loading the client parts of the active plugins", () => {
 			views: [],
 			settingLabels: new Map(),
 			commands: [],
+			contributions: [],
 		});
 	});
 

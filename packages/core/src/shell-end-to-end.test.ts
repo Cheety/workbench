@@ -1053,6 +1053,65 @@ describe("the layout of a workspace in a browser", () => {
 	);
 });
 
+function recordErrors(page: Page): string[] {
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	page.on("console", (message) => {
+		if (message.type() === "error") errors.push(message.text());
+	});
+	return errors;
+}
+
+function mainToolbarOf(page: Page): Locator {
+	return regionOf(page, "main").getByRole("group", {
+		name: "Toolbar of Main area",
+		exact: true,
+	});
+}
+
+describe("the region contributions in a browser", () => {
+	test(
+		"shows the entry a plugin contributes to the toolbar of the main area without violations of WCAG 2.2 AA",
+		async () => {
+			const page = await openShell("en-US");
+
+			await logInByKeyboard(page);
+
+			await mainToolbarOf(page)
+				.getByText("The reference plugin contributes this entry")
+				.waitFor();
+			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"drops the toolbar entry of a plugin that is no longer active without an error",
+		async () => {
+			const workspace = await createWorkspaceOfMember("Without toolbar");
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const saved = untilSaved(page, "main", "reference.overview");
+			await logInByKeyboard(page, MEMBER);
+			await saved;
+			await mainToolbarOf(page).waitFor();
+			const other = await openShell(
+				"en-US",
+				inWorkspace(await instanceWithoutReferenceUrl(), workspace),
+			);
+			await logInByKeyboard(other, MEMBER);
+			const errors = recordErrors(other);
+
+			await reloadShell(other);
+
+			await regionOf(other, "main").getByText("Plugin not installed").waitFor();
+			expect(await Promise.all([mainToolbarOf(other).count(), errors])).toEqual(
+				[0, []],
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
 const problemSchema = z.looseObject({ correlationId: z.string() });
 
 type AnsweredProblem = {
