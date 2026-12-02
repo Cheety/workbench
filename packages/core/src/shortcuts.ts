@@ -6,6 +6,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { isCommandName } from "./command-name.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 
@@ -20,8 +21,6 @@ const MAX_COMMAND_LENGTH = 200;
  */
 const SHORTCUTS_LOCK_SPACE = 0x73686f72;
 
-const COMMAND_NAME = /^[a-z][a-z0-9-]*\.[a-z][a-zA-Z0-9]*$/;
-
 export const shortcutChoose = defineRight({
 	name: "core.shortcut.choose",
 	defaultRoles: [],
@@ -30,7 +29,7 @@ export const shortcutChoose = defineRight({
 const command = z
 	.string()
 	.max(MAX_COMMAND_LENGTH)
-	.regex(COMMAND_NAME, "Not a command named <plugin>.<id>");
+	.refine(isCommandName, "Not a command named <plugin>.<id>");
 
 const shortcut = z
 	.string()

@@ -10,6 +10,7 @@ import {
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
 import { z } from "zod";
+import { CAMEL_CASE } from "../command-name.ts";
 import { isRecord } from "../is-record.ts";
 
 export type ClientPluginLoaders = Readonly<
@@ -165,8 +166,6 @@ function isComponent(value: unknown): boolean {
 function component<Props>() {
 	return z.custom<ComponentType<Props>>(isComponent);
 }
-
-const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
 
 const commandBase = {
 	id: z.string().regex(CAMEL_CASE),
