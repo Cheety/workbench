@@ -1,0 +1,31 @@
+# Das Theme ist ein Setting des Cores; jedes Theme ist ein Satz von shadcn-Tokens, den `data-theme` wählt
+
+Story 67 verlangt (#32), dass Nutzer ein Theme auf Basis der shadcn-Tokens wählen und die Wahl ein Setting ist. Ein Wechsel soll sofort auf Shell und Views wirken, nach dem Neuladen erhalten bleiben, und jedes mitgelieferte Theme soll die Kontrastregeln von WCAG 2.2 AA erfüllen. Bisher deklarieren nur Plugins Settings (ADR-0036), und `@workbench/ui` kennt nur einen hellen Satz von Tokens.
+
+## Das Setting `core.theme`
+
+Der Core deklariert selbst ein Setting, `core.theme`, mit `defineSetting()` wie ein Plugin und prüft es mit derselben Funktion. Der Kernel stellt es in den Katalog neben die Settings der aktiven Plugins; `core.listSettings`, die Operationen zum Setzen, Löschen und Sperren, das Audit und der Dialog „Settings“ behandeln es ohne Änderung. Der Name `core` ist für Plugins gesperrt, ein Plugin kann das Setting also nicht verdecken. Der Wert ist ein `enum` der mitgelieferten Themes, `light` und `dark`, mit Default `light`; die Liste steht einmal in `@workbench/ui/themes`, neben den Tokens, und Core wie Shell lesen sie dort.
+
+Erlaubt sind die Ebenen Instanz und Nutzer: Der Instanz-Admin wählt das Theme für alle oder sperrt es, jeder Nutzer wählt seines für sich, in jedem Workspace gleich. Erwogen wurde zusätzlich die Ebene Workspace. Dann wechselte die Farbe beim Wechsel des Workspace, und die Shell müsste das Theme bei jedem Wechsel neu fragen und dazwischen das alte zeigen; die Story verlangt das nicht, und die Ebene lässt sich später erlauben, ohne einen gespeicherten Wert ungültig zu machen.
+
+Erwogen wurden:
+
+- ein Plugin `theme`, das das Setting deklariert. Das Theme gehört zur Shell und zu `@workbench/ui`, die der Core ausliefert; ohne das Plugin hätte die Shell kein Theme, und die Shell müsste den Namen eines Plugins kennen, was ADR-0004 und ADR-0007 ausschließen.
+- die Wahl nur im Browser zu halten (`localStorage`). Sie gälte dann nur in einem Browser, der Instanz-Admin könnte kein Theme vorgeben oder sperren, und die Wahl wäre kein Setting, wie die Story es verlangt.
+- ein Theme als Präferenz des Betriebssystems (`prefers-color-scheme`). Das wählt nicht der Nutzer in der Workbench; als weiterer Wert `system` lässt es sich später ergänzen.
+
+## Tokens und Anwendung
+
+Ein Theme ist ein Satz von Werten der shadcn-Tokens in `packages/ui/src/styles.css`: der helle unter `:root`, jeder weitere unter `[data-theme="<name>"]`. Die Shell setzt `data-theme` an das Wurzelelement, sobald sie einen Workspace zeigt (`core.listSettings` für diesen Workspace), und wieder, sobald der Dialog „Settings“ die Settings neu listet, also nach jedem Speichern oder Löschen eines Werts. Views erben die Tokens, weil sie im selben Dokument laufen; ein Plugin tut dafür nichts, solange es Farben über die Tokens nimmt. Ein Popout hat ein eigenes Dokument, in das dockview die Stylesheets kopiert, nicht aber das Wurzelelement; die Shell spiegelt `data-theme` deshalb in jedes offene Popout, auch wenn es sich ändert. Dockview zeichnet seine Reiter und Flächen mit eigenen Farben; `docking-theme.css` im Core leitet sie aus den Tokens ab, damit jedes Theme sie erreicht.
+
+Erwogen wurden:
+
+- Klassen wie `.dark` von Tailwind statt eines Attributs. Ein Attribut mit dem Namen des Themes trägt mehr als zwei Themes, ohne dass sich Klassen gegenseitig ausschließen müssen.
+- ein eigener Request für das Theme, etwa ein Feld in `GET /api/session`. Er änderte eine öffentliche Antwort für eine Frage, die `core.listSettings` schon beantwortet.
+
+## Consequences
+
+- Ohne Workspace und vor der Anmeldung zeigt die Shell `light`; nach dem Neuladen zeigt sie `light`, bis `core.listSettings` antwortet. Erwogen wurde, das letzte Theme im Browser zu merken; das wäre eine zweite Quelle neben dem Setting.
+- Nach dem Abmelden setzt die Shell `light` zurück, damit die Anmeldung des nächsten Nutzers nicht das Theme des vorigen zeigt.
+- Wer ein Theme hinzufügt, ergänzt `THEMES` und einen Satz Tokens in `styles.css`; der Test mit axe-core in `shell-end-to-end.test.ts` prüft jedes mitgelieferte Theme und muss dann das neue nennen.
+- Der Wert eines Themes, das ein späteres Update entfernt, bleibt gespeichert, zählt aber nicht (ADR-0036); die Shell zeigt dann den nächsten gültigen Wert oder `light`.
