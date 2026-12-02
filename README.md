@@ -443,6 +443,7 @@ await ctx.objects.unregister([{ type: "label", id: label.id }]);
 - Beide schreiben in die Transaktion der Mutation: Wird sie zurückgerollt, ist auch das An- oder Abmelden fort.
 - `type` besteht aus Buchstaben und Ziffern in camelCase, höchstens 50 Zeichen, `id` aus 1 bis 200 beliebigen Zeichen, `title` aus 1 bis 200 Zeichen nach dem Trimmen. Ein angemeldetes Objekt erneut anzumelden ersetzt seinen Titel; ein nicht angemeldetes abzumelden bewirkt nichts.
 - `register` und `unregister` werfen, und die Mutation scheitert mit `internal_error` (`execute_threw` im Log, mit dem Fehler in `error`), wenn ein Objekt nicht zu diesen Regeln passt, ein Aufruf dasselbe Objekt zweimal oder mehr als 1000 Objekte nennt (`InvalidObjectRegistrationError`), das Plugin das Objekt schon in einem anderen Workspace angemeldet hat (`ObjectRegisteredInAnotherWorkspaceError`) oder eine Query sie aufruft (`ObjectRegisterChangedByQueryError`).
+- Die ID eines Objekts muss je Plugin und Typ in der ganzen Instanz eindeutig sein und darf nicht aus Eingaben eines Nutzers abgeleitet sein (etwa einem Slug oder einem externen Schlüssel); ein Plugin vergibt sie mit `ctx.newId()`. Sonst verriete `ObjectRegisteredInAnotherWorkspaceError` einem Mitglied eines Workspace, dass es ein Objekt mit dieser ID in einem anderen Workspace gibt, in dem es nicht Mitglied ist.
 
 Gesucht wird über eine Operation des Cores auf dem Workspace:
 
