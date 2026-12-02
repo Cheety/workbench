@@ -1,0 +1,208 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { discoverPluginPackages } from "./plugin-discovery.ts";
+import {
+	createPluginPackage,
+	InvalidPluginNameError,
+	PluginNameTakenError,
+	PluginPackageExistsError,
+} from "./plugin-generator.ts";
+import {
+	type OperationHarness,
+	pluginPackageAt,
+	startOperationHarness,
+} from "./testing/operation-harness.ts";
+
+const SDK_PACKAGE = join(import.meta.dir, "..", "..", "sdk");
+
+const temporaryDirectories: string[] = [];
+
+let harness: OperationHarness | undefined;
+
+afterEach(async () => {
+	await harness?.stop();
+	harness = undefined;
+	for (const directory of temporaryDirectories.splice(0))
+		await rm(directory, { recursive: true, force: true });
+});
+
+async function packagesDirectory(): Promise<string> {
+	const directory = await mkdtemp(join(tmpdir(), "workbench-generator-"));
+	temporaryDirectories.push(directory);
+	await mkdir(join(directory, "node_modules", "@workbench"), {
+		recursive: true,
+	});
+	await symlink(
+		SDK_PACKAGE,
+		join(directory, "node_modules", "@workbench", "sdk"),
+	);
+	return directory;
+}
+
+async function filesIn(directory: string): Promise<readonly string[]> {
+	return (await readdir(directory, { recursive: true })).sort();
+}
+
+describe("generating a plugin package", () => {
+	test("creates a package that the kernel discovers and starts", async () => {
+		const packages = await packagesDirectory();
+
+		const created = await createPluginPackage({
+			packagesDirectory: packages,
+			pluginName: "time-tracking",
+		});
+
+		harness = await startOperationHarness({
+			plugins: [await pluginPackageAt(created.directory)],
+		});
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "plugin activated",
+				plugin: "time-tracking",
+			}),
+		);
+	});
+
+	test("names the package after the plugin and declares entry, migrations, client part and contract", async () => {
+		const packages = await packagesDirectory();
+
+		const created = await createPluginPackage({
+			packagesDirectory: packages,
+			pluginName: "time-tracking",
+		});
+
+		expect(created).toEqual({
+			directory: join(packages, "plugin-time-tracking"),
+			packageName: "@workbench/plugin-time-tracking",
+		});
+		expect(
+			await Bun.file(join(created.directory, "package.json")).json(),
+		).toMatchObject({
+			name: "@workbench/plugin-time-tracking",
+			exports: { "./contract": "./src/contract/index.ts" },
+			workbench: {
+				plugin: {
+					name: "time-tracking",
+					entry: "./src/plugin.ts",
+					migrations: "./migrations",
+					client: "./src/client/index.tsx",
+				},
+			},
+		});
+		expect(await filesIn(created.directory)).toEqual([
+			"migrations",
+			"migrations/.gitkeep",
+			"package.json",
+			"src",
+			"src/client",
+			"src/client/index.tsx",
+			"src/client/messages",
+			"src/client/messages/de.json",
+			"src/client/messages/en.json",
+			"src/contract",
+			"src/contract/index.ts",
+			"src/plugin.test.ts",
+			"src/plugin.ts",
+		]);
+	});
+
+	test("titles the view of the client part after the plugin", async () => {
+		const packages = await packagesDirectory();
+
+		const created = await createPluginPackage({
+			packagesDirectory: packages,
+			pluginName: "time-tracking",
+		});
+
+		expect(
+			await Bun.file(
+				join(created.directory, "src", "client", "messages", "en.json"),
+			).json(),
+		).toEqual({ viewTitle: "Time tracking" });
+	});
+
+	test.each([
+		["time-tracking", 'export const PLUGIN_NAME = "time-tracking";\n'],
+		[
+			`t${"x".repeat(50)}`,
+			`export const PLUGIN_NAME =\n\t"t${"x".repeat(50)}";\n`,
+		],
+	])(
+		"writes the contract of %s as Biome formats it",
+		async (pluginName, contract) => {
+			const packages = await packagesDirectory();
+
+			const created = await createPluginPackage({
+				packagesDirectory: packages,
+				pluginName,
+			});
+
+			expect(
+				await Bun.file(
+					join(created.directory, "src", "contract", "index.ts"),
+				).text(),
+			).toBe(contract);
+		},
+	);
+
+	test.each([
+		["with other characters", "Time_Tracking"],
+		["reserved for the core", "core"],
+		["too long for its schema", `t${"-".repeat(56)}`],
+	])("rejects a name %s and writes nothing", async (_, pluginName) => {
+		const packages = await packagesDirectory();
+
+		const creation = createPluginPackage({
+			packagesDirectory: packages,
+			pluginName,
+		});
+
+		await expect(creation).rejects.toBeInstanceOf(InvalidPluginNameError);
+		expect(await readdir(packages)).toEqual(["node_modules"]);
+	});
+});
+
+describe("generating over an existing package", () => {
+	test("leaves an existing package directory untouched", async () => {
+		const packages = await packagesDirectory();
+		const existing = join(packages, "plugin-time-tracking", "package.json");
+		await Bun.write(existing, '{"name":"mine"}');
+
+		const creation = createPluginPackage({
+			packagesDirectory: packages,
+			pluginName: "time-tracking",
+		});
+
+		await expect(creation).rejects.toBeInstanceOf(PluginPackageExistsError);
+		expect(await filesIn(join(packages, "plugin-time-tracking"))).toEqual([
+			"package.json",
+		]);
+		expect(await Bun.file(existing).text()).toBe('{"name":"mine"}');
+	});
+
+	test("refuses a plugin name another package already declares", async () => {
+		const packages = await packagesDirectory();
+		await Bun.write(
+			join(packages, "timer", "package.json"),
+			JSON.stringify({
+				name: "@workbench/timer",
+				workbench: {
+					plugin: { name: "time-tracking", entry: "./src/plugin.ts" },
+				},
+			}),
+		);
+
+		const creation = createPluginPackage({
+			packagesDirectory: packages,
+			pluginName: "time-tracking",
+		});
+
+		await expect(creation).rejects.toBeInstanceOf(PluginNameTakenError);
+		const { packages: discovered } = await discoverPluginPackages(packages)();
+		expect(discovered.map(({ packageName }) => packageName)).toEqual([
+			"@workbench/timer",
+		]);
+	});
+});

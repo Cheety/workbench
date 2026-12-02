@@ -316,15 +316,21 @@ describe("plugins of an instance", () => {
 
 		const startup = await readLog(instance.stdout).until("plugins started");
 
-		expect(startup).toContainEqual(
-			expect.objectContaining({
-				message: "plugins discovered",
-				packages: [
-					"@workbench/plugin-default-layout",
-					"@workbench/plugin-reference",
-				],
-			}),
+		const discovered = startup.find(
+			(entry) => entry.message === "plugins discovered",
 		);
+		expect(discovered?.packages).toEqual(
+			expect.arrayContaining([
+				"@workbench/plugin-default-layout",
+				"@workbench/plugin-reference",
+			]),
+		);
+		expect(discovered?.packages).not.toContainAnyValues([
+			"@workbench/core",
+			"@workbench/sdk",
+			"@workbench/ui",
+			"@workbench/architecture",
+		]);
 		expect(startup.map((entry) => entry.message)).not.toContain(
 			"plugin activated",
 		);

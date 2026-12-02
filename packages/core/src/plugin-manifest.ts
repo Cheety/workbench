@@ -134,24 +134,27 @@ export async function validatePlugin(
 	};
 }
 
+const PLUGIN_NAME_CHARACTERS =
+	"must consist of lowercase letters, digits and hyphens and start with a letter";
+
+export function pluginNameProblem(name: string): string | undefined {
+	if (!isPluginName(name)) return PLUGIN_NAME_CHARACTERS;
+	if (name === CORE_OWNER_NAME)
+		return `must not be ${quote(CORE_OWNER_NAME)}, the name under which the core offers its own operations`;
+	if (name.length > MAX_PLUGIN_NAME_LENGTH)
+		return `must have at most ${MAX_PLUGIN_NAME_LENGTH} characters`;
+	return undefined;
+}
+
 function nameProblems(
 	manifest: unknown,
 	declaredName: string,
 ): readonly string[] {
 	if (!isRecord(manifest)) return ["manifest must be an object"];
-	if (!isPluginName(manifest.name)) {
-		return [
-			"manifest.name must consist of lowercase letters, digits and hyphens and start with a letter",
-		];
-	}
-	if (manifest.name === CORE_OWNER_NAME)
-		return [
-			`manifest.name must not be ${quote(CORE_OWNER_NAME)}, the name under which the core offers its own operations`,
-		];
-	if (manifest.name.length > MAX_PLUGIN_NAME_LENGTH)
-		return [
-			`manifest.name must have at most ${MAX_PLUGIN_NAME_LENGTH} characters`,
-		];
+	if (typeof manifest.name !== "string")
+		return [`manifest.name ${PLUGIN_NAME_CHARACTERS}`];
+	const problem = pluginNameProblem(manifest.name);
+	if (problem !== undefined) return [`manifest.name ${problem}`];
 	return manifest.name === declaredName
 		? []
 		: [

@@ -53,6 +53,14 @@ Eine unbekannte Route beantwortet der Server mit 404 als Problem Details (`route
 
 Logs sind JSON-Zeilen auf der Standardausgabe. Jede Anfrage trägt eine Korrelations-ID: Ein gültiger Header `X-Correlation-ID` (höchstens 128 Zeichen aus Buchstaben, Ziffern, `.`, `_`, `-`) wird übernommen, sonst erzeugt der Server eine. Die Antwort nennt sie im selben Header.
 
+### Entwicklungsmodus
+
+```sh
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_test PLUGINS=default-layout,reference bun dev
+```
+
+`bun dev` baut den Client wie `bun run build` in das Verzeichnis aus `CLIENT_DIRECTORY` (Log `client built`, bei einem Fehler `client build failed` mit `problems`) und startet dann die Instanz wie unter [Server starten](#server-starten), mit denselben Umgebungsvariablen und dessen Log auf derselben Ausgabe. Danach beobachtet er jede Datei unter `packages/` außer Tests (`*.test.ts` und Verwandte), `node_modules` und dem Verzeichnis aus `CLIENT_DIRECTORY`, falls es unter `packages/` liegt; so löst der gebaute Client keinen weiteren Neustart aus. Ändert sich eine, wartet er, bis 150 ms lang keine weitere folgt, meldet `sources changed, restarting` mit den geänderten Dateien relativ zu `packages/` in `files`, baut den Client neu und startet die Instanz neu; ein Neustart wendet auch neue Migrationen an. Baut der Client nicht, startet die Instanz trotzdem neu und meldet `client bundle missing`, bis eine weitere Änderung den Fehler behebt. Scheitert ein Neustart anders, etwa weil der Bundler abstürzt oder der Prozess der Instanz nicht startet, meldet `bun dev` `restart failed` mit `error` und versucht es bei der nächsten Änderung erneut. Änderungen am Client zeigt der Browser nach dem Neuladen der Seite; die Seite lädt nicht von selbst neu. `SIGINT` (Ctrl-C), `SIGTERM` oder `SIGHUP` (das Terminal schließt) beenden erst einen laufenden Neustart, dann die Instanz mit `SIGTERM`, dann `bun dev` mit Exit-Code 0. Bei jedem Stopp der Instanz, auch vor einem Neustart, wartet `bun dev` höchstens 30 s auf ihr Ende; danach meldet er `instance not stopped in time, killing` mit `graceMs` und beendet sie mit `SIGKILL`. Endet `bun dev` auf andere Weise, durch einen Fehler oder mit `SIGKILL`, bemerkt die Instanz das am Ende ihrer Standardeingabe, meldet `shutting down` mit `"signal":"SIGTERM"` und beendet sich wie nach `SIGTERM`. Ist `CLIENT_DIRECTORY` kein absoluter Pfad, meldet `bun dev` `invalid configuration, not starting` mit `issues` und endet mit Exit-Code 1; eine ungültige Konfiguration der Instanz meldet die Instanz selbst und endet, `bun dev` startet sie nach der nächsten Änderung erneut. Begründung in ADR-0041.
+
 ## Betrieb mit Docker Compose
 
 Unterstützt ist ein Weg (ADR-0006): das Image aus dem `Dockerfile` und `compose.yaml` mit Workbench und Postgres 17, je Mandant ein eigenes Compose-Projekt. Geprüft ist sie mit Docker Compose (`scripts/smoke-test.sh`); mit Podman ist sie nicht geprüft. Image und Compose-Datei begründet ADR-0020.
@@ -201,6 +209,16 @@ Kann ein Plugin nicht geladen werden, startet die Instanz trotzdem. Das Log nenn
 | `migration_failed`       | Das Schema des Plugins konnte nicht migriert werden; `detail` nennt die Migration und den Fehler.                                              |
 | `activation_failed`      | `activate` des Plugins ist fehlgeschlagen.                                                                                                     |
 | `activation_timed_out`   | `activate` des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` fertig.                                                              |
+
+### Plugin-Paket anlegen
+
+```sh
+bun run create-plugin --name time-tracking
+```
+
+Der Generator legt `packages/plugin-<name>` mit dem Paket `@workbench/plugin-<name>` in Version `0.1.0` an: `package.json` mit `workbench.plugin` (Name, `entry` `./src/plugin.ts`, `migrations` `./migrations`, `client` `./src/client/index.tsx`) und dem Export `./contract`, den Einstieg mit der Capability `database`, einen Test (`src/plugin.test.ts`), der das Plugin mit dem [Test-Harness](#test-harness) startet, den Contract (`src/contract/index.ts`, er exportiert den Namen des Plugins als `PLUGIN_NAME`), den Client-Teil mit einer View `overview` im Hauptbereich und ihren Texten in `en` und `de` sowie ein leeres Verzeichnis `migrations/` (ADR-0041). Danach meldet er `plugin package created` mit `package` und `directory` und ruft `bun install`, das das Paket im Workspace verknüpft und `bun.lock` ergänzt; scheitert das, meldet er `dependencies not installed` mit `exitCode` und endet mit Exit-Code 1; das angelegte Paket bleibt dann stehen, ein zweiter Aufruf mit demselben Namen endet mit `package_exists`, und `bun install` ist von Hand nachzuholen. Das Paket besteht ohne Nacharbeit Biome, `tsc`, die Architekturtests und seinen eigenen Test und lädt, sobald `PLUGINS` es nennt; `bun dev` braucht dafür einen Neustart.
+
+Der Generator überschreibt nie etwas. Gibt es `packages/plugin-<name>` schon, ist der Name ungültig (wie für `manifest.name`: Kleinbuchstaben, Ziffern und Bindestriche, mit einem Buchstaben am Anfang, höchstens 56 Zeichen, nicht `core`) oder deklariert schon ein anderes Plugin-Paket das Plugin, schreibt er nichts und endet mit Exit-Code 1 und dem Log-Eintrag `plugin package not created` mit `reason` (`package_exists`, `invalid_name` oder `plugin_name_taken`) und `problem`. Fehlt `--name` oder ist eine Option unbekannt, endet er mit Exit-Code 1 und der Zeile `usage: create-plugin --name <plugin name>` auf der Standardfehlerausgabe. Seine Log-Einträge stehen auf der Standardfehlerausgabe, die Ausgabe von `bun install` auf der Standardausgabe.
 
 ### Shell
 
