@@ -264,7 +264,13 @@ describe("an API token scoped to operations", () => {
 		});
 	});
 
-	test.each(["core.listWorkspaces", "core.revokeApiToken"])(
+	test.each([
+		"core.listWorkspaces",
+		"core.revokeApiToken",
+		"core.listShortcuts",
+		"core.setShortcut",
+		"core.clearShortcut",
+	])(
 		"is refused %s on the instance outside its scope with 403 operation_outside_token_scope",
 		async (operation) => {
 			const api = await startLedgerInstance();
