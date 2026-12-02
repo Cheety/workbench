@@ -140,6 +140,14 @@ _Avoid_: Relationstyp, Kante
 Der Client der Workbench im Browser, den die Instanz ausliefert; er meldet den Nutzer an, lädt die Client-Teile der aktiven Plugins und zeigt das Layout eines Layout-Plugins.
 _Avoid_: Frontend, App, UI (das ist das Designsystem `@workbench/ui`)
 
+**Release**:
+Ein Stand der Shell, wie ihn ein `bun run build` erzeugt: Seiten, Web-App-Manifest und Assets; ihr Service Worker cacht genau diese Dateien je Release in einem eigenen Cache.
+_Avoid_: Version, Deployment
+
+**Web-App-Manifest**:
+Die Datei, mit der der Browser die Shell als Progressive Web App installiert: Name, Start-URL, Darstellung und Icons.
+_Avoid_: Manifest (das ist die Selbstbeschreibung eines Plugins), PWA-Manifest
+
 **Client-Teil**:
 Der Teil eines Plugin-Pakets, der in der Shell läuft, mit seinen Texten, Views und gegebenenfalls einem Layout; die `package.json` nennt ihn unter `workbench.plugin.client`.
 _Avoid_: Frontend-Plugin, Client-Plugin (außer als Bezeichner im Code), Bundle

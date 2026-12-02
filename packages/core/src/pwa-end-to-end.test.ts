@@ -153,6 +153,7 @@ async function releasePaths(clientDirectory: string): Promise<string[]> {
 	const assets = await readdir(join(clientDirectory, "assets"));
 	return [
 		"/",
+		"/popout",
 		"/manifest.webmanifest",
 		...assets.map((asset) => `/assets/${asset}`),
 	].sort();
@@ -166,7 +167,7 @@ async function openContext(): Promise<BrowserContext> {
 /** Opens the shell and waits until its service worker controls the page. */
 async function openControlledShell(
 	context: BrowserContext,
-	url = shellUrl,
+	url: string,
 ): Promise<Page> {
 	const page = await context.newPage();
 	await page.goto(url);
@@ -179,6 +180,16 @@ async function logIn(page: Page): Promise<void> {
 	await page.getByLabel("Password").fill(USER.password);
 	await page.getByRole("button", { name: "Log in" }).click();
 	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
+}
+
+async function popOut(page: Page, view: string): Promise<void> {
+	await page
+		.getByRole("button", { name: `Layout actions for ${view}`, exact: true })
+		.click();
+	await page
+		.getByRole("dialog", { name: `Layout actions for ${view}`, exact: true })
+		.getByRole("button", { name: "Pop out", exact: true })
+		.click();
 }
 
 async function cachedPaths(page: Page): Promise<string[]> {
@@ -223,7 +234,7 @@ describe("the shell as a progressive web app", () => {
 		"meets the installability criteria of Chromium",
 		async () => {
 			const context = await openContext();
-			const page = await openControlledShell(context);
+			const page = await openControlledShell(context, shellUrl);
 			const devtools = await context.newCDPSession(page);
 
 			const installability = installabilitySchema.parse(
@@ -240,7 +251,7 @@ describe("the shell as a progressive web app", () => {
 		"shows the cached shell with an offline hint instead of an error page when reloaded without network",
 		async () => {
 			const context = await openContext();
-			const page = await openControlledShell(context);
+			const page = await openControlledShell(context, shellUrl);
 			await logIn(page);
 			await context.setOffline(true);
 
@@ -259,7 +270,7 @@ describe("the shell as a progressive web app", () => {
 		"loads the shell again once the connection is back",
 		async () => {
 			const context = await openContext();
-			const page = await openControlledShell(context);
+			const page = await openControlledShell(context, shellUrl);
 			await logIn(page);
 			await context.setOffline(true);
 			await page.reload();
@@ -278,7 +289,7 @@ describe("the shell as a progressive web app", () => {
 		"keeps the loaded shell and says that it is offline when the connection drops, without violations of WCAG 2.2 AA",
 		async () => {
 			const context = await openContext();
-			const page = await openControlledShell(context);
+			const page = await openControlledShell(context, shellUrl);
 			await logIn(page);
 
 			await context.setOffline(true);
@@ -294,10 +305,35 @@ describe("the shell as a progressive web app", () => {
 	);
 
 	test(
+		"pops a view out into its own window without network",
+		async () => {
+			const context = await openContext();
+			const page = await openControlledShell(context, shellUrl);
+			await logIn(page);
+			await context.setOffline(true);
+			await page.getByText(OFFLINE_HINT).waitFor();
+
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				popOut(page, "Reference"),
+			]);
+
+			await popout
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			expect(
+				await popout.getByRole("heading", { name: "Reference" }).count(),
+			).toBe(1);
+			await context.close();
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"caches only the files of the release, no answers of the API",
 		async () => {
 			const context = await openContext();
-			const page = await openControlledShell(context);
+			const page = await openControlledShell(context, shellUrl);
 			await logIn(page);
 
 			const paths = await cachedPaths(page);

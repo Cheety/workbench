@@ -1,17 +1,20 @@
 import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { POPOUT_PATH } from "./client/docking/popout.ts";
 import { SHELL_MESSAGES } from "./client/messages.ts";
 import {
-	MANIFEST_PATH,
 	SHELL_CACHE_PREFIX,
+	SHELL_PATH,
 	type ShellRelease,
+	WEB_APP_MANIFEST_PATH,
 } from "./client/shell-release.ts";
 import {
+	ASSET_PATH_PREFIX,
 	CLIENT_ASSETS_DIRECTORY,
 	CLIENT_INDEX_FILE,
-	CLIENT_MANIFEST_FILE,
 	CLIENT_SERVICE_WORKER_FILE,
+	CLIENT_WEB_APP_MANIFEST_FILE,
 } from "./client-assets.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
@@ -29,6 +32,9 @@ const THEME_HINT = join(SHELL_DIRECTORY, "theme-hint.ts");
 const SERVICE_WORKER = join(SHELL_DIRECTORY, "service-worker.ts");
 
 const ICON_SIZES = [192, 512] as const;
+
+/** A web app manifest has one language; it takes the texts of the shell in this one. */
+const WEB_APP_MANIFEST_LOCALE = "en";
 
 const DESIGN_SYSTEM_STYLES = Bun.resolveSync(
 	"@workbench/ui/styles.css",
@@ -82,14 +88,14 @@ export async function buildClient(options: ClientBuildOptions): Promise<void> {
 		const stylesheet = await bundleStyles(parts, sources, assetsDirectory);
 		const icons = await copyIcons(assetsDirectory);
 		const page = shellPage({ script, themeHint, stylesheet });
-		const manifest = webAppManifest(icons);
+		const webAppManifest = webAppManifestOf(icons);
 		await Bun.write(join(options.outputDirectory, CLIENT_INDEX_FILE), page);
 		await Bun.write(
-			join(options.outputDirectory, CLIENT_MANIFEST_FILE),
-			manifest,
+			join(options.outputDirectory, CLIENT_WEB_APP_MANIFEST_FILE),
+			webAppManifest,
 		);
 		await bundleServiceWorker(
-			await releaseOf({ page, manifest, assetsDirectory }),
+			await releaseOf({ page, webAppManifest, assetsDirectory }),
 			sources,
 			options.outputDirectory,
 		);
@@ -238,18 +244,19 @@ async function copyIcons(assetsDirectory: string): Promise<readonly Icon[]> {
 	);
 }
 
-function webAppManifest(icons: readonly Icon[]): string {
-	const name = SHELL_MESSAGES.en.documentTitle;
+function webAppManifestOf(icons: readonly Icon[]): string {
+	const name = SHELL_MESSAGES[WEB_APP_MANIFEST_LOCALE].documentTitle;
 	return JSON.stringify({
+		id: SHELL_PATH,
 		name,
 		short_name: name,
-		lang: "en",
-		start_url: "/",
-		scope: "/",
+		lang: WEB_APP_MANIFEST_LOCALE,
+		start_url: SHELL_PATH,
+		scope: SHELL_PATH,
 		display: "standalone",
 		background_color: "#ffffff",
 		icons: icons.map(({ size, name: file }) => ({
-			src: `/${CLIENT_ASSETS_DIRECTORY}/${file}`,
+			src: `${ASSET_PATH_PREFIX}${file}`,
 			sizes: `${size}x${size}`,
 			type: "image/png",
 		})),
@@ -258,24 +265,26 @@ function webAppManifest(icons: readonly Icon[]): string {
 
 type ReleaseFiles = {
 	readonly page: string;
-	readonly manifest: string;
+	readonly webAppManifest: string;
 	readonly assetsDirectory: string;
 };
 
 /** Names the cache after the content, since the names of the assets carry their hashes. */
 async function releaseOf({
 	page,
-	manifest,
+	webAppManifest,
 	assetsDirectory,
 }: ReleaseFiles): Promise<ShellRelease> {
 	const assets = (await readdir(assetsDirectory)).sort();
-	const hash = Bun.hash([page, manifest, ...assets].join("\n")).toString(36);
+	const hash = Bun.hash([page, webAppManifest, ...assets].join("\n")).toString(
+		36,
+	);
 	return {
 		cache: `${SHELL_CACHE_PREFIX}${hash}`,
-		paths: [
-			"/",
-			MANIFEST_PATH,
-			...assets.map((asset) => `/${CLIENT_ASSETS_DIRECTORY}/${asset}`),
+		pages: [SHELL_PATH, POPOUT_PATH],
+		files: [
+			WEB_APP_MANIFEST_PATH,
+			...assets.map((asset) => `${ASSET_PATH_PREFIX}${asset}`),
 		],
 	};
 }
@@ -322,7 +331,7 @@ function shellPage({ script, themeHint, stylesheet }: ShellAssets): string {
 		'<meta charset="utf-8">',
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',
 		"<title></title>",
-		`<link rel="manifest" href="${MANIFEST_PATH}">`,
+		`<link rel="manifest" href="${WEB_APP_MANIFEST_PATH}">`,
 		`<script src="${assets}/${themeHint}"></script>`,
 		`<link rel="stylesheet" href="${assets}/${stylesheet}">`,
 		`<script type="module" src="${assets}/${script}"></script>`,
