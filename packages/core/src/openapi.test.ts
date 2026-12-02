@@ -54,7 +54,7 @@ const countLabels = defineOperation({
 
 const board: PluginPackage = {
 	packageName: "@workbench/plugin-board",
-	pluginName: "acme/board",
+	pluginId: "acme/board",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({ manifest: { name: "acme/board" } }),
@@ -79,7 +79,7 @@ const findLabelSets = defineOperation({
 
 const tagging: PluginPackage = {
 	packageName: "@workbench/plugin-tagging",
-	pluginName: "acme/tagging",
+	pluginId: "acme/tagging",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({ manifest: { name: "acme/tagging" } }),

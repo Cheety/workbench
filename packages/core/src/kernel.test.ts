@@ -44,7 +44,7 @@ function packageOf(
 ): PluginPackage {
 	return {
 		packageName: `@workbench/plugin-${definition.manifest.name.split("/").at(-1)}`,
-		pluginName: definition.manifest.name,
+		pluginId: definition.manifest.name,
 		version,
 		loadDefinition: async () => definition,
 	};
@@ -235,7 +235,7 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: {
@@ -297,7 +297,7 @@ describe("plugin kernel", () => {
 				packages: [
 					{
 						packageName: "@workbench/plugin-board",
-						pluginName: "acme/board",
+						pluginId: "acme/board",
 						version: "1.0.0",
 						loadDefinition: async () => ({ manifest: { name } }),
 					},
@@ -368,7 +368,7 @@ describe("plugin kernel", () => {
 				packages: [
 					{
 						packageName: "@workbench/plugin-board",
-						pluginName: "acme/board",
+						pluginId: "acme/board",
 						version,
 						loadDefinition: async () => definition,
 					},
@@ -425,7 +425,7 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "acme/notes",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({ manifest: { name: 7 } }),
 				},
@@ -445,7 +445,7 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: () =>
 						Promise.reject(new SyntaxError("Unexpected token '}'")),
@@ -1424,7 +1424,7 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "acme/notes",
+					pluginId: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: () => new Promise(() => {}),
 				},
@@ -1482,7 +1482,7 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "acme/notes",
+					pluginId: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: () => loading.promise,
 				},
@@ -1549,7 +1549,7 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "acme/notes",
+					pluginId: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: async () => {
 						loaded.push("acme/notes");
@@ -1573,7 +1573,7 @@ describe("plugin kernel", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-notes",
-					pluginName: "acme/notes",
+					pluginId: "acme/notes",
 					version: "1.0.0",
 					loadDefinition: () => {
 						throw new SyntaxError("Unexpected token '}'");
@@ -2295,7 +2295,7 @@ describe("operations of plugins", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: { name: "acme/board" },
@@ -2370,7 +2370,7 @@ describe("rights of plugins", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: { name: "acme/board" },
@@ -2471,7 +2471,7 @@ describe("settings of plugins", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: { name: "acme/board" },
@@ -2517,7 +2517,7 @@ const statisticsCountingCards = packageOf(
 );
 
 describe("events of plugins", () => {
-	test("are registered under the name of the publishing plugin, with the subscriptions of the plugins that declare the capability", async () => {
+	test("are registered under the ID of the publishing plugin, with the subscriptions of the plugins that declare the capability", async () => {
 		const { plugins } = await start({
 			packages: [
 				packageOf(
@@ -2798,7 +2798,7 @@ describe("events of plugins", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: {
@@ -2920,7 +2920,7 @@ describe("jobs of a plugin", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: { name: "acme/board" },
@@ -3037,7 +3037,7 @@ describe("cron jobs of a plugin", () => {
 			packages: [
 				{
 					packageName: "@workbench/plugin-board",
-					pluginName: "acme/board",
+					pluginId: "acme/board",
 					version: "1.0.0",
 					loadDefinition: async () => ({
 						manifest: { name: "acme/board" },

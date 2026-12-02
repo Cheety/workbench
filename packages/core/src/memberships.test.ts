@@ -68,7 +68,7 @@ function bellRungBehind(behind: Gate): PluginPackage {
 	});
 	return {
 		packageName: "@workbench/plugin-bell",
-		pluginName: "acme/bell",
+		pluginId: "acme/bell",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({

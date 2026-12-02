@@ -135,7 +135,7 @@ function integerExpectation(range: IntegerRange): string {
 	return `must be a decimal integer between ${range.min} and ${range.max}`;
 }
 
-const pluginNames = z
+const pluginIds = z
 	.string()
 	.transform((value) => value.split(",").map((name) => name.trim()))
 	.pipe(z.array(z.string().refine(isPluginId)));
@@ -162,7 +162,7 @@ const schema = z.object({
 	PLUGIN_HOOK_TIMEOUT_MS: integerIn(PLUGIN_HOOK_TIMEOUT_MS_RANGE).default(
 		DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
 	),
-	PLUGINS: pluginNames.default([]),
+	PLUGINS: pluginIds.default([]),
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS: actorIds.default([]),
 	INSTANCE_ADMIN_USERS: actorIds.default([]),
 	OIDC_ISSUER: z

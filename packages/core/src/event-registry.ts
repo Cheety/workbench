@@ -119,9 +119,7 @@ function readDefinition(
 ): DefinitionRead {
 	const { plugin, name, version, payload } = candidate;
 	if (!isOwnerName(plugin))
-		return invalid(
-			`${subject}.plugin must be the name of the publishing plugin`,
-		);
+		return invalid(`${subject}.plugin must be the ID of the publishing plugin`);
 	if (!isEventDefinitionName(name))
 		return invalid(
 			`${subject}.name must be in PascalCase, such as "WorkspaceRenamed"`,

@@ -68,7 +68,7 @@ function startedPlugins(
 		discover: async () => ({
 			packages: definitions.map((definition) => ({
 				packageName: `@workbench/plugin-${definition.manifest.name}`,
-				pluginName: definition.manifest.name,
+				pluginId: definition.manifest.name,
 				version: "1.0.0",
 				loadDefinition: async () => definition,
 			})),

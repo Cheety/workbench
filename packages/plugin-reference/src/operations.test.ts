@@ -66,7 +66,7 @@ function noteIdOf(created: OperationResult): string {
 function searchIndexing(received: PublishedEvent<{ noteId: string }>[]) {
 	return {
 		packageName: "@workbench/plugin-search",
-		pluginName: "acme/search",
+		pluginId: "acme/search",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({

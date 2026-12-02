@@ -163,7 +163,7 @@ type DigestTargets = { workspaces: string[] };
 function digests(targets: DigestTargets): PluginPackage {
 	return {
 		packageName: "@workbench/plugin-digests",
-		pluginName: "acme/digests",
+		pluginId: "acme/digests",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
@@ -227,7 +227,7 @@ const countMirrored = defineOperation({
 
 const mirror: PluginPackage = {
 	packageName: "@workbench/plugin-mirror",
-	pluginName: "acme/mirror",
+	pluginId: "acme/mirror",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
@@ -675,7 +675,7 @@ describe("plugin service accounts", () => {
 
 const deniedAuditRefusal: PluginPackage = {
 	packageName: "@workbench/plugin-refusal",
-	pluginName: "acme/refusal",
+	pluginId: "acme/refusal",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({

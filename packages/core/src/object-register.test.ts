@@ -36,7 +36,7 @@ function bookPlugin(name: string): PluginPackage {
 	});
 	return {
 		packageName: `@workbench/plugin-${name}`,
-		pluginName: name,
+		pluginId: name,
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({

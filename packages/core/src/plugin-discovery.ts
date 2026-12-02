@@ -53,12 +53,12 @@ export async function readPluginPackage(
 	const declared = packageJson.workbench.plugin;
 	if (declared === undefined) return NOTHING;
 	const {
-		name: pluginName = undefined,
+		name: pluginId = undefined,
 		entry = undefined,
 		migrations = undefined,
 		client = undefined,
 	} = isRecord(declared) ? declared : {};
-	if (!isPluginId(pluginName) || typeof entry !== "string") {
+	if (!isPluginId(pluginId) || typeof entry !== "string") {
 		return unreadable(
 			root,
 			'workbench.plugin must declare the plugin ID as "name" (publisher/name, such as "workbench/reference") and the "entry" path',
@@ -89,7 +89,7 @@ export async function readPluginPackage(
 	}
 	const pluginPackage: PluginPackage = {
 		packageName: typeof packageJson.name === "string" ? packageJson.name : root,
-		pluginName,
+		pluginId,
 		version: packageJson.version,
 		loadDefinition: async () => {
 			const module: unknown = await import(pathToFileURL(entryPath).href);

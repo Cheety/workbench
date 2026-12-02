@@ -56,7 +56,7 @@ const invoiceSent = defineEvent({
 
 const billing: PluginPackage = {
 	packageName: "@workbench/plugin-billing",
-	pluginName: "acme/billing",
+	pluginId: "acme/billing",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({ manifest: { name: "acme/billing" }, events: [invoiceSent] }),
@@ -151,7 +151,7 @@ const announceCount = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "acme/ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
@@ -187,7 +187,7 @@ function subscriber(
 ): PluginPackage {
 	return {
 		packageName: `@workbench/plugin-${name}`,
-		pluginName: name,
+		pluginId: name,
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
@@ -231,7 +231,7 @@ function tally(
 ): PluginPackage {
 	return {
 		packageName: "@workbench/plugin-tally",
-		pluginName: "acme/tally",
+		pluginId: "acme/tally",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
@@ -463,7 +463,7 @@ function failingToActivate(plugin: PluginPackage): PluginPackage {
 
 const statisticsWithoutCapability: PluginPackage = {
 	packageName: "@workbench/plugin-statistics",
-	pluginName: "acme/statistics",
+	pluginId: "acme/statistics",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
@@ -478,7 +478,7 @@ function recordingForecastRequiringWeather() {
 	const received: EntryAdded[] = [];
 	const plugin: PluginPackage = {
 		packageName: "@workbench/plugin-forecast",
-		pluginName: "acme/forecast",
+		pluginId: "acme/forecast",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
@@ -502,7 +502,7 @@ function recordingForecastRequiringWeather() {
 
 const weather: PluginPackage = {
 	packageName: "@workbench/plugin-weather",
-	pluginName: "acme/weather",
+	pluginId: "acme/weather",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({ manifest: { name: "acme/weather" } }),
@@ -740,7 +740,7 @@ describe("an event whose handler fails", () => {
 		const received: unknown[] = [];
 		const strict: PluginPackage = {
 			packageName: "@workbench/plugin-strict",
-			pluginName: "acme/strict",
+			pluginId: "acme/strict",
 			version: "1.0.0",
 			loadDefinition: async () =>
 				definePlugin({

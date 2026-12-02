@@ -153,7 +153,7 @@ function billing(deliverInvoice: DeliverInvoice): PluginPackage {
 	});
 	return {
 		packageName: "@workbench/plugin-billing",
-		pluginName: "acme/billing",
+		pluginId: "acme/billing",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
@@ -188,7 +188,7 @@ function billing(deliverInvoice: DeliverInvoice): PluginPackage {
 function reports(run: CronJobDefinition["run"]): PluginPackage {
 	return {
 		packageName: "@workbench/plugin-reports",
-		pluginName: "acme/reports",
+		pluginId: "acme/reports",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({

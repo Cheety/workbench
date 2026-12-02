@@ -52,7 +52,7 @@ const listEntries = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "acme/ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
@@ -89,7 +89,7 @@ const listRosterUserSettings = defineOperation({
 
 const roster: PluginPackage = {
 	packageName: "@workbench/plugin-roster",
-	pluginName: "acme/roster",
+	pluginId: "acme/roster",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({ manifest: { name: "acme/roster" } }),
@@ -1195,7 +1195,7 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 
 const tally: PluginPackage = {
 	packageName: "@workbench/plugin-tally",
-	pluginName: "acme/tally",
+	pluginId: "acme/tally",
 	version: "2.0.0",
 	loadDefinition: async () =>
 		definePlugin({ manifest: { name: "acme/tally" } }),

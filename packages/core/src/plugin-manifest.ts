@@ -47,7 +47,7 @@ export type ValidPlugin = {
 };
 
 export type UnvalidatedPlugin = {
-	readonly declaredName: string;
+	readonly declaredId: string;
 	readonly version: unknown;
 	readonly definition: unknown;
 	readonly loadMigrations: (() => Promise<readonly Migration[]>) | undefined;
@@ -64,7 +64,7 @@ export type PluginValidation =
 	  };
 
 export async function validatePlugin(
-	{ declaredName, version, definition, loadMigrations }: UnvalidatedPlugin,
+	{ declaredId, version, definition, loadMigrations }: UnvalidatedPlugin,
 	offeredCapabilities: readonly string[],
 ): Promise<PluginValidation> {
 	if (!isRecord(definition)) {
@@ -86,25 +86,25 @@ export async function validatePlugin(
 		definition.manifest,
 		offeredCapabilities,
 	);
-	const rights = readRights(pluginOwner(declaredName), definition.rights);
+	const rights = readRights(pluginOwner(declaredId), definition.rights);
 	const operations = readOperations(
-		pluginOwner(declaredName),
+		pluginOwner(declaredId),
 		definition.operations,
 		rights.value,
 	);
-	const settings = await readSettings(declaredName, definition.settings);
-	const events = readEvents(declaredName, definition.events);
+	const settings = await readSettings(declaredId, definition.settings);
+	const events = readEvents(declaredId, definition.events);
 	const subscriptions = readSubscriptions(
-		declaredName,
+		declaredId,
 		definition.subscriptions,
 		capabilities.value,
 	);
-	const jobs = readJobs(pluginOwner(declaredName), {
+	const jobs = readJobs(pluginOwner(declaredId), {
 		jobs: definition.jobs,
 		cronJobs: definition.cronJobs,
 	});
 	const problems = [
-		...nameProblems(definition.manifest, declaredName),
+		...nameProblems(definition.manifest, declaredId),
 		...requires.problems,
 		...capabilities.problems,
 		...migrationProblems(loadMigrations, capabilities.value),
@@ -125,7 +125,7 @@ export async function validatePlugin(
 	return {
 		valid: true,
 		plugin: {
-			name: declaredName,
+			name: declaredId,
 			version,
 			requires: requires.value,
 			capabilities: capabilities.value,
@@ -149,13 +149,13 @@ export async function validatePlugin(
 
 function nameProblems(
 	manifest: unknown,
-	declaredName: string,
+	declaredId: string,
 ): readonly string[] {
 	if (!isRecord(manifest)) return ["manifest must be an object"];
 	const { name } = manifest;
-	if (typeof name !== "string" || name === declaredName) return [];
+	if (typeof name !== "string" || name === declaredId) return [];
 	return [
-		`manifest.name ${quote(name)} differs from the plugin ID ${quote(declaredName)} that package.json declares`,
+		`manifest.name ${quote(name)} differs from the plugin ID ${quote(declaredId)} that package.json declares`,
 	];
 }
 

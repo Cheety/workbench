@@ -41,7 +41,7 @@ const spellCheck = defineSetting({
 
 const EDITOR: PluginPackage = {
 	packageName: "@example/plugin-editor",
-	pluginName: "example/editor",
+	pluginId: "example/editor",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({

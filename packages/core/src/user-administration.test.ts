@@ -430,7 +430,7 @@ const listNotes = defineOperation({
 
 const jottings: PluginPackage = {
 	packageName: "@workbench/plugin-jottings",
-	pluginName: "acme/jottings",
+	pluginId: "acme/jottings",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({

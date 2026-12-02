@@ -3,8 +3,8 @@ import { parseArgs } from "node:util";
 import { createLogger, type Logger } from "./logger.ts";
 import {
 	createPluginPackage,
-	InvalidPluginNameError,
-	PluginNameTakenError,
+	InvalidPluginIdError,
+	PluginIdTakenError,
 	PluginPackageExistsError,
 } from "./plugin-generator.ts";
 
@@ -13,8 +13,8 @@ const USAGE = "usage: create-plugin --name <publisher>/<name>";
 type Refusal = new (...args: never[]) => Error;
 
 const REFUSAL_REASONS: readonly (readonly [Refusal, string])[] = [
-	[InvalidPluginNameError, "invalid_name"],
-	[PluginNameTakenError, "plugin_name_taken"],
+	[InvalidPluginIdError, "invalid_name"],
+	[PluginIdTakenError, "plugin_name_taken"],
 	[PluginPackageExistsError, "package_exists"],
 ];
 
@@ -53,15 +53,15 @@ const logger = createLogger({
 	write: (line) => process.stderr.write(`${line}\n`),
 });
 
-const pluginName = readName(Bun.argv.slice(2));
-if (pluginName === undefined) {
+const pluginId = readName(Bun.argv.slice(2));
+if (pluginId === undefined) {
 	process.stderr.write(`${USAGE}\n`);
 	process.exit(1);
 }
 
 const created = await createPluginPackage({
 	packagesDirectory: PACKAGES_DIRECTORY,
-	pluginName,
+	pluginId,
 }).catch((error: unknown) => {
 	for (const [refusal, reason] of REFUSAL_REASONS)
 		if (error instanceof refusal) abort(logger, reason, error);

@@ -12,10 +12,10 @@ const EXISTING_PATH = "EEXIST";
 
 const FORMATTER_LINE_WIDTH = 80;
 
-export class InvalidPluginNameError extends Error {
-	constructor(pluginName: string, problem: string) {
-		super(`the plugin ID ${quote(pluginName)} ${problem}`);
-		this.name = "InvalidPluginNameError";
+export class InvalidPluginIdError extends Error {
+	constructor(pluginId: string, problem: string) {
+		super(`the plugin ID ${quote(pluginId)} ${problem}`);
+		this.name = "InvalidPluginIdError";
 	}
 }
 
@@ -26,18 +26,18 @@ export class PluginPackageExistsError extends Error {
 	}
 }
 
-export class PluginNameTakenError extends Error {
-	constructor(pluginName: string, packageName: string) {
+export class PluginIdTakenError extends Error {
+	constructor(pluginId: string, packageName: string) {
 		super(
-			`the package ${quote(packageName)} already declares the plugin ${quote(pluginName)}`,
+			`the package ${quote(packageName)} already declares the plugin ${quote(pluginId)}`,
 		);
-		this.name = "PluginNameTakenError";
+		this.name = "PluginIdTakenError";
 	}
 }
 
 export type PluginPackageRequest = {
 	readonly packagesDirectory: string;
-	readonly pluginName: string;
+	readonly pluginId: string;
 };
 
 export type CreatedPluginPackage = {
@@ -47,23 +47,22 @@ export type CreatedPluginPackage = {
 
 export async function createPluginPackage({
 	packagesDirectory,
-	pluginName,
+	pluginId,
 }: PluginPackageRequest): Promise<CreatedPluginPackage> {
-	const problem = pluginIdProblem(pluginName);
-	if (problem !== undefined)
-		throw new InvalidPluginNameError(pluginName, problem);
-	const [publisher = "", name = ""] = pluginName.split(PLUGIN_ID_SEPARATOR);
+	const problem = pluginIdProblem(pluginId);
+	if (problem !== undefined) throw new InvalidPluginIdError(pluginId, problem);
+	const [publisher = "", name = ""] = pluginId.split(PLUGIN_ID_SEPARATOR);
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
-	const taken = packages.find((found) => found.pluginName === pluginName);
+	const taken = packages.find((found) => found.pluginId === pluginId);
 	if (taken !== undefined)
-		throw new PluginNameTakenError(pluginName, taken.packageName);
+		throw new PluginIdTakenError(pluginId, taken.packageName);
 	const directoryName = `${DIRECTORY_PREFIX}${name}`;
 	const packageName = `@${publisher}/${directoryName}`;
 	const directory = join(packagesDirectory, directoryName);
 	await createDirectoryOnce(directory);
 	try {
 		for (const [path, content] of Object.entries(
-			filesOf({ pluginName, name, packageName }),
+			filesOf({ pluginId, name, packageName }),
 		))
 			await Bun.write(join(directory, path), content);
 	} catch (error) {
@@ -84,23 +83,23 @@ async function createDirectoryOnce(directory: string): Promise<void> {
 }
 
 type GeneratedNames = {
-	readonly pluginName: string;
+	readonly pluginId: string;
 	readonly name: string;
 	readonly packageName: string;
 };
 
 function filesOf({
-	pluginName,
+	pluginId,
 	name,
 	packageName,
 }: GeneratedNames): Record<string, string> {
 	const title = titleOf(name);
 	return {
-		"package.json": packageJsonOf(pluginName, packageName),
+		"package.json": packageJsonOf(pluginId, packageName),
 		"migrations/.gitkeep": "",
 		"src/plugin.ts": SERVER_PART,
-		"src/plugin.test.ts": serverPartTestOf(pluginName),
-		"src/contract/index.ts": contractOf(pluginName),
+		"src/plugin.test.ts": serverPartTestOf(pluginId),
+		"src/contract/index.ts": contractOf(pluginId),
 		"src/client/index.tsx": CLIENT_PART,
 		"src/client/messages/en.json": messagesOf(title),
 		"src/client/messages/de.json": messagesOf(title),
@@ -112,7 +111,7 @@ function titleOf(name: string): string {
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-function packageJsonOf(pluginName: string, packageName: string): string {
+function packageJsonOf(pluginId: string, packageName: string): string {
 	const packageJson = {
 		name: packageName,
 		version: "0.1.0",
@@ -121,7 +120,7 @@ function packageJsonOf(pluginName: string, packageName: string): string {
 		exports: { "./contract": "./src/contract/index.ts" },
 		workbench: {
 			plugin: {
-				name: pluginName,
+				name: pluginId,
 				entry: "./src/plugin.ts",
 				migrations: "./migrations",
 				client: "./src/client/index.tsx",
@@ -137,9 +136,9 @@ function packageJsonOf(pluginName: string, packageName: string): string {
 	return `${JSON.stringify(packageJson, null, "\t")}\n`;
 }
 
-function contractOf(pluginName: string): string {
+function contractOf(pluginId: string): string {
 	const declaration = "export const PLUGIN_NAME =";
-	const value = `${JSON.stringify(pluginName)};`;
+	const value = `${JSON.stringify(pluginId)};`;
 	const line = `${declaration} ${value}`;
 	return line.length <= FORMATTER_LINE_WIDTH
 		? `${line}\n`
@@ -154,7 +153,7 @@ export default definePlugin({
 });
 `;
 
-function serverPartTestOf(pluginName: string): string {
+function serverPartTestOf(pluginId: string): string {
 	return `import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
@@ -171,7 +170,7 @@ afterEach(async () => {
 	harness = undefined;
 });
 
-describe(${JSON.stringify(`the plugin ${pluginName}`)}, () => {
+describe(${JSON.stringify(`the plugin ${pluginId}`)}, () => {
 	test("starts in an instance", async () => {
 		harness = await startOperationHarness({
 			plugins: [await pluginPackageAt(join(import.meta.dir, ".."))],

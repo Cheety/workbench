@@ -73,7 +73,7 @@ const nameDatabase = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "acme/ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({ manifest: { name: "acme/ledger" } }),
@@ -118,7 +118,7 @@ function followingUpOnDrawnIds(drawn: string[]): PluginPackage[] {
 	return [
 		{
 			packageName: "@workbench/plugin-journal",
-			pluginName: "acme/journal",
+			pluginId: "acme/journal",
 			version: "1.0.0",
 			loadDefinition: async () => ({
 				...definePlugin({ manifest: { name: "acme/journal" } }),
@@ -130,7 +130,7 @@ function followingUpOnDrawnIds(drawn: string[]): PluginPackage[] {
 		},
 		{
 			packageName: "@workbench/plugin-tally",
-			pluginName: "acme/tally",
+			pluginId: "acme/tally",
 			version: "1.0.0",
 			loadDefinition: async () =>
 				definePlugin({
@@ -153,7 +153,7 @@ function followingUpOnDrawnIds(drawn: string[]): PluginPackage[] {
 
 const unstoppable: PluginPackage = {
 	packageName: "@workbench/plugin-unstoppable",
-	pluginName: "acme/unstoppable",
+	pluginId: "acme/unstoppable",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({

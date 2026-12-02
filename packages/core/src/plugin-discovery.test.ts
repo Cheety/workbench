@@ -139,20 +139,20 @@ describe("plugin discovery", () => {
 		const { packages } = await discoverPluginPackages(packagesDirectory)();
 
 		expect(
-			packages.map(({ packageName, pluginName, version }) => ({
+			packages.map(({ packageName, pluginId, version }) => ({
 				packageName,
-				pluginName,
+				pluginId,
 				version,
 			})),
 		).toEqual([
 			{
 				packageName: "@fixture/plugin-broken",
-				pluginName: "acme/broken",
+				pluginId: "acme/broken",
 				version: "0.1.0",
 			},
 			{
 				packageName: "@fixture/plugin-notes",
-				pluginName: "acme/notes",
+				pluginId: "acme/notes",
 				version: "1.2.3",
 			},
 		]);
@@ -162,7 +162,7 @@ describe("plugin discovery", () => {
 		const { packages } = await discoverPluginPackages(packagesDirectory)();
 
 		const definition = await packages
-			.find(({ pluginName }) => pluginName === "acme/notes")
+			.find(({ pluginId }) => pluginId === "acme/notes")
 			?.loadDefinition();
 
 		expect(definition).toEqual({ manifest: { name: "acme/notes" } });
@@ -172,7 +172,7 @@ describe("plugin discovery", () => {
 		const { packages } = await discoverPluginPackages(packagesDirectory)();
 
 		const loading = packages
-			.find(({ pluginName }) => pluginName === "acme/broken")
+			.find(({ pluginId }) => pluginId === "acme/broken")
 			?.loadDefinition();
 
 		await expect(loading).rejects.toThrow(TypeError);
@@ -202,7 +202,7 @@ describe("plugin discovery", () => {
 				problem: declaration,
 			},
 		]);
-		expect(packages.map(({ pluginName }) => pluginName)).toEqual([
+		expect(packages.map(({ pluginId }) => pluginId)).toEqual([
 			"acme/broken",
 			"acme/notes",
 		]);
@@ -250,9 +250,7 @@ describe("plugin discovery", () => {
 		const { packages, unreadable } = await discoverPluginPackages(directory)();
 		const definition = await packages[0]?.loadDefinition();
 
-		expect(packages.map(({ pluginName }) => pluginName)).toEqual([
-			"acme/notes",
-		]);
+		expect(packages.map(({ pluginId }) => pluginId)).toEqual(["acme/notes"]);
 		expect(unreadable).toEqual([]);
 		expect(definition).toEqual({ manifest: { name: "acme/notes" } });
 	});
@@ -317,9 +315,7 @@ describe("plugin discovery", () => {
 
 		const migrations = await (packages[0]?.loadMigrations?.() ?? []);
 
-		expect(packages.map(({ pluginName }) => pluginName)).toEqual([
-			"acme/notes",
-		]);
+		expect(packages.map(({ pluginId }) => pluginId)).toEqual(["acme/notes"]);
 		expect(migrations).toEqual([]);
 	});
 

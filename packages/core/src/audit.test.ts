@@ -105,7 +105,7 @@ const listEntries = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "acme/ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
@@ -134,7 +134,7 @@ const ringBell = defineOperation({
 
 const bell: PluginPackage = {
 	packageName: "@workbench/plugin-bell",
-	pluginName: "acme/bell",
+	pluginId: "acme/bell",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
@@ -737,7 +737,7 @@ describe("a page of the instance audit", () => {
 
 const auditRefusal: PluginPackage = {
 	packageName: "@workbench/plugin-refusal",
-	pluginName: "acme/refusal",
+	pluginId: "acme/refusal",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({

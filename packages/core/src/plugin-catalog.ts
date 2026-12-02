@@ -11,7 +11,7 @@ import type { Migration } from "./schema-migrations.ts";
 
 export type PluginPackage = {
 	readonly packageName: string;
-	readonly pluginName: string;
+	readonly pluginId: string;
 	readonly version: unknown;
 	readonly loadDefinition: () => Promise<unknown>;
 	readonly loadMigrations?: () => Promise<readonly Migration[]>;
@@ -44,7 +44,7 @@ export function catalogPlugins(
 ): PluginCatalog {
 	const declaring = Map.groupBy(
 		packages,
-		(pluginPackage) => pluginPackage.pluginName,
+		(pluginPackage) => pluginPackage.pluginId,
 	);
 	return {
 		isDiscovered: (name) => declaring.has(name),
@@ -63,7 +63,7 @@ async function loadPlugin(
 	offeredCapabilities: readonly string[],
 	loadTimeout: HookTimeout,
 ): Promise<PluginLoad> {
-	const { pluginName: declaredName, version } = pluginPackage;
+	const { pluginId: declaredId, version } = pluginPackage;
 	let definition: unknown;
 	try {
 		const outcome = await runWithin(
@@ -87,7 +87,7 @@ async function loadPlugin(
 	}
 	const validation = await validatePlugin(
 		{
-			declaredName,
+			declaredId,
 			version,
 			definition,
 			loadMigrations: pluginPackage.loadMigrations,
@@ -119,7 +119,7 @@ function invalidPlugin(
 	},
 ): LoadFailure {
 	return {
-		plugin: pluginPackage.pluginName,
+		plugin: pluginPackage.pluginId,
 		reason,
 		detail: `plugin package ${quote(pluginPackage.packageName)} has ${INVALID_PLUGIN_SUBJECTS[reason]}: ${problems.join("; ")}`,
 	};
@@ -130,7 +130,7 @@ function loadTimedOut(
 	loadTimeout: HookTimeout,
 ): LoadFailure {
 	return {
-		plugin: pluginPackage.pluginName,
+		plugin: pluginPackage.pluginId,
 		reason: "load_timed_out",
 		detail: `plugin package ${quote(pluginPackage.packageName)} did not finish loading its plugin entry within ${loadTimeout.ms} ms`,
 	};

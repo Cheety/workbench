@@ -695,8 +695,8 @@ async function operationsOf(
 		setTimer,
 	});
 	const plugins: ValidPlugin[] = [];
-	for (const { pluginName } of packages) {
-		const load = await catalog.load(pluginName);
+	for (const { pluginId } of packages) {
+		const load = await catalog.load(pluginId);
 		if (!load.loaded) throw new HttpApiDescriptionError(load.failure.detail);
 		plugins.push(load.plugin);
 	}
