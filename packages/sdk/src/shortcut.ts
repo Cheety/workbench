@@ -57,8 +57,16 @@ const KEYS_WITHOUT_SHORTCUT: ReadonlySet<string> = new Set([
 	"Process",
 ]);
 
+/**
+ * Whether the key never makes a shortcut, such as a modifier, a lock or a
+ * dead key: one a user presses on the way to a shortcut.
+ */
+export function isKeyWithoutShortcut(key: string): boolean {
+	return KEYS_WITHOUT_SHORTCUT.has(key);
+}
+
 function isKey(key: string): boolean {
-	if (KEYS_WITHOUT_SHORTCUT.has(key)) return false;
+	if (isKeyWithoutShortcut(key)) return false;
 	if (NAMED_KEY.test(key)) return true;
 	return [...key].length === 1 && key.trim() === key && key !== "+";
 }

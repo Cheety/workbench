@@ -1,4 +1,8 @@
-import { type Shortcut, shortcutOf } from "@workbench/sdk";
+import {
+	isKeyWithoutShortcut,
+	type Shortcut,
+	shortcutOf,
+} from "@workbench/sdk";
 import { Button, useMessages } from "@workbench/ui";
 import { type KeyboardEvent, type RefObject, useId, useState } from "react";
 import type { ShellCommand } from "./client-plugins.ts";
@@ -22,14 +26,6 @@ export type ShortcutNotice =
 	| { readonly kind: "reserved"; readonly shortcut: Shortcut }
 	| { readonly kind: "saved" }
 	| { readonly kind: "not_saved" };
-
-const MODIFIER_KEYS: ReadonlySet<string> = new Set([
-	"Control",
-	"Alt",
-	"AltGraph",
-	"Shift",
-	"Meta",
-]);
 
 function filled(
 	text: string,
@@ -119,7 +115,7 @@ export function ShortcutsDialog({
 			setNotice({ kind: "none" });
 			return;
 		}
-		if (MODIFIER_KEYS.has(event.key)) return;
+		if (isKeyWithoutShortcut(event.key)) return;
 		const shortcut = shortcutOf(event);
 		if (shortcut === null) {
 			setNotice({ kind: "needs_modifier" });
