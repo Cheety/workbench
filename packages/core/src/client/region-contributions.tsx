@@ -28,11 +28,6 @@ const PLACE_STYLES: Readonly<Record<RegionPlace, string>> = {
 	footer: "border-t",
 };
 
-/**
- * The contributions of the active plugins to one place of a region, in the
- * order of `RegionContributionsProvider`; nothing while no plugin contributes
- * there, so a region without contributions keeps all its room for its views.
- */
 export function RegionContributionBar({
 	region,
 	place,

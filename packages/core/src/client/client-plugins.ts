@@ -55,7 +55,6 @@ export type ShellCommand = {
 	readonly action: CommandAction;
 };
 
-/** A region contribution of an active plugin, named `<plugin>.<id>`. */
 export type RegionContribution = {
 	readonly id: string;
 	readonly region: Region;
@@ -68,7 +67,6 @@ export type ClientPlugins = {
 	readonly views: readonly ShellView[];
 	readonly settingLabels: SettingLabelCatalog;
 	readonly commands: readonly ShellCommand[];
-	/** In the order the shell shows them in each place. */
 	readonly contributions: readonly RegionContribution[];
 };
 
