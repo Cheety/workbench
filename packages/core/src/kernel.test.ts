@@ -2164,6 +2164,28 @@ describe("operations of plugins", () => {
 		]).toEqual(["acme/board.createCard", "acme/board.listCards", undefined]);
 	});
 
+	test("are registered with an MCP tool name of up to 64 characters", async () => {
+		const longest = `createCard${"x".repeat(42)}`;
+
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						rights: BOARD_RIGHTS,
+						operations: [{ ...createCard, name: longest }],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board"],
+		});
+
+		expect(plugins.failures).toEqual([]);
+		expect(plugins.operations.find(`acme/board.${longest}`)?.name).toBe(
+			`acme/board.${longest}`,
+		);
+	});
+
 	test("are not registered for a plugin that is not loaded", async () => {
 		const { plugins } = await start({
 			packages: [
@@ -2223,6 +2245,15 @@ describe("operations of plugins", () => {
 			"an operation name that is not a verb and an object in camelCase",
 			[{ ...createCard, name: "create-card" }],
 			["operations[0].name", "camelCase"],
+		],
+		[
+			"an operation whose MCP tool name would be longer than 64 characters",
+			[{ ...createCard, name: `createCard${"x".repeat(43)}` }],
+			[
+				`"acme/board.createCard${"x".repeat(43)}"`,
+				`"acme__board_createCard${"x".repeat(43)}"`,
+				"64 characters",
+			],
 		],
 		[
 			"an operation of unknown kind",

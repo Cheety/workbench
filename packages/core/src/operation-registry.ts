@@ -18,6 +18,7 @@ import { TAKES_IDEMPOTENCY_KEY } from "./idempotency-keys.ts";
 import { isRecord } from "./is-record.ts";
 import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
 import { describeOwner, isOwnerName, type Owner, ownerName } from "./owner.ts";
+import { PLUGIN_ID_SEPARATOR } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { type DeclaredRights, isRightOf } from "./rights.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
@@ -232,6 +233,23 @@ export const OPERATION_NAME = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
 
 export const OPERATION_NAME_SEPARATOR = ".";
 
+// MCP clients take only letters, digits, "_" and "-" in a tool name, many at
+// most 64 of them. No part of an operation name contains "_", so "__" for the
+// slash of the plugin ID and "_" for the dot keep two operations apart
+// (ADR-0043).
+const MCP_TOOL_PUBLISHER_SEPARATOR = "__";
+
+const MCP_TOOL_NAME_SEPARATOR = "_";
+
+const MAX_MCP_TOOL_NAME_LENGTH = 64;
+
+/** The name of the MCP tool of the operation: `core_listWorkspaces`, or `<publisher>__<name>_<operation>` for an operation of a plugin. */
+export function mcpToolNameOf(operationName: string): string {
+	return operationName
+		.replace(PLUGIN_ID_SEPARATOR, MCP_TOOL_PUBLISHER_SEPARATOR)
+		.replace(OPERATION_NAME_SEPARATOR, MCP_TOOL_NAME_SEPARATOR);
+}
+
 export type QualifiedOperationName = {
 	readonly plugin: string;
 	readonly name: string;
@@ -322,6 +340,11 @@ function readOperation(
 	const fullName = qualifiedOperationName({ plugin: prefix, name });
 	const operation = `operation ${quote(fullName)}`;
 	const problems: string[] = [];
+	const toolName = mcpToolNameOf(fullName);
+	if (toolName.length > MAX_MCP_TOOL_NAME_LENGTH)
+		problems.push(
+			`${operation} must have a shorter name: its MCP tool name ${quote(toolName)} has more than ${MAX_MCP_TOOL_NAME_LENGTH} characters`,
+		);
 	const accepted = <Value>(
 		value: Value | undefined,
 		problem: string,
@@ -366,7 +389,8 @@ function readOperation(
 		grantedTo === undefined ||
 		validateInput === undefined ||
 		validateOutput === undefined ||
-		validExecute === undefined
+		validExecute === undefined ||
+		problems.length > 0
 	)
 		return { valid: false, problems };
 	return {
