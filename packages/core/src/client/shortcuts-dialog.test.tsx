@@ -38,7 +38,7 @@ function textOf(
 				commands={offered}
 				titleOf={(id) => TITLES.get(id) ?? id}
 				shortcuts={resolveShortcuts(offered, personal)}
-				personal={personal}
+				personal={{ kind: "loaded", shortcuts: personal }}
 				onChange={async () => "changed"}
 			/>
 		</LocaleProvider>,

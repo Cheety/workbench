@@ -1960,6 +1960,37 @@ function shortcutOfCommand(dialog: Locator, command: string): Locator {
 	return dialog.getByRole("listitem").filter({ hasText: command });
 }
 
+async function untilPersonalShortcutsLoaded(page: Page): Promise<void> {
+	const dialog = await openShortcuts(page);
+	await dialog.and(page.locator('[aria-busy="false"]')).waitFor();
+	await page.keyboard.press("Escape");
+	await dialog.waitFor({ state: "hidden" });
+}
+
+async function untilShortcutsAct(page: Page): Promise<void> {
+	await untilCreateNoteOffered(page);
+	await untilPersonalShortcutsLoaded(page);
+}
+
+const PERSONAL_SHORTCUTS = "**/api/operations/core.listShortcuts";
+
+/**
+ * Holds each request of the page for the personal shortcuts of the user until the
+ * returned function lets them through.
+ */
+async function holdPersonalShortcuts(page: Page): Promise<() => Promise<void>> {
+	const held: Route[] = [];
+	let isReleased = false;
+	await page.route(PERSONAL_SHORTCUTS, async (route) => {
+		if (isReleased) await route.continue();
+		else held.push(route);
+	});
+	return async () => {
+		isReleased = true;
+		for (const route of held) await route.continue();
+	};
+}
+
 describe("the command palette in a browser", () => {
 	test(
 		"lists the commands of the reference plugin and runs the one calling an operation, by keyboard and without violations of WCAG 2.2 AA",
@@ -2082,6 +2113,7 @@ describe("the command palette in a browser", () => {
 			const listed = await palette.getByRole("option").allTextContents();
 			await page.keyboard.press("Escape");
 			await palette.waitFor({ state: "hidden" });
+			await untilPersonalShortcutsLoaded(page);
 			const fetched = await recordFetches(page);
 			await page.keyboard.press("Alt+Shift+N");
 			await runFromPalette(page, "summary");
@@ -2105,12 +2137,84 @@ describe("the keyboard shortcuts in a browser", () => {
 			]);
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
 			await logInByKeyboard(page, COMMANDER);
-			await untilCreateNoteOffered(page);
+			await untilShortcutsAct(page);
 
 			await page.keyboard.press("Alt+Shift+N");
 
 			await untilCommandSays(page, "Create a note: done.");
 			expect(await notesIn(workspace)).toBe(1);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"runs no command by its shortcut and shows the shortcuts as loading until the personal ones of the user are loaded",
+		async () => {
+			const workspace = await createWorkspace("Loading shortcuts", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const releasePersonalShortcuts = await holdPersonalShortcuts(page);
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+			const fetched = await recordFetches(page);
+
+			await page.keyboard.press("Alt+Shift+N");
+			const dialog = await openShortcuts(page);
+			const callsWhileLoading = await createNoteCalls(fetched);
+			const loadingShown = await dialog
+				.getByText("Loading your shortcuts…", { exact: true })
+				.count();
+			const busyWhileLoading = await dialog.getAttribute("aria-busy");
+			const violations = await wcagViolations(page);
+			await releasePersonalShortcuts();
+			await shortcutOfCommand(dialog, "Create a note").waitFor();
+			await page.keyboard.press("Escape");
+			await dialog.waitFor({ state: "hidden" });
+			await page.keyboard.press("Alt+Shift+N");
+			await untilCommandSays(page, "Create a note: done.");
+
+			expect([
+				callsWhileLoading,
+				loadingShown,
+				busyWhileLoading,
+				violations,
+				await notesIn(workspace),
+			]).toEqual([0, 1, "true", [], 1]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"runs no command by its shortcut and says so when the personal shortcuts of the user cannot be loaded",
+		async () => {
+			const workspace = await createWorkspace("Unloaded shortcuts", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await page.route(PERSONAL_SHORTCUTS, (route) =>
+				route.fulfill({ status: 500 }),
+			);
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+			await untilCommandSays(page, "Your shortcuts could not be loaded");
+			const fetched = await recordFetches(page);
+
+			await page.keyboard.press("Alt+Shift+N");
+			const dialog = await openShortcuts(page);
+
+			expect([
+				await createNoteCalls(fetched),
+				await dialog
+					.getByText(
+						"Your shortcuts could not be loaded. Until you reload the page, no shortcut runs a command.",
+						{ exact: true },
+					)
+					.count(),
+				await dialog
+					.getByRole("button", { name: "Change the shortcut" })
+					.count(),
+			]).toEqual([0, 1, 0]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
@@ -2140,7 +2244,7 @@ describe("the keyboard shortcuts in a browser", () => {
 			const violations = await wcagViolations(page);
 
 			await reloadShell(page);
-			await untilCreateNoteOffered(page);
+			await untilShortcutsAct(page);
 			const fetched = await recordFetches(page);
 			await page.keyboard.press("Alt+Shift+N");
 			await page.keyboard.press("Control+Alt+J");
@@ -2189,7 +2293,7 @@ describe("the keyboard shortcuts in a browser", () => {
 			]);
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
 			await logInByKeyboard(page, COMMANDER);
-			await untilCreateNoteOffered(page);
+			await untilShortcutsAct(page);
 			await page.evaluate(
 				`document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(markup)})`,
 			);

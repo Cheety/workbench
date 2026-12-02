@@ -10,6 +10,7 @@ import {
 	byTitle,
 	CHANGE_SHORTCUTS_COMMAND,
 	offeredCommands,
+	type PersonalShortcuts,
 	resolveShortcuts,
 	runCommand,
 } from "./commands.ts";
@@ -92,7 +93,9 @@ export function CommandCenter({
 		workspace: null,
 		operations: NO_OPERATIONS,
 	});
-	const [personal, setPersonal] = useState(NO_PERSONAL_SHORTCUTS);
+	const [personal, setPersonal] = useState<PersonalShortcuts>({
+		kind: "loading",
+	});
 	const [outcome, setOutcome] = useState("");
 	const [executableRequests] = useState(latestRequest);
 	const [personalRequests] = useState(latestRequest);
@@ -120,10 +123,12 @@ export function CommandCenter({
 		const isLatest = personalRequests.start();
 		return listShortcuts(session).then(
 			(shortcuts) => {
-				if (isLatest()) setPersonal(shortcuts);
+				if (isLatest()) setPersonal({ kind: "loaded", shortcuts });
 			},
 			(error) => {
 				reportDefect(error, reportError);
+				if (!isLatest()) return;
+				setPersonal({ kind: "failed" });
 				setOutcome(messages.shortcutsLoadFailed);
 			},
 		);
@@ -157,7 +162,11 @@ export function CommandCenter({
 		[allCommands, executableHere],
 	);
 	const shortcuts = useMemo(
-		() => resolveShortcuts(allCommands, personal),
+		() =>
+			resolveShortcuts(
+				allCommands,
+				personal.kind === "loaded" ? personal.shortcuts : NO_PERSONAL_SHORTCUTS,
+			),
 		[allCommands, personal],
 	);
 
@@ -193,7 +202,7 @@ export function CommandCenter({
 			openPalette();
 			return;
 		}
-		if (isTyping(event.target)) return;
+		if (isTyping(event.target) || personal.kind !== "loaded") return;
 		const id = shortcuts.commandAt(shortcut);
 		const command = offered.find((each) => each.id === id);
 		if (command === undefined) return;

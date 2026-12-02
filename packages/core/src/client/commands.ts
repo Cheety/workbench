@@ -20,6 +20,19 @@ export function offeredCommands(
 	);
 }
 
+/**
+ * The personal shortcuts of the user as far as the shell knows them: until
+ * they are loaded, no default shortcut can be trusted, since a personal one may
+ * replace it.
+ */
+export type PersonalShortcuts =
+	| { readonly kind: "loading" }
+	| { readonly kind: "failed" }
+	| {
+			readonly kind: "loaded";
+			readonly shortcuts: ReadonlyMap<CommandName, Shortcut | null>;
+	  };
+
 export type CommandShortcuts = {
 	shortcutOf(command: CommandName): Shortcut | null;
 	commandAt(shortcut: Shortcut): CommandName | undefined;

@@ -8,12 +8,22 @@ import { type KeyboardEvent, type RefObject, useId, useState } from "react";
 import type { CommandName } from "../command-name.ts";
 import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 import type { ShellCommand } from "./client-plugins.ts";
-import type { CommandShortcuts } from "./commands.ts";
+import type { CommandShortcuts, PersonalShortcuts } from "./commands.ts";
 import type { ShortcutChange, ShortcutChangeAnswer } from "./commands-api.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { reportDefect } from "./session.ts";
 
 type ShellMessages = (typeof SHELL_MESSAGES)["en"];
+
+const NOT_LOADED_TEXTS: Readonly<
+	Record<Exclude<PersonalShortcuts["kind"], "loaded">, keyof ShellMessages>
+> = {
+	loading: "shortcutsLoading",
+	failed: "shortcutsLoadFailed",
+};
+
+const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
+	new Map();
 
 export type ShortcutNotice =
 	| { readonly kind: "none" }
@@ -64,7 +74,7 @@ export type ShortcutsDialogProps = {
 	readonly commands: readonly ShellCommand[];
 	readonly titleOf: (command: CommandName) => string;
 	readonly shortcuts: CommandShortcuts;
-	readonly personal: ReadonlyMap<CommandName, Shortcut | null>;
+	readonly personal: PersonalShortcuts;
 	readonly onChange: (change: ShortcutChange) => Promise<ShortcutChangeAnswer>;
 };
 
@@ -81,8 +91,10 @@ export function ShortcutsDialog({
 	const otherHeadingId = useId();
 	const [recording, setRecording] = useState<string | null>(null);
 	const [notice, setNotice] = useState<ShortcutNotice>({ kind: "none" });
+	const personalByCommand =
+		personal.kind === "loaded" ? personal.shortcuts : NO_PERSONAL_SHORTCUTS;
 	const offeredIds = new Set(commands.map(({ id }) => id));
-	const notOffered = [...personal].flatMap(([command, own]) =>
+	const notOffered = [...personalByCommand].flatMap(([command, own]) =>
 		own === null || offeredIds.has(command) ? [] : [{ command, own }],
 	);
 
@@ -136,6 +148,7 @@ export function ShortcutsDialog({
 		<dialog
 			ref={dialog}
 			aria-labelledby={headingId}
+			aria-busy={personal.kind === "loading"}
 			onClose={() => {
 				setRecording(null);
 				setNotice({ kind: "none" });
@@ -145,62 +158,66 @@ export function ShortcutsDialog({
 			<h2 id={headingId} className="mb-3 font-semibold">
 				{messages.keyboardShortcuts}
 			</h2>
-			<ul className="grid gap-3">
-				{commands.map((command) => {
-					const shortcut = shortcuts.shortcutOf(command.id);
-					const shown = shortcut ?? messages.noShortcut;
-					const values = { command: command.title };
-					return (
-						<li key={command.id} className="grid gap-1">
-							<span className="font-medium">{command.title}</span>
-							<span>
-								{personal.has(command.id)
-									? filled(messages.personalShortcut, { shortcut: shown })
-									: shown}
-							</span>
-							<span className="flex flex-wrap gap-2">
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => {
-										setRecording(command.id);
-										setNotice({ kind: "recording", command: command.title });
-									}}
-									onKeyDown={(event) => record(command, event)}
-								>
-									{filled(messages.changeShortcut, values)}
-								</Button>
-								{shortcut === null ? null : (
+			{personal.kind !== "loaded" ? (
+				<p>{messages[NOT_LOADED_TEXTS[personal.kind]]}</p>
+			) : (
+				<ul className="grid gap-3">
+					{commands.map((command) => {
+						const shortcut = shortcuts.shortcutOf(command.id);
+						const shown = shortcut ?? messages.noShortcut;
+						const values = { command: command.title };
+						return (
+							<li key={command.id} className="grid gap-1">
+								<span className="font-medium">{command.title}</span>
+								<span>
+									{personalByCommand.has(command.id)
+										? filled(messages.personalShortcut, { shortcut: shown })
+										: shown}
+								</span>
+								<span className="flex flex-wrap gap-2">
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() =>
-											change({
-												kind: "own",
-												command: command.id,
-												shortcut: null,
-											})
-										}
+										onClick={() => {
+											setRecording(command.id);
+											setNotice({ kind: "recording", command: command.title });
+										}}
+										onKeyDown={(event) => record(command, event)}
 									>
-										{filled(messages.removeShortcut, values)}
+										{filled(messages.changeShortcut, values)}
 									</Button>
-								)}
-								{personal.has(command.id) ? (
-									<Button
-										variant="outline"
-										size="sm"
-										onClick={() =>
-											change({ kind: "default", command: command.id })
-										}
-									>
-										{filled(messages.useDefaultShortcut, values)}
-									</Button>
-								) : null}
-							</span>
-						</li>
-					);
-				})}
-			</ul>
+									{shortcut === null ? null : (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() =>
+												change({
+													kind: "own",
+													command: command.id,
+													shortcut: null,
+												})
+											}
+										>
+											{filled(messages.removeShortcut, values)}
+										</Button>
+									)}
+									{personalByCommand.has(command.id) ? (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() =>
+												change({ kind: "default", command: command.id })
+											}
+										>
+											{filled(messages.useDefaultShortcut, values)}
+										</Button>
+									) : null}
+								</span>
+							</li>
+						);
+					})}
+				</ul>
+			)}
 			{notOffered.length === 0 ? null : (
 				<section aria-labelledby={otherHeadingId} className="mt-4">
 					<h3 id={otherHeadingId} className="mb-2 font-medium">

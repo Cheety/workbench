@@ -111,5 +111,6 @@
 	"shortcutNotSaved": "Das Tastenkürzel konnte nicht gespeichert werden.",
 	"otherPersonalShortcuts": "Deine Tastenkürzel von Commands, die hier nicht angeboten werden",
 	"otherPersonalShortcut": "{command}: {shortcut}",
-	"shortcutsLoadFailed": "Deine Tastenkürzel konnten nicht geladen werden; es gelten die Defaults."
+	"shortcutsLoading": "Deine Tastenkürzel werden geladen…",
+	"shortcutsLoadFailed": "Deine Tastenkürzel konnten nicht geladen werden. Bis du die Seite neu lädst, führt kein Tastenkürzel einen Command aus."
 }
