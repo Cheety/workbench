@@ -12,7 +12,8 @@ const CAMEL_CASE_PATTERN = "[a-z][a-zA-Z0-9]*";
 /** The form of the id of a command and of the operation it calls. */
 export const CAMEL_CASE = new RegExp(`^${CAMEL_CASE_PATTERN}$`);
 
-const COMMAND_NAME = new RegExp(
+/** The form of a command name, for a schema that publishes it as a pattern. */
+export const COMMAND_NAME = new RegExp(
 	`^${PLUGIN_NAME_PATTERN}\\.${CAMEL_CASE_PATTERN}$`,
 );
 

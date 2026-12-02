@@ -6,7 +6,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
-import { isCommandName } from "./command-name.ts";
+import { COMMAND_NAME } from "./command-name.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 
@@ -29,7 +29,7 @@ export const shortcutChoose = defineRight({
 const command = z
 	.string()
 	.max(MAX_COMMAND_LENGTH)
-	.refine(isCommandName, "Not a command named <plugin>.<id>");
+	.regex(COMMAND_NAME, "Not a command named <plugin>.<id>");
 
 const shortcut = z
 	.string()
