@@ -5,6 +5,7 @@ import type { SettingDefinition } from "./setting.ts";
 
 export * from "./event.ts";
 export * from "./job.ts";
+export * from "./object.ts";
 export * from "./operation.ts";
 export * from "./setting.ts";
 export * from "./shortcut.ts";

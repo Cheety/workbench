@@ -152,6 +152,10 @@ _Avoid_: Worker (allein), Hintergrunddienst, Sidecar
 Ein fachliches Ding eines Plugins, das im Objekt-Register angemeldet ist und genau einem Plugin und genau einem Workspace gehört.
 _Avoid_: Entity, Item, Ressource
 
+**Objekt-Register**:
+Das Verzeichnis des Cores, in dem ein Plugin seine Objekte mit Typ, ID, Workspace und Titel anmeldet und wieder abmeldet, damit Suche, Backlinks und Graph sie finden, ohne das Plugin zu kennen; es führt keinen Inhalt, und ein Akteur findet darin nur Objekte der Workspaces, in denen er Mitglied ist.
+_Avoid_: Index, Katalog, Objekt-Tabelle
+
 **Link**:
 Eine gerichtete, typisierte Beziehung zwischen zwei Objekten desselben Workspaces.
 _Avoid_: Relation, Verknüpfung, Referenz

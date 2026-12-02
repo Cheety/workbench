@@ -37,6 +37,7 @@ import { enqueueJob } from "./job-queue.ts";
 import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
+import { objectRegisterOf } from "./object-register.ts";
 import type {
 	ExecutionDenial,
 	InstanceContext,
@@ -705,6 +706,13 @@ async function executeScoped(
 							workspace: scoped.workspace,
 							actor,
 						}),
+						objects: objectRegisterOf({
+							transaction,
+							plugin: ownerName(scoped.operation.owner),
+							workspace: scoped.workspace,
+							operation: scoped.operation.name,
+							kind: scoped.operation.kind,
+						}),
 					},
 				),
 				access,
@@ -1129,7 +1137,7 @@ function contextOf(
 	sources: Pick<OperationPipelineOptions, "now" | "newId" | "random">,
 	effects: Pick<
 		OperationContext,
-		"auth" | "publish" | "enqueue" | "readSetting"
+		"auth" | "publish" | "enqueue" | "readSetting" | "objects"
 	>,
 ): OperationContext {
 	return {
@@ -1143,6 +1151,7 @@ function contextOf(
 		publish: effects.publish,
 		enqueue: effects.enqueue,
 		readSetting: effects.readSetting,
+		objects: effects.objects,
 	};
 }
 

@@ -186,6 +186,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_revokeMembership",
 			"core_revokeServiceAccountApiToken",
 			"core_saveLayout",
+			"core_searchObjects",
 			"core_setInstanceSetting",
 			"core_setShortcut",
 			"core_setUserSetting",

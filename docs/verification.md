@@ -78,7 +78,7 @@ curl -si http://127.0.0.1:3123/health/live -H 'X-Correlation-ID: verify-1'
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.migrations' -c '\dt plugin_reference.*'
 ```
 
-`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_reference | 0001_create_notes.sql` bis `plugin_reference | 0003_add_holder_to_notes.sql`, für den Core zuletzt `0055_create_shortcuts.sql`, und `\dt` zeigt dessen Tabelle `notes`.
+`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_reference | 0001_create_notes.sql` bis `plugin_reference | 0003_add_holder_to_notes.sql`, für den Core zuletzt `0056_create_objects.sql`, und `\dt` zeigt dessen Tabelle `notes`.
 
 ## Ein Event in der Outbox ansehen
 
@@ -148,7 +148,7 @@ for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","
 curl -si http://127.0.0.1:3123/api/mcp -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' | head -1
 ```
 
-`tools/list` nennt die dreiundvierzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_setWorkspaceSetting` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
+`tools/list` nennt die vierundvierzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_searchObjects`, `core_setWorkspaceSetting` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
 
 ## Eine Operation per CLI aufrufen
 
@@ -163,7 +163,7 @@ bun run --silent workbench reference create-note --workspace 00000000-0000-4000-
 curl -s http://127.0.0.1:3123/api/operations -H "Authorization: Bearer $WORKBENCH_TOKEN"
 ```
 
-Die Liste nennt die zweiundvierzig Kommandos des Cores von `core adopt-workspace-layout` bis `core unlock-setting`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
+Die Liste nennt die dreiundvierzig Kommandos des Cores von `core adopt-workspace-layout` bis `core unlock-setting`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
 
 ## Ein Workspace-Layout veröffentlichen und übernehmen
 
@@ -184,6 +184,23 @@ Die Liste nennt `Review` mit `id`, `layoutPlugin` und `publishedAt`, ohne `regio
 
 ```sh
 bun test packages/core/src/shell-end-to-end.test.ts -t "workspace layouts in a browser"
+```
+
+## Objekte im Objekt-Register finden
+
+Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Drei Notizen anlegen, dann die erste Seite der Suche nach `plan` mit nur einem Treffer holen, Register und Indizes ansehen:
+
+```sh
+export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
+for title in Plan Planning Review; do curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/reference.createNote" -H "Authorization: Bearer $TOKEN" -d "{\"title\":\"$title\"}"; echo; done
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.searchObjects" -H "Authorization: Bearer $TOKEN" -d '{"query":"plan","limit":1,"cursor":null}'; echo
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.objects' -c "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'objects'"
+```
+
+Die Suche nennt nur `Plan` mit `"plugin":"reference"`, `"type":"note"` und der `id` der Notiz und einen `nextCursor`, der zu `Planning` weiterführt; `Review` beginnt nicht mit `plan`. `core.objects` hat je Notiz eine Zeile mit genau den Spalten `plugin`, `type`, `id`, `workspace_id` und `title`; die Indizes sind `objects_pkey` auf `(plugin, type, id)` und `objects_workspace_title_idx` auf `(workspace_id, lower(title) text_pattern_ops)`. Ohne Zeile in `core.memberships` antwortet die Suche mit 404 und `workspace_not_found`, wie für einen Workspace, den es nicht gibt. Dass die Suche über diesen Index liest und nicht das ganze Register, zeigt der Test mit `EXPLAIN` auf einem Register mit 20 000 Objekten:
+
+```sh
+bun test packages/core/src/object-register-storage.test.ts
 ```
 
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten

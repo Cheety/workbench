@@ -8,7 +8,7 @@ export type PageRequest = {
 	readonly cursor: string | null;
 };
 
-function pageRequestFields(maxCursorLength: number) {
+export function pageRequestFields(maxCursorLength: number) {
 	return {
 		limit: z.number().int().min(1).max(MAX_PAGE_SIZE),
 		cursor: z.string().max(maxCursorLength).nullable(),

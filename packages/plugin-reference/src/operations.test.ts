@@ -556,3 +556,110 @@ describe("the settings of the reference plugin", () => {
 		});
 	});
 });
+
+describe("the notes of the reference plugin in the object register", () => {
+	function searchNotes(
+		reference: OperationHarness,
+		actor: Actor,
+		workspace: string,
+		query: string,
+	): Promise<OperationResult> {
+		return reference.call({
+			actor,
+			workspace,
+			operation: "core.searchObjects",
+			input: { query, limit: 10, cursor: null },
+		});
+	}
+
+	test("let every member find a created note by the start of its title", async () => {
+		const reference = await startReference();
+		const workspace = await reference.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+			{ actor: BOB, role: "viewer" },
+		]);
+		const noteId = noteIdOf(
+			await reference.call({
+				actor: ALICE,
+				workspace,
+				operation: "reference.createNote",
+				input: { title: "Quarterly plan" },
+			}),
+		);
+
+		const found = await searchNotes(reference, BOB, workspace, "quarter");
+
+		expect(found).toEqual({
+			ok: true,
+			output: {
+				objects: [
+					{
+						plugin: "reference",
+						type: "note",
+						id: noteId,
+						title: "Quarterly plan",
+					},
+				],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("stay hidden from an actor without membership", async () => {
+		const reference = await startReference();
+		const workspace = await reference.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		await reference.call({
+			actor: ALICE,
+			workspace,
+			operation: "reference.createNote",
+			input: { title: "Quarterly plan" },
+		});
+
+		const refused = await searchNotes(reference, BOB, workspace, "quarter");
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: { code: "workspace_not_found" },
+		});
+	});
+
+	test("are found by the new title only after a rename", async () => {
+		const reference = await startReference();
+		const workspace = await reference.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const noteId = noteIdOf(
+			await reference.call({
+				actor: ALICE,
+				workspace,
+				operation: "reference.createNote",
+				input: { title: "Quarterly plan" },
+			}),
+		);
+		await reference.call({
+			actor: ALICE,
+			workspace,
+			operation: "reference.renameNote",
+			input: { noteId, title: "Yearly plan" },
+		});
+
+		const byOldTitle = await searchNotes(
+			reference,
+			ALICE,
+			workspace,
+			"quarter",
+		);
+		const byNewTitle = await searchNotes(reference, ALICE, workspace, "yearly");
+
+		expect(byOldTitle).toEqual({
+			ok: true,
+			output: { objects: [], nextCursor: null },
+		});
+		expect(byNewTitle).toMatchObject({
+			ok: true,
+			output: { objects: [{ id: noteId, title: "Yearly plan" }] },
+		});
+	});
+});
