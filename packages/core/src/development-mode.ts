@@ -1,4 +1,4 @@
-import { sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ClientBuildError } from "./client-build.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -13,6 +13,8 @@ export type InstanceProcess = {
 };
 
 export type DevelopmentModeOptions = {
+	readonly packagesDirectory: string;
+	readonly clientDirectory: string;
 	readonly watchPackages: (listener: (path: string) => void) => () => void;
 	readonly buildClient: () => Promise<void>;
 	readonly startInstance: () => InstanceProcess;
@@ -45,7 +47,7 @@ export async function startDevelopmentMode(
 	};
 
 	const stopWatching = options.watchPackages((path) => {
-		if (!isSourceFile(path)) return;
+		if (!isSourceFile(path, options)) return;
 		changed.add(path);
 		cancelSettle?.();
 		cancelSettle = settle.setTimer(() => {
@@ -106,8 +108,22 @@ async function buildClient({
 	}
 }
 
-function isSourceFile(path: string): boolean {
+function isSourceFile(
+	path: string,
+	{ packagesDirectory, clientDirectory }: DevelopmentModeOptions,
+): boolean {
 	return (
-		!path.split(sep).includes(INSTALLED_DEPENDENCIES) && !TEST_FILE.test(path)
+		!path.split(sep).includes(INSTALLED_DEPENDENCIES) &&
+		!TEST_FILE.test(path) &&
+		!isInside(clientDirectory, resolve(packagesDirectory, path))
+	);
+}
+
+function isInside(directory: string, path: string): boolean {
+	const fromDirectory = relative(directory, path);
+	return (
+		fromDirectory !== ".." &&
+		!fromDirectory.startsWith(`..${sep}`) &&
+		!isAbsolute(fromDirectory)
 	);
 }

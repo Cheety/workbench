@@ -48,6 +48,8 @@ process.once("exit", () => {
 });
 
 const mode = await startDevelopmentMode({
+	packagesDirectory: PACKAGES_DIRECTORY,
+	clientDirectory,
 	watchPackages: (listener) => {
 		const watcher = watch(
 			PACKAGES_DIRECTORY,

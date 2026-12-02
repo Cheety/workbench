@@ -11,6 +11,10 @@ import { recordingLogger } from "./testing/recording-logger.ts";
 
 const SETTLE_MS = 100;
 
+const PACKAGES_DIRECTORY = "/workbench/packages";
+
+const CLIENT_DIRECTORY = "/workbench/packages/core/dist/client";
+
 type HeldBuild = {
 	readonly started: Promise<void>;
 	readonly release: () => void;
@@ -52,6 +56,8 @@ async function startWorkbench(): Promise<Workbench> {
 	let instanceStartCrash: Error | undefined;
 	const { logger, entries } = recordingLogger();
 	const mode = await startDevelopmentMode({
+		packagesDirectory: PACKAGES_DIRECTORY,
+		clientDirectory: CLIENT_DIRECTORY,
 		watchPackages: (listener) => {
 			onChange = listener;
 			return () => {};
@@ -129,6 +135,8 @@ describe("starting the development mode", () => {
 		const { logger, entries } = recordingLogger();
 
 		await startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
 			watchPackages: () => () => {},
 			buildClient: async () => {
 				throw new ClientBuildError(["index.tsx: unexpected end of file"]);
@@ -159,6 +167,8 @@ describe("starting the development mode", () => {
 		let onChange: (path: string) => void = () => {};
 		let settle: () => void = () => {};
 		const starting = startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
 			watchPackages: (listener) => {
 				onChange = listener;
 				return () => {};
@@ -292,6 +302,23 @@ describe("a change to a source file", () => {
 		]);
 	});
 
+	test("beside the client directory with the same name prefix restarts the instance", async () => {
+		const workbench = await startWorkbench();
+		workbench.change("core/dist/client-old/index.ts");
+		workbench.settle();
+
+		await workbench.mode.stop();
+
+		expect(workbench.steps).toEqual([
+			"client built",
+			"instance started",
+			"client built",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
+		]);
+	});
+
 	test("restarts the instance even when the client does not build", async () => {
 		const workbench = await startWorkbench();
 		workbench.failBuildsWith(["index.tsx: unexpected end of file"]);
@@ -402,6 +429,8 @@ describe("changes the development mode ignores", () => {
 	test.each([
 		["a test", "plugin-reference/src/notes.test.ts"],
 		["an installed dependency", "core/node_modules/react/index.js"],
+		["the built client", "core/dist/client/assets/index-3f2a.js"],
+		["the client directory itself", "core/dist/client"],
 	])(
 		"leaves client and instance alone after a change to %s",
 		async (_, path) => {
