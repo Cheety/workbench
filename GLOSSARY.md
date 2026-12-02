@@ -42,6 +42,26 @@ _Avoid_: Settings, Einstellungen (das sind die Werte eines Settings auf den Eben
 Der dem Betreiber gemeldete Grund, aus dem ein in der Instanz-Config aktiviertes Plugin nicht geladen wurde.
 _Avoid_: Plugin-Fehler, Startfehler
 
+**Quelle**:
+Die Adresse einer `workbench-source.json`, die der Instanz-Admin der Instanz hinzufügt und die Plugins eines Herausgebers mit Versionen, Artefakten und Digests anbietet. Eine Quelle macht Plugins nur sichtbar; vertraut wird jedem Plugin erst, wenn der Instanz-Admin es installiert. Eine private Quelle verlangt ein Secret aus `core.secrets`; die eingebaute Quelle des Images liefert die eingebauten Plugins.
+_Avoid_: Registry, Repository, Feed, Store
+
+**Herausgeber**:
+Wer Plugins baut und über eine Quelle anbietet. Die Quelle erklärt ihn, er ist innerhalb einer Instanz eindeutig und bildet den ersten Teil der Plugin-ID `herausgeber/name`; `workbench` ist für die eingebauten Plugins reserviert.
+_Avoid_: Publisher, Autor, Anbieter, Vendor
+
+**Artefakt**:
+Das vom Herausgeber gebaute, unveränderliche Paket einer Version eines Plugins mit Server-Teil, Client-Chunks, CSS, Migrationen und Katalog. Die Instanz prüft es gegen seinen Digest, speichert es in Postgres und baut nie selbst.
+_Avoid_: Bundle, Build, Release (das ist der Ort, an dem der Herausgeber es veröffentlicht), Plugin-Paket (das ist das Paket im Repository)
+
+**Optionale Abhängigkeit**:
+Ein Plugin, das ein anderes im Manifest unter `optional` mit einem SemVer-Bereich nennt und nutzt, wenn es aktiv ist, ohne es vorauszusetzen. Der Kernel aktiviert es vorher; passt seine Version nicht, lädt das abhängige Plugin trotzdem, mit der Warnung `optional_dependency_mismatch`. Die Pflichtabhängigkeit steht unter `requires`.
+_Avoid_: Soft Dependency, Peer Dependency, Empfehlung
+
+**Snapshot**:
+Die Sicherung eines Plugins, die der Kernel vor der Migration auf eine neue Version anlegt: das Schema des Plugins und seine Zeilen in den Tabellen des Cores. Ein Downgrade spielt sie zurück; je Plugin bleiben die letzten drei.
+_Avoid_: Backup (das sichert die ganze Datenbank), Dump, Checkpoint
+
 **Capability**:
 Ein technisches Vermögen, das ein Plugin im Manifest deklariert und nur dann erhält, z. B. Datenbankzugriff, ein Event-Abo oder ein ausführbares Binary.
 _Avoid_: Permission, Berechtigung, Recht
@@ -121,6 +141,10 @@ _Avoid_: Fehlerliste, Papierkorb, Failed Jobs
 **Wiederzustellungsfrist**:
 Die Zeit, nach der der Core einen begonnenen Versuch, der weder gelang noch scheiterte, verloren gibt und den Job erneut ausführt; sie ist länger als die Frist eines Versuchs.
 _Avoid_: Lease, Lock-Timeout, Visibility-Timeout
+
+**Worker-Prozess**:
+Ein Prozess aus demselben Image wie der Hauptprozess, der nur Jobs bestimmter Klassen oder Plugins aus der Job-Queue ausführt, nur Jobs der Plugin-Version nimmt, die er geladen hat, nie migriert und sich geordnet beendet, sobald sich die installierten Plugins ändern. Er verteilt Last, isoliert aber nicht.
+_Avoid_: Worker (allein), Hintergrunddienst, Sidecar
 
 ## Inhalte
 
