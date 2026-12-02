@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Region } from "@workbench/sdk/client";
+import { THEMES, type Theme } from "@workbench/ui/themes";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
@@ -59,9 +60,24 @@ const THEME_CHOOSERS = {
 	switching: { name: "ivan", password: "correct battery horse staple" },
 	reloading: { name: "judy", password: "battery correct staple horse" },
 	poppingOut: { name: "mallory", password: "staple correct horse battery" },
+	loggingOut: { name: "peggy", password: "battery staple horse correct" },
+	leavingWorkspaces: {
+		name: "rupert",
+		password: "staple horse correct battery",
+	},
+} as const satisfies Record<string, ShellUser>;
+
+/** Who checks the contrast of each shipped theme; a theme added to `THEMES` needs one here. */
+const CONTRAST_CHECKERS: Readonly<Record<Theme, ShellUser>> = {
 	light: { name: "niaj", password: "horse staple battery correct" },
 	dark: { name: "olivia", password: "correct horse staple battery" },
-} as const satisfies Record<string, ShellUser>;
+};
+
+/** How the settings dialog in English names each shipped theme. */
+const THEME_CHOICES: Readonly<Record<Theme, string>> = {
+	light: "Light",
+	dark: "Dark",
+};
 
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -217,7 +233,10 @@ beforeAll(async () => {
 	commanderId = await createShellUser(COMMANDER);
 	chooserOfShortcutsId = await createShellUser(CHOOSER_OF_SHORTCUTS);
 	colleagueId = await createShellUser(COLLEAGUE);
-	for (const chooser of Object.values(THEME_CHOOSERS))
+	for (const chooser of [
+		...Object.values(THEME_CHOOSERS),
+		...Object.values(CONTRAST_CHECKERS),
+	])
 		themeChooserIds.set(chooser, await createShellUser(chooser));
 	instance = startInstance("default-layout,reference");
 	const port = await untilInstanceStarted(instance.stdout);
@@ -1505,6 +1524,12 @@ describe("the settings in a browser", () => {
 
 const THEME = "Theme";
 
+/** The colours of the shell in the light theme, as the browser computes its tokens. */
+const LIGHT_COLOURS = {
+	shell: { color: "oklch(0.145 0 0)", background: "oklch(1 0 0)" },
+	view: { color: "oklch(0.145 0 0)", background: "oklch(1 0 0)" },
+};
+
 /** The colours of the shell in the dark theme, as the browser computes its tokens. */
 const DARK_COLOURS = {
 	theme: "dark",
@@ -1518,10 +1543,7 @@ const coloursSchema = z.object({
 });
 
 /** The colour of the text of the element and the first background behind it that is not transparent. */
-async function coloursOf(
-	page: Page,
-	selector: string,
-): Promise<z.infer<typeof coloursSchema>> {
+async function coloursOf(page: Page, selector: string): Promise<Colours> {
 	return coloursSchema.parse(
 		await page.evaluate(`(() => {
 			const start = document.querySelector(${JSON.stringify(selector)});
@@ -1536,7 +1558,15 @@ async function coloursOf(
 	);
 }
 
-async function shownColours(page: Page): Promise<unknown> {
+type Colours = z.infer<typeof coloursSchema>;
+
+type ShownColours = {
+	readonly theme: string | null;
+	readonly shell: Colours;
+	readonly view: Colours;
+};
+
+async function shownColours(page: Page): Promise<ShownColours> {
 	return {
 		theme: await page.getAttribute("html", "data-theme"),
 		shell: await coloursOf(page, "body"),
@@ -1555,6 +1585,11 @@ async function openShellOfThemeChooser(chooser: ShellUser): Promise<Page> {
 	return page;
 }
 
+async function leaveEveryWorkspace(user: ShellUser): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`DELETE FROM core.memberships WHERE actor_kind = 'user' AND actor_id = ${themeChooserIds.get(user)}`;
+}
+
 async function chooseTheme(page: Page, theme: string): Promise<void> {
 	const dialog = await openSettings(page);
 	const setting = workspaceSetting(dialog, THEME);
@@ -1569,7 +1604,7 @@ describe("the theme in a browser", () => {
 		async () => {
 			const page = await openShellOfThemeChooser(THEME_CHOOSERS.switching);
 
-			await chooseTheme(page, "Dark");
+			await chooseTheme(page, THEME_CHOICES.dark);
 
 			expect(await shownColours(page)).toEqual(DARK_COLOURS);
 		},
@@ -1580,7 +1615,7 @@ describe("the theme in a browser", () => {
 		"is still chosen after a reload",
 		async () => {
 			const page = await openShellOfThemeChooser(THEME_CHOOSERS.reloading);
-			await chooseTheme(page, "Dark");
+			await chooseTheme(page, THEME_CHOICES.dark);
 
 			await reloadShell(page);
 
@@ -1606,7 +1641,7 @@ describe("the theme in a browser", () => {
 			});
 			await heading.waitFor();
 
-			await chooseTheme(page, "Dark");
+			await chooseTheme(page, THEME_CHOICES.dark);
 
 			await popout
 				.locator('html[data-theme="dark"]')
@@ -1616,14 +1651,49 @@ describe("the theme in a browser", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 
-	test.each([
-		["Light", THEME_CHOOSERS.light],
-		["Dark", THEME_CHOOSERS.dark],
-	])(
-		"%s shows the shell, its settings and a popped out view without violations of WCAG 2.2 AA",
-		async (theme, chooser) => {
+	test(
+		"is light again on the login form after the user who chose another logs out",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.loggingOut);
+			await chooseTheme(page, THEME_CHOICES.dark);
+
+			await page.getByRole("button", { name: "Log out" }).click();
+
+			await page
+				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+			expect({
+				theme: await page.getAttribute("html", "data-theme"),
+				shell: await coloursOf(page, "body"),
+			}).toEqual({ theme: "light", shell: LIGHT_COLOURS.shell });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is light while the shell shows no workspace, even if the user chose another",
+		async () => {
+			const chooser = THEME_CHOOSERS.leavingWorkspaces;
 			const page = await openShellOfThemeChooser(chooser);
-			await chooseTheme(page, theme);
+			await chooseTheme(page, THEME_CHOICES.dark);
+			await leaveEveryWorkspace(chooser);
+
+			await reloadShell(page);
+
+			expect(await shownColours(page)).toEqual({
+				theme: null,
+				...LIGHT_COLOURS,
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each(THEMES)(
+		"%s shows the shell, its settings and a popped out view without violations of WCAG 2.2 AA",
+		async (theme) => {
+			const page = await openShellOfThemeChooser(CONTRAST_CHECKERS[theme]);
+			await chooseTheme(page, THEME_CHOICES[theme]);
+			expect(await page.getAttribute("html", "data-theme")).toBe(theme);
 			const dialog = await openSettings(page);
 			const inSettings = await wcagViolations(page);
 			await dialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -1634,6 +1704,7 @@ describe("the theme in a browser", () => {
 			await popout
 				.getByRole("heading", { name: "Reference", exact: true })
 				.waitFor();
+			expect(await popout.getAttribute("html", "data-theme")).toBe(theme);
 
 			expect({
 				inSettings,
