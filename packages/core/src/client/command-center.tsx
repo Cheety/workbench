@@ -103,6 +103,7 @@ export function CommandCenter({
 	const [personal, setPersonal] = useState(NO_PERSONAL_SHORTCUTS);
 	const [outcome, setOutcome] = useState("");
 	const [executableRequests] = useState(latestRequest);
+	const [personalRequests] = useState(latestRequest);
 
 	const refreshExecutable = useCallback(() => {
 		const isLatest = executableRequests.start();
@@ -123,14 +124,18 @@ export function CommandCenter({
 	const executableHere =
 		executable.workspace === workspace ? executable.operations : NO_OPERATIONS;
 
-	const refreshPersonal = useCallback(
-		() =>
-			listShortcuts(session).then(setPersonal, (error) => {
+	const refreshPersonal = useCallback(() => {
+		const isLatest = personalRequests.start();
+		return listShortcuts(session).then(
+			(shortcuts) => {
+				if (isLatest()) setPersonal(shortcuts);
+			},
+			(error) => {
 				reportDefect(error, reportError);
 				setOutcome(messages.shortcutsLoadFailed);
-			}),
-		[session, messages],
-	);
+			},
+		);
+	}, [session, messages, personalRequests]);
 	useEffect(() => {
 		void refreshPersonal();
 	}, [refreshPersonal]);
