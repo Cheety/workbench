@@ -14,6 +14,7 @@ import {
 	type ShellCommand,
 } from "./client-plugins.ts";
 import { CommandCenter } from "./command-center.tsx";
+import { RESET_LAYOUT_COMMAND } from "./commands.ts";
 import type {
 	ArrangedRegions,
 	SavedRegions,
@@ -206,7 +207,7 @@ function ReadyShell({
 	const commands = useMemo(
 		(): readonly ShellCommand[] => [
 			{
-				id: "core.resetLayout",
+				id: RESET_LAYOUT_COMMAND,
 				title: messages.resetLayout,
 				defaultShortcut: null,
 				action: { kind: "client", run: () => workspaceLayout.reset() },

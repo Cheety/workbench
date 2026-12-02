@@ -3,6 +3,12 @@ import type { CommandContext } from "@workbench/sdk/client";
 import type { ShellCommand } from "./client-plugins.ts";
 import { reportDefect } from "./session.ts";
 
+/** The command of the shell that shows the default layout again. */
+export const RESET_LAYOUT_COMMAND = "core.resetLayout";
+
+/** The command of the shell that opens the dialog of the keyboard shortcuts. */
+export const CHANGE_SHORTCUTS_COMMAND = "core.changeShortcuts";
+
 /** The shortcut that opens the command palette; no command takes it. */
 export const PALETTE_SHORTCUT = shortcut("Ctrl+K");
 

@@ -6,6 +6,7 @@ import type { ShellCommand } from "./client-plugins.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import {
 	byTitle,
+	CHANGE_SHORTCUTS_COMMAND,
 	offeredCommands,
 	PALETTE_SHORTCUT,
 	resolveShortcuts,
@@ -125,7 +126,7 @@ export function CommandCenter({
 		(): readonly ShellCommand[] => [
 			...commands,
 			{
-				id: "core.changeShortcuts",
+				id: CHANGE_SHORTCUTS_COMMAND,
 				title: messages.changeKeyboardShortcuts,
 				defaultShortcut: null,
 				action: {
