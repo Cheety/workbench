@@ -21,11 +21,8 @@ const MAX_TYPE_LENGTH = 50;
 
 const MAX_OBJECTS_AT_ONCE = 1000;
 
-// JSON escapes a control character or a lone surrogate to six bytes, the most
-// any UTF-16 unit of a string takes.
 const MAX_JSON_BYTES_PER_UNIT = 6;
 
-// `["`, three `","` and `"]` frame the title, id, plugin and type of a cursor.
 const CURSOR_FRAME_BYTES = 13;
 
 const MAX_CURSOR_BYTES =
@@ -36,7 +33,6 @@ const MAX_CURSOR_BYTES =
 		MAX_JSON_BYTES_PER_UNIT +
 	CURSOR_FRAME_BYTES;
 
-// base64url turns every three bytes into four characters, without padding.
 const MAX_CURSOR_LENGTH = Math.ceil((MAX_CURSOR_BYTES * 4) / 3);
 
 const objectKey = z.object({
@@ -76,7 +72,6 @@ export class ObjectRegisterChangedByQueryError extends Error {
 	}
 }
 
-/** Where an operation reaches the object register: its plugin, workspace and transaction. */
 export type ObjectRegisterCall = {
 	readonly transaction: SQL;
 	readonly plugin: string;
@@ -90,7 +85,6 @@ const CAN_CHANGE: Record<OperationKind, boolean> = {
 	mutation: true,
 };
 
-/** The object register of `ctx.objects` for one call of an operation. */
 export function objectRegisterOf(call: ObjectRegisterCall): ObjectRegister {
 	const requireChange = (): void => {
 		if (!CAN_CHANGE[call.kind])
@@ -200,17 +194,11 @@ const foundObjects: Keyset<FoundObject, FoundObject> = {
 	encode: ({ title, id, plugin, type }) => [title, id, plugin, type],
 };
 
-/** A search of the register of one workspace for titles that start with `query`, in any case. */
 export type ObjectSearch = {
 	readonly workspace: string;
 	readonly query: string;
 };
 
-/**
- * Reads the objects of the search after `after`, ordered by title with id,
- * plugin and type as the tie-breaker, through the index on the workspace and
- * the lowercase title; the pattern escapes `%`, `_` and `\` in the query.
- */
 export function objectsAfter(
 	sql: Sql,
 	{ workspace, query }: ObjectSearch,
@@ -246,7 +234,6 @@ export const searchObjectsOperation = defineOperation({
 		nextCursor: z.string().nullable(),
 	}),
 	execute: async ({ query, limit, cursor }, ctx) => {
-		// A generic plan cannot narrow the index by the prefix of a parameter.
 		await ctx.sql`SET LOCAL plan_cache_mode = force_custom_plan`;
 		const page = await pageOf(foundObjects, { limit, cursor }, (after, upTo) =>
 			objectsAfter(ctx.sql, { workspace: ctx.workspace, query }, after, upTo),

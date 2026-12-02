@@ -60,7 +60,6 @@ async function seedRegister(sql: SQL): Promise<string> {
 
 const planRow = z.object({ "QUERY PLAN": z.string() });
 
-/** Runs each statement as `EXPLAIN` of itself, with the same values, and keeps the plan. */
 function explainingIn(sql: SQL, plan: string[]): Sql {
 	return async (strings, ...values) => {
 		const statement = strings
