@@ -15,6 +15,7 @@ import {
 } from "./client-plugins.ts";
 import { CommandCenter } from "./command-center.tsx";
 import { RESET_LAYOUT_COMMAND } from "./commands.ts";
+import { useIsOnline } from "./connectivity.ts";
 import type {
 	ArrangedRegions,
 	SavedRegions,
@@ -88,8 +89,11 @@ export function Shell({ loaders, locale }: ShellProps) {
 function ShellContent({ loaders, locale }: ShellProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
+	const isOnline = useIsOnline();
 
+	const isCheckingSession = state.kind === "checking_session";
 	useEffect(() => {
+		if (!isCheckingSession) return;
 		findSession().then(
 			(session) =>
 				setState(
@@ -99,7 +103,14 @@ function ShellContent({ loaders, locale }: ShellProps) {
 				),
 			() => setState({ kind: "failed" }),
 		);
-	}, []);
+	}, [isCheckingSession]);
+
+	useEffect(() => {
+		if (isOnline)
+			setState((current) =>
+				current.kind === "failed" ? { kind: "checking_session" } : current,
+			);
+	}, [isOnline]);
 
 	const isLoggedOut = state.kind === "logged_out";
 	useEffect(() => {
@@ -117,6 +128,8 @@ function ShellContent({ loaders, locale }: ShellProps) {
 			);
 	}, [session, loaders, locale]);
 
+	if (!isOnline && state.kind !== "ready")
+		return <Notice text={messages.offline} />;
 	switch (state.kind) {
 		case "checking_session":
 		case "loading_plugins":
@@ -133,12 +146,22 @@ function ShellContent({ loaders, locale }: ShellProps) {
 			);
 		case "ready":
 			return (
-				<ReadyShell
-					plugins={state.plugins}
-					session={state.session}
-					onLoggedOut={() => setState({ kind: "logged_out" })}
-					onFailed={() => setState({ kind: "failed" })}
-				/>
+				<>
+					<ReadyShell
+						plugins={state.plugins}
+						session={state.session}
+						onLoggedOut={() => setState({ kind: "logged_out" })}
+						onFailed={() => setState({ kind: "failed" })}
+					/>
+					{isOnline ? null : (
+						<p
+							role="status"
+							className="fixed inset-x-0 top-0 z-50 bg-primary px-4 py-2 text-center text-primary-foreground text-sm"
+						>
+							{messages.offline}
+						</p>
+					)}
+				</>
 			);
 	}
 }

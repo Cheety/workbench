@@ -1,7 +1,21 @@
-import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { CLIENT_ASSETS_DIRECTORY, CLIENT_INDEX_FILE } from "./client-assets.ts";
+import { POPOUT_PATH } from "./client/docking/popout.ts";
+import { SHELL_MESSAGES } from "./client/messages.ts";
+import {
+	SHELL_CACHE_PREFIX,
+	SHELL_PATH,
+	type ShellRelease,
+	WEB_APP_MANIFEST_PATH,
+} from "./client/shell-release.ts";
+import {
+	ASSET_PATH_PREFIX,
+	CLIENT_ASSETS_DIRECTORY,
+	CLIENT_INDEX_FILE,
+	CLIENT_SERVICE_WORKER_FILE,
+	CLIENT_WEB_APP_MANIFEST_FILE,
+} from "./client-assets.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
 import { quote } from "./quote.ts";
@@ -14,6 +28,12 @@ const SHELL_ENTRY_NAME = "shell";
 
 /** Runs in the head before the first paint, so it is a classic script, not a module. */
 const THEME_HINT = join(SHELL_DIRECTORY, "theme-hint.ts");
+
+const SERVICE_WORKER = join(SHELL_DIRECTORY, "service-worker.ts");
+
+const ICON_SIZES = [192, 512] as const;
+
+const WEB_APP_MANIFEST_LOCALE = "en";
 
 const DESIGN_SYSTEM_STYLES = Bun.resolveSync(
 	"@workbench/ui/styles.css",
@@ -65,9 +85,18 @@ export async function buildClient(options: ClientBuildOptions): Promise<void> {
 		const script = await bundleScripts(parts, sources, assetsDirectory);
 		const themeHint = await bundleThemeHint(assetsDirectory);
 		const stylesheet = await bundleStyles(parts, sources, assetsDirectory);
+		const icons = await copyIcons(assetsDirectory);
+		const page = shellPage({ script, themeHint, stylesheet });
+		const webAppManifest = webAppManifestOf(icons);
+		await Bun.write(join(options.outputDirectory, CLIENT_INDEX_FILE), page);
 		await Bun.write(
-			join(options.outputDirectory, CLIENT_INDEX_FILE),
-			shellPage({ script, themeHint, stylesheet }),
+			join(options.outputDirectory, CLIENT_WEB_APP_MANIFEST_FILE),
+			webAppManifest,
+		);
+		await bundleServiceWorker(
+			await releaseOf({ page, webAppManifest, assetsDirectory }),
+			sources,
+			options.outputDirectory,
 		);
 	} finally {
 		await rm(sources, { recursive: true, force: true });
@@ -199,6 +228,92 @@ async function bundleStyles(
 	return name;
 }
 
+type Icon = { readonly size: number; readonly name: string };
+
+async function copyIcons(assetsDirectory: string): Promise<readonly Icon[]> {
+	return Promise.all(
+		ICON_SIZES.map(async (size) => {
+			const content = await Bun.file(
+				join(SHELL_DIRECTORY, "icons", `icon-${size}.png`),
+			).arrayBuffer();
+			const name = `icon-${size}-${Bun.hash(content).toString(36)}.png`;
+			await Bun.write(join(assetsDirectory, name), content);
+			return { size, name };
+		}),
+	);
+}
+
+function webAppManifestOf(icons: readonly Icon[]): string {
+	const name = SHELL_MESSAGES[WEB_APP_MANIFEST_LOCALE].documentTitle;
+	return JSON.stringify({
+		id: SHELL_PATH,
+		name,
+		short_name: name,
+		lang: WEB_APP_MANIFEST_LOCALE,
+		start_url: SHELL_PATH,
+		scope: SHELL_PATH,
+		display: "standalone",
+		background_color: "#ffffff",
+		icons: icons.map(({ size, name: file }) => ({
+			src: `${ASSET_PATH_PREFIX}${file}`,
+			sizes: `${size}x${size}`,
+			type: "image/png",
+		})),
+	});
+}
+
+type ReleaseFiles = {
+	readonly page: string;
+	readonly webAppManifest: string;
+	readonly assetsDirectory: string;
+};
+
+async function releaseOf({
+	page,
+	webAppManifest,
+	assetsDirectory,
+}: ReleaseFiles): Promise<ShellRelease> {
+	const assets = (await readdir(assetsDirectory)).sort();
+	const hash = Bun.hash([page, webAppManifest, ...assets].join("\n")).toString(
+		36,
+	);
+	return {
+		cache: `${SHELL_CACHE_PREFIX}${hash}`,
+		pages: [SHELL_PATH, POPOUT_PATH],
+		files: [
+			WEB_APP_MANIFEST_PATH,
+			...assets.map((asset) => `${ASSET_PATH_PREFIX}${asset}`),
+		],
+	};
+}
+
+async function bundleServiceWorker(
+	release: ShellRelease,
+	sources: string,
+	outputDirectory: string,
+): Promise<void> {
+	const entry = join(sources, "service-worker-entry.ts");
+	await Bun.write(
+		entry,
+		[
+			`import { serveShell } from ${JSON.stringify(SERVICE_WORKER)};`,
+			`serveShell(self, ${JSON.stringify(release)});`,
+			"",
+		].join("\n"),
+	);
+	const build = await Bun.build({
+		entrypoints: [entry],
+		outdir: outputDirectory,
+		target: "browser",
+		format: "iife",
+		minify: true,
+		naming: { entry: CLIENT_SERVICE_WORKER_FILE },
+		throw: false,
+	});
+	if (!build.success)
+		throw new ClientBuildError(build.logs.map((log) => String(log)));
+}
+
 type ShellAssets = {
 	readonly script: string;
 	readonly themeHint: string;
@@ -214,6 +329,7 @@ function shellPage({ script, themeHint, stylesheet }: ShellAssets): string {
 		'<meta charset="utf-8">',
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',
 		"<title></title>",
+		`<link rel="manifest" href="${WEB_APP_MANIFEST_PATH}">`,
 		`<script src="${assets}/${themeHint}"></script>`,
 		`<link rel="stylesheet" href="${assets}/${stylesheet}">`,
 		`<script type="module" src="${assets}/${script}"></script>`,

@@ -2,18 +2,25 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { BunFile } from "bun";
 import { POPOUT_PATH } from "./client/docking/popout.ts";
+import {
+	SERVICE_WORKER_PATH,
+	SHELL_PATH,
+	WEB_APP_MANIFEST_PATH,
+} from "./client/shell-release.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export const CLIENT_INDEX_FILE = "index.html";
 
 export const CLIENT_ASSETS_DIRECTORY = "assets";
 
-const SHELL_PATH = "/";
+export const CLIENT_WEB_APP_MANIFEST_FILE = WEB_APP_MANIFEST_PATH.slice(1);
+
+export const CLIENT_SERVICE_WORKER_FILE = SERVICE_WORKER_PATH.slice(1);
 
 const POPOUT_PAGE =
 	'<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>';
 
-const ASSET_PATH_PREFIX = `/${CLIENT_ASSETS_DIRECTORY}/`;
+export const ASSET_PATH_PREFIX = `/${CLIENT_ASSETS_DIRECTORY}/`;
 
 const CONTENT_SECURITY_POLICY = [
 	"default-src 'self'",
@@ -36,6 +43,8 @@ const MISSING_DIRECTORY_REASONS: ReadonlySet<string> = new Set([
 
 export type ClientAssets = {
 	readonly index: BunFile;
+	readonly webAppManifest: BunFile;
+	readonly serviceWorker: BunFile;
 	readonly assets: ReadonlyMap<string, BunFile>;
 };
 
@@ -43,12 +52,19 @@ export async function loadClientAssets(
 	directory: string,
 ): Promise<ClientAssets | null> {
 	const index = Bun.file(join(directory, CLIENT_INDEX_FILE));
-	if (!(await index.exists())) return null;
+	const webAppManifest = Bun.file(
+		join(directory, CLIENT_WEB_APP_MANIFEST_FILE),
+	);
+	const serviceWorker = Bun.file(join(directory, CLIENT_SERVICE_WORKER_FILE));
+	for (const file of [index, webAppManifest, serviceWorker])
+		if (!(await file.exists())) return null;
 	const assetsDirectory = join(directory, CLIENT_ASSETS_DIRECTORY);
 	const names = await entriesOf(assetsDirectory);
 	if (names === null) return null;
 	return {
 		index,
+		webAppManifest,
+		serviceWorker,
 		assets: new Map(
 			names
 				.filter((entry) => entry.isFile())
@@ -75,6 +91,10 @@ export function clientResponse(
 ): Response | undefined {
 	if (path === SHELL_PATH) return pageResponse(client.index);
 	if (path === POPOUT_PATH) return pageResponse(POPOUT_PAGE);
+	if (path === WEB_APP_MANIFEST_PATH)
+		return uncachedResponse(client.webAppManifest, "application/manifest+json");
+	if (path === SERVICE_WORKER_PATH)
+		return uncachedResponse(client.serviceWorker, "text/javascript");
 	if (!path.startsWith(ASSET_PATH_PREFIX)) return undefined;
 	const asset = client.assets.get(path.slice(ASSET_PATH_PREFIX.length));
 	if (asset === undefined) return undefined;
@@ -94,6 +114,16 @@ function pageResponse(page: BunFile | string): Response {
 			"Content-Security-Policy": CONTENT_SECURITY_POLICY,
 			"X-Content-Type-Options": "nosniff",
 			"Referrer-Policy": "no-referrer",
+		},
+	});
+}
+
+function uncachedResponse(file: BunFile, contentType: string): Response {
+	return new Response(file, {
+		headers: {
+			"Content-Type": contentType,
+			"Cache-Control": "no-cache",
+			"X-Content-Type-Options": "nosniff",
 		},
 	});
 }
