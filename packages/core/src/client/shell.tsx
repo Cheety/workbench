@@ -11,7 +11,6 @@ import {
 	type ClientPlugins,
 	type LayoutPlugin,
 	loadClientPlugins,
-	type RegionContribution,
 	type ShellCommand,
 } from "./client-plugins.ts";
 import { CommandCenter } from "./command-center.tsx";
@@ -229,18 +228,19 @@ function ReadyShell({
 			return (
 				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto_auto]">
 					<div className="min-h-0">
-						<ArrangedLayout
-							key={state.arrangement}
-							layout={state.layout}
-							views={plugins.views}
-							contributions={plugins.contributions}
-							saved={state.saved}
-							session={session}
-							arranged={arranged}
-							onChange={(regions) => workspaceLayout.save(regions)}
-							onLoggedOut={onLoggedOut}
-							onFailed={onFailed}
-						/>
+						<RegionContributionsProvider contributions={plugins.contributions}>
+							<ArrangedLayout
+								key={state.arrangement}
+								layout={state.layout}
+								views={plugins.views}
+								saved={state.saved}
+								session={session}
+								arranged={arranged}
+								onChange={(regions) => workspaceLayout.save(regions)}
+								onLoggedOut={onLoggedOut}
+								onFailed={onFailed}
+							/>
+						</RegionContributionsProvider>
 					</div>
 					<LayoutBar
 						workspaces={state.workspaces}
@@ -280,7 +280,6 @@ function ReadyShell({
 function ArrangedLayout({
 	layout: { component: Layout },
 	views,
-	contributions,
 	saved,
 	session,
 	arranged,
@@ -290,7 +289,6 @@ function ArrangedLayout({
 }: {
 	readonly layout: LayoutPlugin;
 	readonly views: readonly ShellView[];
-	readonly contributions: readonly RegionContribution[];
 	readonly saved: SavedRegions | null;
 	readonly session: Session;
 	readonly arranged: { current: LayoutApi | null };
@@ -317,16 +315,14 @@ function ArrangedLayout({
 	}, [arranged, layout]);
 	return (
 		<DockingProvider docking={docking}>
-			<RegionContributionsProvider contributions={contributions}>
-				<Layout
-					views={views}
-					user={session.user}
-					layout={layout}
-					logOut={() => {
-						logOut(session).then(onLoggedOut, onFailed);
-					}}
-				/>
-			</RegionContributionsProvider>
+			<Layout
+				views={views}
+				user={session.user}
+				layout={layout}
+				logOut={() => {
+					logOut(session).then(onLoggedOut, onFailed);
+				}}
+			/>
 		</DockingProvider>
 	);
 }

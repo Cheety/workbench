@@ -14,9 +14,9 @@ export type Region = (typeof REGIONS)[number];
  * The places of a region around its views where plugins contribute: above
  * them `header`, then `toolbar`, and below them `footer`.
  */
-export const REGION_SLOTS = ["header", "toolbar", "footer"] as const;
+export const REGION_PLACES = ["header", "toolbar", "footer"] as const;
 
-export type RegionSlot = (typeof REGION_SLOTS)[number];
+export type RegionPlace = (typeof REGION_PLACES)[number];
 
 export type AllowedRegions = readonly [Region, ...Region[]];
 

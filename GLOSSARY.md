@@ -153,7 +153,7 @@ Ein fester Bereich des Layouts: Topbar, Navigation, Hauptbereich, rechte Sidebar
 _Avoid_: Bereich, Zone, Slot
 
 **Region-Beitrag**:
-Was ein Plugin über seinen Client-Teil im Header, in der Toolbar oder im Footer einer Region zeigt, auch ohne eigene View; die Shell zeigt die Beiträge einer Stelle nach ihrer Ordnungszahl, bei Gleichstand nach ihrem Namen `<plugin>.<id>`. Im Code `contribution`, die Stelle `slot`.
+Was ein Plugin über seinen Client-Teil im Header, in der Toolbar oder im Footer einer Region zeigt, auch ohne eigene View; die Shell zeigt die Beiträge einer Stelle nach ihrer Ordnungszahl, bei Gleichstand nach ihrem Namen `<plugin>.<id>`. Im Code `contribution`, die Stelle `place`.
 _Avoid_: Widget, Extension, Slot-Inhalt, Erweiterungspunkt
 
 **Erlaubte Region**:

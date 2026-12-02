@@ -4,7 +4,7 @@ import type {
 	AllowedRegions,
 	LayoutApi,
 	Region,
-	RegionSlot,
+	RegionPlace,
 } from "./layout.ts";
 import type { Catalog, Messages } from "./locale.ts";
 
@@ -32,7 +32,7 @@ export type ViewDefinition<M extends Messages> = {
 export type RegionContributionDefinition = {
 	readonly id: string;
 	readonly region: Region;
-	readonly slot: RegionSlot;
+	readonly place: RegionPlace;
 	readonly order?: number;
 	readonly component: ComponentType;
 };

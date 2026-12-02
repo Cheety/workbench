@@ -74,7 +74,7 @@ export default defineClientPlugin({
 		{
 			id: "toolbarEntry",
 			region: "main",
-			slot: "toolbar",
+			place: "toolbar",
 			component: ToolbarEntry,
 		},
 	],

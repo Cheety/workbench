@@ -4,7 +4,7 @@ Story 65 verlangt (#31), dass Plugins Header, Toolbar und Footer einer Region be
 
 ## Deklaration im Client-Teil
 
-Ein Plugin nennt seine Beiträge in `defineClientPlugin({ contributions })`, jeden mit `id` in camelCase, `region` aus `REGIONS`, `slot` aus `REGION_SLOTS` (`header`, `toolbar`, `footer`), optional einer ganzen Zahl `order` und einer Komponente ohne Props. Die Shell führt ihn als `<plugin>.<id>` und lehnt einen Client-Teil mit ungültigem Beitrag ab (`InvalidClientPluginError`). Ein Beitrag hängt an keiner View; ein Plugin ohne `views` trägt genauso bei.
+Ein Plugin nennt seine Beiträge in `defineClientPlugin({ contributions })`, jeden mit `id` in camelCase, `region` aus `REGIONS`, `place` aus `REGION_PLACES` (`header`, `toolbar`, `footer`), optional einer ganzen Zahl `order` und einer Komponente ohne Props. Die Shell führt ihn als `<plugin>.<id>` und lehnt einen Client-Teil mit ungültigem Beitrag ab (`InvalidClientPluginError`). Ein Beitrag hängt an keiner View; ein Plugin ohne `views` trägt genauso bei.
 
 Erwogen wurden:
 

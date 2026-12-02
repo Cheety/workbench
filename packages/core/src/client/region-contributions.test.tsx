@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Region, RegionSlot } from "@workbench/sdk/client";
+import type { Region, RegionPlace } from "@workbench/sdk/client";
 import { LocaleProvider } from "@workbench/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RegionContribution } from "./client-plugins.ts";
@@ -11,33 +11,33 @@ import {
 const SEARCH: RegionContribution = {
 	id: "notes.search",
 	region: "main",
-	slot: "toolbar",
+	place: "toolbar",
 	component: () => <button type="button">Search notes</button>,
 };
 
 const CLOCK: RegionContribution = {
 	id: "clock.time",
 	region: "main",
-	slot: "toolbar",
+	place: "toolbar",
 	component: () => <span>12:00</span>,
 };
 
 const STATUS: RegionContribution = {
 	id: "clock.status",
 	region: "statusBar",
-	slot: "footer",
+	place: "footer",
 	component: () => <span>Synchronised</span>,
 };
 
 function markupOf(
 	contributions: readonly RegionContribution[],
 	region: Region,
-	slot: RegionSlot,
+	place: RegionPlace,
 ): string {
 	return renderToStaticMarkup(
 		<LocaleProvider locale="en">
 			<RegionContributionsProvider contributions={contributions}>
-				<RegionContributionBar region={region} slot={slot} />
+				<RegionContributionBar region={region} place={place} />
 			</RegionContributionsProvider>
 		</LocaleProvider>,
 	);
@@ -61,10 +61,10 @@ describe("the contributions of plugins to a region", () => {
 	test.each([
 		["header", "main", "Header of Main area"],
 		["footer", "statusBar", "Footer of Status bar"],
-	] as const)("names the %s of a region after it", (slot, region, name) => {
-		const contribution = { ...STATUS, region, slot };
+	] as const)("names the %s of a region after it", (place, region, name) => {
+		const contribution = { ...STATUS, region, place };
 
-		expect(markupOf([contribution], region, slot)).toContain(
+		expect(markupOf([contribution], region, place)).toContain(
 			`aria-label="${name}"`,
 		);
 	});
@@ -75,8 +75,8 @@ describe("the contributions of plugins to a region", () => {
 		["no plugin", [], "main", "toolbar"],
 	] as const)(
 		"shows nothing for a place whose contributions come from %s",
-		(_case, contributions, region, slot) => {
-			expect(markupOf(contributions, region, slot)).toBe("");
+		(_case, contributions, region, place) => {
+			expect(markupOf(contributions, region, place)).toBe("");
 		},
 	);
 });

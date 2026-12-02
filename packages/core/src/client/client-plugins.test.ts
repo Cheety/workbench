@@ -175,7 +175,7 @@ describe("loading the client parts of the active plugins", () => {
 					{
 						id: "time",
 						region: "main",
-						slot: "toolbar",
+						place: "toolbar",
 						component: ClockEntry,
 					},
 				],
@@ -188,7 +188,7 @@ describe("loading the client parts of the active plugins", () => {
 			{
 				id: "clock.time",
 				region: "main",
-				slot: "toolbar",
+				place: "toolbar",
 				component: ClockEntry,
 			},
 		]);
@@ -207,13 +207,13 @@ describe("loading the client parts of the active plugins", () => {
 						{
 							id: "time",
 							region: "main",
-							slot: "toolbar",
+							place: "toolbar",
 							component: ClockEntry,
 						},
 						{
 							id: "alarm",
 							region: "main",
-							slot: "toolbar",
+							place: "toolbar",
 							order: 10,
 							component: ClockEntry,
 						},
@@ -225,13 +225,13 @@ describe("loading the client parts of the active plugins", () => {
 						{
 							id: "count",
 							region: "main",
-							slot: "toolbar",
+							place: "toolbar",
 							component: NotesEntry,
 						},
 						{
 							id: "search",
 							region: "main",
-							slot: "toolbar",
+							place: "toolbar",
 							order: -5,
 							component: NotesEntry,
 						},
@@ -258,7 +258,7 @@ describe("loading the client parts of the active plugins", () => {
 					{
 						id: "time",
 						region: "main",
-						slot: "toolbar",
+						place: "toolbar",
 						component: ClockEntry,
 					},
 				],
@@ -274,7 +274,7 @@ describe("loading the client parts of the active plugins", () => {
 	test.each([
 		["an id that is not camelCase", { id: "current-time" }],
 		["a region no layout has", { region: "basement" }],
-		["a place a region does not have", { slot: "sidebar" }],
+		["a place a region does not have", { place: "sidebar" }],
 		["an order that is no integer", { order: 1.5 }],
 		["no component", { component: "clock" }],
 	])(
@@ -287,7 +287,7 @@ describe("loading the client parts of the active plugins", () => {
 						{
 							id: "time",
 							region: "main",
-							slot: "toolbar",
+							place: "toolbar",
 							component: ClockEntry,
 							...flaw,
 						},

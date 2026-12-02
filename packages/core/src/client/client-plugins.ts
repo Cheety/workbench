@@ -4,10 +4,10 @@ import {
 	type LayoutProps,
 	LOCALES,
 	type Locale,
-	REGION_SLOTS,
+	REGION_PLACES,
 	REGIONS,
 	type Region,
-	type RegionSlot,
+	type RegionPlace,
 	type SettingChoice,
 	type ShellView,
 } from "@workbench/sdk/client";
@@ -59,7 +59,7 @@ export type ShellCommand = {
 export type RegionContribution = {
 	readonly id: string;
 	readonly region: Region;
-	readonly slot: RegionSlot;
+	readonly place: RegionPlace;
 	readonly component: ComponentType;
 };
 
@@ -116,13 +116,13 @@ export async function loadClientPlugins(
 		contributions: loaded
 			.flatMap(({ plugin, definition }) =>
 				(definition.contributions ?? []).map(
-					({ id, region, slot, order, component }) => ({
+					({ id, region, place, order, component }) => ({
 						order,
-						contribution: { id: `${plugin}.${id}`, region, slot, component },
+						contribution: { id: `${plugin}.${id}`, region, place, component },
 					}),
 				),
 			)
-			.sort(byOrderThenName)
+			.toSorted(byOrderThenName)
 			.map(({ contribution }) => contribution),
 		settingLabels: new Map(
 			loaded.flatMap(({ plugin, definition }) => {
@@ -181,10 +181,8 @@ function byOrderThenName(
 	second: OrderedContribution,
 ): number {
 	if (first.order !== second.order) return first.order - second.order;
-	const [firstName, secondName] = [
-		first.contribution.id,
-		second.contribution.id,
-	];
+	const firstName = first.contribution.id;
+	const secondName = second.contribution.id;
 	if (firstName === secondName) return 0;
 	return firstName < secondName ? -1 : 1;
 }
@@ -250,7 +248,7 @@ const clientPluginSchema = z.object({
 			z.object({
 				id: z.string().regex(CAMEL_CASE),
 				region: z.enum(REGIONS),
-				slot: z.enum(REGION_SLOTS),
+				place: z.enum(REGION_PLACES),
 				order: z.number().int().default(0),
 				component: component<Record<string, never>>(),
 			}),

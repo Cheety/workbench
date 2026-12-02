@@ -122,8 +122,8 @@ function RegionDock({ region }: RegionProps) {
 	return (
 		<RegionContext value={region}>
 			<div className="flex h-full w-full flex-col">
-				<RegionContributionBar region={region} slot="header" />
-				<RegionContributionBar region={region} slot="toolbar" />
+				<RegionContributionBar region={region} place="header" />
+				<RegionContributionBar region={region} place="toolbar" />
 				<div
 					ref={container}
 					className="min-h-0 w-full flex-1 [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
@@ -142,7 +142,7 @@ function RegionDock({ region }: RegionProps) {
 						}}
 					/>
 				</div>
-				<RegionContributionBar region={region} slot="footer" />
+				<RegionContributionBar region={region} place="footer" />
 			</div>
 		</RegionContext>
 	);

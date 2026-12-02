@@ -1,4 +1,4 @@
-import type { Region, RegionSlot } from "@workbench/sdk/client";
+import type { Region, RegionPlace } from "@workbench/sdk/client";
 import { useMessages } from "@workbench/ui";
 import { createContext, type ReactNode, useContext } from "react";
 import type { RegionContribution } from "./client-plugins.ts";
@@ -22,7 +22,7 @@ export function RegionContributionsProvider({
 	);
 }
 
-const SLOT_STYLES: Readonly<Record<RegionSlot, string>> = {
+const PLACE_STYLES: Readonly<Record<RegionPlace, string>> = {
 	header: "border-b",
 	toolbar: "border-b",
 	footer: "border-t",
@@ -35,23 +35,23 @@ const SLOT_STYLES: Readonly<Record<RegionSlot, string>> = {
  */
 export function RegionContributionBar({
 	region,
-	slot,
+	place,
 }: {
 	readonly region: Region;
-	readonly slot: RegionSlot;
+	readonly place: RegionPlace;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const contributions = useContext(RegionContributionsContext).filter(
 		(contribution) =>
-			contribution.region === region && contribution.slot === slot,
+			contribution.region === region && contribution.place === place,
 	);
 	if (contributions.length === 0) return null;
 	return (
 		<fieldset
-			aria-label={slotLabel(slot, messages).replace("{region}", () =>
+			aria-label={placeLabel(place, messages).replace("{region}", () =>
 				regionName(region, messages),
 			)}
-			className={`flex min-w-0 flex-wrap items-center gap-2 px-2 py-1 ${SLOT_STYLES[slot]}`}
+			className={`flex min-w-0 flex-wrap items-center gap-2 px-2 py-1 ${PLACE_STYLES[place]}`}
 		>
 			{contributions.map(({ id, component: Contribution }) => (
 				<Contribution key={id} />
@@ -60,11 +60,11 @@ export function RegionContributionBar({
 	);
 }
 
-function slotLabel(slot: RegionSlot, messages: ShellMessages): string {
-	const labels: Record<RegionSlot, string> = {
+function placeLabel(place: RegionPlace, messages: ShellMessages): string {
+	const labels: Record<RegionPlace, string> = {
 		header: messages.regionHeader,
 		toolbar: messages.regionToolbar,
 		footer: messages.regionFooter,
 	};
-	return labels[slot];
+	return labels[place];
 }
