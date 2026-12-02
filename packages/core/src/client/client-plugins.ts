@@ -4,7 +4,10 @@ import {
 	type LayoutProps,
 	LOCALES,
 	type Locale,
+	REGION_SLOTS,
 	REGIONS,
+	type Region,
+	type RegionSlot,
 	type SettingChoice,
 	type ShellView,
 } from "@workbench/sdk/client";
@@ -52,11 +55,21 @@ export type ShellCommand = {
 	readonly action: CommandAction;
 };
 
+/** A region contribution of an active plugin, named `<plugin>.<id>`. */
+export type RegionContribution = {
+	readonly id: string;
+	readonly region: Region;
+	readonly slot: RegionSlot;
+	readonly component: ComponentType;
+};
+
 export type ClientPlugins = {
 	readonly layouts: readonly LayoutPlugin[];
 	readonly views: readonly ShellView[];
 	readonly settingLabels: SettingLabelCatalog;
 	readonly commands: readonly ShellCommand[];
+	/** In the order the shell shows them in each place. */
+	readonly contributions: readonly RegionContribution[];
 };
 
 export class InvalidClientPluginError extends Error {
@@ -100,6 +113,17 @@ export async function loadClientPlugins(
 				action: actionOf(plugin, command, messages),
 			}));
 		}),
+		contributions: loaded
+			.flatMap(({ plugin, definition }) =>
+				(definition.contributions ?? []).map(
+					({ id, region, slot, order, component }) => ({
+						order,
+						contribution: { id: `${plugin}.${id}`, region, slot, component },
+					}),
+				),
+			)
+			.sort(byOrderThenName)
+			.map(({ contribution }) => contribution),
 		settingLabels: new Map(
 			loaded.flatMap(({ plugin, definition }) => {
 				const translated = translatorOf(definition.messages[locale]);
@@ -145,6 +169,24 @@ function actionOf(
 					}),
 			};
 	}
+}
+
+type OrderedContribution = {
+	readonly order: number;
+	readonly contribution: RegionContribution;
+};
+
+function byOrderThenName(
+	first: OrderedContribution,
+	second: OrderedContribution,
+): number {
+	if (first.order !== second.order) return first.order - second.order;
+	const [firstName, secondName] = [
+		first.contribution.id,
+		second.contribution.id,
+	];
+	if (firstName === secondName) return 0;
+	return firstName < secondName ? -1 : 1;
 }
 
 function translatorOf(
@@ -203,6 +245,17 @@ const clientPluginSchema = z.object({
 		.optional(),
 	layout: component<LayoutProps>().optional(),
 	commands: z.array(commandSchema).optional(),
+	contributions: z
+		.array(
+			z.object({
+				id: z.string().regex(CAMEL_CASE),
+				region: z.enum(REGIONS),
+				slot: z.enum(REGION_SLOTS),
+				order: z.number().int().default(0),
+				component: component<Record<string, never>>(),
+			}),
+		)
+		.optional(),
 	settings: z
 		.array(
 			z.object({

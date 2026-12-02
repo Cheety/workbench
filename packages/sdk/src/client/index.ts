@@ -1,6 +1,11 @@
 import type { ComponentType } from "react";
 import type { Shortcut } from "../shortcut.ts";
-import type { AllowedRegions, LayoutApi } from "./layout.ts";
+import type {
+	AllowedRegions,
+	LayoutApi,
+	Region,
+	RegionSlot,
+} from "./layout.ts";
 import type { Catalog, Messages } from "./locale.ts";
 
 export {
@@ -16,6 +21,20 @@ export type ViewDefinition<M extends Messages> = {
 	readonly title: keyof M & string;
 	readonly component: ComponentType;
 	readonly regions: AllowedRegions;
+};
+
+/**
+ * What a plugin shows in the header, the toolbar or the footer of a region,
+ * with or without a view of its own. The shell shows the contributions of one
+ * place by `order`, lowest first (without one 0), then by their name
+ * `<plugin>.<id>`; `id` is camelCase.
+ */
+export type RegionContributionDefinition = {
+	readonly id: string;
+	readonly region: Region;
+	readonly slot: RegionSlot;
+	readonly order?: number;
+	readonly component: ComponentType;
 };
 
 export type ShellView = {
@@ -79,6 +98,7 @@ export type ClientPluginDefinition<M extends Messages> = {
 	readonly messages: Catalog<M>;
 	readonly views?: readonly ViewDefinition<M>[];
 	readonly commands?: readonly CommandDefinition<M>[];
+	readonly contributions?: readonly RegionContributionDefinition[];
 	readonly settings?: readonly SettingLabelsDefinition<M>[];
 	readonly layout?: ComponentType<LayoutProps>;
 };

@@ -11,6 +11,7 @@ import {
 	type ClientPlugins,
 	type LayoutPlugin,
 	loadClientPlugins,
+	type RegionContribution,
 	type ShellCommand,
 } from "./client-plugins.ts";
 import { CommandCenter } from "./command-center.tsx";
@@ -23,6 +24,7 @@ import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
 import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
+import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
 	findSession,
 	listActivePlugins,
@@ -231,6 +233,7 @@ function ReadyShell({
 							key={state.arrangement}
 							layout={state.layout}
 							views={plugins.views}
+							contributions={plugins.contributions}
 							saved={state.saved}
 							session={session}
 							arranged={arranged}
@@ -277,6 +280,7 @@ function ReadyShell({
 function ArrangedLayout({
 	layout: { component: Layout },
 	views,
+	contributions,
 	saved,
 	session,
 	arranged,
@@ -286,6 +290,7 @@ function ArrangedLayout({
 }: {
 	readonly layout: LayoutPlugin;
 	readonly views: readonly ShellView[];
+	readonly contributions: readonly RegionContribution[];
 	readonly saved: SavedRegions | null;
 	readonly session: Session;
 	readonly arranged: { current: LayoutApi | null };
@@ -312,14 +317,16 @@ function ArrangedLayout({
 	}, [arranged, layout]);
 	return (
 		<DockingProvider docking={docking}>
-			<Layout
-				views={views}
-				user={session.user}
-				layout={layout}
-				logOut={() => {
-					logOut(session).then(onLoggedOut, onFailed);
-				}}
-			/>
+			<RegionContributionsProvider contributions={contributions}>
+				<Layout
+					views={views}
+					user={session.user}
+					layout={layout}
+					logOut={() => {
+						logOut(session).then(onLoggedOut, onFailed);
+					}}
+				/>
+			</RegionContributionsProvider>
 		</DockingProvider>
 	);
 }

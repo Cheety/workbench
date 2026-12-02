@@ -152,6 +152,10 @@ _Avoid_: Seite, Panel, Widget
 Ein fester Bereich des Layouts: Topbar, Navigation, Hauptbereich, rechte Sidebar oder Statusleiste.
 _Avoid_: Bereich, Zone, Slot
 
+**Region-Beitrag**:
+Was ein Plugin über seinen Client-Teil im Header, in der Toolbar oder im Footer einer Region zeigt, auch ohne eigene View; die Shell zeigt die Beiträge einer Stelle nach ihrer Ordnungszahl, bei Gleichstand nach ihrem Namen `<plugin>.<id>`. Im Code `contribution`, die Stelle `slot`.
+_Avoid_: Widget, Extension, Slot-Inhalt, Erweiterungspunkt
+
 **Erlaubte Region**:
 Eine Region, die eine View für sich zulässt; die erste ihrer erlaubten Regionen ist die, in der sie öffnet. Eine andere Region nimmt die View weder per Ziehen noch per Tastatur an.
 _Avoid_: Ziel-Region, Heimat

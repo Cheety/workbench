@@ -26,6 +26,7 @@ import {
 	useState,
 } from "react";
 import { regionName, SHELL_MESSAGES, type ShellMessages } from "../messages.ts";
+import { RegionContributionBar } from "../region-contributions.tsx";
 import { isCompactSize, type Size } from "./compact.ts";
 import {
 	type ArrangedRegions,
@@ -120,23 +121,28 @@ function RegionDock({ region }: RegionProps) {
 	}, []);
 	return (
 		<RegionContext value={region}>
-			<div
-				ref={container}
-				className="h-full w-full [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
-			>
-				<DockviewReact
-					theme={themeLight}
-					components={COMPONENTS}
-					defaultTabComponent={ViewTab}
-					watermarkComponent={EmptyRegion}
-					rightHeaderActionsComponent={LayoutActions}
-					popoutUrl={POPOUT_PATH}
-					noPanelsOverlay="emptyGroup"
-					onReady={({ api }) => {
-						attached.current = api;
-						docking.attach(region, api);
-					}}
-				/>
+			<div className="flex h-full w-full flex-col">
+				<RegionContributionBar region={region} slot="header" />
+				<RegionContributionBar region={region} slot="toolbar" />
+				<div
+					ref={container}
+					className="min-h-0 w-full flex-1 [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
+				>
+					<DockviewReact
+						theme={themeLight}
+						components={COMPONENTS}
+						defaultTabComponent={ViewTab}
+						watermarkComponent={EmptyRegion}
+						rightHeaderActionsComponent={LayoutActions}
+						popoutUrl={POPOUT_PATH}
+						noPanelsOverlay="emptyGroup"
+						onReady={({ api }) => {
+							attached.current = api;
+							docking.attach(region, api);
+						}}
+					/>
+				</div>
+				<RegionContributionBar region={region} slot="footer" />
 			</div>
 		</RegionContext>
 	);

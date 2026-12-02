@@ -33,6 +33,11 @@ function SummaryView() {
 	);
 }
 
+function ToolbarEntry() {
+	const messages = useMessages(MESSAGES);
+	return <p className="text-sm">{messages.toolbarEntry}</p>;
+}
+
 export default defineClientPlugin({
 	messages: MESSAGES,
 	views: [
@@ -63,6 +68,14 @@ export default defineClientPlugin({
 			id: "showSummary",
 			title: "showSummaryCommand",
 			run: ({ openView }) => openView("summary"),
+		},
+	],
+	contributions: [
+		{
+			id: "toolbarEntry",
+			region: "main",
+			slot: "toolbar",
+			component: ToolbarEntry,
 		},
 	],
 	settings: [

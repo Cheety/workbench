@@ -10,5 +10,6 @@
 	"noteOrderOldestFirst": "Älteste zuerst",
 	"createNoteCommand": "Notiz anlegen",
 	"untitledNote": "Notiz ohne Titel",
-	"showSummaryCommand": "Zusammenfassung der Referenz zeigen"
+	"showSummaryCommand": "Zusammenfassung der Referenz zeigen",
+	"toolbarEntry": "Diesen Eintrag trägt das Referenz-Plugin zur Toolbar des Hauptbereichs bei."
 }
