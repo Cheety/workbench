@@ -155,6 +155,19 @@ describe("an operation called over HTTP", () => {
 		});
 	});
 
+	test("reaches the operation of a plugin whose slash a proxy left encoded as %2F", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+
+		const response = await api.post(
+			operationPath("acme%2Fledger.addEntry"),
+			JSON.stringify({ amount: 42 }),
+			bearer(token),
+		);
+
+		expect(response.status).toBe(200);
+	});
+
 	test.each(["bearer", "BEARER"])(
 		"accepts the token in the scheme spelled %s",
 		async (scheme) => {
