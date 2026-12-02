@@ -15,7 +15,7 @@ Erwogen wurden:
 - die Instanz den Client bei jeder Anfrage neu lesen zu lassen, oder Live Reload im Browser. Beides änderte die Instanz oder die Shell nur für die Entwicklung, mit eigener Konfiguration oder einem eingebetteten Skript gegen die Content-Security-Policy.
 - Vite. Eine weitere, nicht freigegebene Abhängigkeit (ADR-0032).
 
-Die Instanz läuft in einer eigenen Prozessgruppe. Sonst erreichte ein Ctrl-C im Terminal sie und den Entwicklungsmodus zugleich, und der Entwicklungsmodus schickte beim Beenden ein zweites Signal, das einen zweiten Shutdown der Instanz begänne. Der Entwicklungsmodus selbst erhält ein Ctrl-C zweimal, vom Terminal und weitergeleitet von `bun run`, und behält deshalb seinen Listener, statt beim zweiten Signal sofort zu enden und die Instanz zurückzulassen.
+Die Instanz läuft in einer eigenen Prozessgruppe. Sonst erreichte ein Ctrl-C im Terminal sie und den Entwicklungsmodus zugleich, und der Entwicklungsmodus schickte beim Beenden ein zweites Signal, das einen zweiten Shutdown der Instanz begänne. Der Entwicklungsmodus selbst erhält ein Ctrl-C zweimal, vom Terminal und weitergeleitet von `bun run`, und behält deshalb seinen Listener, statt beim zweiten Signal sofort zu enden und die Instanz zurückzulassen. Aus demselben Grund behandelt er `SIGHUP`: Schließt das Terminal, erreicht das Signal nur ihn, nicht die Instanz in ihrer eigenen Sitzung. Endet er durch einen Fehler, schickt er der Instanz beim Prozessende `SIGTERM`. Eine Instanz, die nach `SIGTERM` nicht innerhalb von 30 s endet, beendet er mit `SIGKILL`, damit ein hängender Shutdown weder den nächsten Neustart noch das Ende von `bun dev` blockiert. Dass die Instanz mit dem Entwicklungsmodus stirbt, auch bei `SIGKILL`, verlangte unter Linux `PR_SET_PDEATHSIG`; `Bun.spawn` bietet das nicht an.
 
 ## Generator
 
@@ -31,4 +31,4 @@ Die Vorlage steht als Text im Generator, nicht als eingechecktes Beispielpaket. 
 
 - Die Vorlage prüft kein Test mit `tsc`, Biome und den Architekturtests; das geschieht erst, wenn ein erzeugtes Paket im Repository liegt. Wer die Vorlage ändert, erzeugt ein Paket und ruft `bun run check`.
 - Ein Neustart dauert so lange wie der Start der Instanz; Änderungen am Client erscheinen erst nach dem Neuladen der Seite.
-- Stirbt der Entwicklungsmodus mit `SIGKILL`, läuft die Instanz in ihrer eigenen Prozessgruppe weiter.
+- Stirbt der Entwicklungsmodus mit `SIGKILL`, läuft die Instanz in ihrer eigenen Prozessgruppe weiter und muss von Hand beendet werden.

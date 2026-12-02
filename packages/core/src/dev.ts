@@ -6,7 +6,10 @@ import {
 	InvalidConfigError,
 	loadClientBuildConfigFromEnvironment,
 } from "./config.ts";
-import { startDevelopmentMode } from "./development-mode.ts";
+import {
+	startDevelopmentMode,
+	stopInstanceProcess,
+} from "./development-mode.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import { createLogger } from "./logger.ts";
 
@@ -16,6 +19,12 @@ const INSTANCE_ENTRY = fileURLToPath(new URL("./main.ts", import.meta.url));
 
 /** Editors write a file in several steps; a restart waits for the last. */
 const SETTLE_MS = 150;
+
+/**
+ * Leaves a shutdown time for running handlers, jobs and deactivation hooks,
+ * but keeps one that hangs from blocking the next restart for long.
+ */
+const STOP_GRACE_MS = 30_000;
 
 const logger = createLogger({
 	level: "info",
@@ -69,8 +78,11 @@ const mode = await startDevelopmentMode({
 		instances.add(instance);
 		return {
 			stop: async () => {
-				instance.kill("SIGTERM");
-				await instance.exited;
+				await stopInstanceProcess(
+					instance,
+					{ ms: STOP_GRACE_MS, setTimer: setSystemTimer },
+					logger,
+				);
 				instances.delete(instance);
 			},
 		};
@@ -83,7 +95,9 @@ let isStopping = false;
 
 // `bun dev` forwards a Ctrl-C that already reached this process, so it arrives
 // twice; a listener that stays keeps the second from ending the process.
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
+// SIGHUP comes when the terminal closes; the instance in its own session does
+// not get it and would outlive the development mode.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
 	process.on(signal, () => {
 		if (isStopping) return;
 		isStopping = true;

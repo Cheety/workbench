@@ -3,8 +3,10 @@ import { ClientBuildError } from "./client-build.ts";
 import {
 	type DevelopmentMode,
 	startDevelopmentMode,
+	stopInstanceProcess,
 } from "./development-mode.ts";
 import type { SetTimer } from "./hook-timeout.ts";
+import { manualTimer } from "./testing/manual-timer.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
 const SETTLE_MS = 100;
@@ -322,4 +324,70 @@ describe("changes the development mode ignores", () => {
 			expect(workbench.pendingTimers()).toBe(0);
 		},
 	);
+});
+
+const GRACE_MS = 30_000;
+
+type FakeProcess = {
+	readonly signals: string[];
+	readonly kill: (signal: "SIGTERM" | "SIGKILL") => void;
+	readonly exited: Promise<number>;
+	readonly exit: () => void;
+};
+
+function fakeProcess(): FakeProcess {
+	const signals: string[] = [];
+	const exited = Promise.withResolvers<number>();
+	return {
+		signals,
+		kill: (signal) => {
+			signals.push(signal);
+		},
+		exited: exited.promise,
+		exit: () => exited.resolve(0),
+	};
+}
+
+describe("stopping the process of an instance", () => {
+	test("asks it to shut down and waits until it has exited", async () => {
+		const process = fakeProcess();
+		const timer = manualTimer();
+		const { logger } = recordingLogger();
+
+		const stopped = stopInstanceProcess(
+			process,
+			{ ms: GRACE_MS, setTimer: timer.setTimer },
+			logger,
+		);
+		process.exit();
+		await stopped;
+
+		expect(process.signals).toEqual(["SIGTERM"]);
+		expect(timer.isPending()).toBe(false);
+	});
+
+	test("kills it when it has not exited within the grace period, and logs that", async () => {
+		const process = fakeProcess();
+		const timer = manualTimer();
+		const { logger, entries } = recordingLogger();
+		const stopped = stopInstanceProcess(
+			process,
+			{ ms: GRACE_MS, setTimer: timer.setTimer },
+			logger,
+		);
+
+		timer.expire();
+		process.exit();
+		await stopped;
+
+		expect(process.signals).toEqual(["SIGTERM", "SIGKILL"]);
+		expect(timer.delaysMs).toEqual([GRACE_MS]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "instance not stopped in time, killing",
+				graceMs: GRACE_MS,
+			}),
+		);
+	});
 });

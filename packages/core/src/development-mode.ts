@@ -78,6 +78,33 @@ export async function startDevelopmentMode(
 	};
 }
 
+export type SpawnedProcess = {
+	kill(signal: "SIGTERM" | "SIGKILL"): void;
+	readonly exited: Promise<unknown>;
+};
+
+export type GracePeriod = { readonly ms: number; readonly setTimer: SetTimer };
+
+/**
+ * Sends `SIGTERM` to the process of an instance, `SIGKILL` once the grace
+ * period has passed without it exiting, and resolves once it has exited.
+ */
+export async function stopInstanceProcess(
+	process: SpawnedProcess,
+	grace: GracePeriod,
+	logger: Logger,
+): Promise<void> {
+	process.kill("SIGTERM");
+	const cancelKill = grace.setTimer(() => {
+		logger.warn("instance not stopped in time, killing", {
+			graceMs: grace.ms,
+		});
+		process.kill("SIGKILL");
+	}, grace.ms);
+	await process.exited;
+	cancelKill();
+}
+
 async function buildClient({
 	buildClient: build,
 	logger,
