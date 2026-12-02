@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { Sql } from "@workbench/sdk";
+import type { OperationContext, Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
-import { objectsAfter } from "./object-register.ts";
+import { objectsAfter, searchObjectsOperation } from "./object-register.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
@@ -58,24 +58,79 @@ async function seedRegister(sql: SQL): Promise<string> {
 	return "00000000-0000-4000-8000-000000000007";
 }
 
+const CUSTOM_PLANS_BEFORE_A_GENERIC_ONE = 5;
+
 const planRow = z.object({ "QUERY PLAN": z.string() });
+
+function planLinesOf(rows: unknown): string[] {
+	return z
+		.array(planRow)
+		.parse(rows)
+		.map((row) => row["QUERY PLAN"]);
+}
+
+function withPlaceholders(strings: TemplateStringsArray): string {
+	return strings
+		.slice(1)
+		.reduce(
+			(text, next, index) => `${text}$${index + 1}${next}`,
+			strings[0] ?? "",
+		);
+}
 
 function explainingIn(sql: SQL, plan: string[]): Sql {
 	return async (strings, ...values) => {
-		const statement = strings
-			.slice(1)
-			.reduce(
-				(text, next, index) => `${text}$${index + 1}${next}`,
-				strings[0] ?? "",
-			);
-		const rows: unknown = await sql.unsafe(`EXPLAIN ${statement}`, [...values]);
-		plan.push(
-			...z
-				.array(planRow)
-				.parse(rows)
-				.map((row) => row["QUERY PLAN"]),
+		const rows: unknown = await sql.unsafe(
+			`EXPLAIN ${withPlaceholders(strings)}`,
+			[...values],
 		);
+		plan.push(...planLinesOf(rows));
 		return [];
+	};
+}
+
+function literal(value: unknown): string {
+	return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+function preparedOnOneConnection(transaction: SQL, plan: string[]): Sql {
+	let executions = 0;
+	return async (strings, ...values) => {
+		if (values.length === 0) {
+			await transaction.unsafe(withPlaceholders(strings));
+			return [];
+		}
+		if (executions === 0)
+			await transaction.unsafe(
+				`PREPARE search AS ${withPlaceholders(strings)}`,
+			);
+		executions += 1;
+		const execution = `EXECUTE search (${values.map(literal).join(", ")})`;
+		if (executions <= CUSTOM_PLANS_BEFORE_A_GENERIC_ONE) {
+			const rows: unknown[] = await transaction.unsafe(execution);
+			return rows;
+		}
+		plan.push(...planLinesOf(await transaction.unsafe(`EXPLAIN ${execution}`)));
+		return [];
+	};
+}
+
+function searchContext(sql: Sql, workspace: string): OperationContext {
+	const unused = (): never => {
+		throw new Error("the search of the object register does not use this");
+	};
+	return {
+		actor: { kind: "user", id: "00000000-0000-4000-9000-00000000a11c" },
+		workspace,
+		auth: { requireAccess: unused },
+		sql,
+		now: unused,
+		newId: unused,
+		random: unused,
+		publish: unused,
+		enqueue: unused,
+		readSetting: unused,
+		objects: { register: unused, unregister: unused },
 	};
 }
 
@@ -140,4 +195,30 @@ describe("the search of the object register", () => {
 			expect(explained).not.toContain("Seq Scan");
 		},
 	);
+
+	test("keeps narrowing the index to the prefix after broad searches on the same connection", async () => {
+		const sql = await migratedDatabase();
+		const workspace = await seedRegister(sql);
+		const broadSearches = Array.from(
+			{ length: CUSTOM_PLANS_BEFORE_A_GENERIC_ONE },
+			() => "volume",
+		);
+		const plan: string[] = [];
+
+		await sql.begin(async (transaction) => {
+			const ctx = searchContext(
+				preparedOnOneConnection(transaction, plan),
+				workspace,
+			);
+			for (const query of [...broadSearches, "volume 01"])
+				await searchObjectsOperation.execute(
+					{ query, limit: 11, cursor: null },
+					ctx,
+				);
+		});
+
+		expect(plan.join("\n")).toMatch(
+			/Index Cond: .*lower\(title\) ~>=~ 'volume 01'.*lower\(title\) ~<~ 'volume 02'/,
+		);
+	});
 });
