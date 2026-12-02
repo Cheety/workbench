@@ -1,5 +1,8 @@
-import { shortcut } from "@workbench/sdk";
-import { type Catalog, defineClientPlugin } from "@workbench/sdk/client";
+import {
+	type Catalog,
+	defineClientPlugin,
+	shortcut,
+} from "@workbench/sdk/client";
 import { useLayout, useMessages } from "@workbench/ui";
 import de from "./messages/de.json";
 import en from "./messages/en.json";

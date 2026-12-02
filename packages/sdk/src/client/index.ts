@@ -3,6 +3,11 @@ import type { Shortcut } from "../shortcut.ts";
 import type { AllowedRegions, LayoutApi } from "./layout.ts";
 import type { Catalog, Messages } from "./locale.ts";
 
+export {
+	InvalidShortcutError,
+	type Shortcut,
+	shortcut,
+} from "../shortcut.ts";
 export * from "./layout.ts";
 export * from "./locale.ts";
 
