@@ -160,6 +160,23 @@ describe("the personal shortcuts of an actor", () => {
 		});
 	});
 
+	test("refuse the shortcut that opens the command palette", async () => {
+		const harness = await startInstance();
+
+		const result = await setShortcut(
+			harness,
+			ALICE,
+			"reference.showSummary",
+			"Ctrl+K",
+		);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.shortcut_reserved", kind: "rejected" },
+		});
+		expect(await listShortcuts(harness, ALICE)).toEqual({ shortcuts: [] });
+	});
+
 	test("take a shortcut another actor has for another command", async () => {
 		const harness = await startInstance();
 		await setShortcut(harness, BOB, "reference.createNote", "Ctrl+Alt+J");

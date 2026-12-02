@@ -8,6 +8,7 @@ import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { COMMAND_NAME } from "./command-name.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
+import { PALETTE_SHORTCUT } from "./palette-shortcut.ts";
 import { quote } from "./quote.ts";
 
 /** How many commands an actor gives a shortcut of their own at most. */
@@ -72,6 +73,12 @@ export const setShortcutOperation = defineInstanceOperation({
 	output: personalShortcut,
 	execute: async (chosen, ctx) => {
 		const { kind, id } = ctx.actor;
+		if (chosen.shortcut === PALETTE_SHORTCUT)
+			throw new OperationError(
+				"rejected",
+				"shortcut_reserved",
+				`the shortcut ${quote(PALETTE_SHORTCUT)} opens the command palette and is no command's`,
+			);
 		// Under read committed, two calls could both find the shortcut free and
 		// the count below 500; one lock per actor makes them take turns.
 		await ctx.sql`

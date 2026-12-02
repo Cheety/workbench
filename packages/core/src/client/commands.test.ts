@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { type Shortcut, shortcut } from "@workbench/sdk";
 import { type CommandName, commandName } from "../command-name.ts";
+import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 import type { ShellCommand } from "./client-plugins.ts";
 import {
 	type CommandRunner,
 	matchingCommands,
 	offeredCommands,
-	PALETTE_SHORTCUT,
 	resolveShortcuts,
 	runCommand,
 } from "./commands.ts";

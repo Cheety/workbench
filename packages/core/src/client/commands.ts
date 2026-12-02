@@ -1,4 +1,4 @@
-import { type Shortcut, shortcut } from "@workbench/sdk";
+import type { Shortcut } from "@workbench/sdk";
 import type { CommandContext } from "@workbench/sdk/client";
 import { type CommandName, commandName } from "../command-name.ts";
 import type { ShellCommand } from "./client-plugins.ts";
@@ -10,8 +10,7 @@ export const RESET_LAYOUT_COMMAND = commandName("core.resetLayout");
 /** The command of the shell that opens the dialog of the keyboard shortcuts. */
 export const CHANGE_SHORTCUTS_COMMAND = commandName("core.changeShortcuts");
 
-/** The shortcut that opens the command palette; no command takes it. */
-export const PALETTE_SHORTCUT = shortcut("Ctrl+K");
+import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 
 /**
  * The commands the shell offers in the workspace shown: every client action,

@@ -3,13 +3,13 @@ import type { CommandContext } from "@workbench/sdk/client";
 import { Button, useMessages } from "@workbench/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CommandName } from "../command-name.ts";
+import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 import type { ShellCommand } from "./client-plugins.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import {
 	byTitle,
 	CHANGE_SHORTCUTS_COMMAND,
 	offeredCommands,
-	PALETTE_SHORTCUT,
 	resolveShortcuts,
 	runCommand,
 } from "./commands.ts";

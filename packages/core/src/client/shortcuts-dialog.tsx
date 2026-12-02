@@ -6,8 +6,9 @@ import {
 import { Button, useMessages } from "@workbench/ui";
 import { type KeyboardEvent, type RefObject, useId, useState } from "react";
 import type { CommandName } from "../command-name.ts";
+import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 import type { ShellCommand } from "./client-plugins.ts";
-import { type CommandShortcuts, PALETTE_SHORTCUT } from "./commands.ts";
+import type { CommandShortcuts } from "./commands.ts";
 import type { ShortcutChange, ShortcutChangeAnswer } from "./commands-api.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { reportDefect } from "./session.ts";
