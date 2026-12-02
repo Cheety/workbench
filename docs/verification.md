@@ -186,6 +186,23 @@ Die Liste nennt `Review` mit `id`, `layoutPlugin` und `publishedAt`, ohne `regio
 bun test packages/core/src/shell-end-to-end.test.ts -t "workspace layouts in a browser"
 ```
 
+## Objekte im Objekt-Register finden
+
+Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Drei Notizen anlegen, dann die erste Seite der Suche nach `plan` mit nur einem Treffer holen, Register und Indizes ansehen:
+
+```sh
+export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
+for title in Plan Planning Review; do curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/reference.createNote" -H "Authorization: Bearer $TOKEN" -d "{\"title\":\"$title\"}"; echo; done
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.searchObjects" -H "Authorization: Bearer $TOKEN" -d '{"query":"plan","limit":1,"cursor":null}'; echo
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.objects' -c "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'objects'"
+```
+
+Die Suche nennt nur `Plan` mit `"plugin":"reference"`, `"type":"note"` und der `id` der Notiz und einen `nextCursor`, der zu `Planning` weiterführt; `Review` beginnt nicht mit `plan`. `core.objects` hat je Notiz eine Zeile mit genau den Spalten `plugin`, `type`, `id`, `workspace_id` und `title`; die Indizes sind `objects_pkey` auf `(plugin, type, id)` und `objects_workspace_title_idx` auf `(workspace_id, lower(title) text_pattern_ops)`. Ohne Zeile in `core.memberships` antwortet die Suche mit 404 und `workspace_not_found`, wie für einen Workspace, den es nicht gibt. Dass die Suche über diesen Index liest und nicht das ganze Register, zeigt der Test mit `EXPLAIN` auf einem Register mit 20 000 Objekten:
+
+```sh
+bun test packages/core/src/object-register-storage.test.ts
+```
+
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten
 
 Einen Service-Account als Instanz-Admin und einen zweiten als Mitglied anlegen, dann den Server wie unter [Server starten](#server-starten) starten, aber mit dem Admin in `INSTANCE_ADMIN_SERVICE_ACCOUNTS`:

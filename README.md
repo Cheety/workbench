@@ -453,6 +453,7 @@ Gesucht wird über eine Operation des Cores auf dem Workspace:
 - `core.searchObjects` nennt die Objekte des Workspace, deren Titel mit `query` beginnt, ohne Rücksicht auf Groß- und Kleinschreibung; `%`, `_` und `\` in `query` gelten wörtlich. Sortiert ist nach Titel, bei gleichem Titel nach ID, Plugin und Typ, seitenweise mit `nextCursor` wie `core.listUsers`; ein Cursor, der keine Stelle nennt, scheitert mit `core.invalid_cursor` (422).
 - Das Recht `core.object.search` haben alle drei Startrollen. Ein Akteur ohne Mitgliedschaft erhält `workspace_not_found` (404), wie für einen Workspace, den es nicht gibt; Objekte eines anderen Workspace nennt die Suche nie, auch keine Anzahl.
 - Die Suche liest über den Index `objects_workspace_title_idx` auf Workspace und kleingeschriebenem Titel nur die Objekte des Workspace mit passendem Titelanfang, nie das ganze Register. Den eindeutigen Index auf Plugin, Typ und ID, über den An- und Abmelden ein Objekt finden, stellt der Primärschlüssel.
+- Das Referenz-Plugin meldet jede Notiz beim Anlegen mit dem Typ `note` an und beim Umbenennen mit dem neuen Titel erneut.
 
 #### Settings
 

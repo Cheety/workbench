@@ -12,6 +12,8 @@ const MAX_TITLE_LENGTH = 200;
 
 const MAX_LISTED_NOTES = 100;
 
+const NOTE_OBJECT_TYPE = "note";
+
 const noteTitle = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
 
 const note = z.object({
@@ -69,6 +71,9 @@ export const createNote = defineOperation({
 			VALUES (${ctx.newId()}, ${ctx.workspace}, ${title}, ${ctx.now()}, ${ctx.actor.kind}, ${ctx.actor.id})
 			RETURNING id, title, created_at`;
 		const created = noteOf(noteRow.parse(row));
+		await ctx.objects.register([
+			{ type: NOTE_OBJECT_TYPE, id: created.id, title: created.title },
+		]);
 		await ctx.publish(noteCreated, { noteId: created.id });
 		return created;
 	},
@@ -135,6 +140,10 @@ export const renameNote = defineOperation({
 			UPDATE notes SET title = ${title}
 			WHERE id = ${noteId}
 			RETURNING id, title, created_at`;
-		return noteOf(noteRow.parse(row));
+		const renamed = noteOf(noteRow.parse(row));
+		await ctx.objects.register([
+			{ type: NOTE_OBJECT_TYPE, id: renamed.id, title: renamed.title },
+		]);
+		return renamed;
 	},
 });
