@@ -1,5 +1,6 @@
 import type { EventDefinition } from "./event.ts";
 import type { JobDefinition } from "./job.ts";
+import type { ObjectRegister } from "./object.ts";
 import type { SettingDefinition } from "./setting.ts";
 
 export const OPERATION_KINDS = ["query", "mutation"] as const;
@@ -88,6 +89,7 @@ export type OperationContext = {
 	 * it. Throws if the plugin does not declare the setting.
 	 */
 	readSetting<Value>(setting: SettingDefinition<Value>): Promise<Value>;
+	readonly objects: ObjectRegister;
 };
 
 export type OperationDefinition<Input, Output> = {

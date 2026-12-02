@@ -29,6 +29,7 @@ import {
 	membershipManage,
 	revokeMembershipOperation,
 } from "./memberships.ts";
+import { objectSearch, searchObjectsOperation } from "./object-register.ts";
 import {
 	auditedBy,
 	instanceAdminWorkspaceOperationOf,
@@ -110,6 +111,7 @@ export function coreOperations(
 		layoutArrange,
 		layoutPublish,
 		membershipManage,
+		objectSearch,
 		roleDefine,
 		serviceAccountManage,
 		settingAdminister,
@@ -132,6 +134,7 @@ export function coreOperations(
 			getWorkspaceLayoutOperation,
 			adoptWorkspaceLayoutOperation,
 			setting.listSettings,
+			searchObjectsOperation,
 		],
 		rights.value,
 	);

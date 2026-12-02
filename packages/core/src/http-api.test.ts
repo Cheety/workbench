@@ -843,6 +843,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.revokeMembership", kind: "mutation" },
 				{ name: "core.revokeServiceAccountApiToken", kind: "mutation" },
 				{ name: "core.saveLayout", kind: "mutation" },
+				{ name: "core.searchObjects", kind: "query" },
 				{ name: "core.setInstanceSetting", kind: "mutation" },
 				{ name: "core.setShortcut", kind: "mutation" },
 				{ name: "core.setUserSetting", kind: "mutation" },
