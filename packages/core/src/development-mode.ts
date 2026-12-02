@@ -41,6 +41,7 @@ export async function startDevelopmentMode(
 	const { settle, logger } = options;
 	const changed = new Set<string>();
 	let cancelSettle: (() => void) | undefined;
+	let instance: InstanceProcess | undefined;
 	let restarts: Promise<void> = Promise.resolve();
 
 	const restartAfterChanges = async () => {
@@ -65,8 +66,10 @@ export async function startDevelopmentMode(
 			});
 		}, settle.ms);
 	});
-	await buildClient(options);
-	let instance: InstanceProcess | undefined = options.startInstance();
+	restarts = buildClient(options).then(() => {
+		instance = options.startInstance();
+	});
+	await restarts;
 
 	return {
 		stop: async () => {

@@ -139,6 +139,60 @@ describe("starting the development mode", () => {
 			}),
 		);
 	});
+
+	test("restarts the instance after it has started when a source file changes during the first build", async () => {
+		const steps: string[] = [];
+		const { logger, entries } = recordingLogger();
+		const firstBuild = Promise.withResolvers<void>();
+		let builds = 0;
+		let onChange: (path: string) => void = () => {};
+		let settle: () => void = () => {};
+		const starting = startDevelopmentMode({
+			watchPackages: (listener) => {
+				onChange = listener;
+				return () => {};
+			},
+			buildClient: async () => {
+				builds++;
+				steps.push("client built");
+				if (builds === 1) await firstBuild.promise;
+			},
+			startInstance: () => {
+				steps.push("instance started");
+				return {
+					stop: async () => {
+						steps.push("instance stopped");
+					},
+				};
+			},
+			settle: {
+				ms: SETTLE_MS,
+				setTimer: (expire) => {
+					settle = expire;
+					return () => {};
+				},
+			},
+			logger,
+		});
+		onChange("plugin-reference/src/plugin.ts");
+		settle();
+		firstBuild.resolve();
+		const mode = await starting;
+
+		await mode.stop();
+
+		expect(steps).toEqual([
+			"client built",
+			"instance started",
+			"client built",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
+		]);
+		expect(entries).not.toContainEqual(
+			expect.objectContaining({ message: "restart failed" }),
+		);
+	});
 });
 
 describe("a change to a source file", () => {
