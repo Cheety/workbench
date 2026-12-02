@@ -33,7 +33,6 @@ const SERVICE_WORKER = join(SHELL_DIRECTORY, "service-worker.ts");
 
 const ICON_SIZES = [192, 512] as const;
 
-/** A web app manifest has one language; it takes the texts of the shell in this one. */
 const WEB_APP_MANIFEST_LOCALE = "en";
 
 const DESIGN_SYSTEM_STYLES = Bun.resolveSync(
@@ -269,7 +268,6 @@ type ReleaseFiles = {
 	readonly assetsDirectory: string;
 };
 
-/** Names the cache after the content, since the names of the assets carry their hashes. */
 async function releaseOf({
 	page,
 	webAppManifest,

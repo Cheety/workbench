@@ -1,6 +1,5 @@
 import { SHELL_CACHE_PREFIX, type ShellRelease } from "./shell-release.ts";
 
-/** The parts of the service worker scope this file uses (ADR-0040). */
 type ExtendableEvent = Event & {
 	waitUntil(promise: Promise<unknown>): void;
 };
@@ -23,12 +22,6 @@ export type ServiceWorkerScope = {
 	fetch(request: Request): Promise<Response>;
 };
 
-/**
- * Makes `scope` the service worker of the shell: it keeps the pages and files
- * of one release in a cache of their own, so that the shell loads without
- * network, and leaves every other request, above all those to the API, to
- * the network uncached.
- */
 export function serveShell(
 	scope: ServiceWorkerScope,
 	release: ShellRelease,
@@ -77,7 +70,6 @@ async function dropOtherReleases(
 	);
 }
 
-/** Asks the network first, so that an open session sees a new release at once. */
 async function page(
 	scope: ServiceWorkerScope,
 	cacheName: string,

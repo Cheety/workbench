@@ -42,7 +42,6 @@ const CACHED_PATHS = `(async () => {
 
 const UNTIL_CONTROLLED = `navigator.serviceWorker.controller !== null || new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", () => resolve(true)))`;
 
-/** Checks for a new service worker, as a browser does on navigation, and waits until it is active. */
 const UPDATE_SERVICE_WORKER = `(async () => {
 	const registration = await navigator.serviceWorker.ready;
 	await registration.update();
@@ -148,7 +147,6 @@ async function stopInstance(instance: Instance): Promise<void> {
 	await instance.exited;
 }
 
-/** The paths a release consists of: the page of the shell, its manifest and every asset. */
 async function releasePaths(clientDirectory: string): Promise<string[]> {
 	const assets = await readdir(join(clientDirectory, "assets"));
 	return [
@@ -164,7 +162,6 @@ async function openContext(): Promise<BrowserContext> {
 	return browser.newContext({ locale: "en-US" });
 }
 
-/** Opens the shell and waits until its service worker controls the page. */
 async function openControlledShell(
 	context: BrowserContext,
 	url: string,
