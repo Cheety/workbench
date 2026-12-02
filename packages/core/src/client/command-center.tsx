@@ -50,6 +50,29 @@ function isInDialog(target: EventTarget | null): boolean {
 	return target instanceof Element && target.closest("dialog") !== null;
 }
 
+const INPUT_TYPES_WITHOUT_TEXT: ReadonlySet<string> = new Set([
+	"button",
+	"checkbox",
+	"color",
+	"file",
+	"image",
+	"radio",
+	"range",
+	"reset",
+	"submit",
+]);
+
+/** Whether the user types text into the target, where a key press belongs to the text. */
+function isTyping(target: EventTarget | null): boolean {
+	if (!(target instanceof HTMLElement)) return false;
+	if (target.isContentEditable || target instanceof HTMLTextAreaElement)
+		return true;
+	return (
+		target instanceof HTMLInputElement &&
+		!INPUT_TYPES_WITHOUT_TEXT.has(target.type)
+	);
+}
+
 /**
  * The commands of the shell: the palette, the dialog of the keyboard
  * shortcuts, the shortcuts themselves and what the last command did.
@@ -153,6 +176,7 @@ export function CommandCenter({
 			openPalette();
 			return;
 		}
+		if (isTyping(event.target)) return;
 		const id = shortcuts.commandAt(shortcut);
 		const command = offered.find((each) => each.id === id);
 		if (command === undefined) return;

@@ -1699,6 +1699,37 @@ describe("the keyboard shortcuts in a browser", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 
+	test.each([
+		["a text field", '<input type="text" aria-label="Typing">'],
+		["a text area", '<textarea aria-label="Typing"></textarea>'],
+		[
+			"an editable region",
+			'<div contenteditable="true" role="textbox" aria-label="Typing"></div>',
+		],
+	])(
+		"runs no command by its shortcut while the user types in %s, but opens the palette by Ctrl+K",
+		async (_field, markup) => {
+			const workspace = await createWorkspace("Typing", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+			await page.evaluate(
+				`document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(markup)})`,
+			);
+			await page.getByRole("textbox", { name: "Typing", exact: true }).focus();
+			const fetched = await recordFetches(page);
+
+			await page.keyboard.press("Alt+Shift+N");
+			await runFromPalette(page, "summary");
+			await untilCommandSays(page, "Show the reference summary: done.");
+
+			expect(await createNoteCalls(fetched)).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
 	test(
 		"refuses a shortcut another command has and the one that opens the palette",
 		async () => {
