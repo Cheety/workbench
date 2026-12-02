@@ -566,6 +566,16 @@ describe("a plugin reading its setting", () => {
 		);
 
 		expect(read).toMatchObject({ ok: false, failure: { kind: "internal" } });
+		expect(harness.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "operation failed",
+				error: expect.objectContaining({
+					name: "UndeclaredSettingError",
+					message:
+						'the plugin does not declare the setting "editor.undeclared"; a plugin reads only the settings it declares',
+				}),
+			}),
+		);
 	});
 });
 
@@ -886,6 +896,25 @@ describe("a value set on a level", () => {
 		expect(refused).toMatchObject({
 			ok: false,
 			failure: { code: "core.setting_not_found", kind: "not_found" },
+		});
+	});
+
+	test("is refused for a setting under the name of the core that the core does not declare", async () => {
+		const harness = await startInstance();
+
+		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
+			setting: "core.fontSize",
+			value: 2,
+		});
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.setting_not_found",
+				kind: "not_found",
+				detail:
+					'no active plugin and not the core declares the setting "core.fontSize"',
+			},
 		});
 	});
 

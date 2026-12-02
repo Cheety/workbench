@@ -201,7 +201,7 @@ function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
 		throw new OperationError(
 			"not_found",
 			"setting_not_found",
-			`no active plugin declares the setting ${quote(name)}`,
+			`no active plugin and not the core declares the setting ${quote(name)}`,
 		);
 	return setting;
 }
@@ -332,7 +332,7 @@ async function userValues(
 export class UndeclaredSettingError extends Error {
 	constructor(setting: string) {
 		super(
-			`no active plugin declares the setting ${quote(setting)}; a plugin reads only the settings it declares`,
+			`the plugin does not declare the setting ${quote(setting)}; a plugin reads only the settings it declares`,
 		);
 		this.name = "UndeclaredSettingError";
 	}

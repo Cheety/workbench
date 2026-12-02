@@ -24,15 +24,15 @@ export type DeclaredSetting = {
 	readonly validate: Validator;
 };
 
-/** The settings of the active plugins by their name, `<plugin>.<key>`. */
+/** The settings of the core and the active plugins by their name, `<plugin>.<key>` or `core.<key>`. */
 export type SettingCatalog = ReadonlyMap<SettingName, DeclaredSetting>;
 
-/** Finds a setting of an active plugin by its name, `<plugin>.<key>`. */
+/** Finds a setting of the core or an active plugin by its name, `<plugin>.<key>` or `core.<key>`. */
 export type SettingLookup = Pick<SettingCatalog, "get">;
 
 export const NO_SETTINGS: SettingCatalog = new Map();
 
-/** The setting the text names, or `undefined` if no active plugin declares one by it. */
+/** The setting the text names, or `undefined` if neither the core nor an active plugin declares one by it. */
 export function findSetting(
 	settings: SettingLookup,
 	text: string,
