@@ -15,6 +15,7 @@ import type {
 	SerializedDockview,
 } from "dockview-react";
 import { isRecord } from "../../is-record.ts";
+import { mirrorTheme } from "../theme.ts";
 import { POPOUT_PATH } from "./popout.ts";
 
 export const VIEW_COMPONENT = "view";
@@ -99,6 +100,7 @@ export class DockingLayout {
 	attach(region: Region, api: DockviewApi): void {
 		const previous = this.#regions.get(region);
 		if (previous !== undefined) this.detach(region, previous.api);
+		const popoutThemes = new Map<Window, { dispose(): void }>();
 		this.#regions.set(region, {
 			api,
 			subscriptions: [
@@ -114,7 +116,18 @@ export class DockingLayout {
 				}),
 				api.onDidAddPopoutGroup(({ window }) => {
 					window.document.documentElement.lang = this.#locale;
+					popoutThemes.set(window, mirrorTheme(document, window.document));
 				}),
+				api.onWillClosePopoutWindow(({ window }) => {
+					popoutThemes.get(window)?.dispose();
+					popoutThemes.delete(window);
+				}),
+				{
+					dispose: () => {
+						for (const mirror of popoutThemes.values()) mirror.dispose();
+						popoutThemes.clear();
+					},
+				},
 			],
 		});
 		if (this.#saved === null) this.#openViewsStartingIn(region);

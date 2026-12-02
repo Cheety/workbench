@@ -55,6 +55,14 @@ const COLLEAGUE: ShellUser = {
 	password: "horse battery correct staple",
 };
 
+const THEME_CHOOSERS = {
+	switching: { name: "ivan", password: "correct battery horse staple" },
+	reloading: { name: "judy", password: "battery correct staple horse" },
+	poppingOut: { name: "mallory", password: "staple correct horse battery" },
+	light: { name: "niaj", password: "horse staple battery correct" },
+	dark: { name: "olivia", password: "correct horse staple battery" },
+} as const satisfies Record<string, ShellUser>;
+
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
@@ -98,6 +106,7 @@ let instanceAdminId = "";
 let commanderId = "";
 let chooserOfShortcutsId = "";
 let colleagueId = "";
+const themeChooserIds = new Map<ShellUser, string>();
 
 async function runToSuccess(
 	command: readonly string[],
@@ -208,6 +217,8 @@ beforeAll(async () => {
 	commanderId = await createShellUser(COMMANDER);
 	chooserOfShortcutsId = await createShellUser(CHOOSER_OF_SHORTCUTS);
 	colleagueId = await createShellUser(COLLEAGUE);
+	for (const chooser of Object.values(THEME_CHOOSERS))
+		themeChooserIds.set(chooser, await createShellUser(chooser));
 	instance = startInstance("default-layout,reference");
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
@@ -1487,6 +1498,148 @@ describe("the settings in a browser", () => {
 			await clear.waitFor({ state: "detached" });
 
 			expect(locked).toEqual([1, false, []]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+const THEME = "Theme";
+
+/** The colours of the shell in the dark theme, as the browser computes its tokens. */
+const DARK_COLOURS = {
+	theme: "dark",
+	shell: { color: "oklch(0.985 0 0)", background: "oklch(0.145 0 0)" },
+	view: { color: "oklch(0.985 0 0)", background: "oklch(0.145 0 0)" },
+};
+
+const coloursSchema = z.object({
+	color: z.string(),
+	background: z.string(),
+});
+
+/** The colour of the text of the element and the first background behind it that is not transparent. */
+async function coloursOf(
+	page: Page,
+	selector: string,
+): Promise<z.infer<typeof coloursSchema>> {
+	return coloursSchema.parse(
+		await page.evaluate(`(() => {
+			const start = document.querySelector(${JSON.stringify(selector)});
+			let current = start;
+			let background = "rgba(0, 0, 0, 0)";
+			while (current !== null && background === "rgba(0, 0, 0, 0)") {
+				background = getComputedStyle(current).backgroundColor;
+				current = current.parentElement;
+			}
+			return { color: getComputedStyle(start).color, background };
+		})()`),
+	);
+}
+
+async function shownColours(page: Page): Promise<unknown> {
+	return {
+		theme: await page.getAttribute("html", "data-theme"),
+		shell: await coloursOf(page, "body"),
+		view: await coloursOf(page, "main h2"),
+	};
+}
+
+async function openShellOfThemeChooser(chooser: ShellUser): Promise<Page> {
+	const id = themeChooserIds.get(chooser);
+	if (id === undefined) throw new Error("the theme chooser was not created");
+	const workspace = await createWorkspace(`Themed by ${chooser.name}`, [
+		{ user: id, role: "viewer" },
+	]);
+	const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+	await logInByKeyboard(page, chooser);
+	return page;
+}
+
+async function chooseTheme(page: Page, theme: string): Promise<void> {
+	const dialog = await openSettings(page);
+	const setting = workspaceSetting(dialog, THEME);
+	await saveValue(setting, "Your value", theme);
+	await untilSettingSays(setting, `Effective value: ${theme}, your value.`);
+	await dialog.getByRole("button", { name: "Close", exact: true }).click();
+}
+
+describe("the theme in a browser", () => {
+	test(
+		"applies to the shell and to the view of a plugin as soon as the user saves it",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.switching);
+
+			await chooseTheme(page, "Dark");
+
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is still chosen after a reload",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.reloading);
+			await chooseTheme(page, "Dark");
+
+			await reloadShell(page);
+
+			await page
+				.locator('html[data-theme="dark"]')
+				.waitFor({ state: "attached" });
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"applies to a view popped out into its own window",
+		async () => {
+			const page = await openShellOfThemeChooser(THEME_CHOOSERS.poppingOut);
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				chooseLayoutAction(page, "Reference", "Pop out"),
+			]);
+			const heading = popout.getByRole("heading", {
+				name: "Reference",
+				exact: true,
+			});
+			await heading.waitFor();
+
+			await chooseTheme(page, "Dark");
+
+			await popout
+				.locator('html[data-theme="dark"]')
+				.waitFor({ state: "attached" });
+			expect(await coloursOf(popout, "h2")).toEqual(DARK_COLOURS.view);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each([
+		["Light", THEME_CHOOSERS.light],
+		["Dark", THEME_CHOOSERS.dark],
+	])(
+		"%s shows the shell, its settings and a popped out view without violations of WCAG 2.2 AA",
+		async (theme, chooser) => {
+			const page = await openShellOfThemeChooser(chooser);
+			await chooseTheme(page, theme);
+			const dialog = await openSettings(page);
+			const inSettings = await wcagViolations(page);
+			await dialog.getByRole("button", { name: "Close", exact: true }).click();
+			const [popout] = await Promise.all([
+				page.waitForEvent("popup"),
+				chooseLayoutAction(page, "Reference", "Pop out"),
+			]);
+			await popout
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+
+			expect({
+				inSettings,
+				inShell: await wcagViolations(page),
+				inPopout: await wcagViolations(popout),
+			}).toEqual({ inSettings: [], inShell: [], inPopout: [] });
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

@@ -22,6 +22,8 @@ const DOCKING_STYLES = Bun.resolveSync(
 	import.meta.dir,
 );
 
+const DOCKING_THEME = join(SHELL_DIRECTORY, "docking", "docking-theme.css");
+
 const TAILWIND_CLI = join(
 	dirname(Bun.resolveSync("@tailwindcss/cli/package.json", import.meta.dir)),
 	"dist",
@@ -143,6 +145,7 @@ async function bundleStyles(
 		[
 			`@import ${JSON.stringify(DOCKING_STYLES)} layer(components);`,
 			`@import ${JSON.stringify(DESIGN_SYSTEM_STYLES)};`,
+			`@import ${JSON.stringify(DOCKING_THEME)};`,
 			`@source ${JSON.stringify(SHELL_DIRECTORY)};`,
 			...parts.map(({ entry }) => `@source ${JSON.stringify(dirname(entry))};`),
 			"",

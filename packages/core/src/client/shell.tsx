@@ -5,6 +5,7 @@ import type {
 	ShellView,
 } from "@workbench/sdk/client";
 import { LocaleProvider, useMessages } from "@workbench/ui";
+import { DEFAULT_THEME } from "@workbench/ui/themes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type ClientPluginLoaders,
@@ -20,6 +21,7 @@ import type {
 	SavedRegions,
 } from "./docking/docking-layout.ts";
 import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
+import { latestRequest } from "./latest-request.ts";
 import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
@@ -28,14 +30,22 @@ import {
 	findSession,
 	listActivePlugins,
 	logOut,
+	reportDefect,
 	type Session,
 } from "./session.ts";
+import { type ListedSetting, listSettings } from "./settings-api.ts";
 import { SettingsDialog } from "./settings-dialog.tsx";
 import {
 	addressShowing,
 	readAddress,
 	type ShownAddress,
 } from "./shell-address.ts";
+import {
+	applyTheme,
+	THEME_SETTING,
+	themeOf,
+	themeSettingLabels,
+} from "./theme.ts";
 import {
 	adoptWorkspaceLayout,
 	findLayout,
@@ -178,6 +188,41 @@ function useWorkspaceLayout(
 	return { state, workspaceLayout };
 }
 
+/**
+ * Shows the theme the user's settings name in the workspace shown, and again
+ * each time the settings dialog lists them. Returns what the dialog calls.
+ */
+function useTheme(
+	session: Session,
+	workspace: string | null,
+): (settings: readonly ListedSetting[]) => void {
+	const latest = useMemo(latestRequest, []);
+	useEffect(() => {
+		if (workspace === null) return;
+		const isLatest = latest.start();
+		listSettings(session, workspace).then(
+			(settings) => {
+				if (isLatest()) applyTheme(document, themeOf(settings));
+			},
+			(error: unknown) => reportDefect(error, reportError),
+		);
+	}, [latest, session, workspace]);
+	useEffect(
+		() => () => {
+			latest.start();
+			applyTheme(document, DEFAULT_THEME);
+		},
+		[latest],
+	);
+	return useCallback(
+		(settings: readonly ListedSetting[]) => {
+			latest.start();
+			applyTheme(document, themeOf(settings));
+		},
+		[latest],
+	);
+}
+
 function ReadyShell({
 	plugins,
 	session,
@@ -193,6 +238,18 @@ function ReadyShell({
 	const { state, workspaceLayout } = useWorkspaceLayout(
 		session,
 		plugins.layouts,
+	);
+	const showListedTheme = useTheme(
+		session,
+		state.kind === "shown" ? state.workspace : null,
+	);
+	const settingLabels = useMemo(
+		() =>
+			new Map([
+				[THEME_SETTING, themeSettingLabels(messages)],
+				...plugins.settingLabels,
+			]),
+		[messages, plugins.settingLabels],
 	);
 	const isFailed = state.kind === "failed";
 	useEffect(() => {
@@ -263,7 +320,8 @@ function ReadyShell({
 						<SettingsDialog
 							session={session}
 							workspace={state.workspace}
-							labels={plugins.settingLabels}
+							labels={settingLabels}
+							onSettingsListed={showListedTheme}
 						/>
 						<CommandCenter
 							session={session}
