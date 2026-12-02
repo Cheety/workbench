@@ -68,19 +68,20 @@ export async function createPluginPackage({
 	const taken = packages.find((found) => found.pluginName === pluginName);
 	if (taken !== undefined)
 		throw new PluginNameTakenError(pluginName, taken.packageName);
-	const directory = join(packagesDirectory, `${DIRECTORY_PREFIX}${pluginName}`);
+	const directoryName = `${DIRECTORY_PREFIX}${pluginName}`;
+	const packageName = `${PACKAGE_SCOPE}/${directoryName}`;
+	const directory = join(packagesDirectory, directoryName);
 	await createDirectoryOnce(directory);
 	try {
-		for (const [path, content] of Object.entries(filesOf(pluginName)))
+		for (const [path, content] of Object.entries(
+			filesOf(pluginName, packageName),
+		))
 			await Bun.write(join(directory, path), content);
 	} catch (error) {
 		await rm(directory, { recursive: true, force: true });
 		throw error;
 	}
-	return {
-		directory,
-		packageName: `${PACKAGE_SCOPE}/${DIRECTORY_PREFIX}${pluginName}`,
-	};
+	return { directory, packageName };
 }
 
 async function createDirectoryOnce(directory: string): Promise<void> {
@@ -93,10 +94,13 @@ async function createDirectoryOnce(directory: string): Promise<void> {
 	}
 }
 
-function filesOf(pluginName: string): Record<string, string> {
+function filesOf(
+	pluginName: string,
+	packageName: string,
+): Record<string, string> {
 	const title = titleOf(pluginName);
 	return {
-		"package.json": packageJsonOf(pluginName),
+		"package.json": packageJsonOf(pluginName, packageName),
 		"migrations/.gitkeep": "",
 		"src/plugin.ts": SERVER_PART,
 		"src/plugin.test.ts": serverPartTestOf(pluginName),
@@ -112,9 +116,9 @@ function titleOf(pluginName: string): string {
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-function packageJsonOf(pluginName: string): string {
+function packageJsonOf(pluginName: string, packageName: string): string {
 	const packageJson = {
-		name: `${PACKAGE_SCOPE}/${DIRECTORY_PREFIX}${pluginName}`,
+		name: packageName,
 		version: "0.1.0",
 		private: true,
 		type: "module",

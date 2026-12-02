@@ -10,6 +10,14 @@ import {
 
 const USAGE = "usage: create-plugin --name <plugin name>";
 
+type Refusal = new (...args: never[]) => Error;
+
+const REFUSAL_REASONS: readonly (readonly [Refusal, string])[] = [
+	[InvalidPluginNameError, "invalid_name"],
+	[PluginNameTakenError, "plugin_name_taken"],
+	[PluginPackageExistsError, "package_exists"],
+];
+
 const REPOSITORY_DIRECTORY = fileURLToPath(
 	new URL("../../../", import.meta.url),
 );
@@ -55,12 +63,8 @@ const created = await createPluginPackage({
 	packagesDirectory: PACKAGES_DIRECTORY,
 	pluginName,
 }).catch((error: unknown) => {
-	if (error instanceof InvalidPluginNameError)
-		abort(logger, "invalid_name", error);
-	if (error instanceof PluginNameTakenError)
-		abort(logger, "plugin_name_taken", error);
-	if (error instanceof PluginPackageExistsError)
-		abort(logger, "package_exists", error);
+	for (const [refusal, reason] of REFUSAL_REASONS)
+		if (error instanceof refusal) abort(logger, reason, error);
 	throw error;
 });
 logger.info("plugin package created", {
