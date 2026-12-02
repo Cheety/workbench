@@ -357,6 +357,10 @@ const SHELL_INDEX =
 
 const SHELL_SCRIPT = 'document.title = "Workbench";';
 
+const SHELL_MANIFEST = '{"name":"Workbench","start_url":"/"}';
+
+const SHELL_SERVICE_WORKER = 'self.addEventListener("fetch", () => {});';
+
 async function builtClient(): Promise<ClientAssets | null> {
 	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
 	await mkdir(join(clientDirectory, "assets"));
@@ -364,6 +368,14 @@ async function builtClient(): Promise<ClientAssets | null> {
 	await writeFile(
 		join(clientDirectory, "assets", "shell-1a2b.js"),
 		SHELL_SCRIPT,
+	);
+	await writeFile(
+		join(clientDirectory, "manifest.webmanifest"),
+		SHELL_MANIFEST,
+	);
+	await writeFile(
+		join(clientDirectory, "service-worker.js"),
+		SHELL_SERVICE_WORKER,
 	);
 	await writeFile(join(clientDirectory, "secret.txt"), "not an asset");
 	return loadClientAssets(clientDirectory);
@@ -419,6 +431,32 @@ describe("the shell", () => {
 		expect(response.headers.get("Cache-Control")).toBe(
 			"public, max-age=31536000, immutable",
 		);
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+	});
+
+	test("serves the web app manifest without caching, so that a new release replaces it", async () => {
+		const { get } = await startTestServer("started", await builtClient());
+
+		const response = await get("/manifest.webmanifest");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(SHELL_MANIFEST);
+		expect(response.headers.get("Content-Type")).toBe(
+			"application/manifest+json",
+		);
+		expect(response.headers.get("Cache-Control")).toBe("no-cache");
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+	});
+
+	test("serves the service worker at the root, so that it controls the whole shell, without caching", async () => {
+		const { get } = await startTestServer("started", await builtClient());
+
+		const response = await get("/service-worker.js");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(SHELL_SERVICE_WORKER);
+		expect(response.headers.get("Content-Type")).toStartWith("text/javascript");
+		expect(response.headers.get("Cache-Control")).toBe("no-cache");
 		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 	});
 
@@ -484,4 +522,15 @@ describe("the shell", () => {
 
 		expect(await loadClientAssets(clientDirectory)).toBeNull();
 	});
+
+	test.each([["manifest.webmanifest"], ["service-worker.js"]])(
+		"is not found in a directory whose bundle lacks %s",
+		async (file) => {
+			await builtClient();
+			if (clientDirectory === undefined) throw new Error("no bundle");
+			await rm(join(clientDirectory, file));
+
+			expect(await loadClientAssets(clientDirectory)).toBeNull();
+		},
+	);
 });

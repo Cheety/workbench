@@ -11,6 +11,7 @@
 	"loginThrottled": "Too many attempts. Try again later.",
 	"loginFailed": "The login failed. Try again later.",
 	"loading": "Loading the Workbench…",
+	"offline": "You are offline. The Workbench works again once the connection is back.",
 	"loadFailed": "The Workbench could not be loaded. Reload the page to try again.",
 	"noLayout": "No active plugin provides a layout.",
 	"emptyRegion": "No view here. Drag a view here or move one with its layout actions.",

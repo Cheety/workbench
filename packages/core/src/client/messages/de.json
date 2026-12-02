@@ -11,6 +11,7 @@
 	"loginThrottled": "Zu viele Versuche. Versuche es später erneut.",
 	"loginFailed": "Die Anmeldung ist gescheitert. Versuche es später erneut.",
 	"loading": "Die Workbench wird geladen…",
+	"offline": "Du bist offline. Die Workbench funktioniert wieder, sobald die Verbindung zurück ist.",
 	"loadFailed": "Die Workbench konnte nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
 	"noLayout": "Kein aktives Plugin stellt ein Layout bereit.",
 	"emptyRegion": "Hier ist keine View. Ziehe eine View hierher oder verschiebe sie mit ihren Layout-Aktionen.",
