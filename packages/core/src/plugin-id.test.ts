@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { isPluginId, pluginIdProblem } from "./plugin-id.ts";
-import { pluginSchemaName } from "./schema-name.ts";
+import {
+	InvalidPluginIdError,
+	isPluginId,
+	pluginId,
+	pluginIdParts,
+	pluginIdProblem,
+	pluginSchemaName,
+} from "./plugin-id.ts";
+import { schemaName } from "./schema-name.ts";
 
 describe("the ID of a plugin", () => {
 	test.each([
@@ -47,5 +54,40 @@ describe("the ID of a plugin", () => {
 		expect(pluginIdProblem("reference")).toBe(
 			'must be a publisher and a name joined by a slash, such as "workbench/reference", each of lowercase letters and digits, single hyphens between them',
 		);
+	});
+});
+
+describe("a plugin ID as a value", () => {
+	test("tells its publisher and its name", () => {
+		expect(pluginIdParts(pluginId("acme/sticky-notes"))).toEqual({
+			publisher: "acme",
+			name: "sticky-notes",
+		});
+	});
+
+	test("cannot be made from a text that is no plugin ID", () => {
+		expect(() => pluginId("sticky-notes")).toThrow(InvalidPluginIdError);
+	});
+});
+
+describe("the schema of a plugin", () => {
+	test("is named after publisher and name, joined by two underscores, with underscores for hyphens", () => {
+		expect(pluginSchemaName("acme/sticky-notes")).toBe(
+			schemaName("plugin_acme__sticky_notes"),
+		);
+	});
+
+	test.each(["a--b", "a/b/c", "A/b"])(
+		"is refused for %p, which is no plugin ID",
+		(text) => {
+			expect(() => pluginSchemaName(text)).toThrow(InvalidPluginIdError);
+		},
+	);
+
+	test.each([
+		["a-b/c", "a/b-c"],
+		["a/b-c", "a-b/c"],
+	])("of %p differs from the schema of %p", (one, other) => {
+		expect(pluginSchemaName(one)).not.toBe(pluginSchemaName(other));
 	});
 });

@@ -3,10 +3,10 @@ import { parseArgs } from "node:util";
 import { createLogger, type Logger } from "./logger.ts";
 import {
 	createPluginPackage,
-	InvalidPluginIdError,
 	PluginIdTakenError,
 	PluginPackageExistsError,
 } from "./plugin-generator.ts";
+import { InvalidPluginIdError } from "./plugin-id.ts";
 
 const USAGE = "usage: create-plugin --name <publisher>/<name>";
 

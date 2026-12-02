@@ -29,6 +29,7 @@ import {
 	type PluginDiscovery,
 	type PluginPackage,
 } from "./plugin-catalog.ts";
+import { pluginSchemaName } from "./plugin-id.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { dependencyNotLoaded, resolvePlugins } from "./plugin-resolution.ts";
 import { quote } from "./quote.ts";
@@ -37,7 +38,7 @@ import type {
 	SchemaMigrationOutcome,
 	SchemaMigrations,
 } from "./schema-migrations.ts";
-import { pluginSchemaName, type SchemaName } from "./schema-name.ts";
+import type { SchemaName } from "./schema-name.ts";
 import { catalogSettings, type SettingCatalog } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
 

@@ -1,9 +1,24 @@
 import { quote } from "./quote.ts";
 import {
 	MAX_SCHEMA_NAME_LENGTH,
-	PLUGIN_SCHEMA_PREFIX,
-	PLUGIN_SCHEMA_SEPARATOR,
+	type SchemaName,
+	schemaName,
 } from "./schema-name.ts";
+
+declare const pluginIdBrand: unique symbol;
+
+/** `<publisher>/<name>`, checked by pluginId() or isPluginId(). */
+export type PluginId = string & { readonly [pluginIdBrand]: true };
+
+export type PluginIdParts = {
+	readonly publisher: string;
+	readonly name: string;
+};
+
+const PLUGIN_SCHEMA_PREFIX = "plugin_";
+
+/** Stands for the slash of a plugin ID, which no schema name may contain. */
+const PLUGIN_SCHEMA_SEPARATOR = "__";
 
 /**
  * A publisher or a plugin name: lowercase letters and digits, single hyphens
@@ -42,4 +57,37 @@ export function pluginIdProblem(value: unknown): string | undefined {
 
 export function isPluginId(value: unknown): value is string {
 	return pluginIdProblem(value) === undefined;
+}
+
+export class InvalidPluginIdError extends Error {
+	constructor(value: string, problem: string) {
+		super(`plugin ID ${quote(value)} ${problem}`);
+		this.name = "InvalidPluginIdError";
+	}
+}
+
+/** The text as a plugin ID; throws InvalidPluginIdError if it is none. */
+export function pluginId(value: string): PluginId {
+	const problem = pluginIdProblem(value);
+	if (problem !== undefined) throw new InvalidPluginIdError(value, problem);
+	return value as PluginId;
+}
+
+export function pluginIdParts(id: PluginId): PluginIdParts {
+	const separator = id.indexOf(PLUGIN_ID_SEPARATOR);
+	return {
+		publisher: id.slice(0, separator),
+		name: id.slice(separator + PLUGIN_ID_SEPARATOR.length),
+	};
+}
+
+/** `plugin_<publisher>__<name>`, with `_` for `-`; throws InvalidPluginIdError if the text is no plugin ID. */
+export function pluginSchemaName(plugin: string): SchemaName {
+	const { publisher, name } = pluginIdParts(pluginId(plugin));
+	return schemaName(
+		`${PLUGIN_SCHEMA_PREFIX}${publisher}${PLUGIN_SCHEMA_SEPARATOR}${name}`.replaceAll(
+			"-",
+			"_",
+		),
+	);
 }

@@ -1,10 +1,10 @@
-import { isPluginId, PLUGIN_ID_PATTERN } from "./plugin-id.ts";
-import { quote } from "./quote.ts";
 import {
-	CORE_SCHEMA,
+	isPluginId,
+	PLUGIN_ID_PATTERN,
 	pluginSchemaName,
-	type SchemaName,
-} from "./schema-name.ts";
+} from "./plugin-id.ts";
+import { quote } from "./quote.ts";
+import { CORE_SCHEMA, type SchemaName } from "./schema-name.ts";
 
 export type Owner =
 	| { readonly kind: "core" }

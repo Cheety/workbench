@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import corePackage from "../package.json";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
-import { PLUGIN_ID_SEPARATOR, pluginIdProblem } from "./plugin-id.ts";
+import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -11,13 +11,6 @@ const DIRECTORY_PREFIX = "plugin-";
 const EXISTING_PATH = "EEXIST";
 
 const FORMATTER_LINE_WIDTH = 80;
-
-export class InvalidPluginIdError extends Error {
-	constructor(pluginId: string, problem: string) {
-		super(`the plugin ID ${quote(pluginId)} ${problem}`);
-		this.name = "InvalidPluginIdError";
-	}
-}
 
 export class PluginPackageExistsError extends Error {
 	constructor(directory: string) {
@@ -45,24 +38,23 @@ export type CreatedPluginPackage = {
 	readonly packageName: string;
 };
 
+/** Throws InvalidPluginIdError, PluginIdTakenError or PluginPackageExistsError and then writes nothing. */
 export async function createPluginPackage({
 	packagesDirectory,
-	pluginId,
+	pluginId: requested,
 }: PluginPackageRequest): Promise<CreatedPluginPackage> {
-	const problem = pluginIdProblem(pluginId);
-	if (problem !== undefined) throw new InvalidPluginIdError(pluginId, problem);
-	const [publisher = "", name = ""] = pluginId.split(PLUGIN_ID_SEPARATOR);
+	const id = pluginId(requested);
+	const { publisher, name } = pluginIdParts(id);
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
-	const taken = packages.find((found) => found.pluginId === pluginId);
-	if (taken !== undefined)
-		throw new PluginIdTakenError(pluginId, taken.packageName);
+	const taken = packages.find((found) => found.pluginId === id);
+	if (taken !== undefined) throw new PluginIdTakenError(id, taken.packageName);
 	const directoryName = `${DIRECTORY_PREFIX}${name}`;
 	const packageName = `@${publisher}/${directoryName}`;
 	const directory = join(packagesDirectory, directoryName);
 	await createDirectoryOnce(directory);
 	try {
 		for (const [path, content] of Object.entries(
-			filesOf({ pluginId, name, packageName }),
+			filesOf({ pluginId: id, name, packageName }),
 		))
 			await Bun.write(join(directory, path), content);
 	} catch (error) {

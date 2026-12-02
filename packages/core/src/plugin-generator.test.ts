@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
 import {
 	createPluginPackage,
-	InvalidPluginIdError,
 	PluginIdTakenError,
 	PluginPackageExistsError,
 } from "./plugin-generator.ts";
+import { InvalidPluginIdError } from "./plugin-id.ts";
 import {
 	type OperationHarness,
 	pluginPackageAt,

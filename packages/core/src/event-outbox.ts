@@ -23,9 +23,9 @@ import {
 } from "./operation-invoker.ts";
 import type { NestedCalls } from "./operation-pipeline.ts";
 import { pluginOwner } from "./owner.ts";
+import { pluginSchemaName } from "./plugin-id.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
-import { pluginSchemaName } from "./schema-name.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
