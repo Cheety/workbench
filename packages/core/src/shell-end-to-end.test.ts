@@ -1671,7 +1671,7 @@ describe("the theme in a browser", () => {
 	);
 
 	test(
-		"is light while the shell shows no workspace, even if the user chose another",
+		"is the one the user chose while the shell shows no workspace",
 		async () => {
 			const chooser = THEME_CHOOSERS.leavingWorkspaces;
 			const page = await openShellOfThemeChooser(chooser);
@@ -1680,10 +1680,10 @@ describe("the theme in a browser", () => {
 
 			await reloadShell(page);
 
-			expect(await shownColours(page)).toEqual({
-				theme: null,
-				...LIGHT_COLOURS,
-			});
+			await page
+				.locator('html[data-theme="dark"]')
+				.waitFor({ state: "attached" });
+			expect(await shownColours(page)).toEqual(DARK_COLOURS);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

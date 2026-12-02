@@ -33,7 +33,7 @@ import {
 	reportDefect,
 	type Session,
 } from "./session.ts";
-import { type ListedSetting, listSettings } from "./settings-api.ts";
+import { type ListedSetting, listPersonalSettings } from "./settings-api.ts";
 import { SettingsDialog } from "./settings-dialog.tsx";
 import {
 	addressShowing,
@@ -189,32 +189,27 @@ function useWorkspaceLayout(
 }
 
 /**
- * Shows the theme the user's settings name in the workspace shown, and again
- * each time the settings dialog lists them. Returns the function that shows
- * the theme among the listed settings and drops any listing still pending.
+ * Shows the theme the user's settings name, and again each time the settings
+ * dialog lists them. Returns the function that shows the theme among the
+ * listed settings and drops any listing still pending.
  */
 function useTheme(
 	session: Session,
-	workspace: string | null,
 ): (settings: readonly ListedSetting[]) => void {
 	const latest = useMemo(latestRequest, []);
 	useEffect(() => {
-		if (workspace === null) return;
 		const isLatest = latest.start();
-		listSettings(session, workspace).then(
+		listPersonalSettings(session).then(
 			(settings) => {
 				if (isLatest()) applyTheme(document, themeOf(settings));
 			},
 			(error: unknown) => reportDefect(error, reportError),
 		);
-	}, [latest, session, workspace]);
-	useEffect(
-		() => () => {
+		return () => {
 			latest.start();
 			applyTheme(document, DEFAULT_THEME);
-		},
-		[latest],
-	);
+		};
+	}, [latest, session]);
 	return useCallback(
 		(settings: readonly ListedSetting[]) => {
 			latest.start();
@@ -240,10 +235,7 @@ function ReadyShell({
 		session,
 		plugins.layouts,
 	);
-	const showListedTheme = useTheme(
-		session,
-		state.kind === "shown" ? state.workspace : null,
-	);
+	const showListedTheme = useTheme(session);
 	const settingLabels = useMemo(
 		() =>
 			new Map([

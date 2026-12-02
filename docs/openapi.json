@@ -4653,6 +4653,270 @@
 				}
 			}
 		},
+		"/api/operations/core.listPersonalSettings": {
+			"post": {
+				"operationId": "core.listPersonalSettings",
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"limit": {
+										"default": 100,
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 100
+									},
+									"cursor": {
+										"default": null,
+										"anyOf": [
+											{ "type": "string", "maxLength": 400 },
+											{ "type": "null" }
+										]
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"settings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"setting": { "type": "string" },
+													"plugin": { "type": "string" },
+													"key": { "type": "string" },
+													"schema": {
+														"type": "object",
+														"propertyNames": { "type": "string" },
+														"additionalProperties": {
+															"$ref": "#/$defs/__schema0"
+														}
+													},
+													"levels": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"enum": ["instance", "workspace", "user"]
+														}
+													},
+													"default": { "$ref": "#/$defs/__schema1" },
+													"values": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"level": {
+																	"type": "string",
+																	"enum": ["instance", "workspace", "user"]
+																},
+																"value": { "$ref": "#/$defs/__schema2" }
+															},
+															"required": ["level", "value"],
+															"additionalProperties": false
+														}
+													},
+													"isLocked": { "type": "boolean" },
+													"effective": {
+														"type": "object",
+														"properties": {
+															"level": {
+																"type": "string",
+																"enum": [
+																	"instance",
+																	"workspace",
+																	"user",
+																	"default"
+																]
+															},
+															"value": { "$ref": "#/$defs/__schema3" }
+														},
+														"required": ["level", "value"],
+														"additionalProperties": false
+													}
+												},
+												"required": [
+													"setting",
+													"plugin",
+													"key",
+													"schema",
+													"levels",
+													"default",
+													"values",
+													"isLocked",
+													"effective"
+												],
+												"additionalProperties": false
+											}
+										},
+										"nextCursor": { "type": ["string", "null"] }
+									},
+									"required": ["settings", "nextCursor"],
+									"additionalProperties": false,
+									"$defs": {
+										"__schema0": {
+											"anyOf": [
+												{ "type": "string" },
+												{ "type": "number" },
+												{ "type": "boolean" },
+												{ "type": "null" },
+												{
+													"type": "array",
+													"items": { "$ref": "#/$defs/__schema0" }
+												},
+												{
+													"type": "object",
+													"propertyNames": { "type": "string" },
+													"additionalProperties": {
+														"$ref": "#/$defs/__schema0"
+													}
+												}
+											]
+										},
+										"__schema1": {
+											"anyOf": [
+												{ "type": "string" },
+												{ "type": "number" },
+												{ "type": "boolean" },
+												{ "type": "null" },
+												{
+													"type": "array",
+													"items": { "$ref": "#/$defs/__schema1" }
+												},
+												{
+													"type": "object",
+													"propertyNames": { "type": "string" },
+													"additionalProperties": {
+														"$ref": "#/$defs/__schema1"
+													}
+												}
+											]
+										},
+										"__schema2": {
+											"anyOf": [
+												{ "type": "string" },
+												{ "type": "number" },
+												{ "type": "boolean" },
+												{ "type": "null" },
+												{
+													"type": "array",
+													"items": { "$ref": "#/$defs/__schema2" }
+												},
+												{
+													"type": "object",
+													"propertyNames": { "type": "string" },
+													"additionalProperties": {
+														"$ref": "#/$defs/__schema2"
+													}
+												}
+											]
+										},
+										"__schema3": {
+											"anyOf": [
+												{ "type": "string" },
+												{ "type": "number" },
+												{ "type": "boolean" },
+												{ "type": "null" },
+												{
+													"type": "array",
+													"items": { "$ref": "#/$defs/__schema3" }
+												},
+												{
+													"type": "object",
+													"propertyNames": { "type": "string" },
+													"additionalProperties": {
+														"$ref": "#/$defs/__schema3"
+													}
+												}
+											]
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"instance_outside_token_scope",
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/operations/core.listServiceAccountApiTokens": {
 			"post": {
 				"operationId": "core.listServiceAccountApiTokens",

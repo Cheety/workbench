@@ -327,6 +327,95 @@ describe("the theme", () => {
 	});
 });
 
+describe("the settings listed for the user without a workspace", () => {
+	test("name each setting that takes no workspace value, with the values of the instance and of the caller", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, null, "core.setInstanceSetting", {
+				setting: "core.theme",
+				value: "dark",
+			}),
+		);
+		await succeeded(
+			call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "editor.spellCheck",
+				value: false,
+			}),
+		);
+		await succeeded(
+			call(harness, BOB, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "light",
+			}),
+		);
+
+		const listed = await call(
+			harness,
+			ALICE,
+			null,
+			"core.listPersonalSettings",
+			{},
+		);
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				settings: [
+					expect.objectContaining({
+						setting: "core.theme",
+						values: [{ level: "instance", value: "dark" }],
+						effective: { level: "instance", value: "dark" },
+					}),
+					expect.objectContaining({
+						setting: "editor.spellCheck",
+						levels: ["instance", "user"],
+						values: [{ level: "user", value: false }],
+						effective: { level: "user", value: false },
+					}),
+				],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("holds the instance value of a locked setting the user chose otherwise", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ALICE, null, "core.setUserSetting", {
+				setting: "core.theme",
+				value: "dark",
+			}),
+		);
+		await succeeded(
+			call(harness, ADMIN, null, "core.lockSetting", { setting: "core.theme" }),
+		);
+
+		const listed = await call(
+			harness,
+			ALICE,
+			null,
+			"core.listPersonalSettings",
+			{
+				limit: 1,
+			},
+		);
+
+		expect(listed).toMatchObject({
+			ok: true,
+			output: {
+				settings: [
+					{
+						setting: "core.theme",
+						isLocked: true,
+						effective: { level: "default", value: "light" },
+					},
+				],
+				nextCursor: expect.any(String),
+			},
+		});
+	});
+});
+
 describe("a page of the settings", () => {
 	const page = z.object({
 		settings: z.array(z.object({ setting: z.string() })),

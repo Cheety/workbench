@@ -16,16 +16,17 @@ Erwogen wurden:
 
 ## Tokens und Anwendung
 
-Ein Theme ist ein Satz von Werten der shadcn-Tokens in `packages/ui/src/styles.css`: der helle unter `:root`, jeder weitere unter `[data-theme="<name>"]`. Die Shell setzt `data-theme` an das Wurzelelement, sobald sie einen Workspace zeigt (`core.listSettings` für diesen Workspace), und wieder, sobald der Dialog „Settings“ die Settings neu listet, also nach jedem Speichern oder Löschen eines Werts. Views erben die Tokens, weil sie im selben Dokument laufen; ein Plugin tut dafür nichts, solange es Farben über die Tokens nimmt. Ein Popout hat ein eigenes Dokument, in das dockview die Stylesheets kopiert, nicht aber das Wurzelelement; die Shell spiegelt `data-theme` deshalb in jedes offene Popout, auch wenn es sich ändert. Dockview zeichnet seine Reiter und Flächen mit eigenen Farben; `docking-theme.css` im Core leitet sie aus den Tokens ab, damit jedes Theme sie erreicht.
+Ein Theme ist ein Satz von Werten der shadcn-Tokens in `packages/ui/src/styles.css`: der helle unter `:root`, jeder weitere unter `[data-theme="<name>"]`. Die Shell setzt `data-theme` an das Wurzelelement, sobald der Nutzer angemeldet ist (`core.listPersonalSettings`, auch ohne Workspace), und wieder, sobald der Dialog „Settings“ die Settings neu listet, also nach jedem Speichern oder Löschen eines Werts. Views erben die Tokens, weil sie im selben Dokument laufen; ein Plugin tut dafür nichts, solange es Farben über die Tokens nimmt. Ein Popout hat ein eigenes Dokument, in das dockview die Stylesheets kopiert, nicht aber das Wurzelelement; die Shell spiegelt `data-theme` deshalb in jedes offene Popout, auch wenn es sich ändert. Dockview zeichnet seine Reiter und Flächen mit eigenen Farben; `docking-theme.css` im Core leitet sie aus den Tokens ab, damit jedes Theme sie erreicht.
 
 Erwogen wurden:
 
 - Klassen wie `.dark` von Tailwind statt eines Attributs. Ein Attribut mit dem Namen des Themes trägt mehr als zwei Themes, ohne dass sich Klassen gegenseitig ausschließen müssen.
-- ein eigener Request für das Theme, etwa ein Feld in `GET /api/session`. Er änderte eine öffentliche Antwort für eine Frage, die `core.listSettings` schon beantwortet.
+- ein eigener Request für das Theme, etwa ein Feld in `GET /api/session`. Er änderte eine öffentliche Antwort für eine Frage, die eine Liste der Settings schon beantwortet.
+- das Theme mit `core.listSettings` zu fragen, sobald die Shell einen Workspace zeigt. So hatte ein Nutzer ohne Workspace immer `light`, obwohl sein Wert und der der Instanz keinen Workspace brauchen. `core.listPersonalSettings` listet deshalb jedes Setting, das die Ebene Workspace nicht erlaubt, mit den Werten der Instanz und des Aufrufers; es gilt für ihn in jedem Workspace und ohne einen. Die Operation kennt das Theme nicht und kommt hinzu, ohne eine bestehende zu ändern.
 
 ## Consequences
 
-- Ohne Workspace und vor der Anmeldung zeigt die Shell `light`; nach dem Neuladen zeigt sie `light`, bis `core.listSettings` antwortet. Erwogen wurde, das letzte Theme im Browser zu merken; das wäre eine zweite Quelle neben dem Setting.
+- Vor der Anmeldung zeigt die Shell `light`; nach dem Neuladen zeigt sie `light`, bis `core.listSettings` antwortet. Erwogen wurde, das letzte Theme im Browser zu merken; das wäre eine zweite Quelle neben dem Setting.
 - Nach dem Abmelden setzt die Shell `light` zurück, damit die Anmeldung des nächsten Nutzers nicht das Theme des vorigen zeigt.
 - Wer ein Theme hinzufügt, ergänzt `THEMES` und einen Satz Tokens in `styles.css`; der Test mit axe-core in `shell-end-to-end.test.ts` prüft jedes mitgelieferte Theme und muss dann das neue nennen.
 - Der Wert eines Themes, das ein späteres Update entfernt, bleibt gespeichert, zählt aber nicht (ADR-0036); die Shell zeigt dann den nächsten gültigen Wert oder `light`.

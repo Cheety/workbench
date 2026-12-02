@@ -782,6 +782,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listInstanceAuditEntries", kind: "query" },
 				{ name: "core.listInstanceSettings", kind: "query" },
 				{ name: "core.listInvitations", kind: "query" },
+				{ name: "core.listPersonalSettings", kind: "query" },
 				{ name: "core.listServiceAccountApiTokens", kind: "query" },
 				{ name: "core.listServiceAccounts", kind: "query" },
 				{ name: "core.listSettings", kind: "query" },

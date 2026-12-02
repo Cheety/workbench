@@ -156,6 +156,21 @@ export async function listSettings(
 	);
 }
 
+/** The settings that apply to the user in every workspace and outside of any. */
+export async function listPersonalSettings(
+	session: Session,
+): Promise<readonly ListedSetting[]> {
+	return everyPageOf(async (cursor) =>
+		listedSettingsSchema.parse(
+			await callOperation(
+				session,
+				instanceOperationPath("core.listPersonalSettings"),
+				{ cursor },
+			),
+		),
+	);
+}
+
 /** The settings with their instance values, or `forbidden` for anyone but the instance admin. */
 export async function listInstanceSettings(
 	session: Session,
