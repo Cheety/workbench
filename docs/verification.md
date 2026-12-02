@@ -453,6 +453,27 @@ docker compose --env-file /tmp/workbench-compose/.env logs workbench
 docker compose --env-file /tmp/workbench-compose/.env down --volumes && rm -rf /tmp/workbench-compose
 ```
 
+## Ein Plugin-Paket erzeugen und im Entwicklungsmodus ändern
+
+```sh
+bun run create-plugin --name time-tracking
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=default-layout,reference,time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
+```
+
+Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built`, dann folgt das Log des Servers bis `instance started` mit `plugin activated` für `time-tracking`. Eine Datei unter `packages/plugin-time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { reference: ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` in einem der Assets, die die Instanz ausliefert:
+
+```sh
+for asset in /tmp/workbench-verify-client/assets/*.js; do curl -s "http://127.0.0.1:3123/assets/$(basename "$asset")" | grep -q 'mein neuer Text' && basename "$asset"; done
+```
+
+Ein Syntaxfehler im Client-Teil ergibt `client build failed` mit `problems` und nach dem Neustart `client bundle missing`; nach der Korrektur baut der nächste Neustart wieder. Ctrl-C im Terminal entspricht `SIGINT` an die Prozessgruppe, `setsid` gibt `bun dev` eine eigene, deren ID die PID ist:
+
+```sh
+kill -INT -- "-$(cat /tmp/workbench-verify-dev.pid)"
+```
+
+Das Log endet mit `shutting down` (`"signal":"SIGTERM"`) und `plugin deactivated`; kein Prozess mit `main.ts` läuft weiter. Danach das erzeugte Paket wieder entfernen, falls es nicht bleiben soll: `rm -rf packages/plugin-time-tracking`, `git checkout bun.lock`, `bun install`.
+
 ## Einen Ladefehler auslösen
 
 Ein Plugin in `PLUGINS`, das kein Plugin-Paket bereitstellt, ist der schnellste Ladefehler. Den Server wie oben starten, aber mit `PLUGINS=reference,missing`, dann:

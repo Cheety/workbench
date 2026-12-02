@@ -53,6 +53,14 @@ Eine unbekannte Route beantwortet der Server mit 404 als Problem Details (`route
 
 Logs sind JSON-Zeilen auf der Standardausgabe. Jede Anfrage trägt eine Korrelations-ID: Ein gültiger Header `X-Correlation-ID` (höchstens 128 Zeichen aus Buchstaben, Ziffern, `.`, `_`, `-`) wird übernommen, sonst erzeugt der Server eine. Die Antwort nennt sie im selben Header.
 
+### Entwicklungsmodus
+
+```sh
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_test PLUGINS=default-layout,reference bun dev
+```
+
+`bun dev` baut den Client wie `bun run build` in das Verzeichnis aus `CLIENT_DIRECTORY` (Log `client built`, bei einem Fehler `client build failed` mit `problems`) und startet dann den Server wie oben, mit denselben Umgebungsvariablen und dessen Log auf derselben Ausgabe. Danach beobachtet er jede Datei unter `packages/` außer Tests (`*.test.ts` und Verwandte) und `node_modules`. Ändert sich eine, wartet er, bis 150 ms lang keine weitere folgt, meldet `sources changed, restarting` mit den geänderten Dateien relativ zu `packages/` in `files`, baut den Client neu und startet den Server neu; ein Neustart wendet auch neue Migrationen an. Baut der Client nicht, startet der Server trotzdem neu und meldet `client bundle missing`, bis eine weitere Änderung den Fehler behebt. Änderungen am Client zeigt der Browser nach dem Neuladen der Seite; die Seite lädt nicht von selbst neu. `SIGINT` (Ctrl-C) oder `SIGTERM` beenden erst einen laufenden Neustart, dann den Server mit `SIGTERM`, dann `bun dev` mit Exit-Code 0. Ist `CLIENT_DIRECTORY` kein absoluter Pfad, meldet `bun dev` `invalid configuration, not starting` mit `issues` und endet mit Exit-Code 1; eine ungültige Konfiguration des Servers meldet der Server selbst und endet, `bun dev` startet ihn nach der nächsten Änderung erneut. Begründung in ADR-0041.
+
 ## Betrieb mit Docker Compose
 
 Unterstützt ist ein Weg (ADR-0006): das Image aus dem `Dockerfile` und `compose.yaml` mit Workbench und Postgres 17, je Mandant ein eigenes Compose-Projekt. Geprüft ist sie mit Docker Compose (`scripts/smoke-test.sh`); mit Podman ist sie nicht geprüft. Image und Compose-Datei begründet ADR-0020.
