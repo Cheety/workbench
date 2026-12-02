@@ -245,6 +245,17 @@ export function qualifiedOperationName({
 	return `${plugin}${OPERATION_NAME_SEPARATOR}${name}`;
 }
 
+// By code points rather than localeCompare, whose order depends on the ICU
+// locale of the runtime and ignores case at first.
+export function byOperationName(
+	left: { readonly name: string },
+	right: { readonly name: string },
+): number {
+	if (left.name < right.name) return -1;
+	if (left.name > right.name) return 1;
+	return 0;
+}
+
 export function findQualifiedOperationName(
 	operation: string,
 ): QualifiedOperationName | undefined {

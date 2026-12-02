@@ -66,6 +66,28 @@ const board: PluginPackage = {
 	}),
 };
 
+const findLabels = defineOperation({
+	...countLabels,
+	name: "findLabels",
+	right: "tagging.label.read",
+});
+
+const findLabelSets = defineOperation({
+	...findLabels,
+	name: "findLabelSets",
+});
+
+const tagging: PluginPackage = {
+	packageName: "@workbench/plugin-tagging",
+	pluginName: "tagging",
+	version: "1.0.0",
+	loadDefinition: async () => ({
+		...definePlugin({ manifest: { name: "tagging" } }),
+		rights: [{ name: "tagging.label.read", defaultRoles: ["owner"] }],
+		operations: [findLabels, findLabelSets],
+	}),
+};
+
 const RENAME_LABEL_PATH = `/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/board.renameLabel`;
 
 const AUDIT_PATH =
@@ -554,6 +576,19 @@ describe("the OpenAPI document of the HTTP API", () => {
 			"200",
 			"401",
 			"default",
+		]);
+	});
+
+	test("orders the paths of the operations by the code points of their names", async () => {
+		const document = await describeHttpApi([tagging], setSystemTimer);
+
+		const paths = Object.keys(document.paths).filter((path) =>
+			path.includes("/tagging."),
+		);
+
+		expect(paths).toEqual([
+			"/api/workspaces/{workspace}/operations/tagging.findLabelSets",
+			"/api/workspaces/{workspace}/operations/tagging.findLabels",
 		]);
 	});
 

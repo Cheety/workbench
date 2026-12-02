@@ -61,7 +61,7 @@
 				"operationId": "listOperations",
 				"responses": {
 					"200": {
-						"description": "the operations of the core and the active plugins, sorted by name",
+						"description": "the operations of the core and the active plugins, sorted by the code points of the name",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -190,7 +190,7 @@
 				],
 				"responses": {
 					"200": {
-						"description": "the operations on the workspace the caller may call there, by the same rules as a call, sorted by name",
+						"description": "the operations on the workspace the caller may call there, by the same rules as a call, sorted by the code points of the name",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
