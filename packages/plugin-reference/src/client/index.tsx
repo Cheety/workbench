@@ -45,6 +45,22 @@ export default defineClientPlugin({
 			regions: ["sidebar", "navigation", "main"],
 		},
 	],
+	commands: [
+		{
+			kind: "operation",
+			id: "createNote",
+			title: "createNoteCommand",
+			shortcut: "Alt+Shift+N",
+			operation: "createNote",
+			input: (messages) => ({ title: messages.untitledNote }),
+		},
+		{
+			kind: "client",
+			id: "showSummary",
+			title: "showSummaryCommand",
+			run: ({ openView }) => openView("summary"),
+		},
+	],
 	settings: [
 		{
 			key: "noteOrder",

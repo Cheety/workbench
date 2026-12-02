@@ -1,0 +1,217 @@
+import { type Shortcut, shortcutOf } from "@workbench/sdk";
+import type { CommandContext } from "@workbench/sdk/client";
+import { Button, useMessages } from "@workbench/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ShellCommand } from "./client-plugins.ts";
+import { CommandPalette } from "./command-palette.tsx";
+import {
+	offeredCommands,
+	PALETTE_SHORTCUT,
+	resolveShortcuts,
+} from "./commands.ts";
+import {
+	callOnWorkspace,
+	changeShortcut,
+	listExecutableOperations,
+	listShortcuts,
+	type ShortcutChange,
+} from "./commands-api.ts";
+import { SHELL_MESSAGES } from "./messages.ts";
+import type { Session } from "./session.ts";
+import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
+
+export type CommandCenterProps = {
+	readonly session: Session;
+	/** The workspace shown, on which a command calls its operation; `null` for none. */
+	readonly workspace: string | null;
+	/** The commands of the shell and of the active plugins. */
+	readonly commands: readonly ShellCommand[];
+	readonly shell: CommandContext;
+};
+
+const NO_OPERATIONS: ReadonlySet<string> = new Set();
+
+const NO_PERSONAL_SHORTCUTS: ReadonlyMap<string, Shortcut | null> = new Map();
+
+function withCommand(text: string, command: string): string {
+	return text.replace("{command}", () => command);
+}
+
+function isInDialog(target: EventTarget | null): boolean {
+	return target instanceof Element && target.closest("dialog") !== null;
+}
+
+/**
+ * The commands of the shell: the palette, the dialog of the keyboard
+ * shortcuts, the shortcuts themselves and what the last command did.
+ */
+export function CommandCenter({
+	session,
+	workspace,
+	commands,
+	shell,
+}: CommandCenterProps) {
+	const messages = useMessages(SHELL_MESSAGES);
+	const palette = useRef<HTMLDialogElement>(null);
+	const shortcutsDialog = useRef<HTMLDialogElement>(null);
+	const [executable, setExecutable] =
+		useState<ReadonlySet<string>>(NO_OPERATIONS);
+	const [personal, setPersonal] = useState(NO_PERSONAL_SHORTCUTS);
+	const [outcome, setOutcome] = useState("");
+
+	const refreshExecutable = useCallback(() => {
+		if (workspace === null) {
+			setExecutable(NO_OPERATIONS);
+			return;
+		}
+		listExecutableOperations(workspace).then(setExecutable, () =>
+			setExecutable(NO_OPERATIONS),
+		);
+	}, [workspace]);
+	useEffect(refreshExecutable, [refreshExecutable]);
+
+	const refreshPersonal = useCallback(
+		() =>
+			listShortcuts(session).then(setPersonal, () =>
+				setOutcome(messages.shortcutsLoadFailed),
+			),
+		[session, messages],
+	);
+	useEffect(() => {
+		void refreshPersonal();
+	}, [refreshPersonal]);
+
+	const openPalette = useCallback(() => {
+		refreshExecutable();
+		palette.current?.showModal();
+	}, [refreshExecutable]);
+
+	const allCommands = useMemo(
+		(): readonly ShellCommand[] => [
+			...commands,
+			{
+				id: "core.changeShortcuts",
+				title: messages.changeKeyboardShortcuts,
+				defaultShortcut: null,
+				action: {
+					kind: "client",
+					run: () => shortcutsDialog.current?.showModal(),
+				},
+			},
+		],
+		[commands, messages],
+	);
+	const offered = useMemo(
+		() => offeredCommands(allCommands, executable),
+		[allCommands, executable],
+	);
+	const shortcuts = useMemo(
+		() => resolveShortcuts(allCommands, personal),
+		[allCommands, personal],
+	);
+
+	const run = useCallback(
+		(command: ShellCommand) => {
+			const done = () =>
+				setOutcome(withCommand(messages.commandDone, command.title));
+			const failed = () =>
+				setOutcome(withCommand(messages.commandFailed, command.title));
+			const { action } = command;
+			switch (action.kind) {
+				case "client":
+					try {
+						action.run(shell);
+						done();
+					} catch {
+						failed();
+					}
+					return;
+				case "operation":
+					if (workspace === null) return failed();
+					Promise.resolve()
+						.then(() =>
+							callOnWorkspace(
+								session,
+								workspace,
+								action.operation,
+								action.input(),
+							),
+						)
+						.then(done, failed);
+			}
+		},
+		[messages, shell, session, workspace],
+	);
+
+	const onShortcut = useRef<(event: KeyboardEvent) => void>(() => {});
+	onShortcut.current = (event) => {
+		if (event.defaultPrevented || event.repeat || isInDialog(event.target))
+			return;
+		const shortcut = shortcutOf(event);
+		if (shortcut === null) return;
+		if (shortcut === PALETTE_SHORTCUT) {
+			event.preventDefault();
+			openPalette();
+			return;
+		}
+		const id = shortcuts.commandAt(shortcut);
+		const command = offered.find((each) => each.id === id);
+		if (command === undefined) return;
+		event.preventDefault();
+		run(command);
+	};
+	useEffect(() => {
+		const listener = (event: KeyboardEvent) => onShortcut.current(event);
+		window.addEventListener("keydown", listener);
+		return () => window.removeEventListener("keydown", listener);
+	}, []);
+
+	const titles = useMemo(
+		() => new Map(allCommands.map(({ id, title }) => [id, title])),
+		[allCommands],
+	);
+	const change = async (shortcutChange: ShortcutChange) => {
+		const answer = await changeShortcut(session, shortcutChange);
+		await refreshPersonal();
+		return answer;
+	};
+
+	return (
+		<>
+			<Button
+				variant="outline"
+				size="sm"
+				aria-haspopup="dialog"
+				aria-keyshortcuts="Control+K"
+				onClick={openPalette}
+			>
+				{messages.commands}
+			</Button>
+			<Button
+				variant="outline"
+				size="sm"
+				aria-haspopup="dialog"
+				onClick={() => shortcutsDialog.current?.showModal()}
+			>
+				{messages.keyboardShortcuts}
+			</Button>
+			<p role="status">{outcome}</p>
+			<CommandPalette
+				dialog={palette}
+				commands={offered}
+				shortcuts={shortcuts}
+				onRun={run}
+			/>
+			<ShortcutsDialog
+				dialog={shortcutsDialog}
+				commands={offered.toSorted((left, right) =>
+					left.title.localeCompare(right.title),
+				)}
+				titleOf={(id) => titles.get(id) ?? id}
+				shortcuts={shortcuts}
+				personal={new Set(personal.keys())}
+				onChange={change}
+			/>
+		</>
+	);
+}

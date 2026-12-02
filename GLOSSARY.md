@@ -219,8 +219,20 @@ Ein vom Akteur gewählter Schlüssel, unter dem der Core die Antwort einer gelun
 _Avoid_: Request-ID, Dedup-Key, Korrelations-ID (die ordnet nur Log-Einträge einer Anfrage zu)
 
 **Command**:
-Ein Eintrag in Command-Palette, Menü oder Tastenkürzel im Client, der eine Operation aufruft oder eine reine Client-Aktion ausführt.
+Ein Eintrag in Command-Palette, Menü oder Tastenkürzel im Client, der eine Operation aufruft oder eine reine Client-Aktion ausführt. Ein Plugin deklariert ihn in seinem Client-Teil, die Shell führt ihn als `<plugin>.<id>`, ihre eigenen als `core.<id>`.
 _Avoid_: Befehl, Action
+
+**Client-Aktion**:
+Was ein Command tut, der keine Operation aufruft: Code im Client-Teil, der nur in der Shell wirkt, etwa eine View zeigen. Im Code `kind: "client"`.
+_Avoid_: lokale Aktion, Frontend-Action
+
+**Command-Palette**:
+Der Dialog der Shell, der jeden Command zeigt, den der Nutzer im gezeigten Workspace ausführen darf, nach dem Getippten filtert und den gewählten ausführt; `Ctrl+K` öffnet ihn.
+_Avoid_: Befehlsleiste, Launcher, Quick Open
+
+**Tastenkürzel**:
+Die Tastenkombination, die einen Command auslöst, als Text in kanonischer Form wie `Alt+Shift+N`. Ein Command kann ein Default-Tastenkürzel deklarieren; jeder Akteur überschreibt es für sich mit einem persönlichen Tastenkürzel oder mit keinem. Im Code `shortcut`.
+_Avoid_: Hotkey, Keybinding, Shortcut (außer als Bezeichner im Code)
 
 ## Zugriff
 
