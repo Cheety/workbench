@@ -13,10 +13,11 @@ export type RightsRead = {
 const RIGHT_PATH = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 
 export function isRightOf(owner: Owner, right: unknown): right is string {
+	const prefix = `${ownerName(owner)}.`;
 	return (
 		typeof right === "string" &&
-		right.startsWith(`${ownerName(owner)}.`) &&
-		RIGHT_PATH.test(right.slice(ownerName(owner).length + 1))
+		right.startsWith(prefix) &&
+		RIGHT_PATH.test(right.slice(prefix.length))
 	);
 }
 

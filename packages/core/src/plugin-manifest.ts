@@ -8,6 +8,7 @@ import {
 } from "./event-registry.ts";
 import { isRecord } from "./is-record.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
+import type { LoadFailureReason } from "./load-failures.ts";
 import {
 	type RegisteredOperation,
 	readOperations,
@@ -53,7 +54,10 @@ export type UnvalidatedPlugin = {
 	readonly loadMigrations: (() => Promise<readonly Migration[]>) | undefined;
 };
 
-export type InvalidPluginReason = "invalid_manifest" | "invalid_plugin_id";
+export type InvalidPluginReason = Extract<
+	LoadFailureReason,
+	"invalid_manifest" | "invalid_plugin_id"
+>;
 
 export type PluginValidation =
 	| { readonly valid: true; readonly plugin: ValidPlugin }
