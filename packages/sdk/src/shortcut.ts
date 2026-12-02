@@ -15,6 +15,7 @@ export const SHORTCUT_MODIFIERS = ["Ctrl", "Alt", "Shift", "Meta"] as const;
 /** The keys and modifiers of a key press, as a `KeyboardEvent` holds them. */
 export type KeyPress = {
 	readonly key: string;
+	readonly code?: string;
 	readonly ctrlKey: boolean;
 	readonly altKey: boolean;
 	readonly shiftKey: boolean;
@@ -91,9 +92,20 @@ export function isShortcut(text: string): text is Shortcut {
 	return holdsTypingModifier(parts) || FUNCTION_KEY.test(key);
 }
 
+const KEY_IN_PLACE = /^(?:Key([A-Z])|Digit([0-9]))$/;
+
+const KEYBOARD_CHARACTER = /^[\x20-\x7E]$/;
+
+function keyOf(press: KeyPress): string {
+	if (!press.altKey || KEYBOARD_CHARACTER.test(press.key)) return press.key;
+	const place = KEY_IN_PLACE.exec(press.code ?? "");
+	return place?.[1] ?? place?.[2] ?? press.key;
+}
+
 /** The shortcut the key press makes, or `null` for one that makes none. */
 export function shortcutOf(press: KeyPress): Shortcut | null {
-	const named = KEYS_NAMED_BY_SHORTCUT[press.key] ?? press.key;
+	const pressed = keyOf(press);
+	const named = KEYS_NAMED_BY_SHORTCUT[pressed] ?? pressed;
 	if (!isKey(named)) return null;
 	const key = [...named].length === 1 ? named.toUpperCase() : named;
 	const held = {

@@ -74,6 +74,27 @@ describe("the shortcut of a key press", () => {
 	);
 
 	test.each([
+		[press("˜", { altKey: true, shiftKey: true, code: "KeyN" }), "Alt+Shift+N"],
+		[press("Dead", { altKey: true, code: "KeyN" }), "Alt+N"],
+		[press("¡", { altKey: true, code: "Digit1" }), "Alt+1"],
+	])(
+		"names the key by its place when Alt turns it into another character",
+		(keyPress, expected) => {
+			expect<string | null>(shortcutOf(keyPress)).toBe(expected);
+		},
+	);
+
+	test.each([
+		[press("z", { ctrlKey: true, code: "KeyY" }), "Ctrl+Z"],
+		[press("@", { ctrlKey: true, altKey: true, code: "KeyQ" }), "Ctrl+Alt+@"],
+	])(
+		"names the key by the character of the layout when it is one of the keyboard",
+		(keyPress, expected) => {
+			expect<string | null>(shortcutOf(keyPress)).toBe(expected);
+		},
+	);
+
+	test.each([
 		["a modifier pressed alone", press("Control", { ctrlKey: true })],
 		["a key without a modifier", press("k")],
 		["a key with only Shift", press("K", { shiftKey: true })],

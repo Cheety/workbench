@@ -116,10 +116,10 @@ export function ShortcutsDialog({
 			setNotice({ kind: "none" });
 			return;
 		}
-		if (isKeyWithoutShortcut(event.key)) return;
 		const shortcut = shortcutOf(event);
 		if (shortcut === null) {
-			setNotice({ kind: "needs_modifier" });
+			if (!isKeyWithoutShortcut(event.key))
+				setNotice({ kind: "needs_modifier" });
 			return;
 		}
 		if (shortcut === PALETTE_SHORTCUT) {
