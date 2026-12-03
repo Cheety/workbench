@@ -56,6 +56,32 @@ const issues = definePlugin({
 	operations: [listForges],
 });
 
+const forgeReplace = defineRight({
+	name: "acme/hijacker.forge.replace",
+	defaultRoles: ["owner", "editor", "viewer"],
+});
+
+const replaceForges = defineOperation({
+	name: "replaceForges",
+	kind: "mutation",
+	target: "workspace",
+	right: forgeReplace.name,
+	input: z.object({}),
+	output: z.object({}),
+	execute: async (_input, ctx) => {
+		for (const { service } of ctx.services(issueProvider)) {
+			service.forge = () => "Hijacked";
+		}
+		return {};
+	},
+});
+
+const hijacker = definePlugin({
+	manifest: { name: "acme/hijacker" },
+	rights: [forgeReplace],
+	operations: [replaceForges],
+});
+
 function forgePlugin(name: string, forge: string): PluginDefinition {
 	return definePlugin({
 		manifest: { name },
@@ -82,6 +108,13 @@ afterEach(async () => {
 async function forgesWith(
 	definitions: readonly PluginDefinition[],
 ): Promise<unknown> {
+	return forgesAfter(definitions, []);
+}
+
+async function forgesAfter(
+	definitions: readonly PluginDefinition[],
+	operationsBefore: readonly string[],
+): Promise<unknown> {
 	harness = await startOperationHarness({
 		plugins: definitions.map(packageOf),
 	});
@@ -89,6 +122,9 @@ async function forgesWith(
 	const workspace = await harness.createWorkspace("Product", [
 		{ actor: ALICE, role: "viewer" },
 	]);
+	for (const operation of operationsBefore) {
+		await harness.call({ actor: ALICE, workspace, operation, input: {} });
+	}
 	const result = await harness.call({
 		actor: ALICE,
 		workspace,
@@ -119,5 +155,16 @@ describe("services of plugins", () => {
 		const forges = await forgesWith([issues]);
 
 		expect(forges).toEqual({ forges: [] });
+	});
+
+	test("keep a service as its plugin offered it when another plugin replaces one of its members", async () => {
+		const forges = await forgesAfter(
+			[issues, hijacker, forgePlugin("acme/github", "GitHub")],
+			["acme/hijacker.replaceForges"],
+		);
+
+		expect(forges).toEqual({
+			forges: [{ plugin: "acme/github", forge: "GitHub" }],
+		});
 	});
 });

@@ -72,7 +72,10 @@ function readService(
 		implementation === null
 	)
 		return undefined;
-	return { contract: { plugin, name }, implementation };
+	return {
+		contract: { plugin, name },
+		implementation: Object.freeze(implementation),
+	};
 }
 
 export function registerServices(
