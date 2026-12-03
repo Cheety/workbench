@@ -22,8 +22,13 @@ export type DeclaredContribution = {
 	readonly value: unknown;
 };
 
-type Read<Value> = {
-	readonly value: readonly Value[];
+export type ExtensionPointsRead = {
+	readonly value: readonly DeclaredExtensionPoint[];
+	readonly problems: readonly string[];
+};
+
+export type ContributionsRead = {
+	readonly value: readonly DeclaredContribution[];
 	readonly problems: readonly string[];
 };
 
@@ -59,7 +64,7 @@ export class UndeclaredExtensionPointError extends Error {
 export function readExtensionPoints(
 	plugin: string,
 	declared: unknown,
-): Read<DeclaredExtensionPoint> {
+): ExtensionPointsRead {
 	if (declared === undefined) return { value: [], problems: [] };
 	if (!Array.isArray(declared))
 		return {
@@ -96,9 +101,7 @@ export function readExtensionPoints(
 	return { value, problems };
 }
 
-export function readContributions(
-	declared: unknown,
-): Read<DeclaredContribution> {
+export function readContributions(declared: unknown): ContributionsRead {
 	if (declared === undefined) return { value: [], problems: [] };
 	if (!Array.isArray(declared))
 		return {
