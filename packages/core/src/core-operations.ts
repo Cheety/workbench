@@ -44,8 +44,8 @@ import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
 	listPersonalSecretsOperation,
+	personalSecretManage,
 	removePersonalSecretOperation,
-	secretKeep,
 	setPersonalSecretOperation,
 } from "./secrets.ts";
 import {
@@ -124,7 +124,7 @@ export function coreOperations(
 		membershipManage,
 		objectSearch,
 		roleDefine,
-		secretKeep,
+		personalSecretManage,
 		serviceAccountManage,
 		settingAdminister,
 		settingChoose,

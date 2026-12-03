@@ -23,10 +23,13 @@ const MAX_SECRET_VALUE_LENGTH = 16_384;
 
 const SECRET_NAME = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 
+// The first key of the advisory lock on a holder, "secr" in ASCII. The
+// shortcuts lock the same text `user:<id>` under their own first key; without
+// it, setting a secret would wait for a shortcut of the same actor.
 const SECRETS_LOCK_SPACE = 0x73656372;
 
-export const secretKeep = defineRight({
-	name: "core.secret.keep",
+export const personalSecretManage = defineRight({
+	name: "core.personal-secret.manage",
 	defaultRoles: [],
 });
 
@@ -216,7 +219,7 @@ const storedSecret = z.object({
 export const listPersonalSecretsOperation = defineInstanceOperation({
 	name: "listPersonalSecrets",
 	kind: "query",
-	right: secretKeep.name,
+	right: personalSecretManage.name,
 	input: z.object({}),
 	output: z.object({ secrets: z.array(listedSecret) }),
 	execute: async (_input, ctx) => {
@@ -242,7 +245,7 @@ export const listPersonalSecretsOperation = defineInstanceOperation({
 export const setPersonalSecretOperation = defineInstanceOperation({
 	name: "setPersonalSecret",
 	kind: "mutation",
-	right: secretKeep.name,
+	right: personalSecretManage.name,
 	input: z.object({
 		name: secretName,
 		value: z
@@ -280,7 +283,7 @@ export const setPersonalSecretOperation = defineInstanceOperation({
 export const removePersonalSecretOperation = defineInstanceOperation({
 	name: "removePersonalSecret",
 	kind: "mutation",
-	right: secretKeep.name,
+	right: personalSecretManage.name,
 	input: z.object({ name: secretName }),
 	output: z.object({ name: z.string() }),
 	execute: async ({ name }, ctx) => {
