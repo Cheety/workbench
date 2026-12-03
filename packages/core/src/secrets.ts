@@ -94,11 +94,8 @@ function holderOf(
 		case "workspace":
 			return { scope, workspace };
 		case "user":
-			return actor.kind === "user" ? { scope, user: actor.id } : undefined;
 		case "service_account":
-			return actor.kind === "service_account"
-				? { scope, serviceAccount: actor.id }
-				: undefined;
+			return actor.kind === scope ? personalHolderOf(actor) : undefined;
 	}
 }
 
