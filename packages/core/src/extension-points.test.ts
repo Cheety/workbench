@@ -267,6 +267,9 @@ describe("extension points of plugins", () => {
 
 		expect(listed).toMatchObject({ ok: false, failure: { kind: "internal" } });
 		expect(instance.started.logEntries).toContainEqual(
+			undeclaredExtensionPoint('"acme/board"', '"acme/board.cardColors"'),
+		);
+		expect(instance.started.logEntries).toContainEqual(
 			expect.objectContaining({
 				level: "warn",
 				message: "contribution dropped",
@@ -286,6 +289,9 @@ describe("extension points of plugins", () => {
 		const listed = await call(instance, "acme/themes.listForeignColors");
 
 		expect(listed).toMatchObject({ ok: false, failure: { kind: "internal" } });
+		expect(instance.started.logEntries).toContainEqual(
+			undeclaredExtensionPoint('"acme/themes"', '"acme/board.cardColors"'),
+		);
 	});
 
 	test("let the declaring plugin read only through the extension point it declares, not through a copy of the same name", async () => {
