@@ -284,11 +284,16 @@ export function findQualifiedOperationName(
 	return { plugin, name };
 }
 
+/** What the owner of operations declares besides them. */
+export type OwnerDeclarations = {
+	readonly rights: DeclaredRights;
+	readonly capabilities: readonly string[];
+};
+
 export function readOperations(
 	owner: Owner,
 	declared: unknown,
-	rights: DeclaredRights,
-	capabilities: readonly string[],
+	declarations: OwnerDeclarations,
 ): OperationsRead {
 	if (declared === undefined) return { value: [], problems: [] };
 	if (!Array.isArray(declared))
@@ -297,7 +302,7 @@ export function readOperations(
 	const problems: string[] = [];
 	const seen = new Set<string>();
 	for (const [position, candidate] of declared.entries()) {
-		const read = readOperation(owner, rights, position, candidate);
+		const read = readOperation(owner, declarations, position, candidate);
 		if (!read.valid) {
 			problems.push(...read.problems);
 			continue;
@@ -309,7 +314,7 @@ export function readOperations(
 			continue;
 		}
 		seen.add(read.operation.name);
-		value.push({ ...read.operation, capabilities });
+		value.push(read.operation);
 	}
 	return { value, problems };
 }
@@ -320,7 +325,7 @@ type OperationRead =
 
 function readOperation(
 	owner: Owner,
-	rights: DeclaredRights,
+	{ rights, capabilities }: OwnerDeclarations,
 	position: number,
 	candidate: unknown,
 ): OperationRead {
@@ -402,7 +407,7 @@ function readOperation(
 			kind: validKind,
 			scope: "workspace",
 			target: validTarget,
-			capabilities: [],
+			capabilities,
 			right: validRight,
 			takesIdempotencyKey: TAKES_IDEMPOTENCY_KEY[validKind],
 			grant: { by: "role", grantedTo },

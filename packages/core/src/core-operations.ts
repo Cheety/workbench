@@ -135,6 +135,7 @@ export function coreOperations(
 		workspaceCreate,
 		workspaceList,
 	]);
+	const declarations = { rights: rights.value, capabilities: [] };
 	const grantedByRole = readOperations(
 		CORE_OWNER,
 		[
@@ -151,14 +152,12 @@ export function coreOperations(
 			link.listLinks,
 			link.listBacklinks,
 		],
-		rights.value,
-		[],
+		declarations,
 	);
 	const settingChanges = readOperations(
 		CORE_OWNER,
 		[setting.setWorkspaceSetting, setting.clearWorkspaceSetting],
-		rights.value,
-		[],
+		declarations,
 	);
 	const problems = [
 		...rights.problems,
