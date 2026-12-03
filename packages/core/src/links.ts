@@ -6,6 +6,7 @@ import {
 	OperationError,
 	type Sql,
 } from "@workbench/sdk";
+import { SQL } from "bun";
 import { z } from "zod";
 import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
 import { MAX_LINK_TYPE_LENGTH } from "./link-types.ts";
@@ -109,6 +110,14 @@ function linkOf(row: LinkedObjectRow): z.infer<typeof linkOutput> {
 			title: row.title,
 		},
 	};
+}
+
+const FOREIGN_KEY_VIOLATION = "23503";
+
+function isForeignKeyViolation(error: unknown): boolean {
+	return (
+		error instanceof SQL.PostgresError && error.errno === FOREIGN_KEY_VIOLATION
+	);
 }
 
 const registeredObjectRow = z.object({ workspace_id: z.string() });
@@ -233,11 +242,17 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 					"undeclared_link_type",
 					`no active plugin declares the link type ${quote(type)}`,
 				);
-			await ctx.sql`
-				INSERT INTO core.links
-					(workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id)
-				VALUES (${ctx.workspace}, ${from.plugin}, ${from.type}, ${from.id}, ${type}, ${to.plugin}, ${to.type}, ${to.id})
-				ON CONFLICT DO NOTHING`;
+			try {
+				await ctx.sql`
+					INSERT INTO core.links
+						(workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id)
+					VALUES (${ctx.workspace}, ${from.plugin}, ${from.type}, ${from.id}, ${type}, ${to.plugin}, ${to.type}, ${to.id})
+					ON CONFLICT DO NOTHING`;
+			} catch (error) {
+				// A concurrent mutation unregistered an object after the checks above.
+				if (isForeignKeyViolation(error)) ctx.auth.requireAccess(undefined);
+				throw error;
+			}
 			return { from, to, type };
 		},
 	});

@@ -21,7 +21,7 @@ Erwogen wurden:
 - Ein Link verbindet nur angemeldete Objekte, und beide gehören zum Workspace des Links. Ein Link über Workspace-Grenzen ist kein Zeilenzustand, den es geben kann.
 - `ON DELETE CASCADE` entfernt die Links eines Objekts in beide Richtungen in der Anweisung, die es aus dem Register löscht, also in der Transaktion der Mutation, die `ctx.objects.unregister` ruft. Ein Rollback nimmt beides zurück; `ctx.objects` und das SDK ändern sich nicht.
 
-`core.linkObjects` prüft beide Objekte vorher mit `ctx.auth.requireAccess`, wie eine Operation eines Plugins ihre Objekte (`target: "object"`): Ein nicht angemeldetes Objekt und eines eines anderen Workspace scheitern gleich mit `object_not_found`, der zweite Fall mit Audit-Eintrag `denied`. Die Fremdschlüssel sind die zweite Sicherung, falls ein Objekt zwischen Prüfung und Einfügen abgemeldet wird; dann scheitert die Mutation mit `internal_error`.
+`core.linkObjects` prüft beide Objekte vorher mit `ctx.auth.requireAccess`, wie eine Operation eines Plugins ihre Objekte (`target: "object"`): Ein nicht angemeldetes Objekt und eines eines anderen Workspace scheitern gleich mit `object_not_found`, der zweite Fall mit Audit-Eintrag `denied`. Die Fremdschlüssel sind die zweite Sicherung, falls ein Objekt zwischen Prüfung und Einfügen abgemeldet wird; `core.linkObjects` übersetzt die Verletzung (SQLSTATE `23503`) in `object_not_found`, so dass der Aufrufer dieselbe Antwort erhält wie für ein Objekt, das schon bei der Prüfung fehlte.
 
 Erwogen wurden:
 

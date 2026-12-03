@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	DATABASE_CAPABILITY,
 	defineLinkType,
 	defineOperation,
 	definePlugin,
@@ -102,11 +103,18 @@ afterEach(async () => {
 	for (const harness of harnesses.splice(0)) await harness.stop();
 });
 
-async function startInstance(): Promise<OperationHarness> {
+function startInstance(): Promise<OperationHarness> {
+	return startInstanceAlongside([]);
+}
+
+async function startInstanceAlongside(
+	plugins: readonly PluginPackage[],
+): Promise<OperationHarness> {
 	const harness = await startOperationHarness({
 		plugins: [
 			bookPlugin("acme/library", [CITES, REVIEWS]),
 			bookPlugin("acme/archive", []),
+			...plugins,
 		],
 	});
 	harnesses.push(harness);
@@ -390,6 +398,45 @@ describe("links that are refused", () => {
 			failure: { code: "missing_right", kind: "forbidden" },
 		});
 		expect(await listLinks(harness, workspace, essay)).toEqual(linked());
+	});
+});
+
+/**
+ * Unregisters the target object of each review link just before Postgres
+ * inserts the link, as a concurrent mutation would between the check of
+ * `linkObjects` and its insert.
+ */
+const vanishingReviewTarget: PluginPackage = {
+	packageName: "@workbench/plugin-vanishing",
+	pluginId: "acme/vanishing",
+	version: "1.0.0",
+	loadDefinition: async () =>
+		definePlugin({
+			manifest: { name: "acme/vanishing", capabilities: [DATABASE_CAPABILITY] },
+		}),
+	loadMigrations: async () => [
+		{
+			name: "0001_unregister_review_targets.sql",
+			sql: `CREATE FUNCTION unregister_review_target() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM core.objects WHERE (plugin, type, id) = (NEW.to_plugin, NEW.to_type, NEW.to_id); RETURN NEW; END $$;
+CREATE TRIGGER unregister_review_target BEFORE INSERT ON core.links FOR EACH ROW WHEN (NEW.link_type = '${REVIEWS}') EXECUTE FUNCTION unregister_review_target();`,
+		},
+	],
+};
+
+describe("linking an object unregistered meanwhile", () => {
+	test("refuses the link as if the object did not exist", async () => {
+		const harness = await startInstanceAlongside([vanishingReviewTarget]);
+		const { workspace, essay, dune } = await libraryWith(harness, [
+			{ actor: ALICE, role: "owner" },
+		]);
+
+		const refused = await link(harness, workspace, {
+			from: essay,
+			to: dune,
+			type: REVIEWS,
+		});
+
+		expect(refused).toEqual(NOT_FOUND("object_not_found"));
 	});
 });
 
