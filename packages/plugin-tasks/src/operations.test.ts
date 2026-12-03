@@ -236,3 +236,97 @@ describe("access to the tasks of the tasks plugin", () => {
 		});
 	});
 });
+
+async function startTasksAlone(): Promise<OperationHarness> {
+	harness = await startOperationHarness({
+		plugins: [await pluginPackageAt(join(import.meta.dir, ".."))],
+	});
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	return harness;
+}
+
+function suggestNoteTitle(
+	started: OperationHarness,
+	workspace: string,
+	taskTitle: string,
+): Promise<OperationResult> {
+	return started.call({
+		actor: ALICE,
+		workspace,
+		operation: "workbench/tasks.suggestNoteTitle",
+		input: { taskTitle },
+	});
+}
+
+describe("the tasks plugin beside the reference plugin", () => {
+	test("suggests the title of a note on a task through the NoteTitles service of the reference plugin", async () => {
+		const started = await startTasksAndReference();
+		const workspace = await started.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const suggested = await suggestNoteTitle(
+			started,
+			workspace,
+			"  Send   the\tminutes ",
+		);
+
+		expect(suggested).toEqual({
+			ok: true,
+			output: { title: "Send the minutes" },
+		});
+	});
+
+	test("adds a note template that the reference plugin lists", async () => {
+		const started = await startTasksAndReference();
+		const workspace = await started.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const listed = await started.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/reference.listNoteTemplates",
+			input: {},
+		});
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				templates: [
+					{ plugin: "workbench/tasks", key: "task-list", title: "Open tasks" },
+				],
+			},
+		});
+	});
+});
+
+describe("the tasks plugin without the reference plugin", () => {
+	test("loads and drops its note template", async () => {
+		const started = await startTasksAlone();
+
+		expect(started.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "contribution dropped",
+				plugin: "workbench/tasks",
+				extensionPoint: "workbench/reference.noteTemplates",
+				reason: "plugin_not_active",
+			}),
+		);
+	});
+
+	test("suggests no title of a note", async () => {
+		const started = await startTasksAlone();
+		const workspace = await started.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "viewer" },
+		]);
+
+		const suggested = await suggestNoteTitle(
+			started,
+			workspace,
+			"Send the minutes",
+		);
+
+		expect(suggested).toEqual({ ok: true, output: { title: null } });
+	});
+});

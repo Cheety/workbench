@@ -225,6 +225,22 @@ Das erste Verlinken antwortet mit `from`, `to` und `type`, das zweite mit Proble
 bun test packages/core/src/links-storage.test.ts
 ```
 
+## Einen Service und einen Extension Point zwischen Plugins nutzen
+
+Den Server wie unter [Objekte verlinken](#objekte-verlinken) mit `PLUGINS=workbench/reference,workbench/tasks` starten und Workspace und Token anlegen. Die Vorlagen für Notizen des Referenz-Plugins listen, zu denen `workbench/tasks` beiträgt, und `workbench/tasks` einen Titel für eine Notiz vorschlagen lassen, den es über den Service `NoteTitles` des Referenz-Plugins bildet:
+
+```sh
+export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/workbench/reference.listNoteTemplates" -H "Authorization: Bearer $TOKEN" -d '{}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/workbench/tasks.suggestNoteTitle" -H "Authorization: Bearer $TOKEN" -d '{"taskTitle":"  Send   the minutes "}'; echo
+```
+
+Die Vorlagen sind `{"templates":[{"plugin":"workbench/tasks","key":"task-list","title":"Open tasks"}]}`, der Vorschlag `{"title":"Send the minutes"}`. Den Server mit `PLUGINS=workbench/tasks` neu starten: `workbench/tasks` lädt, das Log nennt vor `plugins started` den Eintrag `contribution dropped` mit `"plugin":"workbench/tasks"`, `"extensionPoint":"workbench/reference.noteTemplates"` und `"reason":"plugin_not_active"`, und der Vorschlag ist `{"title":null}`. Dass ein schemawidriger Beitrag als `contribution rejected` abgelehnt wird, ohne das beitragende Plugin zu verwerfen, und dass mehrere Plugins denselben Service-Contract zugleich implementieren, zeigen die Tests mit Fixture-Plugins:
+
+```sh
+bun test packages/core/src/extension-points.test.ts packages/core/src/services.test.ts
+```
+
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten
 
 Einen Service-Account als Instanz-Admin und einen zweiten als Mitglied anlegen, dann den Server wie unter [Server starten](#server-starten) starten, aber mit dem Admin in `INSTANCE_ADMIN_SERVICE_ACCOUNTS`:

@@ -14,6 +14,7 @@
 		}
 	},
 	"dependencies": {
+		"@workbench/plugin-reference": "workspace:*",
 		"@workbench/sdk": "workspace:*",
 		"zod": "4.6.7"
 	},
