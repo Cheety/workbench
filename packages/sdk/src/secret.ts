@@ -14,11 +14,6 @@ export const SECRET_SCOPES = [
  */
 export type SecretScope = (typeof SECRET_SCOPES)[number];
 
-/** What `ctx.capability("secrets")` returns in `activate`. */
-export type SecretsCapability = {
-	readonly scopes: readonly SecretScope[];
-};
-
 /**
  * Thrown by `ctx.findSecret` when the stored value does not decrypt: the
  * secrets key of the instance differs from the one that encrypted it, or the

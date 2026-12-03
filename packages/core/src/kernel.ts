@@ -3,9 +3,7 @@ import {
 	type DatabaseCapability,
 	type EventSubscriptionCapability,
 	type PluginContext,
-	SECRET_SCOPES,
 	SECRETS_CAPABILITY,
-	type SecretsCapability,
 	subscribedEventOf,
 	UndeclaredCapabilityError,
 } from "@workbench/sdk";
@@ -385,10 +383,9 @@ function provide(
 		const database: DatabaseCapability = { schema: pluginSchemaName(plugin) };
 		return database;
 	}
-	if (capability === SECRETS_CAPABILITY) {
-		const secrets: SecretsCapability = { scopes: SECRET_SCOPES };
-		return secrets;
-	}
+	// A plugin reads secrets per operation with ctx.findSecret, where actor and
+	// workspace are known; activate knows neither, so it gets no value.
+	if (capability === SECRETS_CAPABILITY) return undefined;
 	const event = subscribedEventOf(capability);
 	if (event !== undefined) {
 		const subscription: EventSubscriptionCapability = { event };

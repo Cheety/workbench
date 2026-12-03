@@ -1807,6 +1807,19 @@ describe("plugin schemas", () => {
 		);
 	});
 
+	test("hands a plugin with the secrets capability no value in activate, where it reads no secret", async () => {
+		const { contexts, plugin } = capturingContexts();
+
+		await start({
+			packages: [
+				packageOf(plugin({ name: "acme/forge", capabilities: ["secrets"] })),
+			],
+			enabledPlugins: ["acme/forge"],
+		});
+
+		expect(contexts.get("acme/forge")?.capability("secrets")).toBeUndefined();
+	});
+
 	test("does not load a plugin whose schema migration fails, nor the plugins requiring it", async () => {
 		const journal: string[] = [];
 
