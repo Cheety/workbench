@@ -8,6 +8,8 @@ export const RESET_LAYOUT_COMMAND = commandName("core.resetLayout");
 
 export const CHANGE_SHORTCUTS_COMMAND = commandName("core.changeShortcuts");
 
+export const SHOW_LINKS_COMMAND = commandName("core.showLinks");
+
 import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 
 export function offeredCommands(

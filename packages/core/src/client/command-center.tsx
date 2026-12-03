@@ -13,6 +13,7 @@ import {
 	type PersonalShortcuts,
 	resolveShortcuts,
 	runCommand,
+	SHOW_LINKS_COMMAND,
 } from "./commands.ts";
 import {
 	callOnWorkspace,
@@ -22,6 +23,7 @@ import {
 	type ShortcutChange,
 } from "./commands-api.ts";
 import { latestRequest } from "./latest-request.ts";
+import { LinksDialog } from "./links-dialog.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { reportDefect, type Session } from "./session.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
@@ -89,6 +91,7 @@ export function CommandCenter({
 	const messages = useMessages(SHELL_MESSAGES);
 	const palette = useRef<HTMLDialogElement>(null);
 	const shortcutsDialog = useRef<HTMLDialogElement>(null);
+	const linksDialog = useRef<HTMLDialogElement>(null);
 	const [executable, setExecutable] = useState<ExecutableOperations>({
 		workspace: null,
 		operations: NO_OPERATIONS,
@@ -154,8 +157,21 @@ export function CommandCenter({
 					run: () => shortcutsDialog.current?.showModal(),
 				},
 			},
+			...(workspace === null
+				? []
+				: [
+						{
+							id: SHOW_LINKS_COMMAND,
+							title: messages.showLinks,
+							defaultShortcut: null,
+							action: {
+								kind: "client",
+								run: () => linksDialog.current?.showModal(),
+							},
+						} satisfies ShellCommand,
+					]),
 		],
-		[commands, messages],
+		[commands, messages, workspace],
 	);
 	const offered = useMemo(
 		() => offeredCommands(allCommands, executableHere),
@@ -244,6 +260,16 @@ export function CommandCenter({
 			>
 				{messages.keyboardShortcuts}
 			</Button>
+			{workspace === null ? null : (
+				<Button
+					variant="outline"
+					size="sm"
+					aria-haspopup="dialog"
+					onClick={() => linksDialog.current?.showModal()}
+				>
+					{messages.links}
+				</Button>
+			)}
 			<p role="status">{outcome}</p>
 			<CommandPalette
 				dialog={palette}
@@ -260,6 +286,14 @@ export function CommandCenter({
 				personal={personal}
 				onChange={change}
 			/>
+			{workspace === null ? null : (
+				<LinksDialog
+					key={workspace}
+					dialog={linksDialog}
+					session={session}
+					workspace={workspace}
+				/>
+			)}
 		</>
 	);
 }

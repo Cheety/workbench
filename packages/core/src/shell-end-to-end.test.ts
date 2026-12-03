@@ -2364,3 +2364,61 @@ describe("the keyboard shortcuts in a browser", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 });
+
+async function registerLinkedObjects(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title) VALUES
+			('workbench/reference', 'note', ${`${workspace}-note`}, ${workspace}, 'Minutes'),
+			('workbench/tasks', 'task', ${`${workspace}-task`}, ${workspace}, 'Send the minutes')`;
+	await database.sql`
+		INSERT INTO core.links (workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id)
+		VALUES (${workspace}, 'workbench/tasks', 'task', ${`${workspace}-task`}, 'workbench/tasks.derived-from',
+			'workbench/reference', 'note', ${`${workspace}-note`})`;
+}
+
+async function unregisterTask(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		DELETE FROM core.objects WHERE plugin = 'workbench/tasks' AND id = ${`${workspace}-task`}`;
+}
+
+async function openLinksOf(page: Page, title: string): Promise<Locator> {
+	await runFromPalette(page, "links of an object");
+	const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+	await dialog
+		.getByRole("textbox", { name: "Find an object by the start of its title" })
+		.fill(title.slice(0, 3));
+	await dialog.getByRole("button", { name: "Find", exact: true }).click();
+	await dialog.getByRole("button", { name: title, exact: true }).click();
+	await dialog.getByRole("heading", { name: title, exact: true }).waitFor();
+	return dialog;
+}
+
+describe("the links in a browser", () => {
+	test(
+		"shows the backlinks of an object and an object that was unregistered meanwhile as not available",
+		async () => {
+			const workspace = await createWorkspace("Links", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const dialog = await openLinksOf(page, "Minutes");
+			const backlink = dialog.getByRole("button", {
+				name: "workbench/tasks.derived-from: Send the minutes",
+				exact: true,
+			});
+			await backlink.waitFor();
+			const violations = await wcagViolations(page);
+
+			await unregisterTask(workspace);
+			await backlink.click();
+
+			await dialog.getByText("Object not available", { exact: true }).waitFor();
+			expect(violations).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});

@@ -172,6 +172,10 @@ _Avoid_: Relationstyp, Kante
 Ein Link aus der Sicht seines Zielobjekts; die Backlinks eines Objekts sind die Links anderer Objekte, die auf es zeigen.
 _Avoid_: Rückverweis, eingehende Relation
 
+**Verwaister Verweis**:
+Ein Verweis, den ein Client oder ein Plugin auf ein Objekt hält, das nicht mehr im Objekt-Register angemeldet ist; die Shell zeigt ihn als „Objekt nicht verfügbar“ statt eines Fehlers.
+_Avoid_: toter Link, kaputter Link
+
 **Shell**:
 Der Client der Workbench im Browser, den die Instanz ausliefert; er meldet den Nutzer an, lädt die Client-Teile der aktiven Plugins und zeigt das Layout eines Layout-Plugins.
 _Avoid_: Frontend, App, UI (das ist das Designsystem `@workbench/ui`)
