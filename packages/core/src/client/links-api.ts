@@ -9,7 +9,7 @@ const FOUND_OBJECTS_PAGE_SIZE = 20;
 
 const LINKS_PAGE_SIZE = 100;
 
-const NOT_FOUND_STATUS = 404;
+const OBJECT_NOT_FOUND = "object_not_found";
 
 const foundObjectSchema = z.object({
 	plugin: z.string(),
@@ -34,8 +34,8 @@ export type LinkedObject = {
 /**
  * The links of an object as the instance answers: shown with the first 100
  * links and backlinks each, or unavailable if the object is no longer
- * registered, belongs to another workspace, or the user is no member of the
- * workspace, which the instance does not tell apart.
+ * registered or belongs to another workspace, which the instance does not
+ * tell apart.
  */
 export type ObjectLinks =
 	| {
@@ -96,7 +96,7 @@ export async function findObjectLinks(
 	} catch (error) {
 		if (
 			error instanceof UnexpectedResponseError &&
-			error.status === NOT_FOUND_STATUS
+			error.problemCode === OBJECT_NOT_FOUND
 		)
 			return { kind: "unavailable" };
 		throw error;

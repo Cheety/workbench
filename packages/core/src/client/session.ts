@@ -40,13 +40,19 @@ export type LoginResult =
 	| { readonly loggedIn: true; readonly session: Session }
 	| { readonly loggedIn: false; readonly reason: RefusedLogin };
 
+/**
+ * An answer of the instance the client cannot name, with its HTTP status and
+ * the `code` of its Problem Details, or null if it has none.
+ */
 export class UnexpectedResponseError extends Error {
 	readonly status: number;
+	readonly problemCode: string | null;
 
-	constructor(path: string, status: number) {
+	constructor(path: string, status: number, problemCode: string | null) {
 		super(`${path} answered with ${status}`);
 		this.name = "UnexpectedResponseError";
 		this.status = status;
+		this.problemCode = problemCode;
 	}
 }
 
@@ -61,7 +67,7 @@ export async function findSession(): Promise<Session | null> {
 	const response = await fetch(SESSION_PATH);
 	if (response.status === UNAUTHENTICATED_STATUS) return null;
 	if (!response.ok)
-		throw new UnexpectedResponseError(SESSION_PATH, response.status);
+		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
 	return sessionSchema.parse(await response.json());
 }
 
@@ -89,6 +95,11 @@ export async function logIn(
 	};
 }
 
+async function problemCodeOf(response: Response): Promise<string | null> {
+	const problem = problemSchema.safeParse(await jsonOrUndefined(response));
+	return problem.success ? problem.data.code : null;
+}
+
 async function jsonOrUndefined(response: Response): Promise<unknown> {
 	try {
 		return await response.json();
@@ -104,7 +115,7 @@ export async function logOut(session: Session): Promise<void> {
 		headers: { [CSRF_TOKEN_HEADER]: session.csrfToken },
 	});
 	if (!response.ok && response.status !== UNAUTHENTICATED_STATUS)
-		throw new UnexpectedResponseError(SESSION_PATH, response.status);
+		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
 }
 
 /**
@@ -125,14 +136,19 @@ export async function callOperation(
 		},
 		body: JSON.stringify(input),
 	});
-	if (!response.ok) throw new UnexpectedResponseError(path, response.status);
+	if (!response.ok)
+		throw new UnexpectedResponseError(
+			path,
+			response.status,
+			await problemCodeOf(response),
+		);
 	return response.json();
 }
 
 export async function listActivePlugins(): Promise<readonly string[]> {
 	const response = await fetch(PLUGIN_LIST_PATH);
 	if (!response.ok)
-		throw new UnexpectedResponseError(PLUGIN_LIST_PATH, response.status);
+		throw new UnexpectedResponseError(PLUGIN_LIST_PATH, response.status, null);
 	return pluginListSchema
 		.parse(await response.json())
 		.plugins.map(({ name }) => name);

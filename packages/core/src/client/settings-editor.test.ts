@@ -105,6 +105,7 @@ function editorOn(api: SettingsApi) {
 const BAD_GATEWAY = new UnexpectedResponseError(
 	"/api/workspaces/travel/operations/core.listSettings",
 	502,
+	null,
 );
 
 const WRONG_FORM = new Error("an answer of the wrong form");

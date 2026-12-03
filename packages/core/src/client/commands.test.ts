@@ -190,6 +190,7 @@ describe("the commands matching what the user types into the palette", () => {
 const FORBIDDEN = new UnexpectedResponseError(
 	"/api/workspaces/travel/operations/notes.createNote",
 	403,
+	"missing_right",
 );
 
 const BUG = new Error("a bug in the command");

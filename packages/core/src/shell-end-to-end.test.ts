@@ -2383,6 +2383,13 @@ async function unregisterTask(workspace: string): Promise<void> {
 		DELETE FROM core.objects WHERE plugin = 'workbench/tasks' AND id = ${`${workspace}-task`}`;
 }
 
+async function leaveWorkspace(workspace: string, user: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		DELETE FROM core.memberships
+		WHERE workspace_id = ${workspace} AND actor_kind = 'user' AND actor_id = ${user}`;
+}
+
 async function openLinksOf(page: Page, title: string): Promise<Locator> {
 	await runFromPalette(page, "links of an object");
 	const dialog = page.getByRole("dialog", { name: "Links", exact: true });
@@ -2543,6 +2550,34 @@ describe("the links in a browser", () => {
 					.getByRole("button", { name: "Minutes", exact: true })
 					.count(),
 			).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"shows links as not loaded, not the object as not available, once the user is no longer a member of the workspace",
+		async () => {
+			const workspace = await createWorkspace("Links left", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const dialog = await openLinksOf(page, "Minutes");
+			const backlink = dialog.getByRole("button", {
+				name: "workbench/tasks.derived-from: Send the minutes",
+				exact: true,
+			});
+			await backlink.waitFor();
+
+			await leaveWorkspace(workspace, commanderId);
+			await backlink.click();
+			const answer = dialog.getByText(
+				/^(The links could not be loaded\.|Object not available)$/,
+			);
+			await answer.waitFor();
+
+			expect(await answer.textContent()).toBe("The links could not be loaded.");
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
