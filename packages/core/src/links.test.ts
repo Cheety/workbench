@@ -546,8 +546,22 @@ describe("unregistering a linked object", () => {
 		]);
 		await succeeded(link(harness, workspace, { from: essay, to: dune }));
 
-		await removeBook(harness, workspace, dune, "removeBookFromAFullShelf");
+		const failed = await removeBook(
+			harness,
+			workspace,
+			dune,
+			"removeBookFromAFullShelf",
+		);
 
+		expect(failed).toEqual({
+			ok: false,
+			failure: {
+				code: "acme/archive.shelf_full",
+				kind: "rejected",
+				detail: "the shelf is full",
+				issues: [],
+			},
+		});
 		expect(await listLinks(harness, workspace, essay)).toEqual(
 			linked({ object: dune, title: "Dune" }),
 		);
