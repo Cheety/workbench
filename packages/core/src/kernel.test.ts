@@ -3450,4 +3450,57 @@ describe("a contribution whose check does not finish", () => {
 			await plugins.contributions.contributionsTo("acme/board", hangingColors),
 		).toEqual([]);
 	});
+
+	test("are all rejected after a single hook timeout, however many hang", async () => {
+		const timers = manualTimer();
+		const checking = Promise.withResolvers<void>();
+		const hangingColors = defineExtensionPoint({
+			plugin: "acme/board",
+			name: "cardColors",
+			schema: {
+				"~standard": {
+					version: 1,
+					vendor: "acme",
+					validate: () => {
+						checking.resolve();
+						return new Promise<never>(() => {});
+					},
+				},
+			},
+		});
+		const starting = start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [hangingColors],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [
+							contribute(hangingColors, { hex: "#000000" }),
+							contribute(hangingColors, { hex: "#ffffff" }),
+						],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
+		});
+		await checking.promise;
+
+		expect(timers.pendingCount()).toBe(2);
+		timers.expire();
+		timers.expire();
+		const { entries } = await starting;
+		expect(
+			entries.filter(
+				(entry) =>
+					entry.message === "contribution rejected" &&
+					entry.reason === "contribution_timed_out",
+			),
+		).toHaveLength(2);
+	});
 });

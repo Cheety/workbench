@@ -176,6 +176,7 @@ export async function acceptContributions(
 	const contributors = active.toSorted((a, b) =>
 		comparePluginIds(a.name, b.name),
 	);
+	const checks: Promise<CheckedContribution>[] = [];
 	for (const { name: plugin, contributions } of contributors)
 		for (const contribution of contributions) {
 			const extensionPoint = declared.get(contribution.extensionPoint);
@@ -183,12 +184,21 @@ export async function acceptContributions(
 				dropped(plugin, contribution, activeNames, logger);
 				continue;
 			}
-			const value = await checked(plugin, contribution, extensionPoint, check);
-			if (value.accepted)
-				accepted
-					.get(extensionPoint.name)
-					?.contributions.push(frozen({ plugin, value: value.value }));
+			checks.push(
+				checked(plugin, contribution, extensionPoint, check).then(
+					(outcome) => ({
+						plugin,
+						extensionPoint: extensionPoint.name,
+						outcome,
+					}),
+				),
+			);
 		}
+	for (const { plugin, extensionPoint, outcome } of await Promise.all(checks))
+		if (outcome.accepted)
+			accepted
+				.get(extensionPoint)
+				?.contributions.push(frozen({ plugin, value: outcome.value }));
 	for (const { contributions } of accepted.values())
 		Object.freeze(contributions);
 	return {
@@ -231,6 +241,12 @@ export const NO_CONTRIBUTIONS: ContributionRegistry = {
 			`${extensionPoint.plugin}.${extensionPoint.name}`,
 		);
 	},
+};
+
+type CheckedContribution = {
+	readonly plugin: string;
+	readonly extensionPoint: string;
+	readonly outcome: Checked;
 };
 
 type Checked =
