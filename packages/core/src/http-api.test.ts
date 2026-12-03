@@ -1193,6 +1193,19 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 	});
 });
 
+describe("the rights of a custom role", () => {
+	test("rejects a right named in the old plugin-ID format", async () => {
+		const api = await startLedgerInstance();
+		await api.database
+			.sql`INSERT INTO core.roles (name, created_at) VALUES ('reader', now())`;
+
+		const stored = api.database
+			.sql`INSERT INTO core.role_rights (role_name, right_name) VALUES ('reader', 'reference.note.read')`;
+
+		await expect(stored).rejects.toThrow("role_rights_right_name_check");
+	});
+});
+
 const tally: PluginPackage = {
 	packageName: "@workbench/plugin-tally",
 	pluginId: "acme/tally",
