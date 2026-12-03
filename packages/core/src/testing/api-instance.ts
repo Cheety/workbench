@@ -38,7 +38,7 @@ import {
 	PostgresGate,
 } from "./postgres.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
-import { TEST_SECRETS_KEY } from "./secrets-key.ts";
+import { TEST_SECRETS_KEY, testSecretsKey } from "./secrets-key.ts";
 
 export const API_INSTANCE_WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
@@ -236,6 +236,7 @@ async function startedApiInstance(
 				createdInvitations += 1;
 				return new Secret(`wbi_created-invitation-${createdInvitations}`);
 			},
+			secretsKey: testSecretsKey(),
 			isInstanceAdmin,
 			logger,
 		}),

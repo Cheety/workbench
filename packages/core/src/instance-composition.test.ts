@@ -31,6 +31,7 @@ import {
 import { manualTimer } from "./testing/manual-timer.ts";
 import { PostgresGate } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 
 const NOW = new Date("2026-11-27T09:00:00.000Z");
 
@@ -96,6 +97,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		},
 		config: {
 			pluginHookTimeoutMs: 10_000,
+			secretsKey: testSecretsKey(),
 			instanceAdmins: [],
 			oidc: composition.oidc,
 		},

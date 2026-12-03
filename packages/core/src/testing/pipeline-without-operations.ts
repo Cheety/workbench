@@ -11,6 +11,7 @@ import {
 import { registerOperations } from "../operation-registry.ts";
 import { NO_SERVICES } from "../service-registry.ts";
 import { NO_SETTINGS } from "../settings.ts";
+import { testSecretsKey } from "./secrets-key.ts";
 
 export type PipelineWithoutOperationsSources = {
 	readonly sql: SQL;
@@ -43,6 +44,7 @@ export function pipelineWithoutOperations({
 		random: () => 0.5,
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
+		secretsKey: testSecretsKey(),
 		isInstanceAdmin: () => false,
 		logger,
 	});

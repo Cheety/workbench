@@ -43,6 +43,12 @@ import { CORE_OWNER } from "./owner.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
+	listPersonalSecretsOperation,
+	removePersonalSecretOperation,
+	secretKeep,
+	setPersonalSecretOperation,
+} from "./secrets.ts";
+import {
 	createServiceAccountOperation,
 	deactivateServiceAccountOperation,
 	listServiceAccountsOperation,
@@ -118,6 +124,7 @@ export function coreOperations(
 		membershipManage,
 		objectSearch,
 		roleDefine,
+		secretKeep,
 		serviceAccountManage,
 		settingAdminister,
 		settingChoose,
@@ -235,6 +242,11 @@ export function coreOperations(
 		instanceOperationOf(CORE_OWNER, listShortcutsOperation, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setShortcutOperation, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, clearShortcutOperation, EVERY_ACTOR),
+		instanceOperationOf(CORE_OWNER, listPersonalSecretsOperation, EVERY_ACTOR),
+		withoutIdempotencyKey(
+			instanceOperationOf(CORE_OWNER, setPersonalSecretOperation, EVERY_ACTOR),
+		),
+		instanceOperationOf(CORE_OWNER, removePersonalSecretOperation, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),

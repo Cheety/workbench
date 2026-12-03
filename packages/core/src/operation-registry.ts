@@ -22,6 +22,7 @@ import { PLUGIN_ID_SEPARATOR } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { type DeclaredRights, isRightOf } from "./rights.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
+import type { SecretsKey } from "./secrets-key.ts";
 
 export type RoleGrant = {
 	readonly by: "role";
@@ -50,6 +51,7 @@ export type InstanceContext = {
 	newId(): string;
 	newApiToken(): Secret;
 	newInvitationToken(): Secret;
+	readonly secretsKey: SecretsKey;
 	publish<Payload>(
 		event: EventDefinition<Payload>,
 		payload: Payload,

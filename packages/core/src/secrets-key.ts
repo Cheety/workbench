@@ -67,6 +67,8 @@ export class SecretsKey {
 	 * value moved to another row does not decrypt.
 	 */
 	seal(value: string, binding: string): SealedSecret {
+		// Not injected like other randomness: a nonce that repeats under one key
+		// breaks AES-GCM, so no caller, not even a test, may choose it.
 		const nonce = randomBytes(SECRET_NONCE_BYTES);
 		const cipher = createCipheriv(CIPHER, this.#key, nonce, {
 			authTagLength: SECRET_TAG_BYTES,

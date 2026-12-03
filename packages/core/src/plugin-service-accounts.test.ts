@@ -37,6 +37,7 @@ import {
 } from "./testing/operation-harness.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ADMIN: Actor = {
@@ -1395,6 +1396,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 		jobsCommitted: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
+		secretsKey: testSecretsKey(),
 		isInstanceAdmin: () => false,
 	});
 	return createJobQueue({

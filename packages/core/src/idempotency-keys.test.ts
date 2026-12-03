@@ -35,6 +35,7 @@ import {
 import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
@@ -509,6 +510,7 @@ async function startLedgerPipeline(
 		jobsCommitted: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
+		secretsKey: testSecretsKey(),
 		isInstanceAdmin: () => false,
 		random: () => 0.5,
 		logger,

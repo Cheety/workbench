@@ -32,6 +32,7 @@ import {
 } from "./testing/operation-harness.ts";
 import { createFreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
@@ -373,7 +374,12 @@ async function startBillingComposedAsInstance() {
 			hasCoreSchema: () => true,
 			activePlugins: () => plugins.active,
 		},
-		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [], oidc: null },
+		config: {
+			pluginHookTimeoutMs: 10_000,
+			instanceAdmins: [],
+			oidc: null,
+			secretsKey: testSecretsKey(),
+		},
 		now: () => now,
 		newId: ascendingIds(),
 		random: () => 0.5,
