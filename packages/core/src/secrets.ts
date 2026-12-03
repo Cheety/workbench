@@ -159,7 +159,8 @@ export type KeptSecret = {
 /**
  * Stores the value encrypted under the name, replacing the holder's value
  * under it. Returns false, storing nothing, if the holder keeps the most
- * secrets already and none under the name.
+ * secrets already and none under the name. Exported for tests, which seed
+ * secrets of the instance and of workspaces that no operation sets yet.
  */
 export async function keepSecret(
 	sql: Sql,
