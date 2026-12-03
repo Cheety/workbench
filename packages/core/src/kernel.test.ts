@@ -3393,3 +3393,61 @@ describe("extension points and contributions of a plugin", () => {
 		).toEqual([]);
 	});
 });
+
+describe("a contribution whose check does not finish", () => {
+	test("is rejected after the hook timeout, and the plugins start all the same", async () => {
+		const timers = manualTimer();
+		const checking = Promise.withResolvers<void>();
+		const hangingColors = defineExtensionPoint({
+			plugin: "acme/board",
+			name: "cardColors",
+			schema: {
+				"~standard": {
+					version: 1,
+					vendor: "acme",
+					validate: () => {
+						checking.resolve();
+						return new Promise<never>(() => {});
+					},
+				},
+			},
+		});
+
+		const starting = start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [hangingColors],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [contribute(hangingColors, { hex: "#000000" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
+		});
+		await checking.promise;
+		timers.expire();
+		const { plugins, entries } = await starting;
+
+		expect(plugins.active).toEqual(["acme/board", "acme/themes"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "contribution rejected",
+				plugin: "acme/themes",
+				extensionPoint: "acme/board.cardColors",
+				reason: "contribution_timed_out",
+				detail: naming('"acme/themes"', '"acme/board.cardColors"', "5000 ms"),
+			}),
+		);
+		expect(
+			await plugins.contributions.contributionsTo("acme/board", hangingColors),
+		).toEqual([]);
+	});
+});

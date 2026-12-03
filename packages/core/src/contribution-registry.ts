@@ -1,10 +1,15 @@
 import type { AcceptedContribution, ExtensionPoint } from "@workbench/sdk";
 import { describeThrown, summarize } from "./failure-reason.ts";
+import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import { isRecord } from "./is-record.ts";
 import type { Logger } from "./logger.ts";
 import { comparePluginIds, isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-import { type Validator, validatorOf } from "./schema-validation.ts";
+import {
+	type Validation,
+	type Validator,
+	validatorOf,
+} from "./schema-validation.ts";
 
 const EXTENSION_POINT_KEY = /^[a-z][a-zA-Z0-9]*$/;
 
@@ -154,8 +159,9 @@ function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
  */
 export async function acceptContributions(
 	active: readonly ContributingPlugin[],
-	logger: Logger,
+	check: ContributionCheck,
 ): Promise<ContributionRegistry> {
+	const { logger } = check;
 	const declared = new Map<string, DeclaredExtensionPoint>();
 	const accepted = new Map<string, AcceptedContributions<unknown>>();
 	for (const plugin of active)
@@ -177,7 +183,7 @@ export async function acceptContributions(
 				dropped(plugin, contribution, activeNames, logger);
 				continue;
 			}
-			const value = await checked(plugin, contribution, extensionPoint, logger);
+			const value = await checked(plugin, contribution, extensionPoint, check);
 			if (value.accepted)
 				accepted
 					.get(extensionPoint.name)
@@ -229,11 +235,20 @@ type Checked =
 	| { readonly accepted: true; readonly value: unknown }
 	| { readonly accepted: false };
 
+/**
+ * Each check of a contribution runs the schema, which is code of the
+ * declaring plugin, so it has a deadline like the hooks of a plugin.
+ */
+export type ContributionCheck = {
+	readonly hookTimeout: HookTimeout;
+	readonly logger: Logger;
+};
+
 async function checked(
 	plugin: string,
 	contribution: DeclaredContribution,
 	extensionPoint: DeclaredExtensionPoint,
-	logger: Logger,
+	{ hookTimeout, logger }: ContributionCheck,
 ): Promise<Checked> {
 	const rejection = {
 		plugin,
@@ -242,7 +257,18 @@ async function checked(
 	};
 	const offered = `plugin ${quote(plugin)} contributed a value to the extension point ${quote(extensionPoint.name)} that`;
 	try {
-		const validation = await extensionPoint.validate(contribution.value);
+		let validation: Validation | undefined;
+		const outcome = await runWithin(async () => {
+			validation = await extensionPoint.validate(contribution.value);
+		}, hookTimeout);
+		if (outcome === "timed_out" || validation === undefined) {
+			logger.error("contribution rejected", {
+				...rejection,
+				reason: "contribution_timed_out",
+				detail: `${offered} its schema did not finish checking within ${hookTimeout.ms} ms`,
+			});
+			return { accepted: false };
+		}
 		if (validation.valid) return { accepted: true, value: validation.value };
 		const issues = validation.issues.map(
 			(issue) => `${issue.path.join(".") || "(value)"}: ${issue.message}`,

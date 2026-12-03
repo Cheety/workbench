@@ -1267,6 +1267,7 @@ Ein Beitrag, der nicht angenommen wird, ist kein Ladefehler: Das beitragende Plu
 | Eintrag                          | `reason`                     | Bedeutung                                                                                                                                                  |
 | -------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `contribution rejected` (Fehler) | `invalid_contribution`       | Das Schema des Extension Point nimmt den Beitrag nicht an oder wirft; `detail` nennt jeden Mangel mit seinem Pfad, ein geworfener Fehler steht in `error`. |
+| `contribution rejected` (Fehler) | `contribution_timed_out`     | Das Schema des Extension Point hat den Beitrag nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` geprüft; der Start geht ohne ihn weiter.                       |
 | `contribution dropped` (Info)    | `plugin_not_active`          | Das deklarierende Plugin ist nicht aktiv, etwa weil es nicht in `PLUGINS` steht. Ein Beitrag setzt kein `requires` voraus.                                 |
 | `contribution dropped` (Warnung) | `undeclared_extension_point` | Das deklarierende Plugin ist aktiv, deklariert den Extension Point aber nicht, etwa wegen eines Tippfehlers oder weil seine Version ihn nicht mehr kennt.  |
 

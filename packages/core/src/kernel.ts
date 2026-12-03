@@ -112,7 +112,10 @@ export async function startPlugins(
 		notActive,
 	});
 	warnOfUndeclaredEvents(active, events, logger);
-	const contributions = await acceptContributions(active, logger);
+	const contributions = await acceptContributions(active, {
+		hookTimeout: options.hookTimeout,
+		logger,
+	});
 	const activeNames = active.map((plugin) => plugin.name);
 	logger.info("plugins started", {
 		active: activeNames,
