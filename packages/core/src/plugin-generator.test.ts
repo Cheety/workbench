@@ -124,13 +124,14 @@ describe("generating a plugin package", () => {
 	});
 
 	test.each([
+		["acme/time-tracking", 'export const PLUGIN_ID = "acme/time-tracking";\n'],
 		[
-			"acme/time-tracking",
-			'export const PLUGIN_NAME = "acme/time-tracking";\n',
+			`acme/t${"x".repeat(46)}`,
+			`export const PLUGIN_ID = "acme/t${"x".repeat(46)}";\n`,
 		],
 		[
-			`acme/t${"x".repeat(45)}`,
-			`export const PLUGIN_NAME =\n\t"acme/t${"x".repeat(45)}";\n`,
+			`acme/t${"x".repeat(47)}`,
+			`export const PLUGIN_ID =\n\t"acme/t${"x".repeat(47)}";\n`,
 		],
 	])(
 		"writes the contract of %s as Biome formats it",

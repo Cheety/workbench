@@ -135,7 +135,7 @@ function packageJsonOf(pluginId: string, packageName: string): string {
 }
 
 function contractOf(pluginId: string): string {
-	const declaration = "export const PLUGIN_NAME =";
+	const declaration = "export const PLUGIN_ID =";
 	const value = `${JSON.stringify(pluginId)};`;
 	const line = `${declaration} ${value}`;
 	return line.length <= FORMATTER_LINE_WIDTH
@@ -144,10 +144,10 @@ function contractOf(pluginId: string): string {
 }
 
 const SERVER_PART = `import { DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
-import { PLUGIN_NAME } from "./contract/index.ts";
+import { PLUGIN_ID } from "./contract/index.ts";
 
 export default definePlugin({
-	manifest: { name: PLUGIN_NAME, capabilities: [DATABASE_CAPABILITY] },
+	manifest: { name: PLUGIN_ID, capabilities: [DATABASE_CAPABILITY] },
 });
 `;
 
@@ -159,7 +159,7 @@ import {
 	pluginPackageAt,
 	startOperationHarness,
 } from "@workbench/core/testing";
-import { PLUGIN_NAME } from "./contract/index.ts";
+import { PLUGIN_ID } from "./contract/index.ts";
 
 let harness: OperationHarness | undefined;
 
@@ -177,7 +177,7 @@ describe(${JSON.stringify(`the plugin ${pluginId}`)}, () => {
 		expect(harness.logEntries).toContainEqual(
 			expect.objectContaining({
 				message: "plugin activated",
-				plugin: PLUGIN_NAME,
+				plugin: PLUGIN_ID,
 			}),
 		);
 	});
