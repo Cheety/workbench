@@ -5,7 +5,6 @@ import { z } from "zod";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
-import { isPluginName } from "./plugin-name.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 const REDACTED = "[redacted]";
@@ -135,10 +134,10 @@ function integerExpectation(range: IntegerRange): string {
 	return `must be a decimal integer between ${range.min} and ${range.max}`;
 }
 
-const pluginNames = z
+const pluginIds = z
 	.string()
 	.transform((value) => value.split(",").map((name) => name.trim()))
-	.pipe(z.array(z.string().refine(isPluginName)));
+	.pipe(z.array(z.string().min(1)));
 
 const actorIds = z
 	.string()
@@ -162,7 +161,7 @@ const schema = z.object({
 	PLUGIN_HOOK_TIMEOUT_MS: integerIn(PLUGIN_HOOK_TIMEOUT_MS_RANGE).default(
 		DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
 	),
-	PLUGINS: pluginNames.default([]),
+	PLUGINS: pluginIds.default([]),
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS: actorIds.default([]),
 	INSTANCE_ADMIN_USERS: actorIds.default([]),
 	OIDC_ISSUER: z
@@ -194,7 +193,7 @@ const EXPECTATIONS: Record<Variable, string> = {
 	READINESS_TIMEOUT_MS: integerExpectation(READINESS_TIMEOUT_MS_RANGE),
 	PLUGIN_HOOK_TIMEOUT_MS: integerExpectation(PLUGIN_HOOK_TIMEOUT_MS_RANGE),
 	PLUGINS:
-		"must be a comma-separated list of plugin names (lowercase letters, digits and hyphens, starting with a letter)",
+		"must be a comma-separated list of plugin IDs (publisher/name, each of lowercase letters and digits with single hyphens between them)",
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 		"must be a comma-separated list of service account IDs (UUIDs)",
 	INSTANCE_ADMIN_USERS: "must be a comma-separated list of user IDs (UUIDs)",

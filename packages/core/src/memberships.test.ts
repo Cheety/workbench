@@ -58,7 +58,7 @@ function bellRungBehind(behind: Gate): PluginPackage {
 		name: "ringBell",
 		kind: "mutation",
 		target: "workspace",
-		right: "bell.bell.ring",
+		right: "acme/bell.bell.ring",
 		input: z.object({}),
 		output: z.object({ rung: z.boolean() }),
 		execute: async () => {
@@ -68,12 +68,12 @@ function bellRungBehind(behind: Gate): PluginPackage {
 	});
 	return {
 		packageName: "@workbench/plugin-bell",
-		pluginName: "bell",
+		pluginId: "acme/bell",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
-				manifest: { name: "bell" },
-				rights: [{ name: "bell.bell.ring", defaultRoles: ["owner"] }],
+				manifest: { name: "acme/bell" },
+				rights: [{ name: "acme/bell.bell.ring", defaultRoles: ["owner"] }],
 				operations: [ringBell],
 			}),
 	};
@@ -101,7 +101,7 @@ async function startBellPipeline(
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
 	const plugins = await startPlugins({
 		discover: async () => ({ packages: [plugin], unreadable: [] }),
-		enabledPlugins: ["bell"],
+		enabledPlugins: ["acme/bell"],
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
@@ -176,7 +176,7 @@ describe("the membership checked for a mutation", () => {
 		const invoke = invokerOf(
 			await startBellPipeline(database, bellRungBehind(behind)),
 		);
-		const ringing = invoke(ALICE, "bell.ringBell", WORKSPACE, {});
+		const ringing = invoke(ALICE, "acme/bell.ringBell", WORKSPACE, {});
 		await behind.entered;
 		const revoking = invoke(ADMIN, "core.revokeMembership", WORKSPACE, {
 			actor: ALICE,
@@ -200,7 +200,7 @@ describe("the membership checked for a mutation", () => {
 		const invoke = invokerOf(
 			await startBellPipeline(database, bellRungBehind(behind)),
 		);
-		const ringing = invoke(ALICE, "bell.ringBell", WORKSPACE, {});
+		const ringing = invoke(ALICE, "acme/bell.ringBell", WORKSPACE, {});
 		await behind.entered;
 		const changing = invoke(ADMIN, "core.grantMembership", WORKSPACE, {
 			actor: ALICE,
@@ -227,13 +227,13 @@ describe("the membership checked for a mutation", () => {
 		);
 		await invoke(ADMIN, "core.defineRole", null, {
 			name: "ringer",
-			rights: ["bell.bell.ring"],
+			rights: ["acme/bell.bell.ring"],
 		});
 		await invoke(ADMIN, "core.grantMembership", WORKSPACE, {
 			actor: ALICE,
 			role: "ringer",
 		});
-		const ringing = invoke(ALICE, "bell.ringBell", WORKSPACE, {});
+		const ringing = invoke(ALICE, "acme/bell.ringBell", WORKSPACE, {});
 		await behind.entered;
 		const redefining = invoke(ADMIN, "core.defineRole", null, {
 			name: "ringer",

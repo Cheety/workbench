@@ -49,7 +49,7 @@ const NOT_STOPPED = new AbortController().signal;
 const NEVER_EXPIRING: HookTimeout = { ms: 10_000, setTimer: () => () => {} };
 
 const labelRenamed = defineEvent({
-	plugin: "board",
+	plugin: "acme/board",
 	name: "LabelRenamed",
 	version: 1,
 	payload: z.object({ labelId: z.string() }),
@@ -84,7 +84,7 @@ function registryOfBoardPublishing<Payload>(
 	...subscribers: readonly EventParticipant[]
 ): EventRegistry {
 	const board: EventParticipant = {
-		events: readEvents("board", [event]).value,
+		events: readEvents("acme/board", [event]).value,
 		subscriptions: [],
 	};
 	return registerEvents({ active: [board, ...subscribers], notActive: [] });
@@ -189,10 +189,10 @@ async function recordLabelRenamedBeforeTheEventSequence(
 ): Promise<void> {
 	await sql`
 		INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
-		VALUES (${id}, 'board.LabelRenamed', 1, ${NOW}, ${WORKSPACE}, ${{ labelId: "label-1" }})`;
+		VALUES (${id}, 'acme/board.LabelRenamed', 1, ${NOW}, ${WORKSPACE}, ${{ labelId: "label-1" }})`;
 	await sql`
 		INSERT INTO core.event_deliveries (event_id, subscriber, next_attempt_at)
-		VALUES (${id}, 'search', ${NOW})`;
+		VALUES (${id}, 'acme/search', ${NOW})`;
 }
 
 async function publish<Payload>(
@@ -203,7 +203,7 @@ async function publish<Payload>(
 	await sql.begin((transaction) =>
 		recordEvent(transaction, events, {
 			id: EVENT,
-			publisher: "board",
+			publisher: "acme/board",
 			definition,
 			payload,
 			occurredAt: NOW,
@@ -220,7 +220,7 @@ async function publishLabelRenamed(
 	await sql.begin((transaction) =>
 		recordEvent(transaction, events, {
 			id,
-			publisher: "board",
+			publisher: "acme/board",
 			definition: labelRenamed,
 			payload: { labelId: "label-1" },
 			occurredAt: NOW,
@@ -237,7 +237,7 @@ async function deliveredPayloads<Payload>(
 	const received: Payload[] = [];
 	const events = registryOfBoardPublishing(
 		definition,
-		subscribing("search", definition, async (event) => {
+		subscribing("acme/search", definition, async (event) => {
 			received.push(event.payload);
 		}),
 	);
@@ -254,7 +254,12 @@ async function deliveredPayloads<Payload>(
 function boardEvent<Payload>(
 	payload: EventDefinition<Payload>["payload"],
 ): EventDefinition<Payload> {
-	return defineEvent({ plugin: "board", name: "CardDue", version: 1, payload });
+	return defineEvent({
+		plugin: "acme/board",
+		name: "CardDue",
+		version: 1,
+		payload,
+	});
 }
 
 const HANDLER_LOCK = 4711;
@@ -277,7 +282,7 @@ async function untilAStatementWaitsForTheLock(observer: SQL): Promise<void> {
 }
 
 function waitingForTheLock(): EventParticipant {
-	return subscription("search", async (_event, ctx) => {
+	return subscription("acme/search", async (_event, ctx) => {
 		await ctx.sql`SELECT pg_advisory_xact_lock(${HANDLER_LOCK})`;
 	});
 }
@@ -374,11 +379,11 @@ function deliveryOf(scenario: DeliveryScenario) {
 
 async function createSearchSchema(sql: SQL): Promise<void> {
 	await sql.unsafe(`
-		CREATE SCHEMA plugin_search;
-		CREATE TABLE plugin_search.indexed_labels (event_id uuid PRIMARY KEY);
-		CREATE TABLE plugin_search.label_owners (
+		CREATE SCHEMA plugin_acme__search;
+		CREATE TABLE plugin_acme__search.indexed_labels (event_id uuid PRIMARY KEY);
+		CREATE TABLE plugin_acme__search.label_owners (
 			event_id uuid PRIMARY KEY
-				REFERENCES plugin_search.indexed_labels (event_id)
+				REFERENCES plugin_acme__search.indexed_labels (event_id)
 				DEFERRABLE INITIALLY DEFERRED
 		);
 	`);
@@ -386,7 +391,7 @@ async function createSearchSchema(sql: SQL): Promise<void> {
 
 async function indexedLabels(sql: SQL): Promise<unknown[]> {
 	const rows: unknown[] =
-		await sql`SELECT event_id FROM plugin_search.indexed_labels ORDER BY event_id`;
+		await sql`SELECT event_id FROM plugin_acme__search.indexed_labels ORDER BY event_id`;
 	return [...rows];
 }
 
@@ -428,7 +433,7 @@ describe("event delivery", () => {
 		let attempts = 0;
 		let now = NOW;
 		const events = registryOf(
-			subscription("search", () => {
+			subscription("acme/search", () => {
 				attempts += 1;
 				started.resolve();
 				return attempts === 1 ? new Promise(() => {}) : Promise.resolve();
@@ -457,8 +462,8 @@ describe("event delivery", () => {
 		expect(failuresIn(entries)).toEqual([
 			expect.objectContaining({
 				eventId: EVENT,
-				event: "board.LabelRenamed",
-				subscriber: "search",
+				event: "acme/board.LabelRenamed",
+				subscriber: "acme/search",
 				reason: "handler_timed_out",
 				timeoutMs: 250,
 				attempt: 1,
@@ -474,9 +479,13 @@ describe("event delivery", () => {
 		const timer = manualTimer();
 		const handled: string[] = [];
 		const events = registryOf(
-			subscribing("search", labelRenamedWithStalledSchema, async (event) => {
-				handled.push(event.id);
-			}),
+			subscribing(
+				"acme/search",
+				labelRenamedWithStalledSchema,
+				async (event) => {
+					handled.push(event.id);
+				},
+			),
 		);
 		await publishLabelRenamed(database.sql, events, EVENT);
 		const { delivery, entries } = deliveryOf({
@@ -512,7 +521,7 @@ describe("event delivery", () => {
 		const handled: string[] = [];
 		const events = registryOf(
 			subscribing(
-				"search",
+				"acme/search",
 				defineEvent({
 					...labelRenamed,
 					payload: {
@@ -554,7 +563,7 @@ describe("event delivery", () => {
 		let now = NOW;
 		let draws = 0;
 		const events = registryOf(
-			subscription("search", async () => {
+			subscription("acme/search", async () => {
 				attempts += 1;
 				if (attempts === 1) throw new Error("the index is locked");
 			}),
@@ -590,7 +599,7 @@ describe("event delivery", () => {
 		const clock = adjustableClock(NOW);
 		let attempts = 0;
 		const events = registryOf(
-			subscription("search", async () => {
+			subscription("acme/search", async () => {
 				attempts += 1;
 				throw new Error("the index is locked");
 			}),
@@ -642,7 +651,7 @@ describe("event delivery", () => {
 		const database = await migratedDatabase();
 		const handled: string[] = [];
 		const withSearch = registryOf(
-			subscription("search", async (event) => {
+			subscription("acme/search", async (event) => {
 				handled.push(event.id);
 			}),
 		);
@@ -651,7 +660,7 @@ describe("event delivery", () => {
 		await deliveryOf({
 			sql: database.sql,
 			cancellation: database.cancellation,
-			events: registryOf(subscription("statistics", async () => {})),
+			events: registryOf(subscription("acme/statistics", async () => {})),
 		}).delivery.deliverDue(NOT_STOPPED);
 		const handledWhileInactive = [...handled];
 		await deliveryOf({
@@ -670,7 +679,9 @@ describe("event delivery", () => {
 		const { delivery } = deliveryOf({
 			sql,
 			cancellation,
-			events: registryOf(subscribing("search", labelRenamed, async () => {})),
+			events: registryOf(
+				subscribing("acme/search", labelRenamed, async () => {}),
+			),
 			hasCoreSchema: () => false,
 		});
 
@@ -687,7 +698,7 @@ describe("event delivery", () => {
 		const release = deferred();
 		const handled: string[] = [];
 		const events = registryOf(
-			subscription("search", async (event) => {
+			subscription("acme/search", async (event) => {
 				handled.push(event.id);
 				entered.resolve();
 				await release.promise;
@@ -721,8 +732,8 @@ describe("event delivery", () => {
 				handled.push(`${subscriber} ${event.id}`);
 			};
 		const events = registryOf(
-			subscription("search", noting("search")),
-			subscription("archive", noting("archive")),
+			subscription("acme/search", noting("acme/search")),
+			subscription("acme/archive", noting("acme/archive")),
 		);
 		await publishLabelRenamed(database.sql, events, LATER_EVENT);
 		await publishLabelRenamed(database.sql, events, EVENT);
@@ -736,12 +747,12 @@ describe("event delivery", () => {
 		expect(handled).toHaveLength(4);
 		expect(handled.slice(0, 2)).toEqual(
 			expect.arrayContaining([
-				`archive ${LATER_EVENT}`,
-				`search ${LATER_EVENT}`,
+				`acme/archive ${LATER_EVENT}`,
+				`acme/search ${LATER_EVENT}`,
 			]),
 		);
 		expect(handled.slice(2)).toEqual(
-			expect.arrayContaining([`archive ${EVENT}`, `search ${EVENT}`]),
+			expect.arrayContaining([`acme/archive ${EVENT}`, `acme/search ${EVENT}`]),
 		);
 	});
 
@@ -751,7 +762,7 @@ describe("event delivery", () => {
 		await recordLabelRenamedBeforeTheEventSequence(database.sql, EVENT);
 		const handled: string[] = [];
 		const events = registryOf(
-			subscription("search", async (event) => {
+			subscription("acme/search", async (event) => {
 				handled.push(event.id);
 			}),
 		);
@@ -776,7 +787,7 @@ describe("event delivery", () => {
 		const stopping = new AbortController();
 		const handled: string[] = [];
 		const events = registryOf(
-			subscription("search", async (event) => {
+			subscription("acme/search", async (event) => {
 				handled.push(event.id);
 				stopping.abort();
 			}),
@@ -804,7 +815,7 @@ describe("a delivery that fails outside its handler", () => {
 		await createSearchSchema(database.sql);
 		const attempted: string[] = [];
 		const events = registryOf(
-			subscription("search", async (event, ctx) => {
+			subscription("acme/search", async (event, ctx) => {
 				attempted.push(event.id);
 				if (event.id === EVENT)
 					await ctx.sql`INSERT INTO label_owners (event_id) VALUES (${event.id})`;
@@ -830,8 +841,8 @@ describe("a delivery that fails outside its handler", () => {
 		expect(failuresIn(entries)).toEqual([
 			expect.objectContaining({
 				eventId: EVENT,
-				event: "board.LabelRenamed",
-				subscriber: "search",
+				event: "acme/board.LabelRenamed",
+				subscriber: "acme/search",
 				reason: "delivery_failed",
 				error: expect.objectContaining({ name: "PostgresError" }),
 				attempt: 1,
@@ -844,9 +855,13 @@ describe("a delivery that fails outside its handler", () => {
 		const database = await migratedDatabase();
 		const handled: string[] = [];
 		const events = registryOf(
-			subscribing("search", labelRenamedWithBrokenSchema, async (event) => {
-				handled.push(event.id);
-			}),
+			subscribing(
+				"acme/search",
+				labelRenamedWithBrokenSchema,
+				async (event) => {
+					handled.push(event.id);
+				},
+			),
 		);
 		await publishLabelRenamed(database.sql, events, EVENT);
 		const { delivery, entries } = deliveryOf({
@@ -878,7 +893,7 @@ describe("a handler that timed out", () => {
 		const timeIsUp = deferred();
 		const lateWrite = Promise.withResolvers<"written" | "refused">();
 		const events = registryOf(
-			subscription("search", async (event, ctx) => {
+			subscription("acme/search", async (event, ctx) => {
 				started.resolve();
 				await timeIsUp.promise;
 				await ctx.sql`INSERT INTO indexed_labels (event_id) VALUES (${event.id})`.then(
@@ -953,7 +968,7 @@ describe("a handler whose time is up while a statement of it is running", () => 
 		const timer = manualTimer();
 		const furtherStatement = Promise.withResolvers<unknown>();
 		const events = registryOf(
-			subscription("search", async (_event, ctx) => {
+			subscription("acme/search", async (_event, ctx) => {
 				await ctx.sql`SAVEPOINT before_the_lock`;
 				await ctx.sql`SELECT pg_advisory_xact_lock(${HANDLER_LOCK})`.catch(
 					() => {},
@@ -1020,8 +1035,8 @@ describe("a handler whose time is up while a statement of it is running", () => 
 		expect(notCancelled()).toEqual([
 			expect.objectContaining({
 				eventId: EVENT,
-				event: "board.LabelRenamed",
-				subscriber: "search",
+				event: "acme/board.LabelRenamed",
+				subscriber: "acme/search",
 				error: expect.objectContaining({ name: "PostgresError" }),
 			}),
 		]);
@@ -1071,7 +1086,7 @@ describe("the payload of an event", () => {
 		"is rejected when it is published with %s, which Postgres cannot store, and leaves nothing in the outbox",
 		async (_case, labelId) => {
 			const database = await migratedDatabase();
-			const events = registryOf(subscription("search", async () => {}));
+			const events = registryOf(subscription("acme/search", async () => {}));
 
 			const publishing = publish({ sql: database.sql, events }, labelRenamed, {
 				labelId,
@@ -1144,17 +1159,17 @@ async function insertLabelRenamedDeliveredAt(
 	await sql`
 		WITH recorded AS (
 			INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
-			SELECT gen_random_uuid(), 'board.LabelRenamed', 1, ${deliveredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
+			SELECT gen_random_uuid(), 'acme/board.LabelRenamed', 1, ${deliveredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
 			FROM generate_series(1, ${count})
 			RETURNING id, sequence
 		)
 		INSERT INTO core.event_deliveries (event_id, event_sequence, subscriber, next_attempt_at, delivered_at)
-		SELECT id, sequence, 'search', ${deliveredAt}, ${deliveredAt}
+		SELECT id, sequence, 'acme/search', ${deliveredAt}, ${deliveredAt}
 		FROM recorded`;
 }
 
 function searchSubscribing(): EventRegistry {
-	return registryOf(subscription("search", async () => {}));
+	return registryOf(subscription("acme/search", async () => {}));
 }
 
 describe("a settled event", () => {
@@ -1189,7 +1204,7 @@ describe("a settled event", () => {
 		const database = await migratedDatabase();
 		const events = registryOfBoardPublishing(
 			labelRenamed,
-			subscribing("search", boardEvent(z.unknown()), async () => {}),
+			subscribing("acme/search", boardEvent(z.unknown()), async () => {}),
 		);
 		await publishLabelRenamed(database.sql, events, EVENT);
 		const at = (now: Date) =>
@@ -1232,8 +1247,8 @@ describe("a settled event", () => {
 describe("an event with a delivery that is still open", () => {
 	test("stays in the outbox with all its deliveries until its delivery deadline, however long ago the others were delivered", async () => {
 		const database = await migratedDatabase();
-		const archive = subscription("archive", async () => {});
-		const search = subscription("search", async () => {});
+		const archive = subscription("acme/archive", async () => {});
+		const search = subscription("acme/search", async () => {});
 		await publishLabelRenamed(database.sql, registryOf(search, archive), EVENT);
 		const whileArchiveIsNotActive = (now: Date) =>
 			deliveryOf({
@@ -1250,14 +1265,14 @@ describe("an event with a delivery that is still open", () => {
 
 		expect(await deliveriesOf(database.sql, EVENT)).toEqual([
 			{
-				subscriber: "archive",
+				subscriber: "acme/archive",
 				attempts: 0,
 				delivered_at: null,
 				dead_lettered_at: null,
 				failure_reason: null,
 			},
 			{
-				subscriber: "search",
+				subscriber: "acme/search",
 				attempts: 0,
 				delivered_at: NOW,
 				dead_lettered_at: null,
@@ -1305,7 +1320,7 @@ async function insertLabelRenamedOpenFor(
 	await sql`
 		WITH recorded AS (
 			INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
-			SELECT gen_random_uuid(), 'board.LabelRenamed', 1, ${occurredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
+			SELECT gen_random_uuid(), 'acme/board.LabelRenamed', 1, ${occurredAt}, ${WORKSPACE}, '{"labelId": "label-1"}'::jsonb
 			FROM generate_series(1, ${count})
 			RETURNING id, sequence
 		)
@@ -1320,7 +1335,7 @@ describe("a delivery whose handler keeps failing", () => {
 		const clock = adjustableClock(NOW);
 		let attempts = 0;
 		const events = registryOf(
-			subscription("search", async () => {
+			subscription("acme/search", async () => {
 				attempts += 1;
 				throw new Error("the index is locked");
 			}),
@@ -1345,8 +1360,8 @@ describe("a delivery whose handler keeps failing", () => {
 				level: "error",
 				message: "event dead-lettered",
 				eventId: EVENT,
-				event: "board.LabelRenamed",
-				subscriber: "search",
+				event: "acme/board.LabelRenamed",
+				subscriber: "acme/search",
 				reason: "handler_threw",
 				error: expect.objectContaining({ message: "the index is locked" }),
 				attempt: MOST_ATTEMPTS,
@@ -1354,7 +1369,7 @@ describe("a delivery whose handler keeps failing", () => {
 		]);
 		expect(await deliveriesOf(database.sql, EVENT)).toEqual([
 			{
-				subscriber: "search",
+				subscriber: "acme/search",
 				attempts: MOST_ATTEMPTS,
 				delivered_at: null,
 				dead_lettered_at: new Date(
@@ -1368,7 +1383,7 @@ describe("a delivery whose handler keeps failing", () => {
 	test("is dead-lettered when its last attempt fails outside its handler", async () => {
 		const database = await migratedDatabase();
 		const events = registryOf(
-			subscribing("search", labelRenamedWithBrokenSchema, async () => {}),
+			subscribing("acme/search", labelRenamedWithBrokenSchema, async () => {}),
 		);
 		await publishLabelRenamed(database.sql, events, EVENT);
 		const clock = adjustableClock(NOW);
@@ -1408,8 +1423,8 @@ describe("a delivery whose handler keeps failing", () => {
 describe("a delivery that is still open when its delivery deadline has passed", () => {
 	test("is dead-lettered as expired for a plugin that is not active, and the operator is told how many per subscriber", async () => {
 		const database = await migratedDatabase();
-		const archive = subscription("archive", async () => {});
-		const search = subscription("search", async () => {});
+		const archive = subscription("acme/archive", async () => {});
+		const search = subscription("acme/search", async () => {});
 		await publishLabelRenamed(database.sql, registryOf(search, archive), EVENT);
 		await publishLabelRenamed(
 			database.sql,
@@ -1420,7 +1435,7 @@ describe("a delivery that is still open when its delivery deadline has passed", 
 			deliveryOf({
 				sql: database.sql,
 				cancellation: database.cancellation,
-				events: registryOf(subscription("statistics", async () => {})),
+				events: registryOf(subscription("acme/statistics", async () => {})),
 				now: () => now,
 			});
 		const justBefore = whileNeitherIsActive(
@@ -1436,21 +1451,24 @@ describe("a delivery that is still open when its delivery deadline has passed", 
 
 		expect(openJustBefore).toEqual([
 			expect.objectContaining({
-				subscriber: "archive",
+				subscriber: "acme/archive",
 				dead_lettered_at: null,
 			}),
-			expect.objectContaining({ subscriber: "search", dead_lettered_at: null }),
+			expect.objectContaining({
+				subscriber: "acme/search",
+				dead_lettered_at: null,
+			}),
 		]);
 		expect(await deliveriesOf(database.sql, EVENT)).toEqual([
 			{
-				subscriber: "archive",
+				subscriber: "acme/archive",
 				attempts: 0,
 				delivered_at: null,
 				dead_lettered_at: new Date(NOW.getTime() + DELIVERY_DEADLINE_MS),
 				failure_reason: "delivery_expired",
 			},
 			{
-				subscriber: "search",
+				subscriber: "acme/search",
 				attempts: 0,
 				delivered_at: null,
 				dead_lettered_at: new Date(NOW.getTime() + DELIVERY_DEADLINE_MS),
@@ -1462,14 +1480,14 @@ describe("a delivery that is still open when its delivery deadline has passed", 
 			{
 				level: "error",
 				message: "event deliveries expired",
-				subscriber: "archive",
+				subscriber: "acme/archive",
 				reason: "delivery_expired",
 				expired: 2,
 			},
 			{
 				level: "error",
 				message: "event deliveries expired",
-				subscriber: "search",
+				subscriber: "acme/search",
 				reason: "delivery_expired",
 				expired: 2,
 			},
@@ -1480,7 +1498,7 @@ describe("a delivery that is still open when its delivery deadline has passed", 
 		const database = await migratedDatabase();
 		const handled: string[] = [];
 		const events = registryOf(
-			subscription("search", async (event) => {
+			subscription("acme/search", async (event) => {
 				handled.push(event.id);
 			}),
 		);
@@ -1506,7 +1524,7 @@ describe("a delivery that is still open when its delivery deadline has passed", 
 		const database = await migratedDatabase();
 		await insertLabelRenamedOpenFor(
 			database.sql,
-			"archive",
+			"acme/archive",
 			new Date(NOW.getTime() - DELIVERY_DEADLINE_MS),
 			1_001,
 		);
@@ -1534,7 +1552,7 @@ describe("an event whose deliveries were dead-lettered", () => {
 		const database = await migratedDatabase();
 		await publishLabelRenamed(
 			database.sql,
-			registryOf(subscription("archive", async () => {})),
+			registryOf(subscription("acme/archive", async () => {})),
 			EVENT,
 		);
 		const at = (now: Date) =>
@@ -1621,7 +1639,7 @@ describe("settled events past their retention", () => {
 		const whileSearchIsNotActive = deliveryOf({
 			sql: database.sql,
 			cancellation: database.cancellation,
-			events: registryOf(subscription("archive", async () => {})),
+			events: registryOf(subscription("acme/archive", async () => {})),
 			now: () => now,
 		}).delivery;
 		await whileSearchIsNotActive.deliverDue(NOT_STOPPED);

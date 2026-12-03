@@ -29,12 +29,12 @@ function loaderOf(definition: unknown): () => Promise<unknown> {
 describe("loading the client parts of the active plugins", () => {
 	test("lists the layouts of the active plugins in their order of activation and translates the titles of the views", async () => {
 		const loaders: ClientPluginLoaders = {
-			"other-layout": loaderOf({
+			"acme/other-layout": loaderOf({
 				messages: { en: {}, de: {} },
 				layout: OtherLayout,
 			}),
-			layout: loaderOf({ messages: { en: {}, de: {} }, layout: Layout }),
-			notes: loaderOf({
+			"acme/layout": loaderOf({ messages: { en: {}, de: {} }, layout: Layout }),
+			"acme/notes": loaderOf({
 				messages: MESSAGES,
 				views: [
 					{
@@ -49,18 +49,18 @@ describe("loading the client parts of the active plugins", () => {
 
 		const plugins = await loadClientPlugins(
 			loaders,
-			["notes", "layout", "other-layout"],
+			["acme/notes", "acme/layout", "acme/other-layout"],
 			"de",
 		);
 
 		expect(plugins).toEqual({
 			layouts: [
-				{ plugin: "layout", component: Layout },
-				{ plugin: "other-layout", component: OtherLayout },
+				{ plugin: "acme/layout", component: Layout },
+				{ plugin: "acme/other-layout", component: OtherLayout },
 			],
 			views: [
 				{
-					id: "notes.list",
+					id: "acme/notes.list",
 					title: "Notizen",
 					component: NotesView,
 					regions: ["main", "sidebar"],
@@ -75,7 +75,7 @@ describe("loading the client parts of the active plugins", () => {
 	test("names the commands of a plugin after it, translates their titles and keeps their default shortcuts", async () => {
 		const opened: string[] = [];
 		const loaders: ClientPluginLoaders = {
-			notes: loaderOf({
+			"acme/notes": loaderOf({
 				messages: {
 					en: { add: "Add a note", untitled: "Untitled", list: "Show notes" },
 					de: {
@@ -106,7 +106,7 @@ describe("loading the client parts of the active plugins", () => {
 			}),
 		};
 
-		const { commands } = await loadClientPlugins(loaders, ["notes"], "de");
+		const { commands } = await loadClientPlugins(loaders, ["acme/notes"], "de");
 		const [addNote, showList] = commands;
 		showList?.action.kind === "client" &&
 			showList.action.run({ openView: (view) => opened.push(view) });
@@ -119,12 +119,12 @@ describe("loading the client parts of the active plugins", () => {
 			})),
 		).toEqual([
 			{
-				id: commandName("notes.addNote"),
+				id: commandName("acme/notes.addNote"),
 				title: "Notiz anlegen",
 				defaultShortcut: shortcut("Alt+Shift+N"),
 			},
 			{
-				id: commandName("notes.showList"),
+				id: commandName("acme/notes.showList"),
 				title: "Notizen zeigen",
 				defaultShortcut: null,
 			},
@@ -135,19 +135,22 @@ describe("loading the client parts of the active plugins", () => {
 				input: addNote.action.input(),
 			},
 		).toEqual({
-			operation: "notes.createNote",
+			operation: "acme/notes.createNote",
 			input: { title: "Ohne Titel" },
 		});
-		expect(opened).toEqual(["notes.list"]);
+		expect(opened).toEqual(["acme/notes.list"]);
 	});
 
 	test.each([
 		["a default shortcut typing would trigger", { shortcut: "N" }],
 		["an id that is not camelCase", { id: "add-note" }],
-		["an operation that is not camelCase", { operation: "notes.createNote" }],
+		[
+			"an operation that is not camelCase",
+			{ operation: "acme/notes.createNote" },
+		],
 	])("refuses a client part with a command with %s", async (_case, flaw) => {
 		const loaders: ClientPluginLoaders = {
-			notes: loaderOf({
+			"acme/notes": loaderOf({
 				messages: { en: { add: "Add" }, de: { add: "Anlegen" } },
 				commands: [
 					{
@@ -162,14 +165,14 @@ describe("loading the client parts of the active plugins", () => {
 			}),
 		};
 
-		await expect(loadClientPlugins(loaders, ["notes"], "en")).rejects.toThrow(
-			InvalidClientPluginError,
-		);
+		await expect(
+			loadClientPlugins(loaders, ["acme/notes"], "en"),
+		).rejects.toThrow(InvalidClientPluginError);
 	});
 
 	test("lists a region contribution of a plugin without a view under the name of the plugin", async () => {
 		const loaders: ClientPluginLoaders = {
-			clock: loaderOf({
+			"acme/clock": loaderOf({
 				messages: { en: {}, de: {} },
 				contributions: [
 					{
@@ -182,11 +185,11 @@ describe("loading the client parts of the active plugins", () => {
 			}),
 		};
 
-		const plugins = await loadClientPlugins(loaders, ["clock"], "en");
+		const plugins = await loadClientPlugins(loaders, ["acme/clock"], "en");
 
 		expect(plugins.contributions).toEqual([
 			{
-				id: "clock.time",
+				id: "acme/clock.time",
 				region: "main",
 				place: "toolbar",
 				component: ClockEntry,
@@ -195,13 +198,13 @@ describe("loading the client parts of the active plugins", () => {
 	});
 
 	test.each([
-		["one order of activation", ["clock", "notes"]],
-		["the other order of activation", ["notes", "clock"]],
+		["one order of activation", ["acme/clock", "acme/notes"]],
+		["the other order of activation", ["acme/notes", "acme/clock"]],
 	])(
 		"orders the region contributions by their order, then by name, in %s",
 		async (_case, active) => {
 			const loaders: ClientPluginLoaders = {
-				clock: loaderOf({
+				"acme/clock": loaderOf({
 					messages: { en: {}, de: {} },
 					contributions: [
 						{
@@ -219,7 +222,7 @@ describe("loading the client parts of the active plugins", () => {
 						},
 					],
 				}),
-				notes: loaderOf({
+				"acme/notes": loaderOf({
 					messages: MESSAGES,
 					contributions: [
 						{
@@ -242,17 +245,17 @@ describe("loading the client parts of the active plugins", () => {
 			const plugins = await loadClientPlugins(loaders, active, "en");
 
 			expect(plugins.contributions.map(({ id }) => id)).toEqual([
-				"notes.search",
-				"clock.time",
-				"notes.count",
-				"clock.alarm",
+				"acme/notes.search",
+				"acme/clock.time",
+				"acme/notes.count",
+				"acme/clock.alarm",
 			]);
 		},
 	);
 
 	test("leaves out the region contributions of a plugin that is not active", async () => {
 		const loaders: ClientPluginLoaders = {
-			clock: loaderOf({
+			"acme/clock": loaderOf({
 				messages: { en: {}, de: {} },
 				contributions: [
 					{
@@ -263,10 +266,10 @@ describe("loading the client parts of the active plugins", () => {
 					},
 				],
 			}),
-			notes: loaderOf({ messages: MESSAGES }),
+			"acme/notes": loaderOf({ messages: MESSAGES }),
 		};
 
-		const plugins = await loadClientPlugins(loaders, ["notes"], "en");
+		const plugins = await loadClientPlugins(loaders, ["acme/notes"], "en");
 
 		expect(plugins.contributions).toEqual([]);
 	});
@@ -281,7 +284,7 @@ describe("loading the client parts of the active plugins", () => {
 		"refuses a client part with a region contribution with %s",
 		async (_case, flaw) => {
 			const loaders: ClientPluginLoaders = {
-				clock: loaderOf({
+				"acme/clock": loaderOf({
 					messages: { en: {}, de: {} },
 					contributions: [
 						{
@@ -295,15 +298,15 @@ describe("loading the client parts of the active plugins", () => {
 				}),
 			};
 
-			await expect(loadClientPlugins(loaders, ["clock"], "en")).rejects.toThrow(
-				InvalidClientPluginError,
-			);
+			await expect(
+				loadClientPlugins(loaders, ["acme/clock"], "en"),
+			).rejects.toThrow(InvalidClientPluginError);
 		},
 	);
 
 	test("refuses a client part with two region contributions of the same id", async () => {
 		const loaders: ClientPluginLoaders = {
-			clock: loaderOf({
+			"acme/clock": loaderOf({
 				messages: { en: {}, de: {} },
 				contributions: [
 					{
@@ -322,14 +325,14 @@ describe("loading the client parts of the active plugins", () => {
 			}),
 		};
 
-		await expect(loadClientPlugins(loaders, ["clock"], "en")).rejects.toThrow(
-			InvalidClientPluginError,
-		);
+		await expect(
+			loadClientPlugins(loaders, ["acme/clock"], "en"),
+		).rejects.toThrow(InvalidClientPluginError);
 	});
 
 	test("translates the labels a plugin gives its settings and their choices", async () => {
 		const loaders: ClientPluginLoaders = {
-			notes: loaderOf({
+			"acme/notes": loaderOf({
 				messages: {
 					en: { order: "Order", newest: "Newest first" },
 					de: { order: "Reihenfolge", newest: "Neueste zuerst" },
@@ -344,12 +347,12 @@ describe("loading the client parts of the active plugins", () => {
 			}),
 		};
 
-		const plugins = await loadClientPlugins(loaders, ["notes"], "de");
+		const plugins = await loadClientPlugins(loaders, ["acme/notes"], "de");
 
 		expect(plugins.settingLabels).toEqual(
 			new Map([
 				[
-					"notes.noteOrder",
+					"acme/notes.noteOrder",
 					{
 						label: "Reihenfolge",
 						choices: [{ value: "newestFirst", label: "Neueste zuerst" }],
@@ -432,8 +435,8 @@ describe("loading the client parts of the active plugins", () => {
 		],
 	])("rejects a client part with %s", async (_, definition) => {
 		const loading = loadClientPlugins(
-			{ notes: loaderOf(definition) },
-			["notes"],
+			{ "acme/notes": loaderOf(definition) },
+			["acme/notes"],
 			"en",
 		);
 

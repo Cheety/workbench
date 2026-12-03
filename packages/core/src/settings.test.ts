@@ -40,18 +40,18 @@ const spellCheck = defineSetting({
 });
 
 const EDITOR: PluginPackage = {
-	packageName: "@workbench/plugin-editor",
-	pluginName: "editor",
+	packageName: "@example/plugin-editor",
+	pluginId: "example/editor",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "editor" },
+			manifest: { name: "example/editor" },
 			settings: [fontSize, spellCheck],
 		}),
 };
 
 const settingTry = defineRight({
-	name: "editor.setting.try",
+	name: "example/editor.setting.try",
 	defaultRoles: ["owner", "editor", "viewer"],
 });
 
@@ -90,7 +90,7 @@ const READING_EDITOR: PluginPackage = {
 	...EDITOR,
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "editor" },
+			manifest: { name: "example/editor" },
 			rights: [settingTry],
 			operations: [readFontSize, readUndeclared],
 			settings: [fontSize, spellCheck],
@@ -128,7 +128,7 @@ async function startInstanceDeclaring(
 			{
 				...EDITOR,
 				loadDefinition: async () =>
-					definePlugin({ manifest: { name: "editor" }, settings }),
+					definePlugin({ manifest: { name: "example/editor" }, settings }),
 			},
 		],
 		instanceAdmins: [ADMIN],
@@ -181,8 +181,9 @@ async function effectiveFontSize(
 	actor: Actor,
 	workspace: string,
 ): Promise<{ level: string; value: unknown } | undefined> {
-	return (await listedSettingOf(harness, actor, workspace, "editor.fontSize"))
-		?.effective;
+	return (
+		await listedSettingOf(harness, actor, workspace, "example/editor.fontSize")
+	)?.effective;
 }
 
 async function setFontSize(
@@ -195,17 +196,17 @@ async function setFontSize(
 	switch (level) {
 		case "instance":
 			return call(harness, actor, null, "core.setInstanceSetting", {
-				setting: "editor.fontSize",
+				setting: "example/editor.fontSize",
 				value,
 			});
 		case "workspace":
 			return call(harness, actor, workspace, "core.setWorkspaceSetting", {
-				setting: "editor.fontSize",
+				setting: "example/editor.fontSize",
 				value,
 			});
 		case "user":
 			return call(harness, actor, null, "core.setUserSetting", {
-				setting: "editor.fontSize",
+				setting: "example/editor.fontSize",
 				value,
 			});
 	}
@@ -213,7 +214,7 @@ async function setFontSize(
 
 function lockFontSize(harness: OperationHarness): Promise<OperationResult> {
 	return call(harness, ADMIN, null, "core.lockSetting", {
-		setting: "editor.fontSize",
+		setting: "example/editor.fontSize",
 	});
 }
 
@@ -238,8 +239,8 @@ describe("the settings listed in a workspace", () => {
 				settings: [
 					expect.objectContaining({ setting: "core.theme" }),
 					{
-						setting: "editor.fontSize",
-						plugin: "editor",
+						setting: "example/editor.fontSize",
+						plugin: "example/editor",
 						key: "fontSize",
 						schema: expect.objectContaining(FONT_SIZE_SCHEMA),
 						levels: ["instance", "workspace", "user"],
@@ -249,8 +250,8 @@ describe("the settings listed in a workspace", () => {
 						effective: { level: "default", value: 14 },
 					},
 					{
-						setting: "editor.spellCheck",
-						plugin: "editor",
+						setting: "example/editor.spellCheck",
+						plugin: "example/editor",
 						key: "spellCheck",
 						schema: expect.objectContaining({ type: "boolean" }),
 						levels: ["instance", "user"],
@@ -338,7 +339,7 @@ describe("the settings listed for the user without a workspace", () => {
 		);
 		await succeeded(
 			call(harness, ALICE, null, "core.setUserSetting", {
-				setting: "editor.spellCheck",
+				setting: "example/editor.spellCheck",
 				value: false,
 			}),
 		);
@@ -367,7 +368,7 @@ describe("the settings listed for the user without a workspace", () => {
 						effective: { level: "instance", value: "dark" },
 					}),
 					expect.objectContaining({
-						setting: "editor.spellCheck",
+						setting: "example/editor.spellCheck",
 						levels: ["instance", "user"],
 						values: [{ level: "user", value: false }],
 						effective: { level: "user", value: false },
@@ -473,7 +474,9 @@ describe("a page of the settings", () => {
 		);
 
 		expect(next).toEqual({
-			settings: [expect.objectContaining({ setting: "editor.spellCheck" })],
+			settings: [
+				expect.objectContaining({ setting: "example/editor.spellCheck" }),
+			],
 			nextCursor: null,
 		});
 	});
@@ -509,7 +512,7 @@ describe("the value of a setting that applies", () => {
 			harness,
 			ALICE,
 			workspace,
-			"editor.fontSize",
+			"example/editor.fontSize",
 		);
 
 		expect(listed).toMatchObject({
@@ -563,7 +566,7 @@ describe("the value of a setting that applies", () => {
 
 		await succeeded(
 			call(harness, ALICE, null, "core.clearUserSetting", {
-				setting: "editor.fontSize",
+				setting: "example/editor.fontSize",
 			}),
 		);
 
@@ -613,7 +616,7 @@ describe("a plugin reading its setting", () => {
 			harness,
 			ALICE,
 			workspace,
-			"editor.readFontSize",
+			"example/editor.readFontSize",
 			{},
 		);
 
@@ -633,7 +636,7 @@ describe("a plugin reading its setting", () => {
 			harness,
 			ALICE,
 			workspace,
-			"editor.readFontSize",
+			"example/editor.readFontSize",
 			{},
 		);
 
@@ -650,7 +653,7 @@ describe("a plugin reading its setting", () => {
 			harness,
 			ALICE,
 			workspace,
-			"editor.readUndeclared",
+			"example/editor.readUndeclared",
 			{},
 		);
 
@@ -661,7 +664,7 @@ describe("a plugin reading its setting", () => {
 				error: expect.objectContaining({
 					name: "UndeclaredSettingError",
 					message:
-						'the plugin does not declare the setting "editor.undeclared"; a plugin reads only the settings it declares',
+						'the plugin does not declare the setting "example/editor.undeclared"; a plugin reads only the settings it declares',
 				}),
 			}),
 		);
@@ -683,7 +686,7 @@ describe("the audit entry of a change", () => {
 
 			await succeeded(
 				call(harness, actor, null, operation, {
-					setting: "editor.fontSize",
+					setting: "example/editor.fontSize",
 					...input,
 				}),
 			);
@@ -696,7 +699,11 @@ describe("the audit entry of a change", () => {
 			);
 			expect(listed).toMatchObject({
 				entries: [
-					{ operation, result: "succeeded", setting: "editor.fontSize" },
+					{
+						operation,
+						result: "succeeded",
+						setting: "example/editor.fontSize",
+					},
 				],
 			});
 			expect(JSON.stringify(listed)).not.toContain('"value"');
@@ -716,7 +723,7 @@ describe("the audit entry of a change", () => {
 
 			await succeeded(
 				call(harness, ALICE, workspace, operation, {
-					setting: "editor.fontSize",
+					setting: "example/editor.fontSize",
 					...input,
 				}),
 			);
@@ -729,7 +736,11 @@ describe("the audit entry of a change", () => {
 			);
 			expect(listed).toMatchObject({
 				entries: [
-					{ operation, result: "succeeded", setting: "editor.fontSize" },
+					{
+						operation,
+						result: "succeeded",
+						setting: "example/editor.fontSize",
+					},
 				],
 			});
 		},
@@ -745,7 +756,7 @@ describe("a stored value the schema of its setting no longer accepts", () => {
 					...EDITOR,
 					loadDefinition: async () =>
 						definePlugin({
-							manifest: { name: "editor" },
+							manifest: { name: "example/editor" },
 							settings: [
 								defineSetting({
 									...fontSize,
@@ -769,7 +780,12 @@ describe("a stored value the schema of its setting no longer accepts", () => {
 		largest.size = 18;
 
 		expect(
-			await listedSettingOf(harness, ALICE, workspace, "editor.fontSize"),
+			await listedSettingOf(
+				harness,
+				ALICE,
+				workspace,
+				"example/editor.fontSize",
+			),
 		).toMatchObject({
 			values: [{ level: "workspace", value: 16 }],
 			effective: { level: "workspace", value: 16 },
@@ -790,7 +806,12 @@ describe("a locked setting", () => {
 		await succeeded(lockFontSize(harness));
 
 		expect(
-			await listedSettingOf(harness, ALICE, workspace, "editor.fontSize"),
+			await listedSettingOf(
+				harness,
+				ALICE,
+				workspace,
+				"example/editor.fontSize",
+			),
 		).toMatchObject({
 			isLocked: true,
 			effective: { level: "instance", value: 12 },
@@ -859,12 +880,17 @@ describe("a locked setting", () => {
 
 		await succeeded(
 			call(harness, ADMIN, null, "core.unlockSetting", {
-				setting: "editor.fontSize",
+				setting: "example/editor.fontSize",
 			}),
 		);
 
 		expect(
-			await listedSettingOf(harness, ALICE, workspace, "editor.fontSize"),
+			await listedSettingOf(
+				harness,
+				ALICE,
+				workspace,
+				"example/editor.fontSize",
+			),
 		).toMatchObject({
 			isLocked: false,
 			effective: { level: "user", value: 20 },
@@ -906,7 +932,7 @@ describe("a value set on a level", () => {
 			ALICE,
 			workspace,
 			"core.setWorkspaceSetting",
-			{ setting: "editor.spellCheck", value: false },
+			{ setting: "example/editor.spellCheck", value: false },
 		);
 
 		expect(refused).toMatchObject({
@@ -914,7 +940,12 @@ describe("a value set on a level", () => {
 			failure: { code: "core.setting_level_not_allowed", kind: "rejected" },
 		});
 		expect(
-			await listedSettingOf(harness, ALICE, workspace, "editor.spellCheck"),
+			await listedSettingOf(
+				harness,
+				ALICE,
+				workspace,
+				"example/editor.spellCheck",
+			),
 		).toMatchObject({ values: [], effective: { level: "default" } });
 	});
 
@@ -932,7 +963,7 @@ describe("a value set on a level", () => {
 			]);
 
 			const refused = await call(harness, actor, null, operation, {
-				setting: "editor.fontSize",
+				setting: "example/editor.fontSize",
 				value: 16,
 			});
 
@@ -961,13 +992,13 @@ describe("a value set on a level", () => {
 		]);
 
 		const set = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "editor.theme",
+			setting: "example/editor.theme",
 			value: "  dark  ",
 		});
 
 		expect(set).toMatchObject({ ok: true, output: { value: "dark" } });
 		expect(
-			await listedSettingOf(harness, ALICE, workspace, "editor.theme"),
+			await listedSettingOf(harness, ALICE, workspace, "example/editor.theme"),
 		).toMatchObject({
 			values: [{ level: "user", value: "dark" }],
 			effective: { level: "user", value: "dark" },
@@ -978,7 +1009,7 @@ describe("a value set on a level", () => {
 		const harness = await startInstance();
 
 		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "editor.lineHeight",
+			setting: "example/editor.lineHeight",
 			value: 2,
 		});
 
@@ -1050,7 +1081,7 @@ describe("the size of a value", () => {
 		const zeros = new Array(30_000).fill(0);
 
 		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "editor.recentSizes",
+			setting: "example/editor.recentSizes",
 			value: zeros,
 		});
 
@@ -1065,7 +1096,7 @@ describe("the size of a value", () => {
 		const longest = "x".repeat(65_536 - '""'.length);
 
 		const taken = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "editor.signature",
+			setting: "example/editor.signature",
 			value: longest,
 		});
 
@@ -1075,8 +1106,11 @@ describe("the size of a value", () => {
 
 describe("who sets a value or a lock", () => {
 	test.each([
-		["core.setInstanceSetting", { setting: "editor.fontSize", value: 12 }],
-		["core.lockSetting", { setting: "editor.fontSize" }],
+		[
+			"core.setInstanceSetting",
+			{ setting: "example/editor.fontSize", value: 12 },
+		],
+		["core.lockSetting", { setting: "example/editor.fontSize" }],
 	])(
 		"refuses %s to an actor who is not an instance admin, even the owner of a workspace",
 		async (operation, input) => {
@@ -1092,14 +1126,19 @@ describe("who sets a value or a lock", () => {
 				failure: { code: "not_instance_admin", kind: "forbidden" },
 			});
 			expect(
-				await listedSettingOf(harness, ALICE, workspace, "editor.fontSize"),
+				await listedSettingOf(
+					harness,
+					ALICE,
+					workspace,
+					"example/editor.fontSize",
+				),
 			).toMatchObject({ values: [], isLocked: false });
 		},
 	);
 
 	test.each([
-		["core.clearInstanceSetting", { setting: "editor.fontSize" }],
-		["core.unlockSetting", { setting: "editor.fontSize" }],
+		["core.clearInstanceSetting", { setting: "example/editor.fontSize" }],
+		["core.unlockSetting", { setting: "example/editor.fontSize" }],
 	])(
 		"refuses %s to an actor who is not an instance admin and keeps the value and the lock",
 		async (operation, input) => {
@@ -1117,7 +1156,12 @@ describe("who sets a value or a lock", () => {
 				failure: { code: "not_instance_admin", kind: "forbidden" },
 			});
 			expect(
-				await listedSettingOf(harness, ALICE, workspace, "editor.fontSize"),
+				await listedSettingOf(
+					harness,
+					ALICE,
+					workspace,
+					"example/editor.fontSize",
+				),
 			).toMatchObject({
 				isLocked: true,
 				effective: { level: "instance", value: 12 },
@@ -1182,7 +1226,7 @@ describe("who sets a value or a lock", () => {
 			BOB,
 			workspace,
 			"core.clearWorkspaceSetting",
-			{ setting: "editor.fontSize" },
+			{ setting: "example/editor.fontSize" },
 		);
 
 		expect(refused).toMatchObject({
@@ -1219,13 +1263,13 @@ describe("who sets a value or a lock", () => {
 		const harness = await startInstance();
 		await succeeded(
 			call(harness, ADMIN, null, "core.setInstanceSetting", {
-				setting: "editor.fontSize",
+				setting: "example/editor.fontSize",
 				value: 12,
 			}),
 		);
 		await succeeded(
 			call(harness, ADMIN, null, "core.lockSetting", {
-				setting: "editor.spellCheck",
+				setting: "example/editor.spellCheck",
 			}),
 		);
 
@@ -1243,13 +1287,13 @@ describe("who sets a value or a lock", () => {
 				settings: [
 					{ setting: "core.theme", values: [], isLocked: false },
 					{
-						setting: "editor.fontSize",
+						setting: "example/editor.fontSize",
 						values: [{ level: "instance", value: 12 }],
 						isLocked: false,
 						effective: { level: "instance", value: 12 },
 					},
 					{
-						setting: "editor.spellCheck",
+						setting: "example/editor.spellCheck",
 						values: [],
 						isLocked: true,
 						effective: { level: "default", value: true },

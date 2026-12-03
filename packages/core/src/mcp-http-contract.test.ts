@@ -34,7 +34,7 @@ const closeBook = defineOperation({
 	name: "closeBook",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.book.close",
+	right: "acme/ledger.book.close",
 	input: z.object({ year: z.number().int() }),
 	output: z.object({ year: z.number().int() }),
 	execute: async ({ year }) => {
@@ -48,13 +48,13 @@ const closeBook = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 		}),
-		rights: [{ name: "ledger.book.close", defaultRoles: ["owner"] }],
+		rights: [{ name: "acme/ledger.book.close", defaultRoles: ["owner"] }],
 		operations: [closeBook],
 	}),
 	loadMigrations: async () => [],
@@ -94,7 +94,7 @@ async function overMcp(
 ): Promise<Answer> {
 	const client = await mcp.connectedClient(api.url, token);
 	const result = await client.callTool({
-		name: operation.replace(".", "_"),
+		name: operation.replace("/", "__").replace(".", "_"),
 		arguments: { workspace, input },
 	});
 	return answerOfTool(result);
@@ -114,13 +114,13 @@ function answerOfTool(result: unknown): Answer {
 describe("the reference operations listed as MCP tools", () => {
 	test("name createNote and listNotes with the input schema of the HTTP API contract under input", async () => {
 		const idempotencyKeyPattern = await documentedIdempotencyKeyPattern(
-			"reference.createNote",
+			"workbench/reference.createNote",
 		);
 		const createNoteRequest = await documentedRequestSchema(
-			"reference.createNote",
+			"workbench/reference.createNote",
 		);
 		const listNotesRequest = await documentedRequestSchema(
-			"reference.listNotes",
+			"workbench/reference.listNotes",
 		);
 		const api = await startReferenceInstance();
 		const client = await mcp.connectedClient(
@@ -132,11 +132,14 @@ describe("the reference operations listed as MCP tools", () => {
 
 		expect(
 			tools.filter((tool) =>
-				["reference_createNote", "reference_listNotes"].includes(tool.name),
+				[
+					"workbench__reference_createNote",
+					"workbench__reference_listNotes",
+				].includes(tool.name),
 			),
 		).toEqual([
 			{
-				name: "reference_createNote",
+				name: "workbench__reference_createNote",
 				inputSchema: {
 					type: "object",
 					properties: {
@@ -153,7 +156,7 @@ describe("the reference operations listed as MCP tools", () => {
 				annotations: { readOnlyHint: false },
 			},
 			{
-				name: "reference_listNotes",
+				name: "workbench__reference_listNotes",
 				inputSchema: {
 					type: "object",
 					properties: {
@@ -174,7 +177,7 @@ describe("an operation of the reference plugin over MCP and over HTTP", () => {
 		const overHttpApi = await startReferenceInstance();
 		const overMcpApi = await startReferenceInstance();
 		const call = {
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { title: "Plan" },
 		};
@@ -202,13 +205,13 @@ describe("an operation of the reference plugin over MCP and over HTTP", () => {
 		const api = await startReferenceInstance();
 		const token = await api.issueToken("owner");
 		const created = await overMcp(api, token, {
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { title: "Plan" },
 		});
 
 		const listed = await overHttp(api, token, {
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { limit: 10 },
 		});
@@ -234,7 +237,11 @@ describe("an operation of the reference plugin over MCP and over HTTP", () => {
 		async ({ code, workspace, input }) => {
 			const api = await startReferenceInstance();
 			const token = await api.issueToken("owner");
-			const call = { operation: "reference.createNote", workspace, input };
+			const call = {
+				operation: "workbench/reference.createNote",
+				workspace,
+				input,
+			};
 
 			const failedOverHttp = await overHttp(api, token, call);
 			const failedOverMcp = await overMcp(api, token, call);
@@ -253,7 +260,7 @@ describe("an idempotency key over MCP and over HTTP", () => {
 		const api = await startReferenceInstance();
 		const token = await api.issueToken("owner");
 		const response = await api.post(
-			`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/reference.createNote`,
+			`/api/workspaces/${API_INSTANCE_WORKSPACE}/operations/workbench/reference.createNote`,
 			JSON.stringify({ title: "Plan" }),
 			{ Authorization: `Bearer ${token}`, "Idempotency-Key": "retry-1" },
 		);
@@ -261,7 +268,7 @@ describe("an idempotency key over MCP and over HTTP", () => {
 		const client = await mcp.connectedClient(api.url, token);
 
 		const repeatedOverMcp = await client.callTool({
-			name: "reference_createNote",
+			name: "workbench__reference_createNote",
 			arguments: {
 				workspace: API_INSTANCE_WORKSPACE,
 				input: { title: "Plan" },
@@ -270,7 +277,7 @@ describe("an idempotency key over MCP and over HTTP", () => {
 		});
 
 		const listed = await overHttp(api, token, {
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { limit: 10 },
 		});
@@ -284,7 +291,7 @@ describe("a domain error of a plugin over MCP and over HTTP", () => {
 		const api = await mcp.startInstance([ledger]);
 		const token = await api.issueToken("owner");
 		const call = {
-			operation: "ledger.closeBook",
+			operation: "acme/ledger.closeBook",
 			workspace: API_INSTANCE_WORKSPACE,
 			input: { year: 2025 },
 		};
@@ -293,11 +300,11 @@ describe("a domain error of a plugin over MCP and over HTTP", () => {
 		const failedOverMcp = await overMcp(api, token, call);
 
 		expect(failedOverHttp).toEqual({
-			type: "urn:workbench:problem:ledger.book_already_closed",
+			type: "urn:workbench:problem:acme/ledger.book_already_closed",
 			title: "Conflict",
 			status: 409,
 			detail: "the book of 2025 is already closed",
-			code: "ledger.book_already_closed",
+			code: "acme/ledger.book_already_closed",
 			correlationId: expect.any(String),
 			issues: [],
 		});

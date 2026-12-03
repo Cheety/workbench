@@ -26,7 +26,7 @@ const REFERENCE_MIGRATIONS_DIRECTORY = new URL(
 	import.meta.url,
 ).pathname;
 
-const REFERENCE_SCHEMA = "plugin_reference";
+const REFERENCE_SCHEMA = "plugin_workbench__reference";
 
 async function referenceMigrationsOnDisk(): Promise<string[]> {
 	const names = await Array.fromAsync(
@@ -278,7 +278,7 @@ describe("plugins of an instance", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			PORT: "0",
-			PLUGINS: "reference",
+			PLUGINS: "workbench/reference",
 		});
 		const log = readLog(instance.stdout);
 
@@ -291,17 +291,17 @@ describe("plugins of an instance", () => {
 			expect.objectContaining({
 				level: "info",
 				message: "plugin activated",
-				plugin: "reference",
+				plugin: "workbench/reference",
 			}),
 		);
 		expect(startup.at(-1)).toMatchObject({
-			active: ["reference"],
+			active: ["workbench/reference"],
 			notLoaded: [],
 		});
 		expect(shutdown).toContainEqual(
 			expect.objectContaining({
 				message: "plugin deactivated",
-				plugin: "reference",
+				plugin: "workbench/reference",
 			}),
 		);
 		expect(exitCode).toBe(0);
@@ -342,7 +342,7 @@ describe("plugins of an instance", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			PORT: "0",
-			PLUGINS: "ghost,reference",
+			PLUGINS: "acme/ghost,workbench/reference",
 		});
 
 		const startup = await readLog(instance.stdout).until("plugins started");
@@ -354,15 +354,15 @@ describe("plugins of an instance", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "plugin not loaded",
-				plugin: "ghost",
+				plugin: "acme/ghost",
 				reason: "unknown_plugin",
 				detail:
-					'plugin "ghost" is enabled in the instance config, but no plugin package provides it',
+					'plugin "acme/ghost" is enabled in the instance config, but no plugin package provides it',
 			}),
 		);
 		expect(startup.at(-1)).toMatchObject({
-			active: ["reference"],
-			notLoaded: ["ghost"],
+			active: ["workbench/reference"],
+			notLoaded: ["acme/ghost"],
 		});
 		expect(live.status).toBe(200);
 	});
@@ -374,7 +374,7 @@ describe("migrations at start", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			PORT: "0",
-			PLUGINS: "reference",
+			PLUGINS: "workbench/reference",
 		});
 
 		const startup = await readLog(instance.stdout).until("instance started");
@@ -401,7 +401,11 @@ describe("migrations at start", () => {
 
 	test("apply each migration once when two instances start against the same fresh database", async () => {
 		const database = await freshDatabase();
-		const env = { DATABASE_URL: database.url, PORT: "0", PLUGINS: "reference" };
+		const env = {
+			DATABASE_URL: database.url,
+			PORT: "0",
+			PLUGINS: "workbench/reference",
+		};
 		const first = spawnInstance(env);
 		const second = spawnInstance(env);
 
@@ -437,7 +441,11 @@ describe("migrations at start", () => {
 
 	test("migrate nothing when the instance starts again", async () => {
 		const database = await freshDatabase();
-		const env = { DATABASE_URL: database.url, PORT: "0", PLUGINS: "reference" };
+		const env = {
+			DATABASE_URL: database.url,
+			PORT: "0",
+			PLUGINS: "workbench/reference",
+		};
 		const first = spawnInstance(env);
 		const firstStartup = await readLog(first.stdout).until("instance started");
 		first.kill("SIGTERM");
@@ -469,7 +477,7 @@ describe("migrations at start", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: gate.url,
 			PORT: "0",
-			PLUGINS: "reference",
+			PLUGINS: "workbench/reference",
 		});
 		const log = readLog(instance.stdout);
 		const waiting = await log.until("database unreachable, retrying");
@@ -503,7 +511,7 @@ describe("migrations at start", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			PORT: "0",
-			PLUGINS: "reference",
+			PLUGINS: "workbench/reference",
 		});
 
 		const startup = await readLog(instance.stdout).until(
@@ -525,7 +533,7 @@ describe("migrations at start", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "plugin not loaded",
-				plugin: "reference",
+				plugin: "workbench/reference",
 				reason: "migration_failed",
 			}),
 		);
@@ -540,7 +548,7 @@ describe("HTTP API of an instance", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			PORT: "0",
-			PLUGINS: "reference",
+			PLUGINS: "workbench/reference",
 		});
 		const log = readLog(instance.stdout);
 		const started = serverStarted(await log.until("instance started"));
@@ -554,8 +562,10 @@ describe("HTTP API of an instance", () => {
 				},
 			);
 
-		const created = await call("reference.createNote", { title: " Plan " });
-		const listed = await call("reference.listNotes", { limit: 10 });
+		const created = await call("workbench/reference.createNote", {
+			title: " Plan ",
+		});
+		const listed = await call("workbench/reference.listNotes", { limit: 10 });
 
 		expect(created.status).toBe(200);
 		const note = await created.json();
@@ -587,7 +597,7 @@ describe("HTTP API of an instance", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			PORT: "0",
-			PLUGINS: "reference",
+			PLUGINS: "workbench/reference",
 			INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
 		});
 		const started = serverStarted(
@@ -601,14 +611,14 @@ describe("HTTP API of an instance", () => {
 				headers: { Authorization: `Bearer ${admin.token}` },
 				body: JSON.stringify({
 					name: "reader",
-					rights: ["reference.note.read"],
+					rights: ["workbench/reference.note.read"],
 				}),
 			},
 		);
 
 		expect(await defined.json()).toEqual({
 			name: "reader",
-			rights: ["reference.note.read"],
+			rights: ["workbench/reference.note.read"],
 		});
 	});
 });
@@ -620,7 +630,7 @@ describe("MCP endpoint of an instance", () => {
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			PORT: "0",
-			PLUGINS: "reference",
+			PLUGINS: "workbench/reference",
 		});
 		const log = readLog(instance.stdout);
 		const started = serverStarted(await log.until("instance started"));
@@ -631,11 +641,13 @@ describe("MCP endpoint of an instance", () => {
 
 		const { tools } = await client.listTools();
 		const created = await client.callTool({
-			name: "reference_createNote",
+			name: "workbench__reference_createNote",
 			arguments: { workspace: WORKSPACE.id, input: { title: " Plan " } },
 		});
 
-		expect(tools.map((tool) => tool.name)).toContain("reference_createNote");
+		expect(tools.map((tool) => tool.name)).toContain(
+			"workbench__reference_createNote",
+		);
 		const { isError, content } = z
 			.object({
 				isError: z.boolean().optional(),

@@ -1,13 +1,18 @@
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import type { LoadFailure } from "./load-failures.ts";
-import { type ValidPlugin, validatePlugin } from "./plugin-manifest.ts";
+import { pluginIdProblem } from "./plugin-id.ts";
+import {
+	type InvalidPluginReason,
+	type ValidPlugin,
+	validatePlugin,
+} from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 
 export type PluginPackage = {
 	readonly packageName: string;
-	readonly pluginName: string;
+	readonly pluginId: string;
 	readonly version: unknown;
 	readonly loadDefinition: () => Promise<unknown>;
 	readonly loadMigrations?: () => Promise<readonly Migration[]>;
@@ -40,11 +45,14 @@ export function catalogPlugins(
 ): PluginCatalog {
 	const declaring = Map.groupBy(
 		packages,
-		(pluginPackage) => pluginPackage.pluginName,
+		(pluginPackage) => pluginPackage.pluginId,
 	);
 	return {
 		isDiscovered: (name) => declaring.has(name),
 		load: async (name) => {
+			const problem = pluginIdProblem(name);
+			if (problem !== undefined)
+				return notLoaded(invalidEnabledId(name, problem));
 			const [pluginPackage, ...others] = declaring.get(name) ?? [];
 			if (pluginPackage === undefined) return notLoaded(unknownPlugin(name));
 			if (others.length > 0)
@@ -59,7 +67,7 @@ async function loadPlugin(
 	offeredCapabilities: readonly string[],
 	loadTimeout: HookTimeout,
 ): Promise<PluginLoad> {
-	const { pluginName: declaredName, version } = pluginPackage;
+	const { pluginId: declaredId, version } = pluginPackage;
 	let definition: unknown;
 	try {
 		const outcome = await runWithin(
@@ -74,15 +82,16 @@ async function loadPlugin(
 	} catch (error) {
 		const thrown = describeThrown(error);
 		return notLoaded({
-			...invalidManifest(pluginPackage, [
-				`plugin entry failed to load (${summarize(thrown)})`,
-			]),
+			...invalidPlugin(pluginPackage, {
+				reason: "invalid_manifest",
+				problems: [`plugin entry failed to load (${summarize(thrown)})`],
+			}),
 			error: thrown,
 		});
 	}
 	const validation = await validatePlugin(
 		{
-			declaredName,
+			declaredId,
 			version,
 			definition,
 			loadMigrations: pluginPackage.loadMigrations,
@@ -91,21 +100,32 @@ async function loadPlugin(
 	);
 	return validation.valid
 		? { loaded: true, plugin: validation.plugin }
-		: notLoaded(invalidManifest(pluginPackage, validation.problems));
+		: notLoaded(invalidPlugin(pluginPackage, validation));
 }
 
 function notLoaded(failure: LoadFailure): PluginLoad {
 	return { loaded: false, failure };
 }
 
-function invalidManifest(
+const INVALID_PLUGIN_SUBJECTS: Record<InvalidPluginReason, string> = {
+	invalid_manifest: "an invalid manifest",
+	invalid_plugin_id: "an invalid plugin ID",
+};
+
+function invalidPlugin(
 	pluginPackage: PluginPackage,
-	problems: readonly string[],
+	{
+		reason,
+		problems,
+	}: {
+		readonly reason: InvalidPluginReason;
+		readonly problems: readonly string[];
+	},
 ): LoadFailure {
 	return {
-		plugin: pluginPackage.pluginName,
-		reason: "invalid_manifest",
-		detail: `plugin package ${quote(pluginPackage.packageName)} has an invalid manifest: ${problems.join("; ")}`,
+		plugin: pluginPackage.pluginId,
+		reason,
+		detail: `plugin package ${quote(pluginPackage.packageName)} has ${INVALID_PLUGIN_SUBJECTS[reason]}: ${problems.join("; ")}`,
 	};
 }
 
@@ -114,9 +134,17 @@ function loadTimedOut(
 	loadTimeout: HookTimeout,
 ): LoadFailure {
 	return {
-		plugin: pluginPackage.pluginName,
+		plugin: pluginPackage.pluginId,
 		reason: "load_timed_out",
 		detail: `plugin package ${quote(pluginPackage.packageName)} did not finish loading its plugin entry within ${loadTimeout.ms} ms`,
+	};
+}
+
+function invalidEnabledId(name: string, problem: string): LoadFailure {
+	return {
+		plugin: name,
+		reason: "invalid_plugin_id",
+		detail: `plugin ${quote(name)} is enabled in the instance config, but its ID ${problem}`,
 	};
 }
 

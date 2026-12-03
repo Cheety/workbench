@@ -53,8 +53,10 @@ function registryOf<Payload = { cardId: string }>(
 	...definitions: readonly JobDefinition<Payload>[]
 ): JobRegistry {
 	return registerJobs(
-		readJobs(pluginOwner("mailer"), { jobs: definitions, cronJobs: undefined })
-			.value,
+		readJobs(pluginOwner("acme/mailer"), {
+			jobs: definitions,
+			cronJobs: undefined,
+		}).value,
 	);
 }
 
@@ -110,7 +112,7 @@ async function enqueueReminder(
 	await sql.begin((transaction) =>
 		enqueueJob(transaction, jobs, {
 			id,
-			owner: pluginOwner("mailer"),
+			owner: pluginOwner("acme/mailer"),
 			definition: sendingReminders(async () => {}),
 			payload: { cardId: "card-1" },
 			enqueuedAt: NOW,
@@ -157,12 +159,12 @@ function queueOf(scenario: QueueScenario) {
 
 async function createMailerSchema(sql: SQL): Promise<void> {
 	await sql.unsafe(`
-		CREATE SCHEMA plugin_mailer;
-		CREATE TABLE plugin_mailer.sent_reminders (job_id uuid PRIMARY KEY);
-		CREATE TABLE plugin_mailer.reminder_attempts (attempt integer NOT NULL);
-		CREATE TABLE plugin_mailer.reminder_receipts (
+		CREATE SCHEMA plugin_acme__mailer;
+		CREATE TABLE plugin_acme__mailer.sent_reminders (job_id uuid PRIMARY KEY);
+		CREATE TABLE plugin_acme__mailer.reminder_attempts (attempt integer NOT NULL);
+		CREATE TABLE plugin_acme__mailer.reminder_receipts (
 			job_id uuid PRIMARY KEY
-				REFERENCES plugin_mailer.sent_reminders (job_id)
+				REFERENCES plugin_acme__mailer.sent_reminders (job_id)
 				DEFERRABLE INITIALLY DEFERRED
 		);
 	`);
@@ -170,7 +172,7 @@ async function createMailerSchema(sql: SQL): Promise<void> {
 
 async function sentReminders(sql: SQL): Promise<unknown[]> {
 	const rows: unknown[] =
-		await sql`SELECT job_id FROM plugin_mailer.sent_reminders ORDER BY job_id`;
+		await sql`SELECT job_id FROM plugin_acme__mailer.sent_reminders ORDER BY job_id`;
 	return [...rows];
 }
 
@@ -186,7 +188,7 @@ async function enqueue<Payload>(
 	await sql.begin((transaction) =>
 		enqueueJob(transaction, registryOf(definition), {
 			id: JOB,
-			owner: pluginOwner("mailer"),
+			owner: pluginOwner("acme/mailer"),
 			definition,
 			payload,
 			enqueuedAt: NOW,
@@ -358,7 +360,7 @@ describe("a job that exceeds its timeout", () => {
 		expect(failuresIn(entries)).toEqual([
 			expect.objectContaining({
 				jobId: JOB,
-				job: "mailer.sendReminder",
+				job: "acme/mailer.sendReminder",
 				attempt: 1,
 				reason: "run_timed_out",
 				timeoutMs: 250,
@@ -604,7 +606,7 @@ describe("a job whose time is up while a statement of its run is running", () =>
 		expect(notCancelled()).toEqual([
 			expect.objectContaining({
 				jobId: JOB,
-				job: "mailer.sendReminder",
+				job: "acme/mailer.sendReminder",
 				attempt: 1,
 				error: expect.objectContaining({ name: "PostgresError" }),
 			}),
@@ -784,7 +786,7 @@ describe("a job whose attempt neither completed nor failed", () => {
 		await stalledRun;
 
 		const rows: unknown[] =
-			await database.sql`SELECT attempt FROM plugin_mailer.reminder_attempts`;
+			await database.sql`SELECT attempt FROM plugin_acme__mailer.reminder_attempts`;
 		expect([...rows]).toEqual([{ attempt: 2 }]);
 		expect(stalled.entries).toEqual([]);
 	});
@@ -838,7 +840,7 @@ describe("a job whose stalled attempt ends while the attempt that took it over s
 		await takeoverRun;
 
 		const rows: unknown[] =
-			await database.sql`SELECT attempt FROM plugin_mailer.reminder_attempts`;
+			await database.sql`SELECT attempt FROM plugin_acme__mailer.reminder_attempts`;
 		expect([...rows]).toEqual([{ attempt: 2 }]);
 		expect(stalled.entries).toEqual([]);
 		expect(takeover.entries).toEqual([
@@ -941,7 +943,7 @@ describe("a job whose last attempt neither completed nor failed", () => {
 				level: "error",
 				message: "job dead-lettered",
 				jobId: JOB,
-				job: "mailer.sendReminder",
+				job: "acme/mailer.sendReminder",
 				attempt: 1,
 				reason: "attempt_lost",
 			}),
@@ -1072,7 +1074,7 @@ describe("a job that fails", () => {
 			SELECT name, state, attempts, failure_reason, settled_at FROM core.jobs`;
 		expect([...rows]).toEqual([
 			{
-				name: "mailer.sendReminder",
+				name: "acme/mailer.sendReminder",
 				state: "dead",
 				attempts: 3,
 				failure_reason: "run_threw",
@@ -1124,7 +1126,7 @@ describe("a job that fails", () => {
 
 function everyMinute(run: Date[]): JobRegistry {
 	return registerJobs(
-		readJobs(pluginOwner("mailer"), {
+		readJobs(pluginOwner("acme/mailer"), {
 			jobs: undefined,
 			cronJobs: [
 				defineCronJob({
@@ -1219,7 +1221,7 @@ describe("a cron job whose due times pass before a run of the queue enqueues the
 		expect(skippedDueTimesIn(entries)).toEqual([
 			expect.objectContaining({
 				level: "warn",
-				job: "mailer.sendDigest",
+				job: "acme/mailer.sendDigest",
 				latestEnqueuedDueAt: "2026-11-27T12:01:00.000Z",
 				oldestCaughtUpDueAt: "2026-11-27T12:03:00.000Z",
 			}),
@@ -1286,7 +1288,7 @@ describe("a cron job of an instance with two processes", () => {
 		cleanups.push(() => second.close());
 		const run: Date[] = [];
 		const jobs = registerJobs(
-			readJobs(pluginOwner("mailer"), {
+			readJobs(pluginOwner("acme/mailer"), {
 				jobs: undefined,
 				cronJobs: [
 					defineCronJob({
@@ -1333,17 +1335,17 @@ describe("a cron job of an instance with two processes", () => {
 		]);
 		expect([...rows]).toEqual([
 			{
-				name: "mailer.sendDigest",
+				name: "acme/mailer.sendDigest",
 				due_at: new Date("2026-11-27T09:05:00.000Z"),
 				state: "completed",
 			},
 			{
-				name: "mailer.sendDigest",
+				name: "acme/mailer.sendDigest",
 				due_at: new Date("2026-11-27T09:10:00.000Z"),
 				state: "completed",
 			},
 			{
-				name: "mailer.sendDigest",
+				name: "acme/mailer.sendDigest",
 				due_at: new Date("2026-11-27T09:15:00.000Z"),
 				state: "pending",
 			},
@@ -1353,7 +1355,7 @@ describe("a cron job of an instance with two processes", () => {
 	test("is not enqueued by a mutation under the name of a job", async () => {
 		const database = await migratedDatabase();
 		const jobs = registerJobs(
-			readJobs(pluginOwner("mailer"), {
+			readJobs(pluginOwner("acme/mailer"), {
 				jobs: undefined,
 				cronJobs: [
 					defineCronJob({
@@ -1370,7 +1372,7 @@ describe("a cron job of an instance with two processes", () => {
 
 		await expect(enqueued).rejects.toMatchObject({
 			name: "UndeclaredJobError",
-			message: expect.stringContaining("mailer.sendReminder"),
+			message: expect.stringContaining("acme/mailer.sendReminder"),
 		});
 	});
 });
@@ -1390,7 +1392,7 @@ async function insertRemindersCompletedAt(
 ): Promise<void> {
 	await sql`
 		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, attempts, state, settled_at)
-		SELECT gen_random_uuid(), 'mailer.sendReminder', '{"cardId": "card-1"}'::jsonb, ${WORKSPACE}, ${completedAt}, ${completedAt}, 1, 'completed', ${completedAt}
+		SELECT gen_random_uuid(), 'acme/mailer.sendReminder', '{"cardId": "card-1"}'::jsonb, ${WORKSPACE}, ${completedAt}, ${completedAt}, 1, 'completed', ${completedAt}
 		FROM generate_series(1, ${count})`;
 }
 

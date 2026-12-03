@@ -36,7 +36,7 @@ function bookPlugin(name: string): PluginPackage {
 	});
 	return {
 		packageName: `@workbench/plugin-${name}`,
-		pluginName: name,
+		pluginId: name,
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
@@ -116,7 +116,7 @@ afterEach(async () => {
 
 async function startInstance(): Promise<OperationHarness> {
 	const harness = await startOperationHarness({
-		plugins: [bookPlugin("library"), bookPlugin("archive")],
+		plugins: [bookPlugin("acme/library"), bookPlugin("acme/archive")],
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
@@ -139,7 +139,7 @@ function shelve(
 	harness: OperationHarness,
 	workspace: string,
 	books: readonly z.infer<typeof book>[],
-	plugin = "library",
+	plugin = "acme/library",
 ): Promise<OperationResult> {
 	return harness.call({
 		actor: ALICE,
@@ -183,7 +183,7 @@ function found(
 	return {
 		ok: true,
 		output: {
-			objects: objects.map(({ plugin = "library", id, title }) => ({
+			objects: objects.map(({ plugin = "acme/library", id, title }) => ({
 				plugin,
 				type: "book",
 				id,
@@ -294,7 +294,7 @@ describe("unregistering objects", () => {
 			harness.call({
 				actor: ALICE,
 				workspace,
-				operation: "library.removeBooks",
+				operation: "acme/library.removeBooks",
 				input: { ids: ["dune", "never-shelved"] },
 			}),
 		);
@@ -317,7 +317,7 @@ describe("unregistering objects", () => {
 				harness,
 				workspace,
 				[{ id: "dune", title: "Dune, annotated" }],
-				"archive",
+				"acme/archive",
 			),
 		);
 
@@ -325,7 +325,7 @@ describe("unregistering objects", () => {
 			harness.call({
 				actor: ALICE,
 				workspace,
-				operation: "archive.removeBooks",
+				operation: "acme/archive.removeBooks",
 				input: { ids: ["dune"] },
 			}),
 		);
@@ -349,7 +349,7 @@ describe("unregistering objects", () => {
 			harness.call({
 				actor: ALICE,
 				workspace: beta,
-				operation: "library.removeBooks",
+				operation: "acme/library.removeBooks",
 				input: { ids: ["dune"] },
 			}),
 		);
@@ -375,7 +375,7 @@ describe("registering objects", () => {
 				harness,
 				workspace,
 				[{ id: "dune", title: "Dune, annotated" }],
-				"archive",
+				"acme/archive",
 			),
 		);
 
@@ -384,7 +384,7 @@ describe("registering objects", () => {
 		).toEqual(
 			found(
 				{ id: "dune", title: "Dune" },
-				{ plugin: "archive", id: "dune", title: "Dune, annotated" },
+				{ plugin: "acme/archive", id: "dune", title: "Dune, annotated" },
 			),
 		);
 	});
@@ -517,13 +517,13 @@ describe("registering objects", () => {
 		const failed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "library.shelveBooksOnAFullShelf",
+			operation: "acme/library.shelveBooksOnAFullShelf",
 			input: { books: [{ id: "dune", title: "Dune" }] },
 		});
 
 		expect(failed).toMatchObject({
 			ok: false,
-			failure: { code: "library.shelf_full" },
+			failure: { code: "acme/library.shelf_full" },
 		});
 		expect(
 			await search(harness, { actor: ALICE, workspace, query: "Dune" }),
@@ -539,7 +539,7 @@ describe("registering objects", () => {
 		const failed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "library.browseBooks",
+			operation: "acme/library.browseBooks",
 			input: { books: [{ id: "dune", title: "Dune" }] },
 		});
 
@@ -591,8 +591,8 @@ describe("pages of the search", () => {
 			ok: true,
 			output: {
 				objects: [
-					{ plugin: "library", type: "book", id: "z", title: "Nausea" },
-					{ plugin: "library", type: "book", id: "a", title: "Notes" },
+					{ plugin: "acme/library", type: "book", id: "z", title: "Nausea" },
+					{ plugin: "acme/library", type: "book", id: "a", title: "Notes" },
 				],
 				nextCursor: expect.any(String),
 			},

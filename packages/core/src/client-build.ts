@@ -120,10 +120,10 @@ async function clientPartsIn(
 }
 
 function clientPartOf(pluginPackage: PluginPackage): ClientPart[] {
-	const { pluginName, clientEntry } = pluginPackage;
+	const { pluginId, clientEntry } = pluginPackage;
 	return clientEntry === undefined
 		? []
-		: [{ plugin: pluginName, entry: clientEntry }];
+		: [{ plugin: pluginId, entry: clientEntry }];
 }
 
 async function bundleScripts(

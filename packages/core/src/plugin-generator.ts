@@ -2,24 +2,22 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import corePackage from "../package.json";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
-import { pluginNameProblem } from "./plugin-manifest.ts";
+import {
+	isReservedPublisher,
+	type PluginId,
+	pluginId,
+	pluginIdParts,
+} from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
 
-const PACKAGE_SCOPE = "@workbench";
-
 const DIRECTORY_PREFIX = "plugin-";
+
+const DIRECTORY_SEPARATOR = "--";
 
 const EXISTING_PATH = "EEXIST";
 
 const FORMATTER_LINE_WIDTH = 80;
-
-export class InvalidPluginNameError extends Error {
-	constructor(pluginName: string, problem: string) {
-		super(`the plugin name ${quote(pluginName)} ${problem}`);
-		this.name = "InvalidPluginNameError";
-	}
-}
 
 export class PluginPackageExistsError extends Error {
 	constructor(directory: string) {
@@ -28,18 +26,27 @@ export class PluginPackageExistsError extends Error {
 	}
 }
 
-export class PluginNameTakenError extends Error {
-	constructor(pluginName: string, packageName: string) {
+export class PluginIdTakenError extends Error {
+	constructor(pluginId: string, packageName: string) {
 		super(
-			`the package ${quote(packageName)} already declares the plugin ${quote(pluginName)}`,
+			`the package ${quote(packageName)} already declares the plugin ${quote(pluginId)}`,
 		);
-		this.name = "PluginNameTakenError";
+		this.name = "PluginIdTakenError";
+	}
+}
+
+export class ReservedPublisherError extends Error {
+	constructor(pluginId: PluginId) {
+		super(
+			`the publisher ${quote(pluginIdParts(pluginId).publisher)} of the plugin ${quote(pluginId)} is reserved for the built-in plugins`,
+		);
+		this.name = "ReservedPublisherError";
 	}
 }
 
 export type PluginPackageRequest = {
 	readonly packagesDirectory: string;
-	readonly pluginName: string;
+	readonly pluginId: string;
 };
 
 export type CreatedPluginPackage = {
@@ -49,22 +56,23 @@ export type CreatedPluginPackage = {
 
 export async function createPluginPackage({
 	packagesDirectory,
-	pluginName,
+	pluginId: requested,
 }: PluginPackageRequest): Promise<CreatedPluginPackage> {
-	const problem = pluginNameProblem(pluginName);
-	if (problem !== undefined)
-		throw new InvalidPluginNameError(pluginName, problem);
+	const id = pluginId(requested);
+	const { publisher, name } = pluginIdParts(id);
+	if (isReservedPublisher(publisher)) throw new ReservedPublisherError(id);
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
-	const taken = packages.find((found) => found.pluginName === pluginName);
-	if (taken !== undefined)
-		throw new PluginNameTakenError(pluginName, taken.packageName);
-	const directoryName = `${DIRECTORY_PREFIX}${pluginName}`;
-	const packageName = `${PACKAGE_SCOPE}/${directoryName}`;
-	const directory = join(packagesDirectory, directoryName);
+	const taken = packages.find((found) => found.pluginId === id);
+	if (taken !== undefined) throw new PluginIdTakenError(id, taken.packageName);
+	const packageName = `@${publisher}/${DIRECTORY_PREFIX}${name}`;
+	const directory = join(
+		packagesDirectory,
+		`${DIRECTORY_PREFIX}${publisher}${DIRECTORY_SEPARATOR}${name}`,
+	);
 	await createDirectoryOnce(directory);
 	try {
 		for (const [path, content] of Object.entries(
-			filesOf(pluginName, packageName),
+			filesOf({ pluginId: id, name, packageName }),
 		))
 			await Bun.write(join(directory, path), content);
 	} catch (error) {
@@ -84,29 +92,36 @@ async function createDirectoryOnce(directory: string): Promise<void> {
 	}
 }
 
-function filesOf(
-	pluginName: string,
-	packageName: string,
-): Record<string, string> {
-	const title = titleOf(pluginName);
+type GeneratedNames = {
+	readonly pluginId: string;
+	readonly name: string;
+	readonly packageName: string;
+};
+
+function filesOf({
+	pluginId,
+	name,
+	packageName,
+}: GeneratedNames): Record<string, string> {
+	const title = titleOf(name);
 	return {
-		"package.json": packageJsonOf(pluginName, packageName),
+		"package.json": packageJsonOf(pluginId, packageName),
 		"migrations/.gitkeep": "",
 		"src/plugin.ts": SERVER_PART,
-		"src/plugin.test.ts": serverPartTestOf(pluginName),
-		"src/contract/index.ts": contractOf(pluginName),
+		"src/plugin.test.ts": serverPartTestOf(pluginId),
+		"src/contract/index.ts": contractOf(pluginId),
 		"src/client/index.tsx": CLIENT_PART,
 		"src/client/messages/en.json": messagesOf(title),
 		"src/client/messages/de.json": messagesOf(title),
 	};
 }
 
-function titleOf(pluginName: string): string {
-	const words = pluginName.split("-").join(" ");
+function titleOf(name: string): string {
+	const words = name.split("-").join(" ");
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-function packageJsonOf(pluginName: string, packageName: string): string {
+function packageJsonOf(pluginId: string, packageName: string): string {
 	const packageJson = {
 		name: packageName,
 		version: "0.1.0",
@@ -115,7 +130,7 @@ function packageJsonOf(pluginName: string, packageName: string): string {
 		exports: { "./contract": "./src/contract/index.ts" },
 		workbench: {
 			plugin: {
-				name: pluginName,
+				name: pluginId,
 				entry: "./src/plugin.ts",
 				migrations: "./migrations",
 				client: "./src/client/index.tsx",
@@ -131,9 +146,9 @@ function packageJsonOf(pluginName: string, packageName: string): string {
 	return `${JSON.stringify(packageJson, null, "\t")}\n`;
 }
 
-function contractOf(pluginName: string): string {
-	const declaration = "export const PLUGIN_NAME =";
-	const value = `${JSON.stringify(pluginName)};`;
+function contractOf(pluginId: string): string {
+	const declaration = "export const PLUGIN_ID =";
+	const value = `${JSON.stringify(pluginId)};`;
 	const line = `${declaration} ${value}`;
 	return line.length <= FORMATTER_LINE_WIDTH
 		? `${line}\n`
@@ -141,14 +156,14 @@ function contractOf(pluginName: string): string {
 }
 
 const SERVER_PART = `import { DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
-import { PLUGIN_NAME } from "./contract/index.ts";
+import { PLUGIN_ID } from "./contract/index.ts";
 
 export default definePlugin({
-	manifest: { name: PLUGIN_NAME, capabilities: [DATABASE_CAPABILITY] },
+	manifest: { name: PLUGIN_ID, capabilities: [DATABASE_CAPABILITY] },
 });
 `;
 
-function serverPartTestOf(pluginName: string): string {
+function serverPartTestOf(pluginId: string): string {
 	return `import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
@@ -156,7 +171,7 @@ import {
 	pluginPackageAt,
 	startOperationHarness,
 } from "@workbench/core/testing";
-import { PLUGIN_NAME } from "./contract/index.ts";
+import { PLUGIN_ID } from "./contract/index.ts";
 
 let harness: OperationHarness | undefined;
 
@@ -165,7 +180,7 @@ afterEach(async () => {
 	harness = undefined;
 });
 
-describe(${JSON.stringify(`the plugin ${pluginName}`)}, () => {
+describe(${JSON.stringify(`the plugin ${pluginId}`)}, () => {
 	test("starts in an instance", async () => {
 		harness = await startOperationHarness({
 			plugins: [await pluginPackageAt(join(import.meta.dir, ".."))],
@@ -174,7 +189,7 @@ describe(${JSON.stringify(`the plugin ${pluginName}`)}, () => {
 		expect(harness.logEntries).toContainEqual(
 			expect.objectContaining({
 				message: "plugin activated",
-				plugin: PLUGIN_NAME,
+				plugin: PLUGIN_ID,
 			}),
 		);
 	});

@@ -25,7 +25,7 @@ const addEntry = defineOperation({
 	name: "addEntry",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({ amount: z.number().int() }),
 	output: entry,
 	execute: async ({ amount }, ctx) => {
@@ -40,7 +40,7 @@ const listEntries = defineOperation({
 	name: "listEntries",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ entries: z.array(entry) }),
 	execute: async (_input, ctx) => {
@@ -52,15 +52,15 @@ const listEntries = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 		}),
 		rights: [
-			{ name: "ledger.entry.add", defaultRoles: ["owner"] },
-			{ name: "ledger.entry.read", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.add", defaultRoles: ["owner"] },
+			{ name: "acme/ledger.entry.read", defaultRoles: ["owner"] },
 		],
 		operations: [addEntry, listEntries],
 	}),
@@ -76,7 +76,7 @@ const listRosterUsers = defineOperation({
 	name: "listUsers",
 	kind: "query",
 	target: "workspace",
-	right: "roster.user.read",
+	right: "acme/roster.user.read",
 	input: z.object({}),
 	output: z.object({}),
 	execute: async () => ({}),
@@ -89,11 +89,11 @@ const listRosterUserSettings = defineOperation({
 
 const roster: PluginPackage = {
 	packageName: "@workbench/plugin-roster",
-	pluginName: "roster",
+	pluginId: "acme/roster",
 	version: "1.0.0",
 	loadDefinition: async () => ({
-		...definePlugin({ manifest: { name: "roster" } }),
-		rights: [{ name: "roster.user.read", defaultRoles: ["owner"] }],
+		...definePlugin({ manifest: { name: "acme/roster" } }),
+		rights: [{ name: "acme/roster.user.read", defaultRoles: ["owner"] }],
 		operations: [listRosterUsers, listRosterUserSettings],
 	}),
 };
@@ -117,8 +117,8 @@ async function startRosterInstance(): Promise<ApiInstance> {
 }
 
 const ROSTER_NAMES_BY_CODE_POINT = [
-	"roster.listUserSettings",
-	"roster.listUsers",
+	"acme/roster.listUserSettings",
+	"acme/roster.listUsers",
 ];
 
 async function rosterNames(response: Response): Promise<string[]> {
@@ -126,7 +126,7 @@ async function rosterNames(response: Response): Promise<string[]> {
 		.object({ operations: z.array(z.object({ name: z.string() })) })
 		.parse(await response.json())
 		.operations.map(({ name }) => name)
-		.filter((name) => name.startsWith("roster."));
+		.filter((name) => name.startsWith("acme/roster."));
 }
 
 function operationPath(operation: string): string {
@@ -143,7 +143,7 @@ describe("an operation called over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			bearer(token),
 		);
@@ -155,6 +155,19 @@ describe("an operation called over HTTP", () => {
 		});
 	});
 
+	test("reaches the operation of a plugin whose slash a proxy left encoded as %2F", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+
+		const response = await api.post(
+			operationPath("acme%2Fledger.addEntry"),
+			JSON.stringify({ amount: 42 }),
+			bearer(token),
+		);
+
+		expect(response.status).toBe(200);
+	});
+
 	test.each(["bearer", "BEARER"])(
 		"accepts the token in the scheme spelled %s",
 		async (scheme) => {
@@ -162,7 +175,7 @@ describe("an operation called over HTTP", () => {
 			const token = await api.issueToken("owner");
 
 			const response = await api.post(
-				operationPath("ledger.addEntry"),
+				operationPath("acme/ledger.addEntry"),
 				JSON.stringify({ amount: 42 }),
 				{ Authorization: `${scheme} ${token}` },
 			);
@@ -175,14 +188,14 @@ describe("an operation called over HTTP", () => {
 		const api = await startLedgerInstance();
 		const token = await api.issueToken("owner");
 		const added = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			bearer(token),
 		);
 		const { id } = z.object({ id: z.string() }).parse(await added.json());
 
 		const response = await api.post(
-			operationPath("ledger.listEntries"),
+			operationPath("acme/ledger.listEntries"),
 			JSON.stringify({}),
 			bearer(token),
 		);
@@ -233,7 +246,7 @@ describe("an operation on the instance called over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			"/api/operations/ledger.listEntries",
+			"/api/operations/acme/ledger.listEntries",
 			JSON.stringify({}),
 			bearer(token),
 		);
@@ -279,13 +292,13 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 		const token = await api.issueToken("owner");
 		const headers = { ...bearer(token), "Idempotency-Key": "retry-1" };
 		const first = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			headers,
 		);
 
 		const repeated = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			headers,
 		);
@@ -293,7 +306,7 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 		expect(repeated.status).toBe(200);
 		expect(await repeated.text()).toBe(await first.text());
 		expect(
-			await api.database.sql`SELECT amount FROM plugin_ledger.entries`,
+			await api.database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 		).toEqual([{ amount: 42 }]);
 	});
 
@@ -301,20 +314,20 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 		const api = await startLedgerInstance();
 		const token = await api.issueToken("owner");
 		const first = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			{ ...bearer(token), "Idempotency-Key": 'retry "1"' },
 		);
 
 		const repeated = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			{ ...bearer(token), "Idempotency-Key": '"retry \\"1\\""' },
 		);
 
 		expect(await repeated.text()).toBe(await first.text());
 		expect(
-			await api.database.sql`SELECT amount FROM plugin_ledger.entries`,
+			await api.database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 		).toEqual([{ amount: 42 }]);
 	});
 
@@ -323,13 +336,13 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 		const token = await api.issueToken("owner");
 		const headers = { ...bearer(token), "Idempotency-Key": "retry-1" };
 		await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			headers,
 		);
 
 		const repeated = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 43 }),
 			headers,
 		);
@@ -355,7 +368,7 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 			for (const value of values) headers.append("Idempotency-Key", value);
 
 			const response = await api.post(
-				operationPath("ledger.addEntry"),
+				operationPath("acme/ledger.addEntry"),
 				JSON.stringify({ amount: 42 }),
 				headers,
 			);
@@ -365,7 +378,7 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 				expect.objectContaining({ code: "invalid_idempotency_key" }),
 			);
 			expect(
-				await api.database.sql`SELECT amount FROM plugin_ledger.entries`,
+				await api.database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 			).toEqual([]);
 		},
 	);
@@ -375,7 +388,7 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			{ ...bearer(token), "Idempotency-Key": "" },
 		);
@@ -385,7 +398,7 @@ describe("a mutation called over HTTP with an Idempotency-Key", () => {
 			expect.objectContaining({ code: "invalid_idempotency_key" }),
 		);
 		expect(
-			await api.database.sql`SELECT amount FROM plugin_ledger.entries`,
+			await api.database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 		).toEqual([]);
 	});
 });
@@ -399,7 +412,7 @@ describe("a query called over HTTP with an Idempotency-Key", () => {
 		headers.append("Idempotency-Key", "b");
 
 		const response = await api.post(
-			operationPath("ledger.listEntries"),
+			operationPath("acme/ledger.listEntries"),
 			JSON.stringify({}),
 			headers,
 		);
@@ -439,7 +452,7 @@ describe("a call without a valid token", () => {
 			const api = await startLedgerInstance();
 
 			const response = await api.post(
-				operationPath("ledger.addEntry"),
+				operationPath("acme/ledger.addEntry"),
 				JSON.stringify({ amount: 42 }),
 				await headers(api),
 			);
@@ -474,12 +487,12 @@ describe("a call without a valid token", () => {
 		const token = await api.issueToken("owner");
 
 		await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			bearer("wbt_never-issued"),
 		);
 		const listed = await api.post(
-			operationPath("ledger.listEntries"),
+			operationPath("acme/ledger.listEntries"),
 			JSON.stringify({}),
 			bearer(token),
 		);
@@ -494,7 +507,7 @@ describe("the audit read over HTTP", () => {
 		const { token, serviceAccountId, apiTokenId } =
 			await api.issueIdentifiedToken("owner");
 		await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			bearer(token),
 		);
@@ -520,7 +533,7 @@ describe("the audit read over HTTP", () => {
 					occurredAt: "2026-11-26T08:00:00.000Z",
 					actor: { kind: "service_account", id: serviceAccountId },
 					apiTokenId,
-					operation: "ledger.addEntry",
+					operation: "acme/ledger.addEntry",
 					workspace: WORKSPACE,
 					result: "succeeded",
 					member: null,
@@ -542,7 +555,10 @@ describe("a call with another method than POST", () => {
 		async (method) => {
 			const api = await startLedgerInstance();
 
-			const response = await api.send(method, operationPath("ledger.addEntry"));
+			const response = await api.send(
+				method,
+				operationPath("acme/ledger.addEntry"),
+			);
 
 			expect(response.status).toBe(405);
 			expect(response.headers.get("Allow")).toBe("POST");
@@ -568,7 +584,7 @@ describe("a failing call over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: "a lot" }),
 			bearer(token),
 		);
@@ -591,7 +607,7 @@ describe("a failing call over HTTP", () => {
 		const token = await api.issueToken("viewer");
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			bearer(token),
 		);
@@ -610,7 +626,7 @@ describe("a failing call over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			"{amount: 42",
 			bearer(token),
 		);
@@ -627,7 +643,7 @@ describe("a failing call over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42, padding: "x".repeat(1024 * 1024) }),
 			bearer(token),
 		);
@@ -644,7 +660,7 @@ describe("a failing call over HTTP", () => {
 		const body = JSON.stringify({ amount: 42, padding: "" });
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			body.padEnd(1024 * 1024, " "),
 			bearer(token),
 		);
@@ -655,11 +671,11 @@ describe("a failing call over HTTP", () => {
 	test.each([
 		{
 			case: "operation",
-			path: `/api/workspaces/${WORKSPACE}/operations/ledger.%E0`,
+			path: `/api/workspaces/${WORKSPACE}/operations/acme/ledger.%E0`,
 		},
 		{
 			case: "workspace",
-			path: "/api/workspaces/%E0/operations/ledger.addEntry",
+			path: "/api/workspaces/%E0/operations/acme/ledger.addEntry",
 		},
 	])(
 		"answers 400 problem details when the $case in the path is not valid percent-encoding",
@@ -685,7 +701,7 @@ describe("a failing call over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			"/api/workspaces/accounts/operations/ledger.addEntry",
+			"/api/workspaces/accounts/operations/acme/ledger.addEntry",
 			JSON.stringify({ amount: 42 }),
 			bearer(token),
 		);
@@ -701,7 +717,7 @@ describe("a failing call over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			operationPath("ledger.closeBook"),
+			operationPath("acme/ledger.closeBook"),
 			JSON.stringify({}),
 			bearer(token),
 		);
@@ -715,7 +731,7 @@ describe("a failing call over HTTP", () => {
 		const token = await api.issueToken("owner");
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: -1 }),
 			bearer(token),
 		);
@@ -749,7 +765,7 @@ describe("a failing call over HTTP", () => {
 		api.refuseAuthenticationDatabase();
 
 		const response = await api.post(
-			operationPath("ledger.addEntry"),
+			operationPath("acme/ledger.addEntry"),
 			JSON.stringify({ amount: 42 }),
 			bearer(token),
 		);
@@ -805,6 +821,8 @@ describe("the operations listed over HTTP", () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({
 			operations: [
+				{ name: "acme/ledger.addEntry", kind: "mutation" },
+				{ name: "acme/ledger.listEntries", kind: "query" },
 				{ name: "core.adoptWorkspaceLayout", kind: "mutation" },
 				{ name: "core.clearInstanceSetting", kind: "mutation" },
 				{ name: "core.clearShortcut", kind: "mutation" },
@@ -849,8 +867,6 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.setUserSetting", kind: "mutation" },
 				{ name: "core.setWorkspaceSetting", kind: "mutation" },
 				{ name: "core.unlockSetting", kind: "mutation" },
-				{ name: "ledger.addEntry", kind: "mutation" },
-				{ name: "ledger.listEntries", kind: "query" },
 			],
 		});
 	});
@@ -959,10 +975,10 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 		expect(
 			executableOperations
 				.parse(await response.json())
-				.operations.filter(({ name }) => name.startsWith("ledger.")),
+				.operations.filter(({ name }) => name.startsWith("acme/ledger.")),
 		).toEqual([
-			{ name: "ledger.addEntry", kind: "mutation" },
-			{ name: "ledger.listEntries", kind: "query" },
+			{ name: "acme/ledger.addEntry", kind: "mutation" },
+			{ name: "acme/ledger.listEntries", kind: "query" },
 		]);
 	});
 
@@ -983,7 +999,7 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 			await listExecutableOperations(api, token),
 		);
 
-		expect(names.filter((name) => name.startsWith("ledger."))).toEqual([]);
+		expect(names.filter((name) => name.startsWith("acme/ledger."))).toEqual([]);
 		expect(names).toContain("core.findLayout");
 		expect(names).not.toContain("core.publishLayout");
 	});
@@ -1004,15 +1020,15 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 		await api.database
 			.sql`INSERT INTO core.roles (name, created_at) VALUES ('reader', now())`;
 		await api.database
-			.sql`INSERT INTO core.role_rights (role_name, right_name) VALUES ('reader', 'ledger.entry.read')`;
+			.sql`INSERT INTO core.role_rights (role_name, right_name) VALUES ('reader', 'acme/ledger.entry.read')`;
 		const token = await api.issueToken("reader");
 
 		const names = await executableNames(
 			await listExecutableOperations(api, token),
 		);
 
-		expect(names.filter((name) => name.startsWith("ledger."))).toEqual([
-			"ledger.listEntries",
+		expect(names.filter((name) => name.startsWith("acme/ledger."))).toEqual([
+			"acme/ledger.listEntries",
 		]);
 	});
 
@@ -1036,7 +1052,7 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 					"/api/operations/core.createApiToken",
 					JSON.stringify({
 						validDays: 1,
-						operations: ["ledger.listEntries"],
+						operations: ["acme/ledger.listEntries"],
 						workspaces: null,
 					}),
 					bearer(token),
@@ -1048,7 +1064,7 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 			await listExecutableOperations(api, scoped.token),
 		);
 
-		expect(names).toEqual(["ledger.listEntries"]);
+		expect(names).toEqual(["acme/ledger.listEntries"]);
 	});
 
 	test("answer 404 workspace_not_found to a caller without membership, as for a workspace that does not exist", async () => {
@@ -1177,11 +1193,25 @@ describe("the operations a caller may execute in a workspace, listed over HTTP",
 	});
 });
 
+describe("the rights of a custom role", () => {
+	test("rejects a right named in the old plugin-ID format", async () => {
+		const api = await startLedgerInstance();
+		await api.database
+			.sql`INSERT INTO core.roles (name, created_at) VALUES ('reader', now())`;
+
+		const stored = api.database
+			.sql`INSERT INTO core.role_rights (role_name, right_name) VALUES ('reader', 'reference.note.read')`;
+
+		await expect(stored).rejects.toThrow("role_rights_right_name_check");
+	});
+});
+
 const tally: PluginPackage = {
 	packageName: "@workbench/plugin-tally",
-	pluginName: "tally",
+	pluginId: "acme/tally",
 	version: "2.0.0",
-	loadDefinition: async () => definePlugin({ manifest: { name: "tally" } }),
+	loadDefinition: async () =>
+		definePlugin({ manifest: { name: "acme/tally" } }),
 };
 
 describe("the active plugins listed over HTTP", () => {
@@ -1196,7 +1226,7 @@ describe("the active plugins listed over HTTP", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({
-			plugins: [{ name: "ledger" }, { name: "tally" }],
+			plugins: [{ name: "acme/ledger" }, { name: "acme/tally" }],
 		});
 	});
 
@@ -1218,7 +1248,9 @@ describe("the active plugins listed over HTTP", () => {
 		});
 
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ plugins: [{ name: "ledger" }] });
+		expect(await response.json()).toEqual({
+			plugins: [{ name: "acme/ledger" }],
+		});
 	});
 
 	test("are not listed without a valid token or session", async () => {

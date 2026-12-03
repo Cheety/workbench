@@ -48,7 +48,7 @@ const createDigest = defineOperation({
 	name: "createDigest",
 	kind: "mutation",
 	target: "workspace",
-	right: "digests.digest.write",
+	right: "acme/digests.digest.write",
 	input: z.object({ title: z.string() }),
 	output: z.object({ id: z.string() }),
 	execute: async ({ title }, ctx) => {
@@ -62,7 +62,7 @@ const countDigests = defineOperation({
 	name: "countDigests",
 	kind: "query",
 	target: "workspace",
-	right: "digests.digest.read",
+	right: "acme/digests.digest.read",
 	input: z.object({}),
 	output: z.object({ digests: z.number() }),
 	execute: async (_input, ctx) => {
@@ -73,7 +73,7 @@ const countDigests = defineOperation({
 });
 
 const digestRequested = defineEvent({
-	plugin: "digests",
+	plugin: "acme/digests",
 	name: "DigestRequested",
 	version: 1,
 	payload: z.object({ title: z.string() }),
@@ -83,7 +83,7 @@ const requestDigest = defineOperation({
 	name: "requestDigest",
 	kind: "mutation",
 	target: "workspace",
-	right: "digests.digest.write",
+	right: "acme/digests.digest.write",
 	input: z.object({ title: z.string() }),
 	output: z.object({}),
 	execute: async ({ title }, ctx) => {
@@ -97,7 +97,7 @@ const compileDigest = defineJob({
 	payload: z.object({ title: z.string() }),
 	maxAttempts: 3,
 	run: async (job, ctx) => {
-		await ctx.invoke("digests.createDigest", {
+		await ctx.invoke("acme/digests.createDigest", {
 			workspace: job.workspace,
 			input: { title: job.payload.title },
 		});
@@ -108,7 +108,7 @@ const scheduleDigest = defineOperation({
 	name: "scheduleDigest",
 	kind: "mutation",
 	target: "workspace",
-	right: "digests.digest.write",
+	right: "acme/digests.digest.write",
 	input: z.object({ title: z.string() }),
 	output: z.object({}),
 	execute: async ({ title }, ctx) => {
@@ -121,7 +121,7 @@ const refuseDigest = defineOperation({
 	name: "refuseDigest",
 	kind: "mutation",
 	target: "workspace",
-	right: "digests.digest.write",
+	right: "acme/digests.digest.write",
 	input: z.object({}),
 	output: z.object({}),
 	execute: async () => {
@@ -149,7 +149,7 @@ const askInvocation = defineOperation({
 	name: "askInvocation",
 	kind: "mutation",
 	target: "workspace",
-	right: "digests.digest.write",
+	right: "acme/digests.digest.write",
 	input: invokeAsked.payload,
 	output: z.object({}),
 	execute: async (asked, ctx) => {
@@ -163,14 +163,20 @@ type DigestTargets = { workspaces: string[] };
 function digests(targets: DigestTargets): PluginPackage {
 	return {
 		packageName: "@workbench/plugin-digests",
-		pluginName: "digests",
+		pluginId: "acme/digests",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
-				manifest: { name: "digests", capabilities: [DATABASE_CAPABILITY] },
+				manifest: { name: "acme/digests", capabilities: [DATABASE_CAPABILITY] },
 				rights: [
-					{ name: "digests.digest.read", defaultRoles: ["owner", "viewer"] },
-					{ name: "digests.digest.write", defaultRoles: ["owner", "editor"] },
+					{
+						name: "acme/digests.digest.read",
+						defaultRoles: ["owner", "viewer"],
+					},
+					{
+						name: "acme/digests.digest.write",
+						defaultRoles: ["owner", "editor"],
+					},
 				],
 				operations: [
 					createDigest,
@@ -189,7 +195,7 @@ function digests(targets: DigestTargets): PluginPackage {
 						maxAttempts: 3,
 						run: async (_job, ctx) => {
 							for (const workspace of targets.workspaces)
-								await ctx.invoke("digests.createDigest", {
+								await ctx.invoke("acme/digests.createDigest", {
 									workspace,
 									input: { title: "daily" },
 								});
@@ -210,7 +216,7 @@ const countMirrored = defineOperation({
 	name: "countMirrored",
 	kind: "query",
 	target: "workspace",
-	right: "mirror.digest.read",
+	right: "acme/mirror.digest.read",
 	input: z.object({}),
 	output: z.object({ mirrored: z.number() }),
 	execute: async (_input, ctx) => {
@@ -221,24 +227,24 @@ const countMirrored = defineOperation({
 
 const mirror: PluginPackage = {
 	packageName: "@workbench/plugin-mirror",
-	pluginName: "mirror",
+	pluginId: "acme/mirror",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
 			manifest: {
-				name: "mirror",
+				name: "acme/mirror",
 				capabilities: [
 					DATABASE_CAPABILITY,
 					eventSubscriptionCapability(digestRequested),
 				],
 			},
-			rights: [{ name: "mirror.digest.read", defaultRoles: ["owner"] }],
+			rights: [{ name: "acme/mirror.digest.read", defaultRoles: ["owner"] }],
 			operations: [countMirrored],
 			subscriptions: [
 				defineEventSubscription({
 					event: digestRequested,
 					handle: async (event, ctx) => {
-						await ctx.invoke("digests.createDigest", {
+						await ctx.invoke("acme/digests.createDigest", {
 							workspace: event.workspace,
 							input: { title: event.payload.title },
 						});
@@ -343,7 +349,7 @@ function digestsIn(harness: OperationHarness, workspace: string) {
 	return harness.call({
 		actor: OWNER,
 		workspace,
-		operation: "digests.countDigests",
+		operation: "acme/digests.countDigests",
 		input: {},
 	});
 }
@@ -372,7 +378,7 @@ describe("plugin service accounts", () => {
 			ok: true,
 			output: {
 				serviceAccounts: [
-					{ name: "digests", plugin: "digests", deactivatedAt: null },
+					{ name: "acme/digests", plugin: "acme/digests", deactivatedAt: null },
 				],
 			},
 		});
@@ -387,7 +393,7 @@ describe("plugin service accounts", () => {
 		targets.workspaces.push(workspace);
 		const pluginServiceAccount = await pluginServiceAccountOf(
 			harness,
-			"digests",
+			"acme/digests",
 		);
 
 		await runCronJobsOnce(harness);
@@ -403,7 +409,7 @@ describe("plugin service accounts", () => {
 					{
 						actor: pluginServiceAccount,
 						apiTokenId: null,
-						operation: "digests.createDigest",
+						operation: "acme/digests.createDigest",
 						workspace,
 						result: "denied",
 						reason: "workspace_not_found",
@@ -422,7 +428,7 @@ describe("plugin service accounts", () => {
 		targets.workspaces.push(workspace);
 		const pluginServiceAccount = await pluginServiceAccountOf(
 			harness,
-			"digests",
+			"acme/digests",
 		);
 		await harness.call({
 			actor: ADMIN,
@@ -444,7 +450,7 @@ describe("plugin service accounts", () => {
 					{
 						actor: pluginServiceAccount,
 						apiTokenId: null,
-						operation: "digests.createDigest",
+						operation: "acme/digests.createDigest",
 						workspace,
 						result: "succeeded",
 					},
@@ -463,7 +469,7 @@ describe("plugin service accounts", () => {
 		targets.workspaces.push(workspace);
 		const pluginServiceAccount = await pluginServiceAccountOf(
 			harness,
-			"digests",
+			"acme/digests",
 		);
 		await harness.call({
 			actor: ADMIN,
@@ -492,7 +498,7 @@ describe("plugin service accounts", () => {
 					{
 						actor: pluginServiceAccount,
 						apiTokenId: null,
-						operation: "digests.createDigest",
+						operation: "acme/digests.createDigest",
 						workspace,
 						result: "denied",
 						reason: "workspace_not_found",
@@ -500,7 +506,7 @@ describe("plugin service accounts", () => {
 					{ actor: ADMIN, operation: "core.revokeMembership" },
 					{
 						actor: pluginServiceAccount,
-						operation: "digests.createDigest",
+						operation: "acme/digests.createDigest",
 						result: "succeeded",
 					},
 					{ actor: ADMIN, operation: "core.grantMembership" },
@@ -516,7 +522,7 @@ describe("plugin service accounts", () => {
 		]);
 		const mirrorServiceAccount = await pluginServiceAccountOf(
 			harness,
-			"mirror",
+			"acme/mirror",
 		);
 		await harness.call({
 			actor: ADMIN,
@@ -527,7 +533,7 @@ describe("plugin service accounts", () => {
 		await harness.call({
 			actor: OWNER,
 			workspace,
-			operation: "digests.requestDigest",
+			operation: "acme/digests.requestDigest",
 			input: { title: "weekly" },
 		});
 
@@ -541,7 +547,7 @@ describe("plugin service accounts", () => {
 			await harness.call({
 				actor: OWNER,
 				workspace,
-				operation: "mirror.countMirrored",
+				operation: "acme/mirror.countMirrored",
 				input: {},
 			}),
 		).toEqual({ ok: true, output: { mirrored: 1 } });
@@ -552,11 +558,11 @@ describe("plugin service accounts", () => {
 					{
 						actor: mirrorServiceAccount,
 						apiTokenId: null,
-						operation: "digests.createDigest",
+						operation: "acme/digests.createDigest",
 						workspace,
 						result: "succeeded",
 					},
-					{ actor: OWNER, operation: "digests.requestDigest" },
+					{ actor: OWNER, operation: "acme/digests.requestDigest" },
 					{ actor: ADMIN, operation: "core.grantMembership" },
 				],
 			},
@@ -570,12 +576,12 @@ describe("plugin service accounts", () => {
 		]);
 		const mirrorServiceAccount = await pluginServiceAccountOf(
 			harness,
-			"mirror",
+			"acme/mirror",
 		);
 		await harness.call({
 			actor: OWNER,
 			workspace,
-			operation: "digests.requestDigest",
+			operation: "acme/digests.requestDigest",
 			input: { title: "weekly" },
 		});
 
@@ -589,7 +595,7 @@ describe("plugin service accounts", () => {
 			await harness.call({
 				actor: OWNER,
 				workspace,
-				operation: "mirror.countMirrored",
+				operation: "acme/mirror.countMirrored",
 				input: {},
 			}),
 		).toEqual({ ok: true, output: { mirrored: 0 } });
@@ -600,12 +606,12 @@ describe("plugin service accounts", () => {
 					{
 						actor: mirrorServiceAccount,
 						apiTokenId: null,
-						operation: "digests.createDigest",
+						operation: "acme/digests.createDigest",
 						workspace,
 						result: "denied",
 						reason: "workspace_not_found",
 					},
-					{ actor: OWNER, operation: "digests.requestDigest" },
+					{ actor: OWNER, operation: "acme/digests.requestDigest" },
 				],
 			},
 		});
@@ -624,7 +630,7 @@ describe("plugin service accounts", () => {
 			const harness = await start([digests({ workspaces: [] })]);
 			const pluginServiceAccount = await pluginServiceAccountOf(
 				harness,
-				"digests",
+				"acme/digests",
 			);
 
 			const result = await harness.call({
@@ -660,7 +666,7 @@ describe("plugin service accounts", () => {
 			).toMatchObject({
 				ok: true,
 				output: {
-					serviceAccounts: [{ plugin: "digests", deactivatedAt: null }],
+					serviceAccounts: [{ plugin: "acme/digests", deactivatedAt: null }],
 				},
 			});
 		},
@@ -669,11 +675,11 @@ describe("plugin service accounts", () => {
 
 const deniedAuditRefusal: PluginPackage = {
 	packageName: "@workbench/plugin-refusal",
-	pluginName: "refusal",
+	pluginId: "acme/refusal",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "refusal", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/refusal", capabilities: [DATABASE_CAPABILITY] },
 		}),
 	loadMigrations: async () => [
 		{
@@ -699,7 +705,7 @@ describe("an attempt whose denials cannot be audited", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "denials not audited",
-				job: "digests.compileDigests",
+				job: "acme/digests.compileDigests",
 				error: expect.objectContaining({
 					message: expect.stringContaining("denied audit entries are refused"),
 				}),
@@ -709,7 +715,7 @@ describe("an attempt whose denials cannot be audited", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "job failed",
-				job: "digests.compileDigests",
+				job: "acme/digests.compileDigests",
 			}),
 		);
 	});
@@ -726,7 +732,7 @@ describe("an attempt whose denials cannot be audited", () => {
 		await harness.call({
 			actor: OWNER,
 			workspace,
-			operation: "digests.requestDigest",
+			operation: "acme/digests.requestDigest",
 			input: { title: "weekly" },
 		});
 
@@ -736,7 +742,7 @@ describe("an attempt whose denials cannot be audited", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "denials not audited",
-				subscriber: "mirror",
+				subscriber: "acme/mirror",
 				error: expect.objectContaining({
 					message: expect.stringContaining("denied audit entries are refused"),
 				}),
@@ -746,7 +752,7 @@ describe("an attempt whose denials cannot be audited", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "event not delivered",
-				subscriber: "mirror",
+				subscriber: "acme/mirror",
 			}),
 		);
 	});
@@ -765,7 +771,7 @@ describe("jobs from an operation", () => {
 		await harness.call({
 			actor: OWNER,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "monthly" },
 		});
 
@@ -782,11 +788,11 @@ describe("jobs from an operation", () => {
 					{
 						actor: OWNER,
 						apiTokenId: null,
-						operation: "digests.createDigest",
+						operation: "acme/digests.createDigest",
 						workspace,
 						result: "succeeded",
 					},
-					{ actor: OWNER, operation: "digests.scheduleDigest" },
+					{ actor: OWNER, operation: "acme/digests.scheduleDigest" },
 				],
 			},
 		});
@@ -802,7 +808,7 @@ describe("jobs from an operation", () => {
 		await harness.call({
 			actor: EDITOR,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "monthly" },
 		});
 		await harness.call({
@@ -834,7 +840,7 @@ describe("jobs from an operation", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "job dead-lettered",
-				job: "digests.compileDigest",
+				job: "acme/digests.compileDigest",
 				attempt: 1,
 				reason: "access_denied",
 				code: "missing_right",
@@ -862,7 +868,7 @@ describe("jobs from an operation", () => {
 		await harness.call({
 			actor: agent,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "monthly" },
 		});
 		await harness.call({
@@ -902,7 +908,7 @@ describe("jobs from an operation", () => {
 		await harness.call({
 			actor: EDITOR,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "monthly" },
 		});
 		await harness.call({
@@ -943,7 +949,7 @@ describe("jobs from an operation", () => {
 		await harness.call({
 			actor: EDITOR,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "monthly" },
 		});
 		await harness.call({
@@ -972,13 +978,13 @@ describe("jobs from an operation", () => {
 				entries: [
 					{
 						actor: EDITOR,
-						operation: "digests.scheduleDigest",
+						operation: "acme/digests.scheduleDigest",
 						workspace,
 						result: "denied",
 						reason: "deactivated_user",
 					},
 					{ actor: ADMIN, operation: "core.deactivateUser" },
-					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+					{ actor: EDITOR, operation: "acme/digests.scheduleDigest" },
 				],
 			},
 		});
@@ -1003,7 +1009,7 @@ describe("the check before an attempt of a job from an operation", () => {
 			await harness.call({
 				actor: EDITOR,
 				workspace,
-				operation: "digests.scheduleDigest",
+				operation: "acme/digests.scheduleDigest",
 				input: { title },
 			});
 		await harness.call({
@@ -1022,14 +1028,14 @@ describe("the check before an attempt of a job from an operation", () => {
 					{
 						actor: EDITOR,
 						apiTokenId: null,
-						operation: "digests.scheduleDigest",
+						operation: "acme/digests.scheduleDigest",
 						workspace,
 						result: "denied",
 						reason: "missing_right",
 					},
 					{ actor: ADMIN, operation: "core.grantMembership" },
-					{ actor: EDITOR, operation: "digests.scheduleDigest" },
-					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+					{ actor: EDITOR, operation: "acme/digests.scheduleDigest" },
+					{ actor: EDITOR, operation: "acme/digests.scheduleDigest" },
 					{ actor: ADMIN, operation: "core.grantMembership" },
 				],
 			},
@@ -1046,7 +1052,7 @@ describe("the check before an attempt of a job from an operation", () => {
 		await harness.call({
 			actor: EDITOR,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "monthly" },
 		});
 		await harness.call({
@@ -1066,7 +1072,7 @@ describe("the check before an attempt of a job from an operation", () => {
 		await harness.call({
 			actor: EDITOR,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "yearly" },
 		});
 		await harness.call({
@@ -1084,21 +1090,21 @@ describe("the check before an attempt of a job from an operation", () => {
 				entries: [
 					{
 						actor: EDITOR,
-						operation: "digests.scheduleDigest",
+						operation: "acme/digests.scheduleDigest",
 						result: "denied",
 						reason: "missing_right",
 					},
 					{ actor: ADMIN, operation: "core.grantMembership" },
-					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+					{ actor: EDITOR, operation: "acme/digests.scheduleDigest" },
 					{ actor: ADMIN, operation: "core.grantMembership" },
 					{
 						actor: EDITOR,
-						operation: "digests.scheduleDigest",
+						operation: "acme/digests.scheduleDigest",
 						result: "denied",
 						reason: "missing_right",
 					},
 					{ actor: ADMIN, operation: "core.grantMembership" },
-					{ actor: EDITOR, operation: "digests.scheduleDigest" },
+					{ actor: EDITOR, operation: "acme/digests.scheduleDigest" },
 				],
 			},
 		});
@@ -1124,7 +1130,7 @@ describe("the check before an attempt of a job from an operation", () => {
 		await harness.call({
 			actor: agent,
 			workspace,
-			operation: "digests.scheduleDigest",
+			operation: "acme/digests.scheduleDigest",
 			input: { title: "monthly" },
 		});
 		await harness.call({
@@ -1143,13 +1149,13 @@ describe("the check before an attempt of a job from an operation", () => {
 					{
 						actor: agent,
 						apiTokenId: null,
-						operation: "digests.scheduleDigest",
+						operation: "acme/digests.scheduleDigest",
 						workspace,
 						result: "denied",
 						reason: "deactivated_service_account",
 					},
 					{ actor: ADMIN, operation: "core.deactivateServiceAccount" },
-					{ actor: agent, operation: "digests.scheduleDigest" },
+					{ actor: agent, operation: "acme/digests.scheduleDigest" },
 					{ actor: ADMIN, operation: "core.createServiceAccount" },
 				],
 			},
@@ -1166,14 +1172,24 @@ function jobOutcomesIn(harness: OperationHarness) {
 
 describe("a job whose invoked operation fails", () => {
 	test.each([
-		["invalid input", "digests.createDigest", "invalid_input", "invalid_input"],
+		[
+			"invalid input",
+			"acme/digests.createDigest",
+			"invalid_input",
+			"invalid_input",
+		],
 		[
 			"an unknown operation",
-			"digests.missing",
+			"acme/digests.missing",
 			"unknown_operation",
 			"not_found",
 		],
-		["a conflict", "digests.refuseDigest", "digests.digest_taken", "conflict"],
+		[
+			"a conflict",
+			"acme/digests.refuseDigest",
+			"acme/digests.digest_taken",
+			"conflict",
+		],
 	])(
 		"is dead-lettered without retry after %s",
 		async (_, operation, code, kind) => {
@@ -1184,7 +1200,7 @@ describe("a job whose invoked operation fails", () => {
 			await harness.call({
 				actor: OWNER,
 				workspace,
-				operation: "digests.askInvocation",
+				operation: "acme/digests.askInvocation",
 				input: { operation, workspace, input: {} },
 			});
 
@@ -1193,7 +1209,7 @@ describe("a job whose invoked operation fails", () => {
 			expect(jobOutcomesIn(harness)).toEqual([
 				expect.objectContaining({
 					message: "job dead-lettered",
-					job: "digests.invokeAsked",
+					job: "acme/digests.invokeAsked",
 					attempt: 1,
 					reason: "invoked_operation_failed",
 					operation,
@@ -1213,9 +1229,9 @@ describe("a job whose invoked operation fails", () => {
 		await harness.call({
 			actor: OWNER,
 			workspace,
-			operation: "digests.askInvocation",
+			operation: "acme/digests.askInvocation",
 			input: {
-				operation: "digests.createDigest",
+				operation: "acme/digests.createDigest",
 				workspace: foreign,
 				input: { title: "monthly" },
 			},
@@ -1228,7 +1244,7 @@ describe("a job whose invoked operation fails", () => {
 				message: "job failed",
 				attempt: 1,
 				reason: "invoked_operation_failed",
-				operation: "digests.createDigest",
+				operation: "acme/digests.createDigest",
 				code: "workspace_not_found",
 				kind: "not_found",
 				retryInMs: expect.any(Number),
@@ -1246,8 +1262,8 @@ describe("a job whose invoked operation fails", () => {
 		await harness.call({
 			actor: EDITOR,
 			workspace,
-			operation: "digests.askInvocation",
-			input: { operation: "digests.countDigests", workspace, input: {} },
+			operation: "acme/digests.askInvocation",
+			input: { operation: "acme/digests.countDigests", workspace, input: {} },
 		});
 
 		await harness.runJobs();
@@ -1257,7 +1273,7 @@ describe("a job whose invoked operation fails", () => {
 				message: "job failed",
 				attempt: 1,
 				reason: "invoked_operation_failed",
-				operation: "digests.countDigests",
+				operation: "acme/digests.countDigests",
 				code: "missing_right",
 				kind: "forbidden",
 				retryInMs: expect.any(Number),
@@ -1291,28 +1307,32 @@ describe("providing plugin service accounts", () => {
 				new AbortController().signal,
 			);
 			const now = () => new Date("2026-11-26T08:00:00.000Z");
-			await providePluginServiceAccounts(database.sql, ["digests"], {
+			await providePluginServiceAccounts(database.sql, ["acme/digests"], {
 				now,
 				newId: () => "00000000-0000-4000-9000-000000000001",
 			});
 
-			await providePluginServiceAccounts(database.sql, ["digests", "mirror"], {
-				now,
-				newId: ascendingIdsAfter(100),
-			});
+			await providePluginServiceAccounts(
+				database.sql,
+				["acme/digests", "acme/mirror"],
+				{
+					now,
+					newId: ascendingIdsAfter(100),
+				},
+			);
 
 			expect(
 				await database.sql`SELECT id, name, plugin FROM core.service_accounts ORDER BY plugin`,
 			).toEqual([
 				{
 					id: "00000000-0000-4000-9000-000000000001",
-					name: "digests",
-					plugin: "digests",
+					name: "acme/digests",
+					plugin: "acme/digests",
 				},
 				{
 					id: expect.stringMatching(/^00000000-0000-4000-9000-0000000001\d\d$/),
-					name: "mirror",
-					plugin: "mirror",
+					name: "acme/mirror",
+					plugin: "acme/mirror",
 				},
 			]);
 		} finally {
@@ -1402,7 +1422,7 @@ describe("a job queued before migration 0044", () => {
 		});
 		await database.sql`
 			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at)
-			VALUES ('00000000-0000-4000-b000-000000000001', 'digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT})`;
+			VALUES ('00000000-0000-4000-b000-000000000001', 'acme/digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT})`;
 		await migrateCoreSchema(
 			migrationRunnerOf(database),
 			CORE_MIGRATIONS_DIRECTORY,
@@ -1433,7 +1453,8 @@ describe("a job queued before migration 0044", () => {
 		await jobQueueOf(database, plugins).runDue(NOT_STOPPED);
 
 		expect({
-			digests: await database.sql`SELECT title FROM plugin_digests.digests`,
+			digests:
+				await database.sql`SELECT title FROM plugin_acme__digests.digests`,
 			audit:
 				await database.sql`SELECT actor_kind, actor_id, operation, workspace_id, result FROM core.audit_entries`,
 		}).toEqual({
@@ -1442,7 +1463,7 @@ describe("a job queued before migration 0044", () => {
 				{
 					actor_kind: "service_account",
 					actor_id: pluginServiceAccount.id,
-					operation: "digests.createDigest",
+					operation: "acme/digests.createDigest",
 					workspace_id: workspace,
 					result: "succeeded",
 				},
@@ -1485,13 +1506,14 @@ describe("a job whose triggering user id is no user id at all", () => {
 		});
 		await database.sql`
 			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
-			VALUES ('00000000-0000-4000-b000-000000000001', 'digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, 'user', 'nobody', 'digests.scheduleDigest')`;
+			VALUES ('00000000-0000-4000-b000-000000000001', 'acme/digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, 'user', 'nobody', 'acme/digests.scheduleDigest')`;
 
 		await jobQueueOf(database, plugins).runDue(NOT_STOPPED);
 
 		expect({
-			digests: await database.sql`SELECT title FROM plugin_digests.digests`,
-			jobs: await database.sql`SELECT state, attempts, failure_reason FROM core.jobs WHERE name = 'digests.compileDigest'`,
+			digests:
+				await database.sql`SELECT title FROM plugin_acme__digests.digests`,
+			jobs: await database.sql`SELECT state, attempts, failure_reason FROM core.jobs WHERE name = 'acme/digests.compileDigest'`,
 			audit:
 				await database.sql`SELECT actor_kind, actor_id, operation, workspace_id, result, reason FROM core.audit_entries`,
 		}).toEqual({
@@ -1501,7 +1523,7 @@ describe("a job whose triggering user id is no user id at all", () => {
 				{
 					actor_kind: "user",
 					actor_id: "nobody",
-					operation: "digests.scheduleDigest",
+					operation: "acme/digests.scheduleDigest",
 					workspace_id: workspace,
 					result: "denied",
 					reason: "deactivated_user",

@@ -1,6 +1,6 @@
 import type { LayoutPlugin } from "./client-plugins.ts";
 
-export const DEFAULT_LAYOUT_PLUGIN = "default-layout";
+export const DEFAULT_LAYOUT_PLUGIN = "workbench/default-layout";
 
 export type ChosenLayout = {
 	readonly layout: LayoutPlugin;

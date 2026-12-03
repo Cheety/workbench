@@ -5,9 +5,12 @@ const DefaultLayout = () => null;
 
 const BoardLayout = () => null;
 
-const DEFAULT = { plugin: "default-layout", component: DefaultLayout };
+const DEFAULT = {
+	plugin: "workbench/default-layout",
+	component: DefaultLayout,
+};
 
-const BOARD = { plugin: "board-layout", component: BoardLayout };
+const BOARD = { plugin: "acme/board-layout", component: BoardLayout };
 
 describe("choosing the layout the shell shows", () => {
 	test("shows the default layout when no other plugin replaces it", () => {
@@ -25,20 +28,20 @@ describe("choosing the layout the shell shows", () => {
 	});
 
 	test("shows the layout the saved layout names while its plugin is active", () => {
-		expect(chooseLayout([BOARD, DEFAULT], "default-layout")).toEqual({
+		expect(chooseLayout([BOARD, DEFAULT], "workbench/default-layout")).toEqual({
 			layout: DEFAULT,
 			replacesDefault: false,
 		});
 	});
 
 	test("shows the layout of the first active plugin when the plugin the saved layout names is not active", () => {
-		expect(chooseLayout([BOARD], "default-layout")).toEqual({
+		expect(chooseLayout([BOARD], "workbench/default-layout")).toEqual({
 			layout: BOARD,
 			replacesDefault: true,
 		});
 	});
 
 	test("shows no layout when no active plugin has one", () => {
-		expect(chooseLayout([], "default-layout")).toBeNull();
+		expect(chooseLayout([], "workbench/default-layout")).toBeNull();
 	});
 });

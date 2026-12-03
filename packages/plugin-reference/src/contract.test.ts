@@ -45,7 +45,7 @@ describe("the contract of the reference plugin", () => {
 		expect(contract).toEqual(
 			expect.objectContaining({
 				noteCreated: expect.objectContaining({
-					plugin: "reference",
+					plugin: "workbench/reference",
 					name: "NoteCreated",
 					version: 1,
 				}),

@@ -35,10 +35,10 @@ describe("saving the layout while the user arranges it", () => {
 	test("saves an arrangement right away when no save is in flight", () => {
 		const { saving, pending } = recordingSaves();
 
-		saving.request({ main: ["reference.main"] });
+		saving.request({ main: ["workbench/reference.main"] });
 
 		expect(pending.map(({ arrangement }) => arrangement)).toEqual([
-			{ main: ["reference.main"] },
+			{ main: ["workbench/reference.main"] },
 		]);
 	});
 

@@ -40,11 +40,12 @@ export const OPERATION_PATH_TEMPLATE =
 	"/api/workspaces/{workspace}/operations/{operation}";
 
 const OPERATION_PATH_PATTERN =
-	/^\/api\/workspaces\/([^/]+)\/operations\/([^/]+)$/;
+	/^\/api\/workspaces\/([^/]+)\/operations\/([^/]+(?:\/[^/]+)?)$/;
 
 export const INSTANCE_OPERATION_PATH_TEMPLATE = "/api/operations/{operation}";
 
-const INSTANCE_OPERATION_PATH_PATTERN = /^\/api\/operations\/([^/]+)$/;
+const INSTANCE_OPERATION_PATH_PATTERN =
+	/^\/api\/operations\/([^/]+(?:\/[^/]+)?)$/;
 
 const OPERATION_METHOD = "POST";
 
@@ -212,7 +213,7 @@ export async function answerApiRequest(
 		return problemResponse(REQUEST_PROBLEMS.route_not_found, correlationId);
 	const workspace =
 		route.workspace === null ? null : decodedSegment(route.workspace);
-	const operation = decodedSegment(route.operation);
+	const operation = decodedSegments(route.operation);
 	if (workspace === undefined || operation === undefined)
 		return problemResponse(REQUEST_PROBLEMS.malformed_path, correlationId);
 	if (workspace !== null && !isWorkspaceId(workspace))
@@ -345,6 +346,13 @@ function decodedSegment(segment: string): string | undefined {
 		if (error instanceof URIError) return undefined;
 		throw error;
 	}
+}
+
+function decodedSegments(path: string): string | undefined {
+	const segments = path.split("/").map(decodedSegment);
+	return segments.every((segment) => segment !== undefined)
+		? segments.join("/")
+		: undefined;
 }
 
 function bearerToken(request: Request): string | undefined {

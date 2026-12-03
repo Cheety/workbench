@@ -15,9 +15,9 @@ import {
 	type WorkspaceLayoutState,
 } from "./workspace-layout.ts";
 
-const DEFAULT = { plugin: "default-layout", component: () => null };
+const DEFAULT = { plugin: "workbench/default-layout", component: () => null };
 
-const BOARD = { plugin: "board-layout", component: () => null };
+const BOARD = { plugin: "acme/board-layout", component: () => null };
 
 const ACCOUNTS: Workspace = {
 	id: "00000000-0000-4000-8000-00000000acc0",
@@ -30,8 +30,8 @@ const TRAVEL: Workspace = {
 };
 
 const BOARD_IN_SIDEBAR: SavedLayout = {
-	layoutPlugin: "board-layout",
-	regions: { sidebar: { panels: { "reference.overview": {} } } },
+	layoutPlugin: "acme/board-layout",
+	regions: { sidebar: { panels: { "workbench/reference.overview": {} } } },
 };
 
 const MOVED_REGIONS = { main: { panels: {} } };
@@ -55,9 +55,9 @@ function pending<T>(): Pending<T> {
 const REVIEW: OpenedWorkspaceLayout = {
 	id: "00000000-0000-4000-8000-0000000e0001",
 	name: "Review",
-	layoutPlugin: "board-layout",
+	layoutPlugin: "acme/board-layout",
 	publishedAt: "2026-11-26T08:00:00.000Z",
-	regions: { sidebar: { panels: { "reference.review": {} } } },
+	regions: { sidebar: { panels: { "workbench/reference.review": {} } } },
 };
 
 const REVIEW_SUMMARY: WorkspaceLayoutSummary = {
@@ -222,7 +222,7 @@ describe("the layout the shell shows for a workspace", () => {
 		);
 
 		expect(workspaceLayout.state).toMatchObject({
-			replacingPlugin: "board-layout",
+			replacingPlugin: "acme/board-layout",
 		});
 	});
 
@@ -368,7 +368,7 @@ describe("saving the arrangement the user makes in a workspace", () => {
 		expect(saved).toEqual([
 			{
 				workspace: ACCOUNTS.id,
-				layout: { layoutPlugin: "board-layout", regions: MOVED_REGIONS },
+				layout: { layoutPlugin: "acme/board-layout", regions: MOVED_REGIONS },
 			},
 		]);
 	});
@@ -386,7 +386,10 @@ describe("saving the arrangement the user makes in a workspace", () => {
 		expect(saved).toEqual([
 			{
 				workspace: ACCOUNTS.id,
-				layout: { layoutPlugin: "default-layout", regions: MOVED_REGIONS },
+				layout: {
+					layoutPlugin: "workbench/default-layout",
+					regions: MOVED_REGIONS,
+				},
 			},
 		]);
 	});
@@ -444,7 +447,10 @@ describe("the workspace layouts of the shown workspace", () => {
 			{
 				workspaces: [ACCOUNTS, TRAVEL],
 				layouts: {
-					[TRAVEL.id]: { layoutPlugin: "default-layout", regions: {} },
+					[TRAVEL.id]: {
+						layoutPlugin: "workbench/default-layout",
+						regions: {},
+					},
 				},
 				workspaceLayouts: { [TRAVEL.id]: [REVIEW] },
 			},
@@ -496,7 +502,7 @@ describe("the workspace layouts of the shown workspace", () => {
 			[
 				{
 					workspace: ACCOUNTS.id,
-					layout: { layoutPlugin: "board-layout", regions: MOVED_REGIONS },
+					layout: { layoutPlugin: "acme/board-layout", regions: MOVED_REGIONS },
 				},
 			],
 			{ opened: null },
@@ -595,7 +601,7 @@ describe("the workspace layouts of the shown workspace", () => {
 				{
 					workspace: ACCOUNTS.id,
 					name: "Mine",
-					layout: { layoutPlugin: "board-layout", regions: MOVED_REGIONS },
+					layout: { layoutPlugin: "acme/board-layout", regions: MOVED_REGIONS },
 				},
 			],
 			{

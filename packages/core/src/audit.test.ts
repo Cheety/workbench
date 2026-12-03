@@ -47,12 +47,12 @@ const MEMBERS = [
 ] as const;
 
 const entryAdd = defineRight({
-	name: "ledger.entry.add",
+	name: "acme/ledger.entry.add",
 	defaultRoles: ["owner", "editor"],
 });
 
 const entryRead = defineRight({
-	name: "ledger.entry.read",
+	name: "acme/ledger.entry.read",
 	defaultRoles: ["owner", "editor", "viewer"],
 });
 
@@ -105,11 +105,11 @@ const listEntries = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () => ({
 		...definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 		}),
 		rights: [entryAdd, entryRead],
 		operations: [addEntry, addMalformedEntry, listEntries],
@@ -126,7 +126,7 @@ const ringBell = defineOperation({
 	name: "ringBell",
 	kind: "mutation",
 	target: "workspace",
-	right: "bell.bell.ring",
+	right: "acme/bell.bell.ring",
 	input: z.object({}),
 	output: z.object({ rung: z.boolean() }),
 	execute: async () => ({ rung: true }),
@@ -134,12 +134,14 @@ const ringBell = defineOperation({
 
 const bell: PluginPackage = {
 	packageName: "@workbench/plugin-bell",
-	pluginName: "bell",
+	pluginId: "acme/bell",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "bell" },
-			rights: [{ name: "bell.bell.ring", defaultRoles: ["owner", "editor"] }],
+			manifest: { name: "acme/bell" },
+			rights: [
+				{ name: "acme/bell.bell.ring", defaultRoles: ["owner", "editor"] },
+			],
 			operations: [ringBell],
 		}),
 };
@@ -224,7 +226,7 @@ async function addEntries(
 		await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount },
 		});
 }
@@ -265,7 +267,7 @@ describe("the audit of a workspace", () => {
 		await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 42 },
 		});
 
@@ -280,7 +282,7 @@ describe("the audit of a workspace", () => {
 						occurredAt: "2026-11-27T08:30:00.000Z",
 						actor: ALICE,
 						apiTokenId: null,
-						operation: "ledger.addEntry",
+						operation: "acme/ledger.addEntry",
 						workspace,
 						result: "succeeded",
 						member: null,
@@ -303,14 +305,14 @@ describe("the audit of a workspace", () => {
 		await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 42 },
 		});
 		clock.set("2026-11-27T08:02:00.000Z");
 		await harness.call({
 			actor: AGENT,
 			workspace,
-			operation: "bell.ringBell",
+			operation: "acme/bell.ringBell",
 			input: {},
 		});
 
@@ -323,12 +325,12 @@ describe("the audit of a workspace", () => {
 					expect.objectContaining({
 						occurredAt: "2026-11-27T08:02:00.000Z",
 						actor: { kind: "service_account", id: "agent" },
-						operation: "bell.ringBell",
+						operation: "acme/bell.ringBell",
 					}),
 					expect.objectContaining({
 						occurredAt: "2026-11-27T08:01:00.000Z",
 						actor: ALICE,
-						operation: "ledger.addEntry",
+						operation: "acme/ledger.addEntry",
 					}),
 				],
 				nextCursor: null,
@@ -342,7 +344,7 @@ describe("the audit of a workspace", () => {
 		await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 		await listAuditEntries(harness, workspace, FIRST_TEN);
@@ -356,14 +358,14 @@ describe("the audit of a workspace", () => {
 	});
 
 	test.each([
-		["whose execute rejected the call", "ledger.addEntry", { amount: 0 }],
-		["whose execute threw", "ledger.addEntry", { amount: -5 }],
+		["whose execute rejected the call", "acme/ledger.addEntry", { amount: 0 }],
+		["whose execute threw", "acme/ledger.addEntry", { amount: -5 }],
 		[
 			"whose output the schema rejected",
-			"ledger.addMalformedEntry",
+			"acme/ledger.addMalformedEntry",
 			{ amount: 5 },
 		],
-		["whose input was invalid", "ledger.addEntry", { amount: "a lot" }],
+		["whose input was invalid", "acme/ledger.addEntry", { amount: "a lot" }],
 	])("holds no entry for a mutation %s", async (_case, operation, input) => {
 		const harness = await startLedger();
 		const workspace = await harness.createWorkspace("Accounts", MEMBERS);
@@ -387,14 +389,14 @@ describe("the audit of a workspace", () => {
 		[
 			"a mutation the role of the actor does not grant",
 			VIEWER,
-			"ledger.addEntry",
+			"acme/ledger.addEntry",
 			{ amount: 42 },
 			"missing_right",
 		],
 		[
 			"a query of an actor without membership",
 			STRANGER,
-			"ledger.listEntries",
+			"acme/ledger.listEntries",
 			{},
 			"workspace_not_found",
 		],
@@ -452,7 +454,7 @@ describe("the audit of a workspace", () => {
 		await harness.call({
 			actor: ALICE,
 			workspace: accounts,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 42 },
 		});
 
@@ -474,7 +476,7 @@ describe("repeated denials", () => {
 			harness.call({
 				actor: STRANGER,
 				workspace,
-				operation: "ledger.listEntries",
+				operation: "acme/ledger.listEntries",
 				input: {},
 			});
 		await strangerLists();
@@ -483,7 +485,7 @@ describe("repeated denials", () => {
 		await harness.call({
 			actor: VIEWER,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 1 },
 		});
 		await strangerLists();
@@ -735,11 +737,11 @@ describe("a page of the instance audit", () => {
 
 const auditRefusal: PluginPackage = {
 	packageName: "@workbench/plugin-refusal",
-	pluginName: "refusal",
+	pluginId: "acme/refusal",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "refusal", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/refusal", capabilities: [DATABASE_CAPABILITY] },
 		}),
 	loadMigrations: async () => [
 		{
@@ -762,13 +764,13 @@ describe("a mutation whose audit entry cannot be written", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 42 },
 		});
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.listEntries",
+			operation: "acme/ledger.listEntries",
 			input: {},
 		});
 
@@ -781,7 +783,7 @@ describe("a mutation whose audit entry cannot be written", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "operation failed",
-				operation: "ledger.addEntry",
+				operation: "acme/ledger.addEntry",
 				reason: "pipeline_failed",
 			}),
 		);
@@ -800,7 +802,7 @@ describe("a denied call whose audit entry cannot be written", () => {
 		const added = await harness.call({
 			actor: VIEWER,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: { amount: 42 },
 		});
 
@@ -812,7 +814,7 @@ describe("a denied call whose audit entry cannot be written", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "operation failed",
-				operation: "ledger.addEntry",
+				operation: "acme/ledger.addEntry",
 				reason: "pipeline_failed",
 			}),
 		);

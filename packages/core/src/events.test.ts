@@ -41,14 +41,14 @@ const ALICE: Actor = {
 };
 
 const entryAdded = defineEvent({
-	plugin: "ledger",
+	plugin: "acme/ledger",
 	name: "EntryAdded",
 	version: 1,
 	payload: z.object({ entryId: z.string() }),
 });
 
 const invoiceSent = defineEvent({
-	plugin: "billing",
+	plugin: "acme/billing",
 	name: "InvoiceSent",
 	version: 1,
 	payload: z.object({ entryId: z.string() }),
@@ -56,17 +56,17 @@ const invoiceSent = defineEvent({
 
 const billing: PluginPackage = {
 	packageName: "@workbench/plugin-billing",
-	pluginName: "billing",
+	pluginId: "acme/billing",
 	version: "1.0.0",
 	loadDefinition: async () =>
-		definePlugin({ manifest: { name: "billing" }, events: [invoiceSent] }),
+		definePlugin({ manifest: { name: "acme/billing" }, events: [invoiceSent] }),
 };
 
 const addEntry = defineOperation({
 	name: "addEntry",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({ amount: z.number().int() }),
 	output: z.object({ id: z.string() }),
 	execute: async ({ amount }, ctx) => {
@@ -85,7 +85,7 @@ const entryAddedOfAnyPayload = defineEvent({
 });
 
 const entryRemoved = defineEvent({
-	plugin: "ledger",
+	plugin: "acme/ledger",
 	name: "EntryRemoved",
 	version: 1,
 	payload: z.object({ entryId: z.string() }),
@@ -131,7 +131,7 @@ const countEntries = defineOperation({
 	name: "countEntries",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ entries: z.number() }),
 	execute: async (_input, ctx) => {
@@ -151,14 +151,14 @@ const announceCount = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 			rights: [
-				{ name: "ledger.entry.add", defaultRoles: ["owner"] },
-				{ name: "ledger.entry.read", defaultRoles: ["owner"] },
+				{ name: "acme/ledger.entry.add", defaultRoles: ["owner"] },
+				{ name: "acme/ledger.entry.read", defaultRoles: ["owner"] },
 			],
 			operations: [
 				addEntry,
@@ -187,7 +187,7 @@ function subscriber(
 ): PluginPackage {
 	return {
 		packageName: `@workbench/plugin-${name}`,
-		pluginName: name,
+		pluginId: name,
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
@@ -211,7 +211,7 @@ const listTallied = defineOperation({
 	name: "listTallied",
 	kind: "query",
 	target: "workspace",
-	right: "tally.entry.read",
+	right: "acme/tally.entry.read",
 	input: z.object({}),
 	output: z.object({ entryIds: z.array(z.string()) }),
 	execute: async (_input, ctx) => {
@@ -231,18 +231,18 @@ function tally(
 ): PluginPackage {
 	return {
 		packageName: "@workbench/plugin-tally",
-		pluginName: "tally",
+		pluginId: "acme/tally",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
 				manifest: {
-					name: "tally",
+					name: "acme/tally",
 					capabilities: [
 						DATABASE_CAPABILITY,
 						eventSubscriptionCapability(entryAdded),
 					],
 				},
-				rights: [{ name: "tally.entry.read", defaultRoles: ["owner"] }],
+				rights: [{ name: "acme/tally.entry.read", defaultRoles: ["owner"] }],
 				operations: [listTallied],
 				subscriptions: [defineEventSubscription({ event: entryAdded, handle })],
 			}),
@@ -305,7 +305,7 @@ function recordingAwaitable(name: string) {
 async function startLedgerComposedAsInstance() {
 	const database = await migratedDatabase();
 	const { logger } = recordingLogger();
-	const statistics = recordingAwaitable("statistics");
+	const statistics = recordingAwaitable("acme/statistics");
 	const plugins = await startInstancePlugins({
 		sql: database.sql,
 		runner: migrationRunner(database),
@@ -436,7 +436,7 @@ async function startInstanceOn(
 		failures: plugins.failures,
 		addEntry: () =>
 			pipeline.invoke({
-				operation: "ledger.addEntry",
+				operation: "acme/ledger.addEntry",
 				actor: ALICE,
 				apiToken: null,
 				idempotencyKey: null,
@@ -463,11 +463,11 @@ function failingToActivate(plugin: PluginPackage): PluginPackage {
 
 const statisticsWithoutCapability: PluginPackage = {
 	packageName: "@workbench/plugin-statistics",
-	pluginName: "statistics",
+	pluginId: "acme/statistics",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "statistics" },
+			manifest: { name: "acme/statistics" },
 			subscriptions: [
 				defineEventSubscription({ event: entryAdded, handle: async () => {} }),
 			],
@@ -478,13 +478,13 @@ function recordingForecastRequiringWeather() {
 	const received: EntryAdded[] = [];
 	const plugin: PluginPackage = {
 		packageName: "@workbench/plugin-forecast",
-		pluginName: "forecast",
+		pluginId: "acme/forecast",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
 				manifest: {
-					name: "forecast",
-					requires: { weather: "^1.0.0" },
+					name: "acme/forecast",
+					requires: { "acme/weather": "^1.0.0" },
 					capabilities: [eventSubscriptionCapability(entryAdded)],
 				},
 				subscriptions: [
@@ -502,9 +502,10 @@ function recordingForecastRequiringWeather() {
 
 const weather: PluginPackage = {
 	packageName: "@workbench/plugin-weather",
-	pluginName: "weather",
+	pluginId: "acme/weather",
 	version: "1.0.0",
-	loadDefinition: async () => definePlugin({ manifest: { name: "weather" } }),
+	loadDefinition: async () =>
+		definePlugin({ manifest: { name: "acme/weather" } }),
 };
 
 async function start(
@@ -518,7 +519,7 @@ async function start(
 }
 
 function addingEntry(workspace: string, amount: number) {
-	return calling(workspace, "ledger.addEntry", { amount });
+	return calling(workspace, "acme/ledger.addEntry", { amount });
 }
 
 function calling(workspace: string, operation: string, input: unknown) {
@@ -547,7 +548,7 @@ function deliveryFailures(harness: OperationHarness) {
 
 describe("an event a mutation publishes", () => {
 	test("reaches the handler of a plugin that subscribed to it, with id, time, version, workspace and payload", async () => {
-		const statistics = recording("statistics");
+		const statistics = recording("acme/statistics");
 		const harness = await start([ledger, statistics.plugin]);
 		const workspace = await harness.createWorkspace("Alpha", [
 			{ actor: ALICE, role: "owner" },
@@ -559,7 +560,7 @@ describe("an event a mutation publishes", () => {
 		expect(statistics.received).toEqual([
 			{
 				id: "00000000-0000-4000-e000-000000000001",
-				name: "ledger.EntryAdded",
+				name: "acme/ledger.EntryAdded",
 				version: 1,
 				occurredAt: new Date("2026-11-26T08:00:00.000Z"),
 				workspace,
@@ -571,13 +572,13 @@ describe("an event a mutation publishes", () => {
 			level: "debug",
 			message: "event delivered",
 			eventId: "00000000-0000-4000-e000-000000000001",
-			event: "ledger.EntryAdded",
-			subscriber: "statistics",
+			event: "acme/ledger.EntryAdded",
+			subscriber: "acme/statistics",
 		});
 	});
 
 	test("is never delivered when the mutation is rolled back", async () => {
-		const statistics = recording("statistics");
+		const statistics = recording("acme/statistics");
 		const harness = await start([ledger, statistics.plugin]);
 		const workspace = await harness.createWorkspace("Alpha", [
 			{ actor: ALICE, role: "owner" },
@@ -608,13 +609,13 @@ describe("an event a mutation publishes", () => {
 		await harness.deliverEvents();
 
 		expect(
-			await harness.call(calling(workspace, "tally.listTallied", {})),
+			await harness.call(calling(workspace, "acme/tally.listTallied", {})),
 		).toEqual({ ok: true, output: { entryIds: [entryId] } });
 	});
 
 	test("reaches each subscribing plugin once, however often events are delivered", async () => {
-		const statistics = recording("statistics");
-		const search = recording("search");
+		const statistics = recording("acme/statistics");
+		const search = recording("acme/search");
 		const harness = await start([ledger, statistics.plugin, search.plugin]);
 		const workspace = await harness.createWorkspace("Alpha", [
 			{ actor: ALICE, role: "owner" },
@@ -638,7 +639,7 @@ describe("an event whose handler fails", () => {
 	test("is delivered again with the same id once its retry is due, and tells the operator why it failed", async () => {
 		const clock = adjustableClock("2026-11-27T09:00:00.000Z");
 		const attempts: string[] = [];
-		const flaky = subscriber("flaky", async (event) => {
+		const flaky = subscriber("acme/flaky", async (event) => {
 			attempts.push(event.id);
 			if (attempts.length <= 2) throw new Error("the index is locked");
 		});
@@ -667,8 +668,8 @@ describe("an event whose handler fails", () => {
 				level: "error",
 				message: "event not delivered",
 				eventId: event,
-				event: "ledger.EntryAdded",
-				subscriber: "flaky",
+				event: "acme/ledger.EntryAdded",
+				subscriber: "acme/flaky",
 				reason: "handler_threw",
 				error: expect.objectContaining({
 					name: "Error",
@@ -682,10 +683,10 @@ describe("an event whose handler fails", () => {
 	});
 
 	test("still reaches the other subscribing plugins and takes later events to the failing one", async () => {
-		const statistics = recording("statistics");
+		const statistics = recording("acme/statistics");
 		const handled: string[] = [];
 		const refused: string[] = [];
-		const choosy = subscriber("choosy", async (event) => {
+		const choosy = subscriber("acme/choosy", async (event) => {
 			if (refused.includes(event.payload.entryId))
 				throw new Error("not this one");
 			handled.push(event.payload.entryId);
@@ -731,7 +732,7 @@ describe("an event whose handler fails", () => {
 		await harness.deliverEvents();
 
 		expect(
-			await harness.call(calling(workspace, "tally.listTallied", {})),
+			await harness.call(calling(workspace, "acme/tally.listTallied", {})),
 		).toEqual({ ok: true, output: { entryIds: [entryId] } });
 	});
 
@@ -739,12 +740,12 @@ describe("an event whose handler fails", () => {
 		const received: unknown[] = [];
 		const strict: PluginPackage = {
 			packageName: "@workbench/plugin-strict",
-			pluginName: "strict",
+			pluginId: "acme/strict",
 			version: "1.0.0",
 			loadDefinition: async () =>
 				definePlugin({
 					manifest: {
-						name: "strict",
+						name: "acme/strict",
 						capabilities: [eventSubscriptionCapability(entryAdded)],
 					},
 					subscriptions: [
@@ -774,7 +775,7 @@ describe("an event whose handler fails", () => {
 		expect(received).toEqual([]);
 		expect(deliveryFailures(harness)).toEqual([
 			expect.objectContaining({
-				subscriber: "strict",
+				subscriber: "acme/strict",
 				reason: "invalid_payload",
 				issues: [expect.objectContaining({ path: ["currency"] })],
 				attempt: 1,
@@ -786,7 +787,7 @@ describe("an event whose handler fails", () => {
 describe("an event published while a subscribing plugin has a load failure", () => {
 	test("reaches the handler once the instance starts again with the plugin active", async () => {
 		const database = await migratedDatabase();
-		const statistics = recording("statistics");
+		const statistics = recording("acme/statistics");
 		const beforeRestart = await startInstanceOn(database, [
 			ledger,
 			failingToActivate(statistics.plugin),
@@ -807,21 +808,21 @@ describe("an event published while a subscribing plugin has a load failure", () 
 
 		expect(beforeRestart.failures).toEqual([
 			expect.objectContaining({
-				plugin: "statistics",
+				plugin: "acme/statistics",
 				reason: "activation_failed",
 			}),
 		]);
 		expect(added).toEqual(expect.objectContaining({ ok: true }));
 		expect(receivedBeforeRestart).toEqual([]);
 		expect(statistics.received).toEqual([
-			expect.objectContaining({ name: "ledger.EntryAdded" }),
+			expect.objectContaining({ name: "acme/ledger.EntryAdded" }),
 		]);
 	});
 
 	test("reaches each enabled plugin whose valid definition subscribed to it once that plugin is active, and never one whose definition was invalid", async () => {
 		const database = await migratedDatabase();
-		const statistics = recording("statistics");
-		const reports = recording("reports");
+		const statistics = recording("acme/statistics");
+		const reports = recording("acme/reports");
 		const forecast = recordingForecastRequiringWeather();
 		const beforeRestart = await startInstanceOn(database, [
 			ledger,
@@ -860,26 +861,26 @@ describe("a mutation that publishes what it may not", () => {
 	test.each([
 		[
 			"an event its plugin does not declare",
-			"ledger.addEntryWithUndeclaredEvent",
+			"acme/ledger.addEntryWithUndeclaredEvent",
 			"UndeclaredEventError",
-			"ledger.EntryRemoved",
+			"acme/ledger.EntryRemoved",
 		],
 		[
 			"an event of another plugin",
-			"ledger.addEntryWithForeignEvent",
+			"acme/ledger.addEntryWithForeignEvent",
 			"UndeclaredEventError",
-			"billing.InvoiceSent",
+			"acme/billing.InvoiceSent",
 		],
 		[
 			"a payload its event definition rejects",
-			"ledger.addEntryWithMalformedEvent",
+			"acme/ledger.addEntryWithMalformedEvent",
 			"InvalidEventPayloadError",
-			"ledger.EntryAdded",
+			"acme/ledger.EntryAdded",
 		],
 	])(
 		"is rolled back and delivers nothing for %s",
 		async (_case, operation, name, event) => {
-			const statistics = recording("statistics");
+			const statistics = recording("acme/statistics");
 			const harness = await start([ledger, billing, statistics.plugin]);
 			const workspace = await harness.createWorkspace("Alpha", [
 				{ actor: ALICE, role: "owner" },
@@ -905,7 +906,7 @@ describe("a mutation that publishes what it may not", () => {
 				}),
 			);
 			expect(
-				await harness.call(calling(workspace, "ledger.countEntries", {})),
+				await harness.call(calling(workspace, "acme/ledger.countEntries", {})),
 			).toEqual({ ok: true, output: { entries: 0 } });
 			expect(statistics.received).toEqual([]);
 		},
@@ -914,14 +915,14 @@ describe("a mutation that publishes what it may not", () => {
 
 describe("a query", () => {
 	test("fails when it publishes an event, and delivers nothing", async () => {
-		const statistics = recording("statistics");
+		const statistics = recording("acme/statistics");
 		const harness = await start([ledger, statistics.plugin]);
 		const workspace = await harness.createWorkspace("Alpha", [
 			{ actor: ALICE, role: "owner" },
 		]);
 
 		const announced = await harness.call(
-			calling(workspace, "ledger.announceCount", {}),
+			calling(workspace, "acme/ledger.announceCount", {}),
 		);
 		await harness.deliverEvents();
 
@@ -934,7 +935,7 @@ describe("a query", () => {
 				message: "operation failed",
 				error: expect.objectContaining({
 					name: "EventPublishedByQueryError",
-					message: expect.stringContaining("ledger.announceCount"),
+					message: expect.stringContaining("acme/ledger.announceCount"),
 				}),
 			}),
 		);
@@ -946,7 +947,7 @@ describe("an instance", () => {
 	test("delivers an event a committed mutation published without its poll interval elapsing", async () => {
 		const ledgerAndStatistics = await startLedgerComposedAsInstance();
 
-		const added = await ledgerAndStatistics.call("ledger.addEntry", 5);
+		const added = await ledgerAndStatistics.call("acme/ledger.addEntry", 5);
 		const { id } = addedEntry.parse(added).output;
 		await ledgerAndStatistics.receivedEntry(id);
 
@@ -956,13 +957,13 @@ describe("an instance", () => {
 	});
 
 	test.each([
-		["a mutation that was rolled back", "ledger.addEntry", -5],
-		["a query that published an event", "ledger.announceCount", 5],
+		["a mutation that was rolled back", "acme/ledger.addEntry", -5],
+		["a query that published an event", "acme/ledger.announceCount", 5],
 	])("delivers nothing of %s", async (_case, operation, amount) => {
 		const ledgerAndStatistics = await startLedgerComposedAsInstance();
 
 		const called = await ledgerAndStatistics.call(operation, amount);
-		const added = await ledgerAndStatistics.call("ledger.addEntry", 5);
+		const added = await ledgerAndStatistics.call("acme/ledger.addEntry", 5);
 		const { id } = addedEntry.parse(added).output;
 		await ledgerAndStatistics.receivedEntry(id);
 

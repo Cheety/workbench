@@ -8,16 +8,16 @@ import {
 } from "./event-registry.ts";
 import { isRecord } from "./is-record.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
+import type { LoadFailureReason } from "./load-failures.ts";
 import {
 	type RegisteredOperation,
 	readOperations,
 } from "./operation-registry.ts";
-import { CORE_OWNER_NAME, pluginOwner } from "./owner.ts";
-import { isPluginName } from "./plugin-name.ts";
+import { pluginOwner } from "./owner.ts";
+import { isPluginId, pluginIdProblem } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { readRights } from "./rights.ts";
 import type { Migration } from "./schema-migrations.ts";
-import { MAX_PLUGIN_NAME_LENGTH } from "./schema-name.ts";
 import { type DeclaredSetting, readSettings } from "./settings.ts";
 
 const SEMVER_VERSION =
@@ -48,24 +48,41 @@ export type ValidPlugin = {
 };
 
 export type UnvalidatedPlugin = {
-	readonly declaredName: string;
+	readonly declaredId: string;
 	readonly version: unknown;
 	readonly definition: unknown;
 	readonly loadMigrations: (() => Promise<readonly Migration[]>) | undefined;
 };
 
+export type InvalidPluginReason = Extract<
+	LoadFailureReason,
+	"invalid_manifest" | "invalid_plugin_id"
+>;
+
 export type PluginValidation =
 	| { readonly valid: true; readonly plugin: ValidPlugin }
-	| { readonly valid: false; readonly problems: readonly string[] };
+	| {
+			readonly valid: false;
+			readonly reason: InvalidPluginReason;
+			readonly problems: readonly string[];
+	  };
 
 export async function validatePlugin(
-	{ declaredName, version, definition, loadMigrations }: UnvalidatedPlugin,
+	{ declaredId, version, definition, loadMigrations }: UnvalidatedPlugin,
 	offeredCapabilities: readonly string[],
 ): Promise<PluginValidation> {
 	if (!isRecord(definition)) {
 		return {
 			valid: false,
+			reason: "invalid_manifest",
 			problems: ["default export must be a plugin definition"],
+		};
+	}
+	if (isRecord(definition.manifest) && !isPluginId(definition.manifest.name)) {
+		return {
+			valid: false,
+			reason: "invalid_plugin_id",
+			problems: [`manifest.name ${pluginIdProblem(definition.manifest.name)}`],
 		};
 	}
 	const requires = readRequires(definition.manifest);
@@ -73,25 +90,25 @@ export async function validatePlugin(
 		definition.manifest,
 		offeredCapabilities,
 	);
-	const rights = readRights(pluginOwner(declaredName), definition.rights);
+	const rights = readRights(pluginOwner(declaredId), definition.rights);
 	const operations = readOperations(
-		pluginOwner(declaredName),
+		pluginOwner(declaredId),
 		definition.operations,
 		rights.value,
 	);
-	const settings = await readSettings(declaredName, definition.settings);
-	const events = readEvents(declaredName, definition.events);
+	const settings = await readSettings(declaredId, definition.settings);
+	const events = readEvents(declaredId, definition.events);
 	const subscriptions = readSubscriptions(
-		declaredName,
+		declaredId,
 		definition.subscriptions,
 		capabilities.value,
 	);
-	const jobs = readJobs(pluginOwner(declaredName), {
+	const jobs = readJobs(pluginOwner(declaredId), {
 		jobs: definition.jobs,
 		cronJobs: definition.cronJobs,
 	});
 	const problems = [
-		...nameProblems(definition.manifest, declaredName),
+		...nameProblems(definition.manifest, declaredId),
 		...requires.problems,
 		...capabilities.problems,
 		...migrationProblems(loadMigrations, capabilities.value),
@@ -107,12 +124,12 @@ export async function validatePlugin(
 	if (!isSemVerVersion(version))
 		problems.push("package.json version must be a SemVer version");
 	if (!isSemVerVersion(version) || problems.length > 0)
-		return { valid: false, problems };
+		return { valid: false, reason: "invalid_manifest", problems };
 
 	return {
 		valid: true,
 		plugin: {
-			name: declaredName,
+			name: declaredId,
 			version,
 			requires: requires.value,
 			capabilities: capabilities.value,
@@ -134,32 +151,16 @@ export async function validatePlugin(
 	};
 }
 
-const PLUGIN_NAME_CHARACTERS =
-	"must consist of lowercase letters, digits and hyphens and start with a letter";
-
-export function pluginNameProblem(name: string): string | undefined {
-	if (!isPluginName(name)) return PLUGIN_NAME_CHARACTERS;
-	if (name === CORE_OWNER_NAME)
-		return `must not be ${quote(CORE_OWNER_NAME)}, the name under which the core offers its own operations`;
-	if (name.length > MAX_PLUGIN_NAME_LENGTH)
-		return `must have at most ${MAX_PLUGIN_NAME_LENGTH} characters`;
-	return undefined;
-}
-
 function nameProblems(
 	manifest: unknown,
-	declaredName: string,
+	declaredId: string,
 ): readonly string[] {
 	if (!isRecord(manifest)) return ["manifest must be an object"];
-	if (typeof manifest.name !== "string")
-		return [`manifest.name ${PLUGIN_NAME_CHARACTERS}`];
-	const problem = pluginNameProblem(manifest.name);
-	if (problem !== undefined) return [`manifest.name ${problem}`];
-	return manifest.name === declaredName
-		? []
-		: [
-				`manifest.name ${quote(manifest.name)} differs from the plugin name ${quote(declaredName)} that package.json declares`,
-			];
+	const { name } = manifest;
+	if (typeof name !== "string" || name === declaredId) return [];
+	return [
+		`manifest.name ${quote(name)} differs from the plugin ID ${quote(declaredId)} that package.json declares`,
+	];
 }
 
 type Read<Value> = {
@@ -179,9 +180,9 @@ function readRequires(manifest: unknown): Read<ReadonlyMap<string, string>> {
 	const value = new Map<string, string>();
 	const problems: string[] = [];
 	for (const [required, range] of Object.entries(requires)) {
-		if (!isPluginName(required)) {
+		if (!isPluginId(required)) {
 			problems.push(
-				`manifest.requires names ${quote(required)}, which is not a plugin name`,
+				`manifest.requires names ${quote(required)}, which is not a plugin ID`,
 			);
 		} else if (!isSemVerRange(range)) {
 			problems.push(

@@ -17,17 +17,31 @@ const ALICE: Actor = {
 const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
 
 const SPLIT_LAYOUT = {
-	layoutPlugin: "default-layout",
-	regions: { main: { panels: { "reference.main": { id: "reference.main" } } } },
+	layoutPlugin: "workbench/default-layout",
+	regions: {
+		main: {
+			panels: {
+				"workbench/reference.main": { id: "workbench/reference.main" },
+			},
+		},
+	},
 };
 
-const EMPTY_LAYOUT = { layoutPlugin: "default-layout", regions: {} };
+const EMPTY_LAYOUT = { layoutPlugin: "workbench/default-layout", regions: {} };
 
 const REARRANGED_LAYOUT = {
-	layoutPlugin: "board-layout",
+	layoutPlugin: "acme/board-layout",
 	regions: {
-		main: { panels: { "reference.other": { id: "reference.other" } } },
-		sidebar: { panels: { "reference.main": { id: "reference.main" } } },
+		main: {
+			panels: {
+				"workbench/reference.other": { id: "workbench/reference.other" },
+			},
+		},
+		sidebar: {
+			panels: {
+				"workbench/reference.main": { id: "workbench/reference.main" },
+			},
+		},
 	},
 };
 
@@ -102,7 +116,7 @@ describe("publishing a layout as a workspace layout", () => {
 
 		expect(published).toMatchObject({
 			ok: true,
-			output: { name: "Review", layoutPlugin: "default-layout" },
+			output: { name: "Review", layoutPlugin: "workbench/default-layout" },
 		});
 		expect(
 			await call(harness, BOB, workspace, "core.listWorkspaceLayouts", {
@@ -116,7 +130,7 @@ describe("publishing a layout as a workspace layout", () => {
 					{
 						id: expect.any(String),
 						name: "Review",
-						layoutPlugin: "default-layout",
+						layoutPlugin: "workbench/default-layout",
 						publishedAt: "2026-11-26T08:00:00.000Z",
 					},
 				],

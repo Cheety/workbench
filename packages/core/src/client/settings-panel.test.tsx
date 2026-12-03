@@ -6,7 +6,7 @@ import type { SettingsState } from "./settings-editor.ts";
 import { SettingsPanel, type SettingsPanelProps } from "./settings-panel.tsx";
 
 const NOTE_ORDER: ListedSetting = {
-	setting: "reference.noteOrder",
+	setting: "workbench/reference.noteOrder",
 	schema: { type: "string", enum: ["newestFirst", "oldestFirst"] },
 	levels: ["instance", "workspace", "user"],
 	default: "newestFirst",
@@ -65,7 +65,7 @@ function shownWith(setting: Partial<ListedSetting>): Partial<SettingsState> {
 describe("the settings panel of the shell", () => {
 	test("names each setting with its effective value and where it comes from", () => {
 		expect(textOf({})).toContain(
-			"reference.noteOrder Effektiver Wert: newestFirst, der Default.",
+			"workbench/reference.noteOrder Effektiver Wert: newestFirst, der Default.",
 		);
 	});
 
@@ -123,7 +123,7 @@ describe("the settings panel of the shell", () => {
 					labels={
 						new Map([
 							[
-								"reference.noteOrder",
+								"workbench/reference.noteOrder",
 								{
 									label: "Reihenfolge der Notizen",
 									choices: [
@@ -210,7 +210,7 @@ describe("the settings panel of the shell", () => {
 				settings: [
 					{
 						...NOTE_ORDER,
-						setting: "board.isCompact",
+						setting: "acme/board.isCompact",
 						schema: { type: "boolean" },
 						levels: ["user"],
 						default: false,
@@ -218,7 +218,7 @@ describe("the settings panel of the shell", () => {
 					},
 					{
 						...NOTE_ORDER,
-						setting: "board.columns",
+						setting: "acme/board.columns",
 						schema: { type: "integer", minimum: 1, maximum: 12 },
 						levels: ["user"],
 						default: 3,
@@ -327,7 +327,7 @@ describe("the settings panel of the shell", () => {
 		});
 
 		expect(text).toContain(
-			"Werte der Instanz und Sperren reference.noteOrder Nicht gesperrt Wert der Instanz newestFirst oldestFirst Wert der Instanz speichern Sperren",
+			"Werte der Instanz und Sperren workbench/reference.noteOrder Nicht gesperrt Wert der Instanz newestFirst oldestFirst Wert der Instanz speichern Sperren",
 		);
 	});
 

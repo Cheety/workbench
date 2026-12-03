@@ -21,12 +21,12 @@ async function writeNotesPlugin(root: string, entry: string): Promise<void> {
 		JSON.stringify({
 			name: "@fixture/plugin-notes",
 			version: "1.2.3",
-			workbench: { plugin: { name: "notes", entry } },
+			workbench: { plugin: { name: "acme/notes", entry } },
 		}),
 	);
 	await writeFile(
 		join(root, "src", "plugin.ts"),
-		'export default { manifest: { name: "notes" } };',
+		'export default { manifest: { name: "acme/notes" } };',
 	);
 }
 
@@ -41,7 +41,7 @@ async function writeClientNotesPlugin(
 			name: "@fixture/plugin-notes",
 			version: "1.2.3",
 			workbench: {
-				plugin: { name: "notes", entry: "./src/plugin.ts", client },
+				plugin: { name: "acme/notes", entry: "./src/plugin.ts", client },
 			},
 		}),
 	);
@@ -60,7 +60,7 @@ async function writeMigratingNotesPlugin(
 			name: "@fixture/plugin-notes",
 			version: "1.2.3",
 			workbench: {
-				plugin: { name: "notes", entry: "./src/plugin.ts", migrations },
+				plugin: { name: "acme/notes", entry: "./src/plugin.ts", migrations },
 			},
 		}),
 	);
@@ -87,16 +87,16 @@ beforeAll(async () => {
 		{
 			name: "@fixture/plugin-notes",
 			version: "1.2.3",
-			workbench: { plugin: { name: "notes", entry: "./src/plugin.ts" } },
+			workbench: { plugin: { name: "acme/notes", entry: "./src/plugin.ts" } },
 		},
-		'export default { manifest: { name: "notes" } };',
+		'export default { manifest: { name: "acme/notes" } };',
 	);
 	await writePackage(
 		"plugin-broken",
 		{
 			name: "@fixture/plugin-broken",
 			version: "0.1.0",
-			workbench: { plugin: { name: "broken", entry: "./src/plugin.ts" } },
+			workbench: { plugin: { name: "acme/broken", entry: "./src/plugin.ts" } },
 		},
 		'throw new TypeError("broken on import");',
 	);
@@ -113,6 +113,11 @@ beforeAll(async () => {
 		name: "@fixture/plugin-unnamed",
 		version: "1.0.0",
 		workbench: { plugin: { name: "Not A Name", entry: "./src/plugin.ts" } },
+	});
+	await writePackage("plugin-unpublished", {
+		name: "@fixture/plugin-unpublished",
+		version: "1.0.0",
+		workbench: { plugin: { name: "notes", entry: "./src/plugin.ts" } },
 	});
 	await mkdir(join(packagesDirectory, "plugin-garbled"));
 	await writeFile(
@@ -134,20 +139,20 @@ describe("plugin discovery", () => {
 		const { packages } = await discoverPluginPackages(packagesDirectory)();
 
 		expect(
-			packages.map(({ packageName, pluginName, version }) => ({
+			packages.map(({ packageName, pluginId, version }) => ({
 				packageName,
-				pluginName,
+				pluginId,
 				version,
 			})),
 		).toEqual([
 			{
 				packageName: "@fixture/plugin-broken",
-				pluginName: "broken",
+				pluginId: "acme/broken",
 				version: "0.1.0",
 			},
 			{
 				packageName: "@fixture/plugin-notes",
-				pluginName: "notes",
+				pluginId: "acme/notes",
 				version: "1.2.3",
 			},
 		]);
@@ -157,17 +162,17 @@ describe("plugin discovery", () => {
 		const { packages } = await discoverPluginPackages(packagesDirectory)();
 
 		const definition = await packages
-			.find(({ pluginName }) => pluginName === "notes")
+			.find(({ pluginId }) => pluginId === "acme/notes")
 			?.loadDefinition();
 
-		expect(definition).toEqual({ manifest: { name: "notes" } });
+		expect(definition).toEqual({ manifest: { name: "acme/notes" } });
 	});
 
 	test("leaves a plugin entry that fails on import to the caller", async () => {
 		const { packages } = await discoverPluginPackages(packagesDirectory)();
 
 		const loading = packages
-			.find(({ pluginName }) => pluginName === "broken")
+			.find(({ pluginId }) => pluginId === "acme/broken")
 			?.loadDefinition();
 
 		await expect(loading).rejects.toThrow(TypeError);
@@ -178,7 +183,7 @@ describe("plugin discovery", () => {
 			await discoverPluginPackages(packagesDirectory)();
 
 		const declaration =
-			'workbench.plugin must declare the plugin "name" (lowercase letters, digits and hyphens, starting with a letter) and the "entry" path';
+			'workbench.plugin must declare the plugin ID as "name" (publisher/name, such as "workbench/reference") and the "entry" path';
 		expect(unreadable).toEqual([
 			{
 				directory: join(packagesDirectory, "plugin-garbled"),
@@ -192,10 +197,14 @@ describe("plugin discovery", () => {
 				directory: join(packagesDirectory, "plugin-unnamed"),
 				problem: declaration,
 			},
+			{
+				directory: join(packagesDirectory, "plugin-unpublished"),
+				problem: declaration,
+			},
 		]);
-		expect(packages.map(({ pluginName }) => pluginName)).toEqual([
-			"broken",
-			"notes",
+		expect(packages.map(({ pluginId }) => pluginId)).toEqual([
+			"acme/broken",
+			"acme/notes",
 		]);
 	});
 
@@ -212,7 +221,7 @@ describe("plugin discovery", () => {
 		await mkdir(join(directory, "outside"));
 		await writeFile(
 			join(directory, "outside", "plugin.ts"),
-			'export default { manifest: { name: "notes" } };',
+			'export default { manifest: { name: "acme/notes" } };',
 		);
 
 		const discovery = await discoverPluginPackages(directory)();
@@ -238,9 +247,9 @@ describe("plugin discovery", () => {
 		const { packages, unreadable } = await discoverPluginPackages(directory)();
 		const definition = await packages[0]?.loadDefinition();
 
-		expect(packages.map(({ pluginName }) => pluginName)).toEqual(["notes"]);
+		expect(packages.map(({ pluginId }) => pluginId)).toEqual(["acme/notes"]);
 		expect(unreadable).toEqual([]);
-		expect(definition).toEqual({ manifest: { name: "notes" } });
+		expect(definition).toEqual({ manifest: { name: "acme/notes" } });
 	});
 
 	test("skips links that do not lead to a package", async () => {
@@ -303,7 +312,7 @@ describe("plugin discovery", () => {
 
 		const migrations = await (packages[0]?.loadMigrations?.() ?? []);
 
-		expect(packages.map(({ pluginName }) => pluginName)).toEqual(["notes"]);
+		expect(packages.map(({ pluginId }) => pluginId)).toEqual(["acme/notes"]);
 		expect(migrations).toEqual([]);
 	});
 

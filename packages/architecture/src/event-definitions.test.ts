@@ -18,7 +18,7 @@ const NOTES_PLUGIN = {
 	"plugin-notes/package.json": JSON.stringify({
 		name: "@fixture/plugin-notes",
 		exports: { "./contract": "./src/contract/index.ts" },
-		workbench: { plugin: { name: "notes", entry: "./src/plugin.ts" } },
+		workbench: { plugin: { name: "acme/notes", entry: "./src/plugin.ts" } },
 	}),
 	"plugin-notes/src/plugin.ts": "export default {};",
 	"plugin-notes/src/contract/index.ts": "export type Note = { id: string };",
@@ -26,7 +26,7 @@ const NOTES_PLUGIN = {
 
 const NOTE_CREATED = [
 	'import { defineEvent } from "@fixture/sdk";',
-	'export const noteCreated = defineEvent({ plugin: "notes", name: "NoteCreated" });',
+	'export const noteCreated = defineEvent({ plugin: "acme/notes", name: "NoteCreated" });',
 ].join("\n");
 
 async function packagesDirectoryWith(

@@ -4,12 +4,7 @@ declare const schemaNameBrand: unique symbol;
 
 export type SchemaName = string & { readonly [schemaNameBrand]: true };
 
-const MAX_SCHEMA_NAME_LENGTH = 63;
-
-const PLUGIN_SCHEMA_PREFIX = "plugin_";
-
-export const MAX_PLUGIN_NAME_LENGTH =
-	MAX_SCHEMA_NAME_LENGTH - PLUGIN_SCHEMA_PREFIX.length;
+export const MAX_SCHEMA_NAME_LENGTH = 63;
 
 export const SCHEMA_NAME_PATTERN = `^[a-z][a-z0-9_]{0,${MAX_SCHEMA_NAME_LENGTH - 1}}$`;
 
@@ -30,7 +25,3 @@ export function schemaName(value: string): SchemaName {
 }
 
 export const CORE_SCHEMA = schemaName("core");
-
-export function pluginSchemaName(plugin: string): SchemaName {
-	return schemaName(`${PLUGIN_SCHEMA_PREFIX}${plugin.replaceAll("-", "_")}`);
-}

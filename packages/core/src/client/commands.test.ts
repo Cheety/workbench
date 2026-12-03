@@ -12,13 +12,13 @@ import {
 } from "./commands.ts";
 import { UnexpectedResponseError } from "./session.ts";
 
-const ADD_NOTE = commandName("notes.addNote");
+const ADD_NOTE = commandName("acme/notes.addNote");
 
-const ARCHIVE_ALL = commandName("notes.archiveAll");
+const ARCHIVE_ALL = commandName("acme/notes.archiveAll");
 
-const SHOW_LIST = commandName("notes.showList");
+const SHOW_LIST = commandName("acme/notes.showList");
 
-const SHOW_TASKS = commandName("tasks.showList");
+const SHOW_TASKS = commandName("acme/tasks.showList");
 
 const RESET_LAYOUT = commandName("core.resetLayout");
 
@@ -55,19 +55,22 @@ function clientCommand(
 describe("the commands the shell offers", () => {
 	test("leave out a command whose operation the user may not call on the workspace", () => {
 		const commands = [
-			operationCommand(ADD_NOTE, "notes.createNote"),
-			operationCommand(ARCHIVE_ALL, "notes.archiveNotes"),
+			operationCommand(ADD_NOTE, "acme/notes.createNote"),
+			operationCommand(ARCHIVE_ALL, "acme/notes.archiveNotes"),
 			clientCommand(SHOW_LIST),
 		];
 
-		const offered = offeredCommands(commands, new Set(["notes.createNote"]));
+		const offered = offeredCommands(
+			commands,
+			new Set(["acme/notes.createNote"]),
+		);
 
 		expect(offered.map(({ id }) => id)).toEqual([ADD_NOTE, SHOW_LIST]);
 	});
 
 	test("are only the client actions while the operations the user may call are unknown", () => {
 		const commands = [
-			operationCommand(ADD_NOTE, "notes.createNote"),
+			operationCommand(ADD_NOTE, "acme/notes.createNote"),
 			clientCommand(SHOW_LIST),
 		];
 
@@ -210,10 +213,10 @@ describe("running a command", () => {
 			calls.push([operation, input]);
 		});
 		const command: ShellCommand = {
-			...operationCommand(ADD_NOTE, "notes.createNote"),
+			...operationCommand(ADD_NOTE, "acme/notes.createNote"),
 			action: {
 				kind: "operation",
-				operation: "notes.createNote",
+				operation: "acme/notes.createNote",
 				input: () => ({ title: "Untitled" }),
 			},
 		};
@@ -222,7 +225,7 @@ describe("running a command", () => {
 
 		expect([outcome, calls]).toEqual([
 			"done",
-			[["notes.createNote", { title: "Untitled" }]],
+			[["acme/notes.createNote", { title: "Untitled" }]],
 		]);
 	});
 
@@ -235,7 +238,7 @@ describe("running a command", () => {
 			const { runner, reported } = recordingRunner(() => Promise.reject(error));
 
 			const outcome = await runCommand(
-				operationCommand(ADD_NOTE, "notes.createNote"),
+				operationCommand(ADD_NOTE, "acme/notes.createNote"),
 				runner,
 			);
 

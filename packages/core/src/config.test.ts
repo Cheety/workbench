@@ -305,32 +305,50 @@ describe("loadConfig", () => {
 		expect(config.enabledPlugins).toEqual([]);
 	});
 
-	test("reads PLUGINS as a comma-separated list of plugin names", () => {
+	test("reads PLUGINS as a comma-separated list of plugin IDs", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL, PLUGINS: "reference, kanban-board,chat2" },
+			env: {
+				DATABASE_URL,
+				PLUGINS: "workbench/reference, acme/kanban-board,4you/chat2",
+			},
 			readSecretFile: noSecretFiles,
 		});
 
 		expect(config.enabledPlugins).toEqual([
-			"reference",
-			"kanban-board",
-			"chat2",
+			"workbench/reference",
+			"acme/kanban-board",
+			"4you/chat2",
 		]);
 	});
 
 	test.each([
-		["an uppercase name", "Reference"],
-		["an empty entry", "reference,,chat"],
-		["a name with a space", "kanban board"],
+		["an uppercase name", "workbench/Reference"],
+		["a name with a space", "acme/kanban board"],
 		["a package name", "@workbench/plugin-reference"],
-	])("rejects PLUGINS with %s", (_case, value) => {
-		const error = captureInvalidConfig({ DATABASE_URL, PLUGINS: value });
+		["a name without publisher", "reference"],
+	])(
+		"passes PLUGINS with %s on, for the kernel to report it as a load failure",
+		(_case, value) => {
+			const config = loadConfig({
+				env: { DATABASE_URL, PLUGINS: `${value},workbench/reference` },
+				readSecretFile: noSecretFiles,
+			});
+
+			expect(config.enabledPlugins).toEqual([value, "workbench/reference"]);
+		},
+	);
+
+	test("rejects PLUGINS with an empty entry", () => {
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			PLUGINS: "workbench/reference,,acme/chat",
+		});
 
 		expect(error.issues).toEqual([
 			{
 				variable: "PLUGINS",
 				problem:
-					"must be a comma-separated list of plugin names (lowercase letters, digits and hyphens, starting with a letter)",
+					"must be a comma-separated list of plugin IDs (publisher/name, each of lowercase letters and digits with single hyphens between them)",
 			},
 		]);
 	});

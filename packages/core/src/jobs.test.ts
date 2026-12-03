@@ -70,7 +70,7 @@ const listDelivered = defineOperation({
 	name: "listDelivered",
 	kind: "query",
 	target: "workspace",
-	right: "billing.invoice.read",
+	right: "acme/billing.invoice.read",
 	input: z.object({}),
 	output: z.object({ invoiceIds: z.array(z.string()) }),
 	execute: async (_input, ctx) => {
@@ -90,7 +90,7 @@ function billing(deliverInvoice: DeliverInvoice): PluginPackage {
 		name: "sendInvoice",
 		kind: "mutation",
 		target: "workspace",
-		right: "billing.invoice.send",
+		right: "acme/billing.invoice.send",
 		input: z.object({ amount: z.number().int() }),
 		output: z.object({ id: z.string() }),
 		execute: async ({ amount }, ctx) => {
@@ -134,7 +134,7 @@ function billing(deliverInvoice: DeliverInvoice): PluginPackage {
 		name: "countInvoices",
 		kind: "query",
 		target: "workspace",
-		right: "billing.invoice.read",
+		right: "acme/billing.invoice.read",
 		input: z.object({}),
 		output: z.object({ invoices: z.number() }),
 		execute: async (_input, ctx) => {
@@ -153,14 +153,14 @@ function billing(deliverInvoice: DeliverInvoice): PluginPackage {
 	});
 	return {
 		packageName: "@workbench/plugin-billing",
-		pluginName: "billing",
+		pluginId: "acme/billing",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
-				manifest: { name: "billing", capabilities: [DATABASE_CAPABILITY] },
+				manifest: { name: "acme/billing", capabilities: [DATABASE_CAPABILITY] },
 				rights: [
-					{ name: "billing.invoice.read", defaultRoles: ["owner"] },
-					{ name: "billing.invoice.send", defaultRoles: ["owner"] },
+					{ name: "acme/billing.invoice.read", defaultRoles: ["owner"] },
+					{ name: "acme/billing.invoice.send", defaultRoles: ["owner"] },
 				],
 				operations: [
 					sendInvoice,
@@ -188,11 +188,11 @@ function billing(deliverInvoice: DeliverInvoice): PluginPackage {
 function reports(run: CronJobDefinition["run"]): PluginPackage {
 	return {
 		packageName: "@workbench/plugin-reports",
-		pluginName: "reports",
+		pluginId: "acme/reports",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
-				manifest: { name: "reports" },
+				manifest: { name: "acme/reports" },
 				cronJobs: [
 					defineCronJob({
 						name: "sendDigest",
@@ -264,7 +264,7 @@ async function start(
 }
 
 function sendingInvoice(workspace: string, amount: number) {
-	return calling(workspace, "billing.sendInvoice", { amount });
+	return calling(workspace, "acme/billing.sendInvoice", { amount });
 }
 
 function calling(workspace: string, operation: string, input: unknown) {
@@ -416,7 +416,7 @@ describe("a job a mutation enqueues", () => {
 		expect(deliveries.run).toEqual([
 			{
 				id: "00000000-0000-4000-b000-000000000001",
-				name: "billing.deliverInvoice",
+				name: "acme/billing.deliverInvoice",
 				attempt: 1,
 				enqueuedAt: new Date("2026-11-26T08:00:00.000Z"),
 				workspace,
@@ -428,7 +428,7 @@ describe("a job a mutation enqueues", () => {
 			level: "debug",
 			message: "job completed",
 			jobId: "00000000-0000-4000-b000-000000000001",
-			job: "billing.deliverInvoice",
+			job: "acme/billing.deliverInvoice",
 			attempt: 1,
 		});
 	});
@@ -466,7 +466,7 @@ describe("a job a mutation enqueues", () => {
 		await harness.runJobs();
 
 		expect(
-			await harness.call(calling(workspace, "billing.listDelivered", {})),
+			await harness.call(calling(workspace, "acme/billing.listDelivered", {})),
 		).toEqual({
 			ok: true,
 			output: { invoiceIds: [invoiceIdOf(sent)] },
@@ -534,7 +534,7 @@ describe("a job that fails", () => {
 				level: "error",
 				message: "job failed",
 				jobId: job,
-				job: "billing.deliverInvoice",
+				job: "acme/billing.deliverInvoice",
 				attempt: 1,
 				reason: "run_threw",
 				error: expect.objectContaining({
@@ -583,7 +583,7 @@ describe("a job that fails", () => {
 				level: "error",
 				message: "job dead-lettered",
 				jobId: "00000000-0000-4000-b000-000000000001",
-				job: "billing.deliverInvoice",
+				job: "acme/billing.deliverInvoice",
 				attempt: 3,
 				reason: "run_threw",
 				error: expect.objectContaining({
@@ -619,7 +619,7 @@ describe("a job that fails", () => {
 
 		await harness.runJobs();
 		const deliveredBeforeTheRetry = await harness.call(
-			calling(workspace, "billing.listDelivered", {}),
+			calling(workspace, "acme/billing.listDelivered", {}),
 		);
 		clock.advanceBy(ONE_HOUR_MS);
 		await harness.runJobs();
@@ -629,7 +629,7 @@ describe("a job that fails", () => {
 			output: { invoiceIds: [delivered] },
 		});
 		expect(
-			await harness.call(calling(workspace, "billing.listDelivered", {})),
+			await harness.call(calling(workspace, "acme/billing.listDelivered", {})),
 		).toEqual({
 			ok: true,
 			output: { invoiceIds: [failingOnce, delivered].toSorted() },
@@ -654,7 +654,7 @@ describe("a cron job", () => {
 		expect(digests.run).toEqual([
 			{
 				id: "00000000-0000-4000-b000-000000000001",
-				name: "reports.sendDigest",
+				name: "acme/reports.sendDigest",
 				attempt: 1,
 				dueAt: new Date("2026-11-27T09:05:00.000Z"),
 			},
@@ -722,7 +722,7 @@ describe("a cron job", () => {
 		]);
 		expect(jobFailures(harness)).toEqual([
 			expect.objectContaining({
-				job: "reports.sendDigest",
+				job: "acme/reports.sendDigest",
 				attempt: 1,
 				reason: "run_threw",
 				retryInMs: 2500,
@@ -735,15 +735,15 @@ describe("a mutation that enqueues what it may not", () => {
 	test.each([
 		[
 			"a job its plugin does not declare",
-			"billing.sendInvoiceWithUndeclaredJob",
+			"acme/billing.sendInvoiceWithUndeclaredJob",
 			"UndeclaredJobError",
-			"billing.remindOfInvoice",
+			"acme/billing.remindOfInvoice",
 		],
 		[
 			"a payload its job definition rejects",
-			"billing.sendInvoiceWithMalformedJob",
+			"acme/billing.sendInvoiceWithMalformedJob",
 			"InvalidJobPayloadError",
-			"billing.deliverInvoice",
+			"acme/billing.deliverInvoice",
 		],
 	])(
 		"is rolled back and runs nothing for %s",
@@ -774,7 +774,9 @@ describe("a mutation that enqueues what it may not", () => {
 				}),
 			);
 			expect(
-				await harness.call(calling(workspace, "billing.countInvoices", {})),
+				await harness.call(
+					calling(workspace, "acme/billing.countInvoices", {}),
+				),
 			).toEqual({ ok: true, output: { invoices: 0 } });
 			expect(deliveries.run).toEqual([]);
 		},
@@ -790,7 +792,7 @@ describe("a query", () => {
 		]);
 
 		const counted = await harness.call(
-			calling(workspace, "billing.countInvoicesAndRemind", {}),
+			calling(workspace, "acme/billing.countInvoicesAndRemind", {}),
 		);
 		await harness.runJobs();
 
@@ -803,7 +805,9 @@ describe("a query", () => {
 				message: "operation failed",
 				error: expect.objectContaining({
 					name: "JobEnqueuedByQueryError",
-					message: expect.stringContaining("billing.countInvoicesAndRemind"),
+					message: expect.stringContaining(
+						"acme/billing.countInvoicesAndRemind",
+					),
 				}),
 			}),
 		);
@@ -815,7 +819,7 @@ describe("an instance", () => {
 	test("runs a job a committed mutation enqueued without its poll interval elapsing", async () => {
 		const billingInstance = await startBillingComposedAsInstance();
 
-		const sent = await billingInstance.call("billing.sendInvoice", 5);
+		const sent = await billingInstance.call("acme/billing.sendInvoice", 5);
 		const invoiceId = invoiceIdOf(sent);
 		await billingInstance.ranFor(invoiceId);
 
@@ -825,13 +829,13 @@ describe("an instance", () => {
 	});
 
 	test.each([
-		["a mutation that was rolled back", "billing.sendInvoice", -5],
-		["a query that enqueued a job", "billing.countInvoicesAndRemind", 5],
+		["a mutation that was rolled back", "acme/billing.sendInvoice", -5],
+		["a query that enqueued a job", "acme/billing.countInvoicesAndRemind", 5],
 	])("runs nothing of %s", async (_case, operation, amount) => {
 		const billingInstance = await startBillingComposedAsInstance();
 
 		const called = await billingInstance.call(operation, amount);
-		const sent = await billingInstance.call("billing.sendInvoice", 5);
+		const sent = await billingInstance.call("acme/billing.sendInvoice", 5);
 		const invoiceId = invoiceIdOf(sent);
 		await billingInstance.ranFor(invoiceId);
 

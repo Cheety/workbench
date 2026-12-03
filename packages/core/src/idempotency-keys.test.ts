@@ -64,7 +64,7 @@ const addEntry = defineOperation({
 	name: "addEntry",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({ amount: z.number().int() }),
 	output: entry,
 	execute: async ({ amount }, ctx) => {
@@ -84,7 +84,7 @@ const listEntries = defineOperation({
 	name: "listEntries",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ entries: z.array(entry) }),
 	execute: async (_input, ctx) => {
@@ -107,14 +107,14 @@ const addEntryBehindALock = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "ledger", capabilities: [DATABASE_CAPABILITY] },
+			manifest: { name: "acme/ledger", capabilities: [DATABASE_CAPABILITY] },
 			rights: [
-				{ name: "ledger.entry.add", defaultRoles: ["owner"] },
-				{ name: "ledger.entry.read", defaultRoles: ["owner"] },
+				{ name: "acme/ledger.entry.add", defaultRoles: ["owner"] },
+				{ name: "acme/ledger.entry.read", defaultRoles: ["owner"] },
 			],
 			operations: [addEntry, addEntryBehindALock, listEntries],
 		}),
@@ -154,7 +154,7 @@ function addingEntry(
 	return {
 		actor,
 		workspace,
-		operation: "ledger.addEntry",
+		operation: "acme/ledger.addEntry",
 		input: { amount },
 		idempotencyKey,
 	};
@@ -164,7 +164,7 @@ function listingEntries(workspace: string): HarnessCall {
 	return {
 		actor: ALICE,
 		workspace,
-		operation: "ledger.listEntries",
+		operation: "acme/ledger.listEntries",
 		input: {},
 	};
 }
@@ -195,19 +195,19 @@ describe("a mutation called with an idempotency key already used", () => {
 	test.each([
 		{
 			variant: "another input",
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			amount: 43,
 			workspaceOf: (workspaces: Workspaces) => workspaces.accounts,
 		},
 		{
 			variant: "another workspace",
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			amount: 42,
 			workspaceOf: (workspaces: Workspaces) => workspaces.payroll,
 		},
 		{
 			variant: "another operation",
-			operation: "ledger.addEntryBehindLock",
+			operation: "acme/ledger.addEntryBehindLock",
 			amount: 42,
 			workspaceOf: (workspaces: Workspaces) => workspaces.accounts,
 		},
@@ -458,7 +458,7 @@ async function startLedgerPipeline(
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
 	const plugins = await startPlugins({
 		discover: async () => ({ packages: [ledger], unreadable: [] }),
-		enabledPlugins: ["ledger"],
+		enabledPlugins: ["acme/ledger"],
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
@@ -544,7 +544,7 @@ const MOST_REMOVED_PER_RUN = 10_000;
 function insertingExpiredKeys(database: FreshDatabase, count: number) {
 	return database.sql`
 		INSERT INTO core.idempotency_keys (actor_kind, actor_id, key, operation, workspace_id, input_hash, created_at)
-		SELECT 'user', 'alice', 'expired-' || n, 'ledger.addEntry', ${WORKSPACE}, ${"0".repeat(64)},
+		SELECT 'user', 'alice', 'expired-' || n, 'acme/ledger.addEntry', ${WORKSPACE}, ${"0".repeat(64)},
 			'2026-11-26T09:00:00.000Z'::timestamptz - n * interval '1 millisecond'
 		FROM generate_series(1, ${count}::integer) AS n`;
 }
@@ -611,7 +611,7 @@ function addingEntryBehindTheLock(
 	correlationId: string,
 ) {
 	return pipeline.invoke({
-		operation: "ledger.addEntryBehindLock",
+		operation: "acme/ledger.addEntryBehindLock",
 		actor: ALICE,
 		apiToken: null,
 		idempotencyKey: "retry-1",
@@ -660,7 +660,7 @@ describe("two calls of a mutation with the same idempotency key at the same time
 			});
 			expect(answers[1]).toEqual(answers[0]);
 			expect(
-				await database.sql`SELECT amount FROM plugin_ledger.entries`,
+				await database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 			).toEqual([{ amount: 42 }]);
 		},
 	);
@@ -688,7 +688,7 @@ describe("a call waiting for one with the same idempotency key but another input
 			},
 		]);
 		expect(
-			await database.sql`SELECT amount FROM plugin_ledger.entries`,
+			await database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 		).toEqual([{ amount: 42 }]);
 	});
 });
@@ -710,12 +710,12 @@ describe("a call waiting for one with the same idempotency key that fails", () =
 		expect(answers).toEqual([
 			{
 				ok: false,
-				failure: expect.objectContaining({ code: "ledger.zero_amount" }),
+				failure: expect.objectContaining({ code: "acme/ledger.zero_amount" }),
 			},
 			{ ok: true, output: { id: expect.any(String), amount: 5 } },
 		]);
 		expect(
-			await database.sql`SELECT amount FROM plugin_ledger.entries`,
+			await database.sql`SELECT amount FROM plugin_acme__ledger.entries`,
 		).toEqual([{ amount: 5 }]);
 	});
 });
@@ -752,7 +752,7 @@ describe("an idempotency key removed between the claim that found it and its ans
 			output: { id: expect.any(String), amount: 43 },
 		});
 		expect(
-			await database.sql`SELECT amount FROM plugin_ledger.entries ORDER BY amount`,
+			await database.sql`SELECT amount FROM plugin_acme__ledger.entries ORDER BY amount`,
 		).toEqual([{ amount: 42 }, { amount: 43 }]);
 	});
 });
@@ -760,7 +760,7 @@ describe("an idempotency key removed between the claim that found it and its ans
 function insertingKey(database: FreshDatabase, key: string) {
 	return database.sql`
 		INSERT INTO core.idempotency_keys (actor_kind, actor_id, key, operation, workspace_id, input_hash, created_at)
-		VALUES ('user', 'alice', ${key}, 'ledger.addEntry', ${WORKSPACE}, ${"0".repeat(64)}, '2026-11-28T09:00:00.000Z')`;
+		VALUES ('user', 'alice', ${key}, 'acme/ledger.addEntry', ${WORKSPACE}, ${"0".repeat(64)}, '2026-11-28T09:00:00.000Z')`;
 }
 
 describe("the table of idempotency keys", () => {

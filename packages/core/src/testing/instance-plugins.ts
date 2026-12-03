@@ -32,7 +32,7 @@ export async function startInstancePlugins(
 			startPlugins: () =>
 				startPlugins({
 					discover: async () => ({ packages, unreadable: [] }),
-					enabledPlugins: packages.map((plugin) => plugin.pluginName),
+					enabledPlugins: packages.map((plugin) => plugin.pluginId),
 					capabilityProviders: {},
 					migrateSchemas: (schemas) =>
 						migrateSchemas(runner, schemas, NOT_STOPPED),

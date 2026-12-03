@@ -17,8 +17,8 @@ import type { Secret } from "./config.ts";
 import { TAKES_IDEMPOTENCY_KEY } from "./idempotency-keys.ts";
 import { isRecord } from "./is-record.ts";
 import { type JsonSchema, jsonSchemaReaderOf } from "./json-schema.ts";
-import { describeOwner, type Owner, ownerName } from "./owner.ts";
-import { isPluginName } from "./plugin-name.ts";
+import { describeOwner, isOwnerName, type Owner, ownerName } from "./owner.ts";
+import { PLUGIN_ID_SEPARATOR } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { type DeclaredRights, isRightOf } from "./rights.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
@@ -233,6 +233,18 @@ export const OPERATION_NAME = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
 
 export const OPERATION_NAME_SEPARATOR = ".";
 
+const MCP_TOOL_PUBLISHER_SEPARATOR = "__";
+
+const MCP_TOOL_NAME_SEPARATOR = "_";
+
+const MAX_MCP_TOOL_NAME_LENGTH = 64;
+
+export function mcpToolNameOf(operationName: string): string {
+	return operationName
+		.replace(PLUGIN_ID_SEPARATOR, MCP_TOOL_PUBLISHER_SEPARATOR)
+		.replace(OPERATION_NAME_SEPARATOR, MCP_TOOL_NAME_SEPARATOR);
+}
+
 export type QualifiedOperationName = {
 	readonly plugin: string;
 	readonly name: string;
@@ -263,7 +275,7 @@ export function findQualifiedOperationName(
 	if (separator < 0) return undefined;
 	const plugin = operation.slice(0, separator);
 	const name = operation.slice(separator + OPERATION_NAME_SEPARATOR.length);
-	if (!isPluginName(plugin) || !OPERATION_NAME.test(name)) return undefined;
+	if (!isOwnerName(plugin) || !OPERATION_NAME.test(name)) return undefined;
 	return { plugin, name };
 }
 
@@ -323,6 +335,11 @@ function readOperation(
 	const fullName = qualifiedOperationName({ plugin: prefix, name });
 	const operation = `operation ${quote(fullName)}`;
 	const problems: string[] = [];
+	const toolName = mcpToolNameOf(fullName);
+	if (toolName.length > MAX_MCP_TOOL_NAME_LENGTH)
+		problems.push(
+			`${operation} must have a shorter name: its MCP tool name ${quote(toolName)} has more than ${MAX_MCP_TOOL_NAME_LENGTH} characters`,
+		);
 	const accepted = <Value>(
 		value: Value | undefined,
 		problem: string,
@@ -367,7 +384,8 @@ function readOperation(
 		grantedTo === undefined ||
 		validateInput === undefined ||
 		validateOutput === undefined ||
-		validExecute === undefined
+		validExecute === undefined ||
+		problems.length > 0
 	)
 		return { valid: false, problems };
 	return {

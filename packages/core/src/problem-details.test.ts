@@ -49,17 +49,17 @@ describe("problem details of a failed operation", () => {
 		"map a failure of kind %s to status %d",
 		(kind, status, title) => {
 			const failure: OperationFailure = {
-				code: "board.card_archived",
+				code: "acme/board.card_archived",
 				kind,
 				detail: "the card is archived",
 				issues: [],
 			};
 
 			expect(toProblemDetails(failure, "request-9")).toMatchObject({
-				type: "urn:workbench:problem:board.card_archived",
+				type: "urn:workbench:problem:acme/board.card_archived",
 				title,
 				status,
-				code: "board.card_archived",
+				code: "acme/board.card_archived",
 			});
 		},
 	);

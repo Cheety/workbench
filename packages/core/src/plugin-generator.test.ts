@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
 import {
 	createPluginPackage,
-	InvalidPluginNameError,
-	PluginNameTakenError,
+	PluginIdTakenError,
 	PluginPackageExistsError,
+	ReservedPublisherError,
 } from "./plugin-generator.ts";
+import { InvalidPluginIdError } from "./plugin-id.ts";
 import {
 	type OperationHarness,
 	pluginPackageAt,
@@ -51,7 +52,7 @@ describe("generating a plugin package", () => {
 
 		const created = await createPluginPackage({
 			packagesDirectory: packages,
-			pluginName: "time-tracking",
+			pluginId: "acme/time-tracking",
 		});
 
 		harness = await startOperationHarness({
@@ -60,7 +61,7 @@ describe("generating a plugin package", () => {
 		expect(harness.logEntries).toContainEqual(
 			expect.objectContaining({
 				message: "plugin activated",
-				plugin: "time-tracking",
+				plugin: "acme/time-tracking",
 			}),
 		);
 	});
@@ -70,21 +71,21 @@ describe("generating a plugin package", () => {
 
 		const created = await createPluginPackage({
 			packagesDirectory: packages,
-			pluginName: "time-tracking",
+			pluginId: "acme/time-tracking",
 		});
 
 		expect(created).toEqual({
-			directory: join(packages, "plugin-time-tracking"),
-			packageName: "@workbench/plugin-time-tracking",
+			directory: join(packages, "plugin-acme--time-tracking"),
+			packageName: "@acme/plugin-time-tracking",
 		});
 		expect(
 			await Bun.file(join(created.directory, "package.json")).json(),
 		).toMatchObject({
-			name: "@workbench/plugin-time-tracking",
+			name: "@acme/plugin-time-tracking",
 			exports: { "./contract": "./src/contract/index.ts" },
 			workbench: {
 				plugin: {
-					name: "time-tracking",
+					name: "acme/time-tracking",
 					entry: "./src/plugin.ts",
 					migrations: "./migrations",
 					client: "./src/client/index.tsx",
@@ -113,7 +114,7 @@ describe("generating a plugin package", () => {
 
 		const created = await createPluginPackage({
 			packagesDirectory: packages,
-			pluginName: "time-tracking",
+			pluginId: "acme/time-tracking",
 		});
 
 		expect(
@@ -124,19 +125,23 @@ describe("generating a plugin package", () => {
 	});
 
 	test.each([
-		["time-tracking", 'export const PLUGIN_NAME = "time-tracking";\n'],
+		["acme/time-tracking", 'export const PLUGIN_ID = "acme/time-tracking";\n'],
 		[
-			`t${"x".repeat(50)}`,
-			`export const PLUGIN_NAME =\n\t"t${"x".repeat(50)}";\n`,
+			`acme/t${"x".repeat(46)}`,
+			`export const PLUGIN_ID = "acme/t${"x".repeat(46)}";\n`,
+		],
+		[
+			`acme/t${"x".repeat(47)}`,
+			`export const PLUGIN_ID =\n\t"acme/t${"x".repeat(47)}";\n`,
 		],
 	])(
 		"writes the contract of %s as Biome formats it",
-		async (pluginName, contract) => {
+		async (pluginId, contract) => {
 			const packages = await packagesDirectory();
 
 			const created = await createPluginPackage({
 				packagesDirectory: packages,
-				pluginName,
+				pluginId,
 			});
 
 			expect(
@@ -148,37 +153,74 @@ describe("generating a plugin package", () => {
 	);
 
 	test.each([
-		["with other characters", "Time_Tracking"],
-		["reserved for the core", "core"],
-		["too long for its schema", `t${"-".repeat(56)}`],
-	])("rejects a name %s and writes nothing", async (_, pluginName) => {
+		["with other characters", "acme/Time_Tracking"],
+		["without a publisher", "time-tracking"],
+		["too long for its schema", `acme/${"t".repeat(51)}`],
+	])("rejects a name %s and writes nothing", async (_, pluginId) => {
 		const packages = await packagesDirectory();
 
 		const creation = createPluginPackage({
 			packagesDirectory: packages,
-			pluginName,
+			pluginId,
 		});
 
-		await expect(creation).rejects.toBeInstanceOf(InvalidPluginNameError);
+		await expect(creation).rejects.toBeInstanceOf(InvalidPluginIdError);
+		expect(await readdir(packages)).toEqual(["node_modules"]);
+	});
+
+	test("refuses the publisher workbench, reserved for the built-in plugins, and writes nothing", async () => {
+		const packages = await packagesDirectory();
+
+		const creation = createPluginPackage({
+			packagesDirectory: packages,
+			pluginId: "workbench/time-tracking",
+		});
+
+		await expect(creation).rejects.toBeInstanceOf(ReservedPublisherError);
+		await expect(creation).rejects.toThrow(
+			'the publisher "workbench" of the plugin "workbench/time-tracking" is reserved for the built-in plugins',
+		);
 		expect(await readdir(packages)).toEqual(["node_modules"]);
 	});
 });
 
 describe("generating over an existing package", () => {
+	test("creates the package of a plugin whose name another publisher's plugin has", async () => {
+		const packages = await packagesDirectory();
+		await createPluginPackage({
+			packagesDirectory: packages,
+			pluginId: "acme/time-tracking",
+		});
+
+		const created = await createPluginPackage({
+			packagesDirectory: packages,
+			pluginId: "other/time-tracking",
+		});
+
+		expect(created).toEqual({
+			directory: join(packages, "plugin-other--time-tracking"),
+			packageName: "@other/plugin-time-tracking",
+		});
+	});
+
 	test("leaves an existing package directory untouched", async () => {
 		const packages = await packagesDirectory();
-		const existing = join(packages, "plugin-time-tracking", "package.json");
+		const existing = join(
+			packages,
+			"plugin-acme--time-tracking",
+			"package.json",
+		);
 		await Bun.write(existing, '{"name":"mine"}');
 
 		const creation = createPluginPackage({
 			packagesDirectory: packages,
-			pluginName: "time-tracking",
+			pluginId: "acme/time-tracking",
 		});
 
 		await expect(creation).rejects.toBeInstanceOf(PluginPackageExistsError);
-		expect(await filesIn(join(packages, "plugin-time-tracking"))).toEqual([
-			"package.json",
-		]);
+		expect(await filesIn(join(packages, "plugin-acme--time-tracking"))).toEqual(
+			["package.json"],
+		);
 		expect(await Bun.file(existing).text()).toBe('{"name":"mine"}');
 	});
 
@@ -189,17 +231,17 @@ describe("generating over an existing package", () => {
 			JSON.stringify({
 				name: "@workbench/timer",
 				workbench: {
-					plugin: { name: "time-tracking", entry: "./src/plugin.ts" },
+					plugin: { name: "acme/time-tracking", entry: "./src/plugin.ts" },
 				},
 			}),
 		);
 
 		const creation = createPluginPackage({
 			packagesDirectory: packages,
-			pluginName: "time-tracking",
+			pluginId: "acme/time-tracking",
 		});
 
-		await expect(creation).rejects.toBeInstanceOf(PluginNameTakenError);
+		await expect(creation).rejects.toBeInstanceOf(PluginIdTakenError);
 		const { packages: discovered } = await discoverPluginPackages(packages)();
 		expect(discovered.map(({ packageName }) => packageName)).toEqual([
 			"@workbench/timer",

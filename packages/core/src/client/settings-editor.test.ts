@@ -15,7 +15,7 @@ import {
 const TRAVEL = "00000000-0000-4000-8000-0000000074a1";
 
 const NOTE_ORDER: ListedSetting = {
-	setting: "reference.noteOrder",
+	setting: "workbench/reference.noteOrder",
 	schema: { type: "string", enum: ["newestFirst", "oldestFirst"] },
 	levels: ["instance", "workspace", "user"],
 	default: "newestFirst",
@@ -250,7 +250,7 @@ describe("the settings of the shell", () => {
 		editor.open(TRAVEL);
 		await settled();
 
-		editor.set("user", "reference.noteOrder", "oldestFirst");
+		editor.set("user", "workbench/reference.noteOrder", "oldestFirst");
 		await settled();
 
 		expect([changes, latest()]).toEqual([
@@ -258,7 +258,7 @@ describe("the settings of the shell", () => {
 				{
 					kind: "set",
 					target: { level: "user" },
-					setting: "reference.noteOrder",
+					setting: "workbench/reference.noteOrder",
 					value: "oldestFirst",
 				},
 			],
@@ -279,14 +279,14 @@ describe("the settings of the shell", () => {
 		editor.open(TRAVEL);
 		await settled();
 
-		editor.clear("workspace", "reference.noteOrder");
+		editor.clear("workspace", "workbench/reference.noteOrder");
 		await settled();
 
 		expect(changes).toEqual([
 			{
 				kind: "clear",
 				target: { level: "workspace", workspace: TRAVEL },
-				setting: "reference.noteOrder",
+				setting: "workbench/reference.noteOrder",
 			},
 		]);
 	});
@@ -304,7 +304,7 @@ describe("the settings of the shell", () => {
 		editor.open(TRAVEL);
 		await settled();
 
-		editor.set("workspace", "reference.noteOrder", "oldestFirst");
+		editor.set("workspace", "workbench/reference.noteOrder", "oldestFirst");
 		await settled();
 
 		expect(latest()?.outcome).toEqual(outcome);
@@ -324,7 +324,7 @@ describe("the settings of the shell", () => {
 			editor.open(TRAVEL);
 			await settled();
 
-			editor.set("user", "reference.noteOrder", "oldestFirst");
+			editor.set("user", "workbench/reference.noteOrder", "oldestFirst");
 			await settled();
 
 			expect([latest()?.outcome, reported]).toEqual([
@@ -342,7 +342,7 @@ describe("the settings of the shell", () => {
 		editor.open(TRAVEL);
 		await settled();
 
-		editor.set("user", "reference.noteOrder", undefined);
+		editor.set("user", "workbench/reference.noteOrder", undefined);
 		await settled();
 
 		expect([changes, latest()?.outcome]).toEqual([[], { kind: "invalid" }]);
@@ -358,8 +358,8 @@ describe("the settings of the shell", () => {
 		editor.open(TRAVEL);
 		await settled();
 
-		editor.set("user", "reference.noteOrder", "oldestFirst");
-		editor.clear("user", "reference.noteOrder");
+		editor.set("user", "workbench/reference.noteOrder", "oldestFirst");
+		editor.clear("user", "workbench/reference.noteOrder");
 		await settled();
 
 		expect([changes.length, latest()?.outcome]).toEqual([
@@ -417,11 +417,11 @@ describe("the settings of the shell", () => {
 		editor.showInstance();
 		await settled();
 
-		editor.lock("reference.noteOrder");
+		editor.lock("workbench/reference.noteOrder");
 		await settled();
 
 		expect([changes, latest()]).toEqual([
-			[{ kind: "lock", setting: "reference.noteOrder" }],
+			[{ kind: "lock", setting: "workbench/reference.noteOrder" }],
 			{
 				workspace: { kind: "shown", settings: [locked] },
 				personal: { kind: "none" },
@@ -440,7 +440,7 @@ describe("the settings of the shell", () => {
 		editor.open(TRAVEL);
 		await settled();
 
-		editor.unlock("reference.noteOrder");
+		editor.unlock("workbench/reference.noteOrder");
 		await settled();
 
 		expect(latest()?.outcome).toEqual({ kind: "forbidden", level: "instance" });

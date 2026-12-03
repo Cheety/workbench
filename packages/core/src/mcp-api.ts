@@ -20,7 +20,7 @@ import {
 	WORKSPACE_NOT_EXPECTED,
 } from "./operation-pipeline.ts";
 import {
-	OPERATION_NAME_SEPARATOR,
+	mcpToolNameOf,
 	type OperationRegistry,
 	type OperationScope,
 	type RegisteredOperation,
@@ -40,8 +40,6 @@ export const MCP_PATH = "/api/mcp";
 const MCP_METHOD = "POST";
 
 const SERVER_INFO = { name: "workbench", version: API_VERSION };
-
-const TOOL_NAME_SEPARATOR = "_";
 
 const IS_READ_ONLY: Record<OperationKind, boolean> = {
 	query: true,
@@ -107,17 +105,13 @@ function mcpServerFor(mcpRequest: McpRequest): Server {
 	return server;
 }
 
-function toolNameOf(operationName: string): string {
-	return operationName.replace(OPERATION_NAME_SEPARATOR, TOOL_NAME_SEPARATOR);
-}
-
 function findOperationOfTool(
 	operations: Pick<OperationRegistry, "list">,
 	toolName: string,
 ): RegisteredOperation | undefined {
 	return operations
 		.list()
-		.find((operation) => toolNameOf(operation.name) === toolName);
+		.find((operation) => mcpToolNameOf(operation.name) === toolName);
 }
 
 const SCOPE_ARGUMENTS: Record<
@@ -137,7 +131,7 @@ const SCOPE_ARGUMENTS: Record<
 function toolOf(operation: RegisteredOperation): Tool {
 	const scope = SCOPE_ARGUMENTS[operation.scope];
 	return {
-		name: toolNameOf(operation.name),
+		name: mcpToolNameOf(operation.name),
 		inputSchema: {
 			type: "object",
 			properties: {

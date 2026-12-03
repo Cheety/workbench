@@ -44,7 +44,7 @@ bun test packages/core/src/kernel.test.ts -t "activates required plugins first"
 ## Server starten
 
 ```sh
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=reference bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/reference bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
 Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, endet das Log mit diesen Einträgen (eine JSON-Zeile je Eintrag, hier gekürzt):
@@ -53,11 +53,11 @@ Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, en
 {"level":"info","message":"server started","port":3123}
 {"level":"info","message":"migration applied","schema":"core","migration":"0001_create_workspaces.sql"}
 {"level":"info","message":"plugins discovered","packages":["@workbench/plugin-reference"]}
-{"level":"info","message":"plugins resolved","activationOrder":["reference"]}
-{"level":"info","message":"migration applied","schema":"plugin_reference","migration":"0001_create_notes.sql"}
-{"level":"info","message":"migration applied","schema":"plugin_reference","migration":"0002_add_workspace_to_notes.sql"}
-{"level":"info","message":"plugin activated","plugin":"reference","version":"0.1.0"}
-{"level":"info","message":"plugins started","active":["reference"],"notLoaded":[]}
+{"level":"info","message":"plugins resolved","activationOrder":["workbench/reference"]}
+{"level":"info","message":"migration applied","schema":"plugin_workbench__reference","migration":"0001_create_notes.sql"}
+{"level":"info","message":"migration applied","schema":"plugin_workbench__reference","migration":"0002_add_workspace_to_notes.sql"}
+{"level":"info","message":"plugin activated","plugin":"workbench/reference","version":"0.1.0"}
+{"level":"info","message":"plugins started","active":["workbench/reference"],"notLoaded":[]}
 {"level":"info","message":"instance started"}
 ```
 
@@ -75,14 +75,14 @@ curl -si http://127.0.0.1:3123/health/live -H 'X-Correlation-ID: verify-1'
 ## Migrationen und Schema ansehen
 
 ```sh
-docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.migrations' -c '\dt plugin_reference.*'
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.migrations' -c '\dt plugin_workbench__reference.*'
 ```
 
-`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_reference | 0001_create_notes.sql` bis `plugin_reference | 0003_add_holder_to_notes.sql`, für den Core zuletzt `0056_create_objects.sql`, und `\dt` zeigt dessen Tabelle `notes`.
+`core.migrations` hat die Spalten `schema_name`, `migration` und `applied_at`; dort stehen `core | 0001_create_workspaces.sql` und für das Referenz-Plugin `plugin_workbench__reference | 0001_create_notes.sql` bis `plugin_workbench__reference | 0003_add_holder_to_notes.sql`, für den Core zuletzt `0057_name_plugins_with_publisher.sql`, und `\dt` zeigt dessen Tabelle `notes`.
 
 ## Ein Event in der Outbox ansehen
 
-Den Server wie oben mit `PLUGINS=reference` starten. Dann einen Workspace und ein API-Token anlegen und dem Service-Account des Tokens die Rolle `owner` im Workspace geben, das Token liegt danach in `/tmp/workbench-verify.token`:
+Den Server wie oben mit `PLUGINS=workbench/reference` starten. Dann einen Workspace und ein API-Token anlegen und dem Service-Account des Tokens die Rolle `owner` im Workspace geben, das Token liegt danach in `/tmp/workbench-verify.token`:
 
 ```sh
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "INSERT INTO core.workspaces (id, name, created_at) VALUES ('00000000-0000-4000-8000-00000000aaaa', 'Verify', now())"
@@ -91,16 +91,16 @@ sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify.json > /tmp/workbench
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at) VALUES ('00000000-0000-4000-8000-00000000aaaa', 'service_account', '$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify.json)', 'owner', now())"
 ```
 
-Dass die Pipeline Rechte über die Mitgliedschaft prüft, zeigt dieselbe Mitgliedschaft mit der Rolle `viewer`: `UPDATE core.memberships SET role = 'viewer'`, danach beantwortet `reference.createNote` (siehe unten) den Aufruf mit 403 und `code` `missing_right`, `reference.listNotes` weiterhin mit 200, und `core.listAuditEntries` mit 403, weil nur `owner` das Audit liest. `SELECT operation, result FROM core.audit_entries` nennt den verweigerten Aufruf mit `denied`. Ohne Zeile in `core.memberships` antwortet jede Operation auf dem Workspace mit 404 und `workspace_not_found`, wie für einen Workspace, den es nicht gibt. Zurück mit `UPDATE core.memberships SET role = 'owner'`.
+Dass die Pipeline Rechte über die Mitgliedschaft prüft, zeigt dieselbe Mitgliedschaft mit der Rolle `viewer`: `UPDATE core.memberships SET role = 'viewer'`, danach beantwortet `workbench/reference.createNote` (siehe unten) den Aufruf mit 403 und `code` `missing_right`, `workbench/reference.listNotes` weiterhin mit 200, und `core.listAuditEntries` mit 403, weil nur `owner` das Audit liest. `SELECT operation, result FROM core.audit_entries` nennt den verweigerten Aufruf mit `denied`. Ohne Zeile in `core.memberships` antwortet jede Operation auf dem Workspace mit 404 und `workspace_not_found`, wie für einen Workspace, den es nicht gibt. Zurück mit `UPDATE core.memberships SET role = 'owner'`.
 
 Eine Mutation aufrufen, die ein Event publiziert, und die Outbox ansehen:
 
 ```sh
-curl -s -X POST http://127.0.0.1:3123/api/workspaces/00000000-0000-4000-8000-00000000aaaa/operations/reference.createNote -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -d '{"title":"Plan"}'
+curl -s -X POST http://127.0.0.1:3123/api/workspaces/00000000-0000-4000-8000-00000000aaaa/operations/workbench/reference.createNote -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -d '{"title":"Plan"}'
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, version, payload FROM core.events' -c 'TABLE core.event_deliveries'
 ```
 
-Die Migration `0007_index_events_by_occurred_at.sql` legt den Index `events_occurred_at_idx` an, über den der Core Events nach ihrer Aufbewahrungsfrist von 7 Tagen findet und löscht; `SELECT indexname FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'events'` nennt ihn. `core.events` nennt `reference.NoteCreated` in Version 1 mit der `noteId` der Antwort. `core.event_deliveries` bleibt leer, solange kein in `PLUGINS` aktiviertes Plugin das Event abonniert; mit einem abonnierenden Plugin steht dort je Plugin eine Zeile mit `attempts`, `delivered_at` und, für eine aufgegebene Zustellung im Dead-Letter, `dead_lettered_at` mit `failure_reason`, und mit `LOG_LEVEL=debug` meldet das Log `event delivered`, sonst nur `event not delivered`, nach dem 25. Versuch `event dead-lettered` und nach der Zustellfrist von 30 Tagen `event deliveries expired`, jeweils mit `reason`. Wie ein Handler ein Event erhält und eine gescheiterte Zustellung wiederholt wird, zeigen die Tests in `packages/core/src/events.test.ts`; wie sie im Dead-Letter landet und danach gelöscht wird, mit einer Uhr, die der Test stellt, die in `packages/core/src/event-outbox.test.ts`.
+Die Migration `0007_index_events_by_occurred_at.sql` legt den Index `events_occurred_at_idx` an, über den der Core Events nach ihrer Aufbewahrungsfrist von 7 Tagen findet und löscht; `SELECT indexname FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'events'` nennt ihn. `core.events` nennt `workbench/reference.NoteCreated` in Version 1 mit der `noteId` der Antwort. `core.event_deliveries` bleibt leer, solange kein in `PLUGINS` aktiviertes Plugin das Event abonniert; mit einem abonnierenden Plugin steht dort je Plugin eine Zeile mit `attempts`, `delivered_at` und, für eine aufgegebene Zustellung im Dead-Letter, `dead_lettered_at` mit `failure_reason`, und mit `LOG_LEVEL=debug` meldet das Log `event delivered`, sonst nur `event not delivered`, nach dem 25. Versuch `event dead-lettered` und nach der Zustellfrist von 30 Tagen `event deliveries expired`, jeweils mit `reason`. Wie ein Handler ein Event erhält und eine gescheiterte Zustellung wiederholt wird, zeigen die Tests in `packages/core/src/events.test.ts`; wie sie im Dead-Letter landet und danach gelöscht wird, mit einer Uhr, die der Test stellt, die in `packages/core/src/event-outbox.test.ts`.
 
 Die Migration `0008_dead_letter_event_deliveries.sql` ergänzt `core.event_deliveries` um die Spalten `dead_lettered_at` und `failure_reason` und ersetzt den partiellen Index `event_deliveries_pending_idx` durch `event_deliveries_open_idx`, der nur Zustellungen umfasst, die weder gelungen noch im Dead-Letter sind:
 
@@ -133,22 +133,22 @@ Dort stehen immer die Cron-Jobs des Cores mit ihrer nächsten Fälligkeit in `du
 Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Dieselbe Mutation zweimal mit demselben Key aufrufen, dann einmal mit anderer Eingabe:
 
 ```sh
-for title in Plan Plan Other; do curl -s -X POST http://127.0.0.1:3123/api/workspaces/00000000-0000-4000-8000-00000000aaaa/operations/reference.createNote -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -H 'Idempotency-Key: verify-1' -d "{\"title\":\"$title\"}"; echo; done
-docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT key, operation, output, created_at FROM core.idempotency_keys' -c 'SELECT count(*) FROM plugin_reference.notes'
+for title in Plan Plan Other; do curl -s -X POST http://127.0.0.1:3123/api/workspaces/00000000-0000-4000-8000-00000000aaaa/operations/workbench/reference.createNote -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -H 'Idempotency-Key: verify-1' -d "{\"title\":\"$title\"}"; echo; done
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT key, operation, output, created_at FROM core.idempotency_keys' -c 'SELECT count(*) FROM plugin_workbench__reference.notes'
 ```
 
-Die ersten beiden Antworten sind gleich, mit derselben `id`; die dritte ist Problem Details mit Status 422 und `code` `idempotency_key_reused`. `core.idempotency_keys` hat eine Zeile mit dem Key `verify-1`, `reference.createNote` und der Antwort als JSON, und `plugin_reference.notes` hat genau eine Notiz. Dass der Cron-Job den Key nach 24 Stunden löscht und dass zwei gleichzeitige Aufrufe nur einmal ausführen, zeigen die Tests in `packages/core/src/idempotency-keys.test.ts`, mit einer Uhr, die der Test stellt.
+Die ersten beiden Antworten sind gleich, mit derselben `id`; die dritte ist Problem Details mit Status 422 und `code` `idempotency_key_reused`. `core.idempotency_keys` hat eine Zeile mit dem Key `verify-1`, `workbench/reference.createNote` und der Antwort als JSON, und `plugin_workbench__reference.notes` hat genau eine Notiz. Dass der Cron-Job den Key nach 24 Stunden löscht und dass zwei gleichzeitige Aufrufe nur einmal ausführen, zeigen die Tests in `packages/core/src/idempotency-keys.test.ts`, mit einer Uhr, die der Test stellt.
 
 ## Ein Tool per MCP aufrufen
 
 Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Dann die Tools listen und die Referenz-Mutation als Tool aufrufen, einmal gültig und einmal mit leerem Titel:
 
 ```sh
-for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"reference_createNote","arguments":{"workspace":"00000000-0000-4000-8000-00000000aaaa","input":{"title":"Plan"}}}}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reference_createNote","arguments":{"workspace":"00000000-0000-4000-8000-00000000aaaa","input":{"title":""}}}}'; do curl -s http://127.0.0.1:3123/api/mcp -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -H 'MCP-Protocol-Version: 2025-11-25' -d "$body"; echo; done
+for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workbench__reference_createNote","arguments":{"workspace":"00000000-0000-4000-8000-00000000aaaa","input":{"title":"Plan"}}}}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"workbench__reference_createNote","arguments":{"workspace":"00000000-0000-4000-8000-00000000aaaa","input":{"title":""}}}}'; do curl -s http://127.0.0.1:3123/api/mcp -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -H 'MCP-Protocol-Version: 2025-11-25' -d "$body"; echo; done
 curl -si http://127.0.0.1:3123/api/mcp -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' | head -1
 ```
 
-`tools/list` nennt die vierundvierzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `reference_createNote`, `reference_listNotes` und `reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_searchObjects`, `core_setWorkspaceSetting` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
+`tools/list` nennt die vierundvierzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `workbench__reference_createNote`, `workbench__reference_listNotes` und `workbench__reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_listAuditEntries`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_searchObjects`, `core_setWorkspaceSetting` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/workbench/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
 
 ## Eine Operation per CLI aufrufen
 
@@ -157,13 +157,13 @@ Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox anseh
 ```sh
 export WORKBENCH_URL=http://127.0.0.1:3123 WORKBENCH_TOKEN="$(cat /tmp/workbench-verify.token)"
 bun run --silent workbench operations; echo "exit $?"
-bun run --silent workbench reference create-note --workspace 00000000-0000-4000-8000-00000000aaaa --input '{"title":"Plan"}'; echo "exit $?"
-bun run --silent workbench reference create-note --workspace 00000000-0000-4000-8000-00000000aaaa --input '{"title":""}'; echo "exit $?"
-bun run --silent workbench reference create-note --workspace 00000000-0000-4000-8000-00000000aaaa --input '{title'; echo "exit $?"
+bun run --silent workbench workbench/reference create-note --workspace 00000000-0000-4000-8000-00000000aaaa --input '{"title":"Plan"}'; echo "exit $?"
+bun run --silent workbench workbench/reference create-note --workspace 00000000-0000-4000-8000-00000000aaaa --input '{"title":""}'; echo "exit $?"
+bun run --silent workbench workbench/reference create-note --workspace 00000000-0000-4000-8000-00000000aaaa --input '{title'; echo "exit $?"
 curl -s http://127.0.0.1:3123/api/operations -H "Authorization: Bearer $WORKBENCH_TOKEN"
 ```
 
-Die Liste nennt die dreiundvierzig Kommandos des Cores von `core adopt-workspace-layout` bis `core unlock-setting`, `reference create-note`, `reference list-notes` und `reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
+Die Liste nennt die dreiundvierzig Kommandos des Cores von `core adopt-workspace-layout` bis `core unlock-setting`, `workbench/reference create-note`, `workbench/reference list-notes` und `workbench/reference rename-note`, je mit dem Namen der Operation und ihrer Art, wie `GET /api/operations`; `exit 0`. Der erste Aufruf gibt die Notiz als JSON aus, wie der Body von `POST …/operations/workbench/reference.createNote`, mit `exit 0`; der zweite `invalid_input: …`, darunter `title: Too small: …` und die Korrelations-ID, mit `exit 1`; der dritte `--input is not JSON` und die Zeile `usage: workbench …`, mit `exit 2`, und das Log des Servers hat dafür keinen Eintrag `request completed`. Ohne `WORKBENCH_TOKEN` und ohne `~/.config/workbench/cli.json` endet jeder Aufruf mit `invalid configuration:` und `exit 2`; `grep -c "$WORKBENCH_TOKEN" /tmp/workbench-verify.log` zählt `0`.
 
 ## Ein Workspace-Layout veröffentlichen und übernehmen
 
@@ -171,12 +171,12 @@ Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox anseh
 
 ```sh
 export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
-curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.publishLayout" -H "Authorization: Bearer $TOKEN" -d '{"name":"Review","layoutPlugin":"default-layout","regions":{"main":{"grid":"saved"}}}' | sed -E 's/.*"id":"([^"]+)".*/\1/' > /tmp/workbench-verify-layout.id
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.publishLayout" -H "Authorization: Bearer $TOKEN" -d '{"name":"Review","layoutPlugin":"workbench/default-layout","regions":{"main":{"grid":"saved"}}}' | sed -E 's/.*"id":"([^"]+)".*/\1/' > /tmp/workbench-verify-layout.id
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.listWorkspaceLayouts" -H "Authorization: Bearer $TOKEN" -d '{"limit":10,"cursor":null}'; echo
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.getWorkspaceLayout" -H "Authorization: Bearer $TOKEN" -d "{\"workspaceLayout\":\"$(cat /tmp/workbench-verify-layout.id)\"}"; echo
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.getWorkspaceLayout" -H "Authorization: Bearer $TOKEN" -d '{"workspaceLayout":"00000000-0000-4000-8000-0000000000ff"}'; echo
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.adoptWorkspaceLayout" -H "Authorization: Bearer $TOKEN" -d "{\"workspaceLayout\":\"$(cat /tmp/workbench-verify-layout.id)\"}"; echo
-curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.saveLayout" -H "Authorization: Bearer $TOKEN" -d '{"layoutPlugin":"default-layout","regions":{}}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.saveLayout" -H "Authorization: Bearer $TOKEN" -d '{"layoutPlugin":"workbench/default-layout","regions":{}}'; echo
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, layout_plugin, regions FROM core.workspace_layouts' -c 'SELECT layout_plugin, regions FROM core.layouts'
 ```
 
@@ -192,12 +192,12 @@ Den Server, den Workspace und das Token wie unter [Ein Event in der Outbox anseh
 
 ```sh
 export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
-for title in Plan Planning Review; do curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/reference.createNote" -H "Authorization: Bearer $TOKEN" -d "{\"title\":\"$title\"}"; echo; done
+for title in Plan Planning Review; do curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/workbench/reference.createNote" -H "Authorization: Bearer $TOKEN" -d "{\"title\":\"$title\"}"; echo; done
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.searchObjects" -H "Authorization: Bearer $TOKEN" -d '{"query":"plan","limit":1,"cursor":null}'; echo
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.objects' -c "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'objects'"
 ```
 
-Die Suche nennt nur `Plan` mit `"plugin":"reference"`, `"type":"note"` und der `id` der Notiz und einen `nextCursor`, der zu `Planning` weiterführt; `Review` beginnt nicht mit `plan`. `core.objects` hat je Notiz eine Zeile mit genau den Spalten `plugin`, `type`, `id`, `workspace_id` und `title`; die Indizes sind `objects_pkey` auf `(plugin, type, id)` und `objects_workspace_title_idx` auf `(workspace_id, lower(title) text_pattern_ops)`. Ohne Zeile in `core.memberships` antwortet die Suche mit 404 und `workspace_not_found`, wie für einen Workspace, den es nicht gibt. Dass die Suche über diesen Index liest und nicht das ganze Register, zeigt der Test mit `EXPLAIN` auf einem Register mit 20 000 Objekten:
+Die Suche nennt nur `Plan` mit `"plugin":"workbench/reference"`, `"type":"note"` und der `id` der Notiz und einen `nextCursor`, der zu `Planning` weiterführt; `Review` beginnt nicht mit `plan`. `core.objects` hat je Notiz eine Zeile mit genau den Spalten `plugin`, `type`, `id`, `workspace_id` und `title`; die Indizes sind `objects_pkey` auf `(plugin, type, id)` und `objects_workspace_title_idx` auf `(workspace_id, lower(title) text_pattern_ops)`. Ohne Zeile in `core.memberships` antwortet die Suche mit 404 und `workspace_not_found`, wie für einen Workspace, den es nicht gibt. Dass die Suche über diesen Index liest und nicht das ganze Register, zeigt der Test mit `EXPLAIN` auf einem Register mit 20 000 Objekten:
 
 ```sh
 bun test packages/core/src/object-register-storage.test.ts
@@ -210,15 +210,15 @@ Einen Service-Account als Instanz-Admin und einen zweiten als Mitglied anlegen, 
 ```sh
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun packages/core/src/create-service-account.ts --name admin --valid-days 1 > /tmp/workbench-verify-admin.json
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun packages/core/src/create-service-account.ts --name member --valid-days 1 > /tmp/workbench-verify-member.json
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=reference INSTANCE_ADMIN_SERVICE_ACCOUNTS="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_SERVICE_ACCOUNTS="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
-Der Admin legt einen Workspace an, definiert die Rolle `reader` mit nur `reference.note.read` und gibt sie dem Mitglied; die ID des Workspace liegt danach in `/tmp/workbench-verify.workspace`:
+Der Admin legt einen Workspace an, definiert die Rolle `reader` mit nur `workbench/reference.note.read` und gibt sie dem Mitglied; die ID des Workspace liegt danach in `/tmp/workbench-verify.workspace`:
 
 ```sh
 export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" MEMBER="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" MEMBER_ID="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)"
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.createWorkspace -H "Authorization: Bearer $ADMIN" -d '{"name":"Verify"}' | sed -E 's/.*"id":"([^"]+)".*/\1/' > /tmp/workbench-verify.workspace
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.defineRole -H "Authorization: Bearer $ADMIN" -d '{"name":"reader","rights":["reference.note.read"]}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.defineRole -H "Authorization: Bearer $ADMIN" -d '{"name":"reader","rights":["workbench/reference.note.read"]}'; echo
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"service_account\",\"id\":\"$MEMBER_ID\"},\"role\":\"reader\"}"; echo
 ```
 
@@ -226,18 +226,18 @@ Dann als Mitglied die eigenen Workspaces listen, Notizen listen und eine anlegen
 
 ```sh
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.listWorkspaces -H "Authorization: Bearer $MEMBER" -d '{"limit":10,"cursor":null}'; echo
-for operation in listNotes createNote; do curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/reference.$operation" -H "Authorization: Bearer $MEMBER" -d '{"limit":10,"title":"Plan"}'; done
+for operation in listNotes createNote; do curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/workbench/reference.$operation" -H "Authorization: Bearer $MEMBER" -d '{"limit":10,"title":"Plan"}'; done
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.createWorkspace -H "Authorization: Bearer $MEMBER" -d '{"name":"Mine"}'; echo
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
 ```
 
-`core.listWorkspaces` nennt genau den Workspace `Verify` mit `"role":"reader"`. `reference.listNotes` antwortet `200`; `reference.createNote` mit `403`, weil `reader` nur `reference.note.read` hat. Das Anlegen durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`. Das Audit der Instanz nennt, die neuesten zuerst, den verweigerten `core.createWorkspace` des Mitglieds (`denied`, `not_instance_admin`), sein verweigertes `reference.createNote` (`missing_right`), `core.grantMembership` mit dem Workspace und dem Mitglied in `member`, `core.defineRole` mit `"workspace":null` und `core.createWorkspace` mit dem angelegten Workspace. In der Datenbank zeigt sich dasselbe:
+`core.listWorkspaces` nennt genau den Workspace `Verify` mit `"role":"reader"`. `workbench/reference.listNotes` antwortet `200`; `workbench/reference.createNote` mit `403`, weil `reader` nur `workbench/reference.note.read` hat. Das Anlegen durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`. Das Audit der Instanz nennt, die neuesten zuerst, den verweigerten `core.createWorkspace` des Mitglieds (`denied`, `not_instance_admin`), sein verweigertes `workbench/reference.createNote` (`missing_right`), `core.grantMembership` mit dem Workspace und dem Mitglied in `member`, `core.defineRole` mit `"workspace":null` und `core.createWorkspace` mit dem angelegten Workspace. In der Datenbank zeigt sich dasselbe:
 
 ```sh
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.roles' -c 'TABLE core.role_rights' -c 'SELECT workspace_id, actor_kind, role FROM core.memberships'
 ```
 
-`core.roles` nennt `owner`, `editor`, `viewer` und `reader`, `core.role_rights` nur `reader | reference.note.read`. Ohne `INSTANCE_ADMIN_SERVICE_ACCOUNTS` antwortet auch der Admin mit `403 not_instance_admin`.
+`core.roles` nennt `owner`, `editor`, `viewer` und `reader`, `core.role_rights` nur `reader | workbench/reference.note.read`. Ohne `INSTANCE_ADMIN_SERVICE_ACCOUNTS` antwortet auch der Admin mit `403 not_instance_admin`.
 
 ## Settings setzen und sperren
 
@@ -246,21 +246,21 @@ Server, Admin, Mitglied und Workspace wie im Abschnitt davor anlegen. Der Admin 
 ```sh
 export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" MEMBER="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" MEMBER_ID="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" WORKSPACE="$(cat /tmp/workbench-verify.workspace)"
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"service_account\",\"id\":\"$MEMBER_ID\"},\"role\":\"owner\"}"; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.setInstanceSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"reference.noteOrder","value":"oldestFirst"}'; echo
-curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.setWorkspaceSetting" -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder","value":"newestFirst"}'; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.setUserSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder","value":"oldestFirst"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setInstanceSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"workbench/reference.noteOrder","value":"oldestFirst"}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.setWorkspaceSetting" -H "Authorization: Bearer $MEMBER" -d '{"setting":"workbench/reference.noteOrder","value":"newestFirst"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setUserSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"workbench/reference.noteOrder","value":"oldestFirst"}'; echo
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.listSettings" -H "Authorization: Bearer $MEMBER" -d '{}'; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.lockSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder"}'; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.lockSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"reference.noteOrder"}'; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.setUserSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"reference.noteOrder","value":"newestFirst"}'; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.setInstanceSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"reference.noteOrder","value":"sideways"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.lockSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"workbench/reference.noteOrder"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.lockSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"workbench/reference.noteOrder"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setUserSetting -H "Authorization: Bearer $MEMBER" -d '{"setting":"workbench/reference.noteOrder","value":"newestFirst"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setInstanceSetting -H "Authorization: Bearer $ADMIN" -d '{"setting":"workbench/reference.noteOrder","value":"sideways"}'; echo
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/core.listSettings" -H "Authorization: Bearer $MEMBER" -d '{}'; echo
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.instance_setting_values' -c 'TABLE core.workspace_setting_values' -c 'TABLE core.user_setting_values' -c 'TABLE core.setting_locks'
 ```
 
-Die erste Liste nennt `reference.noteOrder` mit dem JSON Schema (`"enum":["newestFirst","oldestFirst"]`), den Ebenen `instance`, `workspace` und `user`, dem Default `newestFirst`, den drei Werten in `values` und `"effective":{"level":"user","value":"oldestFirst"}`. Das Sperren durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`, das des Admins antwortet mit `"isLocked":true`. Danach scheitert der Wert des Mitglieds mit `409` und `core.setting_locked`, der Wert `sideways` des Admins mit `422` und `core.invalid_setting_value`. Die zweite Liste nennt `"isLocked":true` und `"effective":{"level":"instance","value":"oldestFirst"}`; die Werte von Workspace und Mitglied stehen weiter in `values` und in den Tabellen, je eine Zeile, ebenso die Sperre in `core.setting_locks`.
+Die erste Liste nennt `workbench/reference.noteOrder` mit dem JSON Schema (`"enum":["newestFirst","oldestFirst"]`), den Ebenen `instance`, `workspace` und `user`, dem Default `newestFirst`, den drei Werten in `values` und `"effective":{"level":"user","value":"oldestFirst"}`. Das Sperren durch das Mitglied scheitert mit `403` und `code` `not_instance_admin`, das des Admins antwortet mit `"isLocked":true`. Danach scheitert der Wert des Mitglieds mit `409` und `core.setting_locked`, der Wert `sideways` des Admins mit `422` und `core.invalid_setting_value`. Die zweite Liste nennt `"isLocked":true` und `"effective":{"level":"instance","value":"oldestFirst"}`; die Werte von Workspace und Mitglied stehen weiter in `values` und in den Tabellen, je eine Zeile, ebenso die Sperre in `core.setting_locks`.
 
-Wie die Shell `reference.noteOrder` aus seinem JSON Schema rendert, wie ein Nutzer seinen Wert und der Owner den des Workspace setzt, ein Viewer und ein Nicht-Admin abgelehnt werden und der Instanz-Admin den Wert der Instanz setzt und sperrt, zeigen die Tests im Browser:
+Wie die Shell `workbench/reference.noteOrder` aus seinem JSON Schema rendert, wie ein Nutzer seinen Wert und der Owner den des Workspace setzt, ein Viewer und ein Nicht-Admin abgelehnt werden und der Instanz-Admin den Wert der Instanz setzt und sperrt, zeigen die Tests im Browser:
 
 ```sh
 bun test packages/core/src/shell-end-to-end.test.ts -t "settings in a browser"
@@ -268,20 +268,20 @@ bun test packages/core/src/shell-end-to-end.test.ts -t "settings in a browser"
 
 ## Commands und persönliche Tastenkürzel
 
-Server, Admin, Mitglied und Workspace wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) anlegen; dort hat das Mitglied die Rolle `reader` mit nur `reference.note.read`. Die aufrufbaren Operationen des Mitglieds und des Admins im Workspace listen, dann setzt das Mitglied ein persönliches Tastenkürzel, versucht dasselbe für ein zweites Command und listet seine Kürzel; der Admin listet seine:
+Server, Admin, Mitglied und Workspace wie unter [Workspaces, Mitgliedschaften und Rollen über Operationen verwalten](#workspaces-mitgliedschaften-und-rollen-über-operationen-verwalten) anlegen; dort hat das Mitglied die Rolle `reader` mit nur `workbench/reference.note.read`. Die aufrufbaren Operationen des Mitglieds und des Admins im Workspace listen, dann setzt das Mitglied ein persönliches Tastenkürzel, versucht dasselbe für ein zweites Command und listet seine Kürzel; der Admin listet seine:
 
 ```sh
 export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" MEMBER="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-member.json)" WORKSPACE="$(cat /tmp/workbench-verify.workspace)"
 curl -s "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations" -H "Authorization: Bearer $MEMBER"; echo
 curl -s "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations" -H "Authorization: Bearer $ADMIN"; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"reference.createNote","shortcut":"Ctrl+Alt+J"}'; echo
-curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"reference.showSummary","shortcut":"Ctrl+Alt+J"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"workbench/reference.createNote","shortcut":"Ctrl+Alt+J"}'; echo
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setShortcut -H "Authorization: Bearer $MEMBER" -d '{"command":"workbench/reference.showSummary","shortcut":"Ctrl+Alt+J"}'; echo
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.listShortcuts -H "Authorization: Bearer $MEMBER" -d '{}'; echo
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.listShortcuts -H "Authorization: Bearer $ADMIN" -d '{}'; echo
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.shortcuts'
 ```
 
-Die erste Liste nennt nur `reference.listNotes`, weil `reader` kein anderes Recht hat, also weder `reference.createNote` noch eine Operation auf der Instanz. Die des Admins, der kein Mitglied ist, nennt nur `core.grantMembership` und `core.revokeMembership`. Das erste Kürzel antwortet mit Command und Kürzel, das zweite mit `409` und `core.shortcut_taken`. Die Kürzel des Mitglieds nennen `reference.createNote` mit `Ctrl+Alt+J`, die des Admins keins; `core.shortcuts` hat genau eine Zeile. Ein Kürzel wie `"J"` oder `"Alt+Ctrl+J"` scheitert mit `400` `invalid_input`.
+Die erste Liste nennt nur `workbench/reference.listNotes`, weil `reader` kein anderes Recht hat, also weder `workbench/reference.createNote` noch eine Operation auf der Instanz. Die des Admins, der kein Mitglied ist, nennt nur `core.grantMembership` und `core.revokeMembership`. Das erste Kürzel antwortet mit Command und Kürzel, das zweite mit `409` und `core.shortcut_taken`. Die Kürzel des Mitglieds nennen `workbench/reference.createNote` mit `Ctrl+Alt+J`, die des Admins keins; `core.shortcuts` hat genau eine Zeile. Ein Kürzel wie `"J"` oder `"Alt+Ctrl+J"` scheitert mit `400` `invalid_input`.
 
 Wie die Shell die Commands des Referenz-Plugins in der Palette listet und ausführt, einem `viewer` „Notiz anlegen“ weder zeigt noch per Kürzel ausführt, und wie ein aufgezeichnetes Kürzel ein Neuladen übersteht und nur für diesen Nutzer gilt, alles per Tastatur und mit axe-core geprüft, zeigen die Tests im Browser:
 
@@ -296,7 +296,7 @@ Einen Nutzer anlegen, das Passwort aus einer Datei, und den Server wie unter [Se
 ```sh
 printf 'correct horse battery staple\n' > /tmp/workbench-verify.password
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun run --silent create-user --name admin < /tmp/workbench-verify.password > /tmp/workbench-verify-user.json
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=reference INSTANCE_ADMIN_USERS="$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_USERS="$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
 Anmelden; Cookie und CSRF-Token liegen danach in Dateien, weil `curl` ein `Secure`-Cookie nicht über `http://127.0.0.1` zurückschickt:
@@ -363,13 +363,13 @@ curl -s -X POST http://127.0.0.1:3123/api/operations/core.createServiceAccountAp
 Dann als Agent eine Notiz anlegen, sich mit dem Namen und dem Token als Passwort anmelden und als Admin das Audit lesen:
 
 ```sh
-curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/reference.createNote" -H "Authorization: Bearer $(cat /tmp/workbench-verify-agent.token)" -d '{"title":"Plan"}'
+curl -s -o /dev/null -w "%{http_code}\n" -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/workbench/reference.createNote" -H "Authorization: Bearer $(cat /tmp/workbench-verify-agent.token)" -d '{"title":"Plan"}'
 curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"agent\",\"password\":\"$(cat /tmp/workbench-verify-agent.token)\"}"
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.listInstanceAuditEntries -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
 grep -c "$(cat /tmp/workbench-verify-agent.token)" /tmp/workbench-verify.log
 ```
 
-Die Notiz antwortet `200`, die Anmeldung `401`. Das Audit nennt, die neuesten zuerst, `login_failed` mit `unknown_user`, `reference.createNote` mit dem Agent als `actor` (`"kind":"service_account"`), `core.createServiceAccountApiToken` mit dem Agent in `member`, dem Token in `subjectApiTokenId` und dessen Ablauf und Scope in `subjectApiTokenLimits` (`"operations":null,"workspaces":null`), `core.grantMembership` und `core.createServiceAccount`, je mit dem Admin als `actor`; `grep -c` zählt `0`. Mit dem Token des Mitglieds statt `$ADMIN` antwortet jede Operation dieses Abschnitts, deren Name `ServiceAccount` enthält, mit `403 not_instance_admin`. Die Liste der Service-Accounts nennt `agent`, `member` und `admin`, die neuesten zuerst und je mit `"deactivatedAt":null`, über den Index `service_accounts_created_at_id_idx` aus der Migration `0037_index_service_accounts_by_creation.sql`:
+Die Notiz antwortet `200`, die Anmeldung `401`. Das Audit nennt, die neuesten zuerst, `login_failed` mit `unknown_user`, `workbench/reference.createNote` mit dem Agent als `actor` (`"kind":"service_account"`), `core.createServiceAccountApiToken` mit dem Agent in `member`, dem Token in `subjectApiTokenId` und dessen Ablauf und Scope in `subjectApiTokenLimits` (`"operations":null,"workspaces":null`), `core.grantMembership` und `core.createServiceAccount`, je mit dem Admin als `actor`; `grep -c` zählt `0`. Mit dem Token des Mitglieds statt `$ADMIN` antwortet jede Operation dieses Abschnitts, deren Name `ServiceAccount` enthält, mit `403 not_instance_admin`. Die Liste der Service-Accounts nennt `agent`, `member` und `admin`, die neuesten zuerst und je mit `"deactivatedAt":null`, über den Index `service_accounts_created_at_id_idx` aus der Migration `0037_index_service_accounts_by_creation.sql`:
 
 ```sh
 curl -s -X POST http://127.0.0.1:3123/api/operations/core.listServiceAccounts -H "Authorization: Bearer $ADMIN" -d '{"limit":10,"cursor":null}'; echo
@@ -473,11 +473,11 @@ docker compose --env-file /tmp/workbench-compose/.env down --volumes && rm -rf /
 ## Ein Plugin-Paket erzeugen und im Entwicklungsmodus ändern
 
 ```sh
-bun run create-plugin --name time-tracking
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=default-layout,reference,time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
+bun run create-plugin --name acme/time-tracking
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/default-layout,workbench/reference,acme/time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
 ```
 
-Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `time-tracking`. Eine Datei unter `packages/plugin-time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { reference: ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` in einem der Assets, die die Instanz ausliefert:
+Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-acme--time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` in einem der Assets, die die Instanz ausliefert:
 
 ```sh
 for asset in /tmp/workbench-verify-client/assets/*.js; do curl -s "http://127.0.0.1:3123/assets/$(basename "$asset")" | grep -q 'mein neuer Text' && basename "$asset"; done
@@ -489,17 +489,17 @@ Ein Syntaxfehler im Client-Teil ergibt `client build failed` mit `problems` und 
 kill -INT -- "-$(cat /tmp/workbench-verify-dev.pid)"
 ```
 
-Das Log endet mit `shutting down` (`"signal":"SIGTERM"`) und `plugin deactivated`; kein Prozess mit `main.ts` läuft weiter. Danach das erzeugte Paket wieder entfernen, falls es nicht bleiben soll: `rm -rf packages/plugin-time-tracking`, `git checkout bun.lock`, `bun install`.
+Das Log endet mit `shutting down` (`"signal":"SIGTERM"`) und `plugin deactivated`; kein Prozess mit `main.ts` läuft weiter. Danach das erzeugte Paket wieder entfernen, falls es nicht bleiben soll: `rm -rf packages/plugin-acme--time-tracking`, `git checkout bun.lock`, `bun install`.
 
 ## Einen Ladefehler auslösen
 
-Ein Plugin in `PLUGINS`, das kein Plugin-Paket bereitstellt, ist der schnellste Ladefehler. Den Server wie oben starten, aber mit `PLUGINS=reference,missing`, dann:
+Ein Plugin in `PLUGINS`, das kein Plugin-Paket bereitstellt, ist der schnellste Ladefehler. Den Server wie oben starten, aber mit `PLUGINS=workbench/reference,acme/missing`, dann:
 
 ```sh
 grep -E '"plugin not loaded"|"plugins started"' /tmp/workbench-verify.log
 ```
 
-Das Log nennt `"reason":"unknown_plugin"` mit `detail`, und `plugins started` führt `"notLoaded":["missing"]`; `reference` ist trotzdem aktiv. Die übrigen Gründe und ihre Bedeutung stehen in der Tabelle der README. Einen Grund, für den es kein solches Rezept gibt, zeigt der Test im Kernel, der ihn auslöst.
+Das Log nennt `"reason":"unknown_plugin"` mit `detail`, und `plugins started` führt `"notLoaded":["acme/missing"]`; `workbench/reference` ist trotzdem aktiv. Die übrigen Gründe und ihre Bedeutung stehen in der Tabelle der README. Einen Grund, für den es kein solches Rezept gibt, zeigt der Test im Kernel, der ihn auslöst.
 
 ## Ohne Datenbank starten
 

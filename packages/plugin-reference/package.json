@@ -8,7 +8,7 @@
 	},
 	"workbench": {
 		"plugin": {
-			"name": "reference",
+			"name": "workbench/reference",
 			"entry": "./src/plugin.ts",
 			"migrations": "./migrations",
 			"client": "./src/client/index.tsx"

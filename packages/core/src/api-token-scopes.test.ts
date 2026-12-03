@@ -28,7 +28,7 @@ const addEntry = defineOperation({
 	name: "addEntry",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({}),
 	output: z.object({ added: z.boolean() }),
 	execute: async () => ({ added: true }),
@@ -38,7 +38,7 @@ const readEntries = defineOperation({
 	name: "readEntries",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ read: z.boolean() }),
 	execute: async () => ({ read: true }),
@@ -46,15 +46,15 @@ const readEntries = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "ledger" },
+			manifest: { name: "acme/ledger" },
 			rights: [
-				{ name: "ledger.entry.add", defaultRoles: ["owner", "editor"] },
+				{ name: "acme/ledger.entry.add", defaultRoles: ["owner", "editor"] },
 				{
-					name: "ledger.entry.read",
+					name: "acme/ledger.entry.read",
 					defaultRoles: ["owner", "editor", "viewer"],
 				},
 			],
@@ -137,18 +137,18 @@ describe("an API token scoped to operations", () => {
 		const api = await startLedgerInstance();
 		const owner = await api.issueToken("owner");
 		const scoped = await createToken(api, owner, {
-			operations: ["ledger.readEntries"],
+			operations: ["acme/ledger.readEntries"],
 			workspaces: null,
 			validDays: 7,
 		});
 
 		const inScope = await api.post(
-			onWorkspace(WORKSPACE, "ledger.readEntries"),
+			onWorkspace(WORKSPACE, "acme/ledger.readEntries"),
 			"{}",
 			bearer(scoped.token),
 		);
 		const outOfScope = await api.post(
-			onWorkspace(WORKSPACE, "ledger.addEntry"),
+			onWorkspace(WORKSPACE, "acme/ledger.addEntry"),
 			"{}",
 			bearer(scoped.token),
 		);
@@ -164,13 +164,13 @@ describe("an API token scoped to operations", () => {
 		const api = await startLedgerInstance();
 		const viewer = await api.issueToken("viewer");
 		const scoped = await createToken(api, viewer, {
-			operations: ["ledger.addEntry"],
+			operations: ["acme/ledger.addEntry"],
 			workspaces: null,
 			validDays: 7,
 		});
 
 		const response = await api.post(
-			onWorkspace(WORKSPACE, "ledger.addEntry"),
+			onWorkspace(WORKSPACE, "acme/ledger.addEntry"),
 			"{}",
 			bearer(scoped.token),
 		);
@@ -183,12 +183,12 @@ describe("an API token scoped to operations", () => {
 		const api = await startLedgerInstance();
 		const owner = await api.issueToken("owner");
 		const scoped = await createToken(api, owner, {
-			operations: ["ledger.readEntries"],
+			operations: ["acme/ledger.readEntries"],
 			workspaces: null,
 			validDays: 7,
 		});
 		await api.post(
-			onWorkspace(WORKSPACE, "ledger.addEntry"),
+			onWorkspace(WORKSPACE, "acme/ledger.addEntry"),
 			"{}",
 			bearer(scoped.token),
 		);
@@ -203,7 +203,7 @@ describe("an API token scoped to operations", () => {
 			entries: expect.arrayContaining([
 				expect.objectContaining({
 					apiTokenId: scoped.id,
-					operation: "ledger.addEntry",
+					operation: "acme/ledger.addEntry",
 					result: "denied",
 					reason: "operation_outside_token_scope",
 				}),
@@ -212,7 +212,7 @@ describe("an API token scoped to operations", () => {
 	});
 
 	test.each([
-		{ case: "another operation", operations: ["ledger.addEntry"] },
+		{ case: "another operation", operations: ["acme/ledger.addEntry"] },
 		{ case: "every operation", operations: null },
 	])(
 		"cannot create a token for $case outside its own scope",
@@ -220,7 +220,7 @@ describe("an API token scoped to operations", () => {
 			const api = await startLedgerInstance();
 			const owner = await api.issueToken("owner");
 			const scoped = await createToken(api, owner, {
-				operations: ["core.createApiToken", "ledger.readEntries"],
+				operations: ["core.createApiToken", "acme/ledger.readEntries"],
 				workspaces: null,
 				validDays: 7,
 			});
@@ -242,7 +242,7 @@ describe("an API token scoped to operations", () => {
 		const api = await startLedgerInstance();
 		const owner = await api.issueToken("owner");
 		const scoped = await createToken(api, owner, {
-			operations: ["core.createApiToken", "ledger.readEntries"],
+			operations: ["core.createApiToken", "acme/ledger.readEntries"],
 			workspaces: null,
 			validDays: 7,
 		});
@@ -250,7 +250,7 @@ describe("an API token scoped to operations", () => {
 		const response = await api.post(
 			onInstance("core.createApiToken"),
 			JSON.stringify({
-				operations: ["ledger.readEntries"],
+				operations: ["acme/ledger.readEntries"],
 				workspaces: [WORKSPACE],
 				validDays: 1,
 			}),
@@ -259,7 +259,7 @@ describe("an API token scoped to operations", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({
-			operations: ["ledger.readEntries"],
+			operations: ["acme/ledger.readEntries"],
 			workspaces: [WORKSPACE],
 		});
 	});
@@ -276,7 +276,7 @@ describe("an API token scoped to operations", () => {
 			const api = await startLedgerInstance();
 			const owner = await api.issueToken("owner");
 			const scoped = await createToken(api, owner, {
-				operations: ["ledger.readEntries"],
+				operations: ["acme/ledger.readEntries"],
 				workspaces: null,
 				validDays: 7,
 			});
@@ -326,7 +326,7 @@ describe("an API token scoped to operations", () => {
 		const response = await api.post(
 			onInstance("core.createApiToken"),
 			JSON.stringify({
-				operations: ["ledger.removeEntry"],
+				operations: ["acme/ledger.removeEntry"],
 				workspaces: null,
 				validDays: 7,
 			}),
@@ -348,7 +348,10 @@ function workspaceIds(count: number): string[] {
 }
 
 function operationNames(count: number): string[] {
-	return Array.from({ length: count }, (_, index) => `ledger.entry${index}`);
+	return Array.from(
+		{ length: count },
+		(_, index) => `acme/ledger.entry${index}`,
+	);
 }
 
 describe("the scope of a new API token", () => {
@@ -357,7 +360,7 @@ describe("the scope of a new API token", () => {
 			case: "an operation twice",
 			field: "operations",
 			scope: {
-				operations: ["ledger.readEntries", "ledger.readEntries"],
+				operations: ["acme/ledger.readEntries", "acme/ledger.readEntries"],
 				workspaces: null,
 			},
 		},
@@ -425,12 +428,12 @@ describe("an API token scoped to workspaces", () => {
 		});
 
 		const inScope = await api.post(
-			onWorkspace(WORKSPACE, "ledger.addEntry"),
+			onWorkspace(WORKSPACE, "acme/ledger.addEntry"),
 			"{}",
 			bearer(scoped.token),
 		);
 		const outOfScope = await api.post(
-			onWorkspace(OTHER_WORKSPACE, "ledger.addEntry"),
+			onWorkspace(OTHER_WORKSPACE, "acme/ledger.addEntry"),
 			"{}",
 			bearer(scoped.token),
 		);
@@ -480,7 +483,7 @@ describe("an API token that is revoked or expired", () => {
 		);
 
 		const response = await api.post(
-			onWorkspace(WORKSPACE, "ledger.readEntries"),
+			onWorkspace(WORKSPACE, "acme/ledger.readEntries"),
 			"{}",
 			bearer(scoped.token),
 		);
@@ -528,7 +531,7 @@ describe("an API token that is revoked or expired", () => {
 			statuses.push(
 				(
 					await api.post(
-						onWorkspace(WORKSPACE, "ledger.readEntries"),
+						onWorkspace(WORKSPACE, "acme/ledger.readEntries"),
 						"{}",
 						bearer(token),
 					)
@@ -624,7 +627,7 @@ describe("an API token that is revoked or expired", () => {
 			.sql`UPDATE core.api_tokens SET revoked_at = now() WHERE id = ${parent.id}`;
 
 		const response = await api.post(
-			onWorkspace(WORKSPACE, "ledger.readEntries"),
+			onWorkspace(WORKSPACE, "acme/ledger.readEntries"),
 			"{}",
 			bearer(child.token),
 		);
@@ -685,7 +688,7 @@ describe("an API token that is revoked or expired", () => {
 		api.setClock(IN_A_WEEK);
 
 		const response = await api.post(
-			onWorkspace(WORKSPACE, "ledger.readEntries"),
+			onWorkspace(WORKSPACE, "acme/ledger.readEntries"),
 			"{}",
 			bearer(scoped.token),
 		);
@@ -760,7 +763,7 @@ describe("the audit of managing API tokens", () => {
 		const admin = await api.issueInstanceAdminToken();
 		const owner = await api.issueIdentifiedToken("owner");
 		const scoped = await createToken(api, owner.token, {
-			operations: ["ledger.readEntries", "core.listWorkspaces"],
+			operations: ["core.listWorkspaces", "acme/ledger.readEntries"],
 			workspaces: [WORKSPACE],
 			validDays: 7,
 		});
@@ -806,7 +809,7 @@ describe("the audit of managing API tokens", () => {
 				scoped.id,
 				{
 					expiresAt: "2026-12-03T08:00:00.000Z",
-					operations: ["core.listWorkspaces", "ledger.readEntries"],
+					operations: ["acme/ledger.readEntries", "core.listWorkspaces"],
 					workspaces: [WORKSPACE],
 				},
 			],
@@ -821,7 +824,7 @@ describe("the audit of managing API tokens", () => {
 		},
 		{
 			case: "that expires after itself",
-			operations: ["ledger.readEntries"],
+			operations: ["acme/ledger.readEntries"],
 			validDays: 8,
 		},
 	])(
@@ -831,7 +834,7 @@ describe("the audit of managing API tokens", () => {
 			const admin = await api.issueInstanceAdminToken();
 			const owner = await api.issueIdentifiedToken("owner");
 			const scoped = await createToken(api, owner.token, {
-				operations: ["core.createApiToken", "ledger.readEntries"],
+				operations: ["core.createApiToken", "acme/ledger.readEntries"],
 				workspaces: null,
 				validDays: 7,
 			});
@@ -896,7 +899,7 @@ describe("the API tokens of an actor", () => {
 		const alice = await api.issueIdentifiedToken("owner");
 		const bob = await api.issueToken("owner");
 		const scoped = await createToken(api, alice.token, {
-			operations: ["ledger.readEntries"],
+			operations: ["acme/ledger.readEntries"],
 			workspaces: [WORKSPACE],
 			validDays: 7,
 		});
@@ -919,7 +922,7 @@ describe("the API tokens of an actor", () => {
 					createdAt: NOW.toISOString(),
 					expiresAt: IN_A_WEEK.toISOString(),
 					revokedAt: null,
-					operations: ["ledger.readEntries"],
+					operations: ["acme/ledger.readEntries"],
 					workspaces: [WORKSPACE],
 				},
 				{
@@ -951,7 +954,7 @@ describe("the API tokens of an actor", () => {
 			bearer(alice),
 		);
 		const stillWorking = await api.post(
-			onWorkspace(WORKSPACE, "ledger.readEntries"),
+			onWorkspace(WORKSPACE, "acme/ledger.readEntries"),
 			"{}",
 			bearer(bobs.token),
 		);

@@ -13,7 +13,7 @@ const TRAVEL = { id: "00000000-0000-4000-8000-0000000074a1", name: "Travel" };
 const REVIEW = {
 	id: "00000000-0000-4000-8000-0000000e0001",
 	name: "Review",
-	layoutPlugin: "default-layout",
+	layoutPlugin: "workbench/default-layout",
 	publishedAt: "2026-11-26T08:00:00.000Z",
 };
 

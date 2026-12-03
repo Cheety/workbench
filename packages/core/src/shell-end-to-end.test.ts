@@ -265,7 +265,7 @@ beforeAll(async () => {
 		...Object.values(CONTRAST_CHECKERS),
 	])
 		themeChooserIds.set(chooser, await createShellUser(chooser));
-	instance = startInstance("default-layout,reference");
+	instance = startInstance("workbench/default-layout,workbench/reference");
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
 	browser = await chromium.launch();
@@ -334,7 +334,7 @@ let instanceWithoutReferenceStarted: Promise<string> | undefined;
 
 function instanceWithoutReferenceUrl(): Promise<string> {
 	instanceWithoutReferenceStarted ??= (async () => {
-		instanceWithoutReference = startInstance("default-layout");
+		instanceWithoutReference = startInstance("workbench/default-layout");
 		const port = await untilInstanceStarted(instanceWithoutReference.stdout);
 		return `http://localhost:${port}/`;
 	})();
@@ -968,7 +968,7 @@ describe("the layout of a workspace in a browser", () => {
 			const travel = await createWorkspaceOfMember("Travel");
 			const page = await openShell("en-US", inWorkspace(shellUrl, accounts));
 			await logInByKeyboard(page, MEMBER);
-			const saved = untilSaved(page, "sidebar", "reference.overview");
+			const saved = untilSaved(page, "sidebar", "workbench/reference.overview");
 			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
 			await saved;
 
@@ -994,11 +994,11 @@ describe("the layout of a workspace in a browser", () => {
 			const workspace = await createWorkspaceOfMember("Reset");
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
 			await logInByKeyboard(page, MEMBER);
-			const moved = untilSaved(page, "sidebar", "reference.overview");
+			const moved = untilSaved(page, "sidebar", "workbench/reference.overview");
 			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
 			await moved;
 
-			const reset = untilSaved(page, "main", "reference.overview");
+			const reset = untilSaved(page, "main", "workbench/reference.overview");
 			await page.getByRole("button", { name: "Reset layout" }).focus();
 			await page.keyboard.press("Enter");
 			await reset;
@@ -1016,11 +1016,11 @@ describe("the layout of a workspace in a browser", () => {
 			const workspace = await createWorkspaceOfMember("First");
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
 			const saved = recordSavedRegions(page);
-			const first = untilSaved(page, "main", "reference.overview");
+			const first = untilSaved(page, "main", "workbench/reference.overview");
 			await logInByKeyboard(page, MEMBER);
 			await first;
 
-			const moved = untilSaved(page, "sidebar", "reference.overview");
+			const moved = untilSaved(page, "sidebar", "workbench/reference.overview");
 			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
 			await moved;
 
@@ -1042,14 +1042,18 @@ describe("the layout of a workspace in a browser", () => {
 			const workspace = await createWorkspaceOfMember("Restored");
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
 			await logInByKeyboard(page, MEMBER);
-			const moved = untilSaved(page, "sidebar", "reference.overview");
+			const moved = untilSaved(page, "sidebar", "workbench/reference.overview");
 			await chooseLayoutAction(page, "Reference", "Move to Sidebar");
 			await moved;
 			const saved = recordSavedRegions(page);
 			await reloadShell(page);
 			await tabOf(page, "sidebar", "Reference").waitFor();
 
-			const movedBack = untilSaved(page, "main", "reference.overview");
+			const movedBack = untilSaved(
+				page,
+				"main",
+				"workbench/reference.overview",
+			);
 			await chooseLayoutAction(page, "Reference", "Move to Main area");
 			await movedBack;
 
@@ -1063,7 +1067,7 @@ describe("the layout of a workspace in a browser", () => {
 		async () => {
 			const workspace = await createWorkspaceOfMember("Retired");
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
-			const saved = untilSaved(page, "main", "reference.overview");
+			const saved = untilSaved(page, "main", "workbench/reference.overview");
 			await logInByKeyboard(page, MEMBER);
 			await saved;
 
@@ -1089,7 +1093,7 @@ describe("the layout of a workspace in a browser", () => {
 		async () => {
 			const workspace = await createWorkspaceOfMember("Closed");
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
-			const saved = untilSaved(page, "main", "reference.overview");
+			const saved = untilSaved(page, "main", "workbench/reference.overview");
 			await logInByKeyboard(page, MEMBER);
 			await saved;
 			const other = await openShell(
@@ -1147,7 +1151,7 @@ describe("the region contributions in a browser", () => {
 		async () => {
 			const workspace = await createWorkspaceOfMember("Without toolbar");
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
-			const saved = untilSaved(page, "main", "reference.overview");
+			const saved = untilSaved(page, "main", "workbench/reference.overview");
 			await logInByKeyboard(page, MEMBER);
 			await saved;
 			await mainToolbarOf(page).waitFor();
@@ -1212,10 +1216,18 @@ describe("workspace layouts in a browser", () => {
 				"en-US",
 				inWorkspace(shellUrl, workspace),
 			);
-			const first = untilSaved(publisher, "main", "reference.overview");
+			const first = untilSaved(
+				publisher,
+				"main",
+				"workbench/reference.overview",
+			);
 			await logInByKeyboard(publisher, PUBLISHER);
 			await first;
-			const moved = untilSaved(publisher, "sidebar", "reference.overview");
+			const moved = untilSaved(
+				publisher,
+				"sidebar",
+				"workbench/reference.overview",
+			);
 			await chooseLayoutAction(publisher, "Reference", "Move to Sidebar");
 			await moved;
 			await publishInShell(publisher, "Review");
@@ -1231,7 +1243,11 @@ describe("workspace layouts in a browser", () => {
 				.getByRole("button", { name: "Adopt as a copy", exact: true })
 				.click();
 			await member.waitForURL((url) => !url.searchParams.has("layout"));
-			const movedBack = untilSaved(member, "main", "reference.overview");
+			const movedBack = untilSaved(
+				member,
+				"main",
+				"workbench/reference.overview",
+			);
 			await chooseLayoutAction(member, "Reference", "Move to Main area");
 			await movedBack;
 			const reopened = await openShell("en-US", workspaceLayoutUrl);
@@ -1256,7 +1272,7 @@ describe("workspace layouts in a browser", () => {
 				{ user: publisherId, role: "owner" },
 			]);
 			const workspaceLayout = crypto.randomUUID();
-			await database.sql`INSERT INTO core.workspace_layouts (id, workspace_id, name, layout_plugin, regions, published_at) VALUES (${workspaceLayout}, ${workspace}, 'Secret', 'default-layout', '{}', now())`;
+			await database.sql`INSERT INTO core.workspace_layouts (id, workspace_id, name, layout_plugin, regions, published_at) VALUES (${workspaceLayout}, ${workspace}, 'Secret', 'workbench/default-layout', '{}', now())`;
 			const opened = await Promise.all(
 				[workspaceLayout, crypto.randomUUID()].map(async (id) => {
 					const page = await openShell(
@@ -1288,7 +1304,7 @@ describe("workspace layouts in a browser", () => {
 				{ user: memberId, role: "viewer" },
 			]);
 			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
-			const first = untilSaved(page, "main", "reference.overview");
+			const first = untilSaved(page, "main", "workbench/reference.overview");
 			await logInByKeyboard(page, MEMBER);
 			await first;
 
@@ -1917,11 +1933,11 @@ async function untilCommandSays(page: Page, text: string): Promise<void> {
 async function notesIn(workspace: string): Promise<number> {
 	if (database === undefined) throw new Error("the database is missing");
 	const [row] = await database.sql`
-		SELECT count(*)::int AS notes FROM plugin_reference.notes WHERE workspace_id = ${workspace}`;
+		SELECT count(*)::int AS notes FROM plugin_workbench__reference.notes WHERE workspace_id = ${workspace}`;
 	return z.object({ notes: z.number() }).parse(row).notes;
 }
 
-const CREATE_NOTE_PATH = "/operations/reference.createNote";
+const CREATE_NOTE_PATH = "/operations/workbench/reference.createNote";
 
 async function recordFetches(
 	page: Page,

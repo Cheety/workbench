@@ -13,7 +13,7 @@ const DEFAULT_THEME_SETTING: ListedSetting = {
 };
 
 const NOTE_ORDER: ListedSetting = {
-	setting: "reference.noteOrder",
+	setting: "workbench/reference.noteOrder",
 	schema: { type: "string", enum: ["newestFirst", "oldestFirst"] },
 	levels: ["instance", "workspace", "user"],
 	default: "newestFirst",

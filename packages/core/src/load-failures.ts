@@ -3,6 +3,7 @@ import type { Logger } from "./logger.ts";
 
 export type LoadFailureReason =
 	| "invalid_manifest"
+	| "invalid_plugin_id"
 	| "load_timed_out"
 	| "unknown_plugin"
 	| "duplicate_plugin"

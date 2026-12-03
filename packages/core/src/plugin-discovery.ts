@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isRecord } from "./is-record.ts";
 import type { PluginDiscovery, PluginPackage } from "./kernel.ts";
 import { readMigrations } from "./migration-files.ts";
-import { isPluginName } from "./plugin-name.ts";
+import { isPluginId } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 const PACKAGE_JSON = "package.json";
@@ -53,15 +53,15 @@ export async function readPluginPackage(
 	const declared = packageJson.workbench.plugin;
 	if (declared === undefined) return NOTHING;
 	const {
-		name: pluginName = undefined,
+		name: pluginId = undefined,
 		entry = undefined,
 		migrations = undefined,
 		client = undefined,
 	} = isRecord(declared) ? declared : {};
-	if (!isPluginName(pluginName) || typeof entry !== "string") {
+	if (!isPluginId(pluginId) || typeof entry !== "string") {
 		return unreadable(
 			root,
-			'workbench.plugin must declare the plugin "name" (lowercase letters, digits and hyphens, starting with a letter) and the "entry" path',
+			'workbench.plugin must declare the plugin ID as "name" (publisher/name, such as "workbench/reference") and the "entry" path',
 		);
 	}
 	const entryPath = pathInside(root, entry);
@@ -89,7 +89,7 @@ export async function readPluginPackage(
 	}
 	const pluginPackage: PluginPackage = {
 		packageName: typeof packageJson.name === "string" ? packageJson.name : root,
-		pluginName,
+		pluginId,
 		version: packageJson.version,
 		loadDefinition: async () => {
 			const module: unknown = await import(pathToFileURL(entryPath).href);

@@ -66,12 +66,12 @@ function noteIdOf(created: OperationResult): string {
 function searchIndexing(received: PublishedEvent<{ noteId: string }>[]) {
 	return {
 		packageName: "@workbench/plugin-search",
-		pluginName: "search",
+		pluginId: "acme/search",
 		version: "1.0.0",
 		loadDefinition: async () =>
 			definePlugin({
 				manifest: {
-					name: "search",
+					name: "acme/search",
 					capabilities: [eventSubscriptionCapability(noteCreated)],
 				},
 				subscriptions: [
@@ -96,13 +96,13 @@ describe("the notes of the reference plugin", () => {
 		const created = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "First thoughts" },
 		});
 		const listed = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			input: { limit: 10 },
 		});
 
@@ -131,14 +131,14 @@ describe("the notes of the reference plugin", () => {
 		await reference.call({
 			actor: ALICE,
 			workspace: alpha,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Alpha only" },
 		});
 
 		const listed = await reference.call({
 			actor: ALICE,
 			workspace: beta,
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			input: { limit: 10 },
 		});
 
@@ -165,14 +165,14 @@ describe("the notes of the reference plugin", () => {
 			await harness.call({
 				actor: ALICE,
 				workspace,
-				operation: "reference.createNote",
+				operation: "workbench/reference.createNote",
 				input: { title },
 			});
 
 		const listed = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			input: { limit: 2 },
 		});
 
@@ -188,14 +188,18 @@ describe("the notes of the reference plugin", () => {
 	});
 
 	test.each([
-		["an empty title", "reference.createNote", { title: "" }],
-		["a title of only spaces", "reference.createNote", { title: "   " }],
+		["an empty title", "workbench/reference.createNote", { title: "" }],
+		[
+			"a title of only spaces",
+			"workbench/reference.createNote",
+			{ title: "   " },
+		],
 		[
 			"a title over 200 characters",
-			"reference.createNote",
+			"workbench/reference.createNote",
 			{ title: "x".repeat(201) },
 		],
-		["a limit over 100", "reference.listNotes", { limit: 101 }],
+		["a limit over 100", "workbench/reference.listNotes", { limit: 101 }],
 	])("reject %s as invalid input", async (_case, operation, input) => {
 		const reference = await startReference();
 		const workspace = await reference.createWorkspace("Alpha", [
@@ -225,7 +229,7 @@ describe("the notes of the reference plugin", () => {
 		const created = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "First thoughts" },
 		});
 		await reference.deliverEvents();
@@ -233,7 +237,7 @@ describe("the notes of the reference plugin", () => {
 		expect(received).toEqual([
 			{
 				id: expect.any(String),
-				name: "reference.NoteCreated",
+				name: "workbench/reference.NoteCreated",
 				version: 1,
 				occurredAt: new Date("2026-11-26T08:00:00.000Z"),
 				workspace,
@@ -253,13 +257,13 @@ describe("access to the notes of the reference plugin", () => {
 		const listed = await reference.call({
 			actor: BOB,
 			workspace,
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			input: { limit: 10 },
 		});
 		const created = await reference.call({
 			actor: BOB,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Not mine to write" },
 		});
 
@@ -274,8 +278,8 @@ describe("access to the notes of the reference plugin", () => {
 	});
 
 	test.each([
-		["reference.createNote", { title: "Somewhere" }],
-		["reference.listNotes", { limit: 10 }],
+		["workbench/reference.createNote", { title: "Somewhere" }],
+		["workbench/reference.listNotes", { limit: 10 }],
 	])(
 		"answers %s by a non-member as if the workspace did not exist",
 		async (operation, input) => {
@@ -313,20 +317,20 @@ describe("access to the notes of the reference plugin", () => {
 		const created = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Draft" },
 		});
 		const other = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Other" },
 		});
 
 		const renamed = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.renameNote",
+			operation: "workbench/reference.renameNote",
 			input: { noteId: noteIdOf(created), title: "Final" },
 		});
 
@@ -340,7 +344,7 @@ describe("access to the notes of the reference plugin", () => {
 			await reference.call({
 				actor: ALICE,
 				workspace,
-				operation: "reference.listNotes",
+				operation: "workbench/reference.listNotes",
 				input: { limit: 10 },
 			}),
 		).toEqual({
@@ -361,20 +365,20 @@ describe("access to the notes of the reference plugin", () => {
 		const created = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Alice's" },
 		});
 
 		const renamed = await reference.call({
 			actor: BOB,
 			workspace,
-			operation: "reference.renameNote",
+			operation: "workbench/reference.renameNote",
 			input: { noteId: noteIdOf(created), title: "Bob's" },
 		});
 		const listed = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.listNotes",
+			operation: "workbench/reference.listNotes",
 			input: { limit: 10 },
 		});
 
@@ -399,20 +403,20 @@ describe("access to the notes of the reference plugin", () => {
 		const created = await reference.call({
 			actor: ALICE,
 			workspace: alpha,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Alpha only" },
 		});
 
 		const fromBeta = await reference.call({
 			actor: ALICE,
 			workspace: beta,
-			operation: "reference.renameNote",
+			operation: "workbench/reference.renameNote",
 			input: { noteId: noteIdOf(created), title: "Moved" },
 		});
 		const missing = await reference.call({
 			actor: ALICE,
 			workspace: beta,
-			operation: "reference.renameNote",
+			operation: "workbench/reference.renameNote",
 			input: { noteId: "00000000-0000-4000-8000-00000000ffff", title: "Moved" },
 		});
 
@@ -432,13 +436,13 @@ describe("access to the notes of the reference plugin", () => {
 		const created = await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Alice's" },
 		});
 		await reference.call({
 			actor: BOB,
 			workspace,
-			operation: "reference.renameNote",
+			operation: "workbench/reference.renameNote",
 			input: { noteId: noteIdOf(created), title: "Bob's" },
 		});
 
@@ -455,12 +459,12 @@ describe("access to the notes of the reference plugin", () => {
 				entries: [
 					expect.objectContaining({
 						actor: BOB,
-						operation: "reference.renameNote",
+						operation: "workbench/reference.renameNote",
 						result: "denied",
 					}),
 					expect.objectContaining({
 						actor: ALICE,
-						operation: "reference.createNote",
+						operation: "workbench/reference.createNote",
 						result: "succeeded",
 					}),
 				],
@@ -490,20 +494,23 @@ describe("the settings of the reference plugin", () => {
 				await harness.call({
 					actor: ALICE,
 					workspace,
-					operation: "reference.createNote",
+					operation: "workbench/reference.createNote",
 					input: { title },
 				});
 			await harness.call({
 				actor: ALICE,
 				workspace: isOnWorkspace ? workspace : null,
 				operation,
-				input: { setting: "reference.noteOrder", value: "oldestFirst" },
+				input: {
+					setting: "workbench/reference.noteOrder",
+					value: "oldestFirst",
+				},
 			});
 
 			const listed = await harness.call({
 				actor: ALICE,
 				workspace,
-				operation: "reference.listNotes",
+				operation: "workbench/reference.listNotes",
 				input: { limit: 10 },
 			});
 
@@ -538,8 +545,8 @@ describe("the settings of the reference plugin", () => {
 				settings: [
 					expect.objectContaining({ setting: "core.theme" }),
 					{
-						setting: "reference.noteOrder",
-						plugin: "reference",
+						setting: "workbench/reference.noteOrder",
+						plugin: "workbench/reference",
 						key: "noteOrder",
 						schema: expect.objectContaining({
 							enum: ["newestFirst", "oldestFirst"],
@@ -582,7 +589,7 @@ describe("the notes of the reference plugin in the object register", () => {
 			await reference.call({
 				actor: ALICE,
 				workspace,
-				operation: "reference.createNote",
+				operation: "workbench/reference.createNote",
 				input: { title: "Quarterly plan" },
 			}),
 		);
@@ -594,7 +601,7 @@ describe("the notes of the reference plugin in the object register", () => {
 			output: {
 				objects: [
 					{
-						plugin: "reference",
+						plugin: "workbench/reference",
 						type: "note",
 						id: noteId,
 						title: "Quarterly plan",
@@ -613,7 +620,7 @@ describe("the notes of the reference plugin in the object register", () => {
 		await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.createNote",
+			operation: "workbench/reference.createNote",
 			input: { title: "Quarterly plan" },
 		});
 
@@ -634,14 +641,14 @@ describe("the notes of the reference plugin in the object register", () => {
 			await reference.call({
 				actor: ALICE,
 				workspace,
-				operation: "reference.createNote",
+				operation: "workbench/reference.createNote",
 				input: { title: "Quarterly plan" },
 			}),
 		);
 		await reference.call({
 			actor: ALICE,
 			workspace,
-			operation: "reference.renameNote",
+			operation: "workbench/reference.renameNote",
 			input: { noteId, title: "Yearly plan" },
 		});
 

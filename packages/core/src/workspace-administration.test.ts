@@ -20,7 +20,7 @@ const addEntry = defineOperation({
 	name: "addEntry",
 	kind: "mutation",
 	target: "workspace",
-	right: "ledger.entry.add",
+	right: "acme/ledger.entry.add",
 	input: z.object({}),
 	output: z.object({ added: z.boolean() }),
 	execute: async () => ({ added: true }),
@@ -30,7 +30,7 @@ const readEntries = defineOperation({
 	name: "readEntries",
 	kind: "query",
 	target: "workspace",
-	right: "ledger.entry.read",
+	right: "acme/ledger.entry.read",
 	input: z.object({}),
 	output: z.object({ read: z.boolean() }),
 	execute: async () => ({ read: true }),
@@ -38,14 +38,14 @@ const readEntries = defineOperation({
 
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
-	pluginName: "ledger",
+	pluginId: "acme/ledger",
 	version: "1.0.0",
 	loadDefinition: async () =>
 		definePlugin({
-			manifest: { name: "ledger" },
+			manifest: { name: "acme/ledger" },
 			rights: [
-				{ name: "ledger.entry.add", defaultRoles: ["owner", "editor"] },
-				{ name: "ledger.entry.read", defaultRoles: ["owner", "editor"] },
+				{ name: "acme/ledger.entry.add", defaultRoles: ["owner", "editor"] },
+				{ name: "acme/ledger.entry.read", defaultRoles: ["owner", "editor"] },
 			],
 			operations: [addEntry, readEntries],
 		}),
@@ -215,7 +215,7 @@ describe("administering workspaces", () => {
 		const read = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.readEntries",
+			operation: "acme/ledger.readEntries",
 			input: {},
 		});
 
@@ -238,7 +238,7 @@ describe("administering workspaces", () => {
 		const added = await harness.call({
 			actor: ALICE,
 			workspace,
-			operation: "ledger.addEntry",
+			operation: "acme/ledger.addEntry",
 			input: {},
 		});
 
@@ -286,11 +286,15 @@ describe("a custom role", () => {
 	test("grants exactly the rights it was defined with", async () => {
 		const harness = await startLedger();
 		const workspace = await createWorkspaceAsAdmin(harness, "Accounts");
-		await defineRoleAsAdmin(harness, "auditor", ["ledger.entry.read"]);
+		await defineRoleAsAdmin(harness, "auditor", ["acme/ledger.entry.read"]);
 		await grant(harness, workspace, ALICE, "auditor");
 
-		const read = await callLedger(harness, workspace, "ledger.readEntries");
-		const added = await callLedger(harness, workspace, "ledger.addEntry");
+		const read = await callLedger(
+			harness,
+			workspace,
+			"acme/ledger.readEntries",
+		);
+		const added = await callLedger(harness, workspace, "acme/ledger.addEntry");
 
 		expect(read).toEqual({ ok: true, output: { read: true } });
 		expect(added).toMatchObject({
@@ -302,12 +306,16 @@ describe("a custom role", () => {
 	test("grants the rights of its latest definition", async () => {
 		const harness = await startLedger();
 		const workspace = await createWorkspaceAsAdmin(harness, "Accounts");
-		await defineRoleAsAdmin(harness, "clerk", ["ledger.entry.read"]);
-		await defineRoleAsAdmin(harness, "clerk", ["ledger.entry.add"]);
+		await defineRoleAsAdmin(harness, "clerk", ["acme/ledger.entry.read"]);
+		await defineRoleAsAdmin(harness, "clerk", ["acme/ledger.entry.add"]);
 		await grant(harness, workspace, ALICE, "clerk");
 
-		const read = await callLedger(harness, workspace, "ledger.readEntries");
-		const added = await callLedger(harness, workspace, "ledger.addEntry");
+		const read = await callLedger(
+			harness,
+			workspace,
+			"acme/ledger.readEntries",
+		);
+		const added = await callLedger(harness, workspace, "acme/ledger.addEntry");
 
 		expect(read).toMatchObject({
 			ok: false,
@@ -347,7 +355,7 @@ describe("a custom role", () => {
 		{
 			case: "a right that no operation grants through a role",
 			name: "auditor",
-			rights: ["ledger.entry.purge"],
+			rights: ["acme/ledger.entry.purge"],
 			code: "core.unknown_right",
 		},
 		{
@@ -359,7 +367,7 @@ describe("a custom role", () => {
 		{
 			case: "the name of a start role",
 			name: "viewer",
-			rights: ["ledger.entry.add"],
+			rights: ["acme/ledger.entry.add"],
 			code: "core.start_role_not_definable",
 		},
 	])("is not defined with $case", async ({ name, rights, code }) => {
@@ -548,7 +556,7 @@ describe("the audit of administering workspaces", () => {
 	test("names each creation of a workspace, definition of a role and change of a membership", async () => {
 		const harness = await startLedger();
 		const workspace = await createWorkspaceAsAdmin(harness, "Accounts");
-		await defineRoleAsAdmin(harness, "auditor", ["ledger.entry.read"]);
+		await defineRoleAsAdmin(harness, "auditor", ["acme/ledger.entry.read"]);
 		await grant(harness, workspace, ALICE, "auditor");
 		await harness.call({
 			actor: ADMIN,
@@ -586,7 +594,7 @@ describe("the audit of administering workspaces", () => {
 						workspace: null,
 						member: null,
 						role: "auditor",
-						rights: ["ledger.entry.read"],
+						rights: ["acme/ledger.entry.read"],
 					}),
 					expect.objectContaining({
 						actor: ADMIN,
@@ -604,7 +612,7 @@ describe("the audit of administering workspaces", () => {
 
 	test("names the rights a redefinition leaves a role with, even none", async () => {
 		const harness = await startLedger();
-		await defineRoleAsAdmin(harness, "auditor", ["ledger.entry.read"]);
+		await defineRoleAsAdmin(harness, "auditor", ["acme/ledger.entry.read"]);
 		await defineRoleAsAdmin(harness, "auditor", []);
 
 		const audit = await instanceAuditOf(harness);
@@ -617,7 +625,7 @@ describe("the audit of administering workspaces", () => {
 					{
 						operation: "core.defineRole",
 						role: "auditor",
-						rights: ["ledger.entry.read"],
+						rights: ["acme/ledger.entry.read"],
 					},
 				],
 			},
