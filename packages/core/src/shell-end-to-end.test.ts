@@ -2413,10 +2413,6 @@ const LINK_LISTS = /\/operations\/core\.list(Links|Backlinks)$/;
 
 const OBJECT_SEARCH = "**/operations/core.searchObjects";
 
-/**
- * Holds each request of the page matching `url` whose body contains `marker`
- * until the returned function lets them through.
- */
 async function holdRequests(
 	page: Page,
 	url: string | RegExp,

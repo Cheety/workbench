@@ -31,12 +31,6 @@ export type FoundObject = z.infer<typeof foundObjectSchema>;
 
 export type LinkedObject = z.infer<typeof linkedObjectSchema>;
 
-/**
- * The links of an object as the instance answers: shown with the first 100
- * links and backlinks each, or unavailable if the object is no longer
- * registered or belongs to another workspace, which the instance does not
- * tell apart.
- */
 export type ObjectLinks =
 	| {
 			readonly kind: "shown";
@@ -50,7 +44,6 @@ function workspaceOperationPath(workspace: string, operation: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
 }
 
-/** The first objects of the workspace whose title starts with `query`. */
 export async function searchObjects(
 	session: Session,
 	workspace: string,

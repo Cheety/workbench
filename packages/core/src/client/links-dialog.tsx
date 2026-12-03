@@ -76,10 +76,6 @@ export type ObjectLinksViewProps = {
 	readonly onOpen: (object: FoundObject) => void;
 };
 
-/**
- * The links and backlinks of the object the user opened; an object the
- * instance no longer knows shows as not available instead of an error.
- */
 export function ObjectLinksView({ state, onOpen }: ObjectLinksViewProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	switch (state.kind) {

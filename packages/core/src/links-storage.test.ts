@@ -47,10 +47,6 @@ async function migratedDatabase(): Promise<SQL> {
 	return database.sql;
 }
 
-/**
- * 20 000 objects in 50 workspaces; each links to the next two of its
- * workspace, once as `cites` and once as `reviews`: 80 000 links.
- */
 async function seedLinks(sql: SQL): Promise<void> {
 	await sql`
 		INSERT INTO core.workspaces (id, name, created_at)

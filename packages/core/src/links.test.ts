@@ -432,11 +432,6 @@ describe("links that are refused", () => {
 	});
 });
 
-/**
- * Unregisters the target object of each review link just before Postgres
- * inserts the link, as a concurrent mutation would between the check of
- * `linkObjects` and its insert.
- */
 const vanishingReviewTarget: PluginPackage = {
 	packageName: "@workbench/plugin-vanishing",
 	pluginId: "acme/vanishing",

@@ -40,10 +40,6 @@ export type LoginResult =
 	| { readonly loggedIn: true; readonly session: Session }
 	| { readonly loggedIn: false; readonly reason: RefusedLogin };
 
-/**
- * An answer of the instance the client cannot name, with its HTTP status and
- * the `code` of its Problem Details, or null if it has none.
- */
 export class UnexpectedResponseError extends Error {
 	readonly status: number;
 	readonly problemCode: string | null;

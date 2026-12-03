@@ -4,7 +4,6 @@ import { quote } from "./quote.ts";
 
 const MAX_LINK_TYPE_KEY_LENGTH = 50;
 
-/** The longest link type: a plugin ID, a dot and the longest key. */
 export const MAX_LINK_TYPE_LENGTH =
 	MAX_PLUGIN_ID_LENGTH + 1 + MAX_LINK_TYPE_KEY_LENGTH;
 
@@ -15,10 +14,6 @@ export type LinkTypesRead = {
 	readonly problems: readonly string[];
 };
 
-/**
- * The link types a plugin declares in `linkTypes`, each named
- * `<plugin>.<key>` with the key in kebab-case.
- */
 export function readLinkTypes(
 	plugin: string,
 	declared: unknown,

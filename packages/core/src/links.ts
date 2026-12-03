@@ -60,7 +60,6 @@ const linkedObjectRow = z.object({
 
 type LinkedObjectRow = z.infer<typeof linkedObjectRow>;
 
-/** The position of a linked object: link type, then plugin, type and id. */
 export type LinkPosition = {
 	readonly linkType: string;
 	readonly plugin: string;
@@ -139,11 +138,6 @@ async function requireRegistered(
 	);
 }
 
-/**
- * The position before every link: the check of `link_type` rules out an empty
- * one, so every row compares greater. Starting a first page there lets it
- * share the query, and so the plan, of the pages after a cursor.
- */
 const BEFORE_EVERY_LINK: LinkPosition = {
 	linkType: "",
 	plugin: "",
@@ -151,10 +145,6 @@ const BEFORE_EVERY_LINK: LinkPosition = {
 	id: "",
 };
 
-/**
- * The objects the links of `from` point to, after `after` in the order of
- * link type, plugin, type and id, with their titles.
- */
 export function linksAfter(
 	sql: Sql,
 	from: ObjectRef,
@@ -178,11 +168,6 @@ export type Backlinks = {
 	readonly linkType: string | null;
 };
 
-/**
- * The objects whose links point to `to`, only of `linkType` unless it is
- * null, after `after` in the order of link type, plugin, type and id, with
- * their titles.
- */
 export function backlinksAfter(
 	sql: Sql,
 	{ to, linkType }: Backlinks,
@@ -211,10 +196,6 @@ export function backlinksAfter(
 			LIMIT ${upTo}`;
 }
 
-/**
- * The operations on the links between objects, `linkObjects` accepting only
- * the link types the active plugins declare.
- */
 export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 	const linkObjects = defineOperation({
 		name: "linkObjects",
@@ -239,7 +220,6 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 					VALUES (${ctx.workspace}, ${from.plugin}, ${from.type}, ${from.id}, ${type}, ${to.plugin}, ${to.type}, ${to.id})
 					ON CONFLICT DO NOTHING`;
 			} catch (error) {
-				// A concurrent mutation unregistered an object after the checks above.
 				if (isForeignKeyViolation(error)) ctx.auth.requireAccess(undefined);
 				throw error;
 			}
