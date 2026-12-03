@@ -25,12 +25,16 @@ afterEach(async () => {
 
 type Clock = { now: Date };
 
+const CONCURRENT_CALLS = 10;
+
 async function startInstance(
 	clock: Clock = { now: new Date("2026-12-01T08:00:00.000Z") },
+	connections = 1,
 ): Promise<OperationHarness> {
 	const harness = await startOperationHarness({
 		plugins: [],
 		now: () => clock.now,
+		connections,
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
@@ -233,5 +237,22 @@ describe("the personal secrets of an actor", () => {
 		const result = await setPersonalSecret(harness, ALICE, "secret-0", "new");
 
 		expect(result.ok).toBe(true);
+	});
+
+	test("stay at most 100 when the actor keeps several at once", async () => {
+		const harness = await startInstance(
+			{ now: new Date("2026-12-01T08:00:00.000Z") },
+			CONCURRENT_CALLS,
+		);
+		for (let index = 0; index < MAX_SECRETS_OF_AN_ACTOR - 1; index += 1)
+			await setPersonalSecret(harness, ALICE, `secret-${index}`, "value");
+
+		const results = await Promise.all(
+			Array.from({ length: CONCURRENT_CALLS }, (_, index) =>
+				setPersonalSecret(harness, ALICE, `concurrent-${index}`, "value"),
+			),
+		);
+
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
 	});
 });
