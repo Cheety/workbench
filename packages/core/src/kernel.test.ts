@@ -3451,7 +3451,7 @@ describe("a contribution whose check does not finish", () => {
 		).toEqual([]);
 	});
 
-	test("are all rejected after a single hook timeout, however many hang", async () => {
+	test("are all rejected once a single hook timeout elapses, however many hang", async () => {
 		const timers = manualTimer();
 		const checking = Promise.withResolvers<void>();
 		const hangingColors = defineExtensionPoint({
@@ -3490,11 +3490,21 @@ describe("a contribution whose check does not finish", () => {
 			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
 		});
 		await checking.promise;
+		const furtherHookTimeout = timers
+			.set()
+			.then(() =>
+				Promise.reject(
+					new Error("a further hook timeout started after the first elapsed"),
+				),
+			);
 
-		expect(timers.pendingCount()).toBe(2);
-		timers.expire();
-		timers.expire();
-		const { entries } = await starting;
+		while (timers.isPending()) timers.expire();
+		const { plugins, entries } = await Promise.race([
+			starting,
+			furtherHookTimeout,
+		]);
+
+		expect(plugins.active).toEqual(["acme/board", "acme/themes"]);
 		expect(
 			entries.filter(
 				(entry) =>
