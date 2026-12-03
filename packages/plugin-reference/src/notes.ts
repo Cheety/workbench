@@ -6,15 +6,18 @@ import {
 	defineSetting,
 } from "@workbench/sdk";
 import { z } from "zod";
-import { type Note, noteCreated } from "./contract/index.ts";
-
-const MAX_TITLE_LENGTH = 200;
+import {
+	MAX_NOTE_TITLE_LENGTH,
+	type Note,
+	noteCreated,
+	noteTemplates,
+} from "./contract/index.ts";
 
 const MAX_LISTED_NOTES = 100;
 
 const NOTE_OBJECT_TYPE = "note";
 
-const noteTitle = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
+const noteTitle = z.string().trim().min(1).max(MAX_NOTE_TITLE_LENGTH);
 
 const note = z.object({
 	id: z.string(),
@@ -101,6 +104,24 @@ export const listNotes = defineOperation({
 					LIMIT ${limit}`;
 		return { notes: z.array(noteRow).parse(rows).map(noteOf) };
 	},
+});
+
+export const listNoteTemplates = defineOperation({
+	name: "listNoteTemplates",
+	kind: "query",
+	target: "workspace",
+	right: noteRead.name,
+	input: z.object({}),
+	output: z.object({
+		templates: z.array(
+			z.object({ plugin: z.string(), key: z.string(), title: z.string() }),
+		),
+	}),
+	execute: async (_input, ctx) => ({
+		templates: (await ctx.contributionsTo(noteTemplates)).map(
+			({ plugin, value }) => ({ plugin, ...value }),
+		),
+	}),
 });
 
 const accessedNoteRow = z.object({
