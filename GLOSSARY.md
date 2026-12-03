@@ -370,7 +370,7 @@ Ein vertraulicher Wert mit Namen in genau einem Secret-Scope, etwa ein Forge-Tok
 _Avoid_: Credential, Passwort, Geheimnis, Secret (für eine Docker-Secret-Datei der Konfiguration)
 
 **Secret-Scope**:
-Wem ein Secret gehört: der Instanz, einem Workspace, einem Nutzer oder einem Service-Account. Ein Plugin fragt ein Secret in genau einem Secret-Scope ab, ohne Vererbung zwischen ihnen. Im Code heißt er `scope`, die Werte `instance`, `workspace`, `user` und `service_account`.
+Welche Art von Besitzer ein Secret hat: die Instanz, einen Workspace, einen Nutzer oder einen Service-Account. Ein Plugin fragt ein Secret in genau einem Secret-Scope ab, ohne Vererbung zwischen ihnen. Im Code heißt er `scope`, die Werte `instance`, `workspace`, `user` und `service_account`.
 _Avoid_: Ebene (das ist die eines Settings), Token-Scope, Namespace
 
 **Secrets-Schlüssel**:
@@ -398,7 +398,7 @@ Eine von einem Plugin deklarierte, benannte Erlaubnis (z. B. `kanban.board.edit`
 _Avoid_: Permission, Scope, Privileg
 
 **Besitzer**:
-Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline lässt über `ctx.auth` nur ihn auf das Objekt zu, wenn das Plugin den Besitzer nennt. Im Code heißt er `holder`.
+Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline lässt über `ctx.auth` nur ihn auf das Objekt zu, wenn das Plugin den Besitzer nennt. Der Besitzer eines Secrets ist, was sein Secret-Scope nennt: die Instanz, ein Workspace, ein Nutzer oder ein Service-Account. Im Code heißt er `holder`.
 _Avoid_: Owner (das ist die Startrolle), Ersteller, Autor
 
 **Instanz-Admin**:
