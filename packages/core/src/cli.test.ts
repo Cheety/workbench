@@ -14,6 +14,7 @@ import { type Fetch, runCommandLine } from "./cli.ts";
 import { Secret } from "./config.ts";
 import { coreOperations } from "./core-operations.ts";
 import type { PluginPackage } from "./kernel.ts";
+import { NO_LINK_TYPES } from "./link-types.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
 	API_INSTANCE_WORKSPACE,
@@ -289,10 +290,15 @@ describe("the command line listing the operations", () => {
 		expect(run.stderr).toBe("");
 		expect(lines.at(-1)).toBe("");
 		const listed = lines.slice(0, -1).map((line) => line.split("\t").slice(1));
-		expect(listed).toHaveLength(coreOperations(NO_SETTINGS).length + 3);
+		expect(listed).toHaveLength(
+			coreOperations(NO_SETTINGS, NO_LINK_TYPES).length + 3,
+		);
 		expect(listed).toEqual(
 			expect.arrayContaining([
-				...coreOperations(NO_SETTINGS).map(({ name, kind }) => [name, kind]),
+				...coreOperations(NO_SETTINGS, NO_LINK_TYPES).map(({ name, kind }) => [
+					name,
+					kind,
+				]),
 				["workbench/reference.createNote", "mutation"],
 				["workbench/reference.listNotes", "query"],
 				["workbench/reference.renameNote", "mutation"],

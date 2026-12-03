@@ -24,6 +24,7 @@ import {
 	layoutArrange,
 	saveLayoutOperation,
 } from "./layouts.ts";
+import { linkEdit, linkOperationsOf, linkRead } from "./links.ts";
 import {
 	grantMembershipOperation,
 	membershipManage,
@@ -95,14 +96,16 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
 /**
- * The operations of the core, with those on the settings of the active
- * plugins. Throws InvalidCoreOperationsError if a declaration of the core
- * itself is invalid.
+ * The operations of the core, with those on the settings and link types of
+ * the active plugins. Throws InvalidCoreOperationsError if a declaration of
+ * the core itself is invalid.
  */
 export function coreOperations(
 	settings: SettingCatalog,
+	linkTypes: ReadonlySet<string>,
 ): readonly RegisteredOperation[] {
 	const setting = settingOperationsOf(settings);
+	const link = linkOperationsOf(linkTypes);
 	const rights = readRights(CORE_OWNER, [
 		apiTokenManage,
 		auditRead,
@@ -110,6 +113,8 @@ export function coreOperations(
 		invitationManage,
 		layoutArrange,
 		layoutPublish,
+		linkEdit,
+		linkRead,
 		membershipManage,
 		objectSearch,
 		roleDefine,
@@ -135,6 +140,9 @@ export function coreOperations(
 			adoptWorkspaceLayoutOperation,
 			setting.listSettings,
 			searchObjectsOperation,
+			link.linkObjects,
+			link.listLinks,
+			link.listBacklinks,
 		],
 		rights.value,
 	);

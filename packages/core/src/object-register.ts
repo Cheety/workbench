@@ -15,9 +15,9 @@ import { quote } from "./quote.ts";
 
 const MAX_TITLE_LENGTH = 200;
 
-const MAX_ID_LENGTH = 200;
+export const MAX_ID_LENGTH = 200;
 
-const MAX_TYPE_LENGTH = 50;
+export const MAX_TYPE_LENGTH = 50;
 
 const MAX_OBJECTS_AT_ONCE = 1000;
 
@@ -32,7 +32,7 @@ const MAX_CURSOR_BYTES =
 
 const MAX_CURSOR_LENGTH = Math.ceil((MAX_CURSOR_BYTES * 4) / 3);
 
-const objectKey = z.object({
+export const objectKey = z.object({
 	type: z
 		.string()
 		.max(MAX_TYPE_LENGTH)

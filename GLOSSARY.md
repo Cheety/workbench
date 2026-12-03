@@ -165,8 +165,12 @@ Eine gerichtete, typisierte Beziehung zwischen zwei Objekten desselben Workspace
 _Avoid_: Relation, Verknüpfung, Referenz
 
 **Link-Typ**:
-Die von einem Plugin deklarierte Bedeutung eines Links, z. B. `blocks` oder `derived-from`.
+Die von einem Plugin in seiner Definition deklarierte Bedeutung eines Links, benannt mit der Plugin-ID und einem Schlüssel in kebab-case, z. B. `acme/board.blocks` oder `workbench/tasks.derived-from`.
 _Avoid_: Relationstyp, Kante
+
+**Backlink**:
+Ein Link aus der Sicht seines Zielobjekts; die Backlinks eines Objekts sind die Links anderer Objekte, die auf es zeigen.
+_Avoid_: Rückverweis, eingehende Relation
 
 **Shell**:
 Der Client der Workbench im Browser, den die Instanz ausliefert; er meldet den Nutzer an, lädt die Client-Teile der aktiven Plugins und zeigt das Layout eines Layout-Plugins.

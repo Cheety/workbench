@@ -3336,6 +3336,234 @@
 				}
 			}
 		},
+		"/api/workspaces/{workspace}/operations/core.linkObjects": {
+			"post": {
+				"operationId": "core.linkObjects",
+				"parameters": [
+					{
+						"name": "workspace",
+						"in": "path",
+						"required": true,
+						"schema": { "type": "string", "format": "uuid" }
+					},
+					{
+						"name": "Idempotency-Key",
+						"in": "header",
+						"required": false,
+						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
+						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"from": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"maxLength": 50,
+												"pattern": "^[a-z][a-zA-Z0-9]*$"
+											},
+											"id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"plugin": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 55
+											}
+										},
+										"required": ["type", "id", "plugin"]
+									},
+									"to": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"maxLength": 50,
+												"pattern": "^[a-z][a-zA-Z0-9]*$"
+											},
+											"id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"plugin": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 55
+											}
+										},
+										"required": ["type", "id", "plugin"]
+									},
+									"type": { "type": "string", "minLength": 1, "maxLength": 106 }
+								},
+								"required": ["from", "to", "type"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"from": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"maxLength": 50,
+													"pattern": "^[a-z][a-zA-Z0-9]*$"
+												},
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 200
+												},
+												"plugin": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 55
+												}
+											},
+											"required": ["type", "id", "plugin"],
+											"additionalProperties": false
+										},
+										"to": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"maxLength": 50,
+													"pattern": "^[a-z][a-zA-Z0-9]*$"
+												},
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 200
+												},
+												"plugin": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 55
+												}
+											},
+											"required": ["type", "id", "plugin"],
+											"additionalProperties": false
+										},
+										"type": { "type": "string" }
+									},
+									"required": ["from", "to", "type"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: missing_right, operation_outside_token_scope, not_object_holder, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"missing_right",
+														"operation_outside_token_scope",
+														"not_object_holder",
+														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the call was denied: workspace_not_found, object_not_found",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": ["workspace_not_found", "object_not_found"]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/operations/core.listApiTokens": {
 			"post": {
 				"operationId": "core.listApiTokens",
@@ -3800,6 +4028,208 @@
 										{
 											"properties": {
 												"code": { "enum": ["workspace_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/workspaces/{workspace}/operations/core.listBacklinks": {
+			"post": {
+				"operationId": "core.listBacklinks",
+				"parameters": [
+					{
+						"name": "workspace",
+						"in": "path",
+						"required": true,
+						"schema": { "type": "string", "format": "uuid" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"object": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"maxLength": 50,
+												"pattern": "^[a-z][a-zA-Z0-9]*$"
+											},
+											"id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"plugin": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 55
+											}
+										},
+										"required": ["type", "id", "plugin"]
+									},
+									"type": {
+										"anyOf": [
+											{ "type": "string", "minLength": 1, "maxLength": 106 },
+											{ "type": "null" }
+										]
+									},
+									"limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+									"cursor": {
+										"anyOf": [
+											{ "type": "string", "maxLength": 3306 },
+											{ "type": "null" }
+										]
+									}
+								},
+								"required": ["object", "type", "limit", "cursor"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"links": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": { "type": "string" },
+													"object": {
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"maxLength": 50,
+																"pattern": "^[a-z][a-zA-Z0-9]*$"
+															},
+															"id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 200
+															},
+															"plugin": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 55
+															},
+															"title": { "type": "string" }
+														},
+														"required": ["type", "id", "plugin", "title"],
+														"additionalProperties": false
+													}
+												},
+												"required": ["type", "object"],
+												"additionalProperties": false
+											}
+										},
+										"nextCursor": { "type": ["string", "null"] }
+									},
+									"required": ["links", "nextCursor"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: missing_right, operation_outside_token_scope, not_object_holder, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"missing_right",
+														"operation_outside_token_scope",
+														"not_object_holder",
+														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the call was denied: workspace_not_found, object_not_found",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": ["workspace_not_found", "object_not_found"]
+												}
 											}
 										}
 									]
@@ -4629,6 +5059,202 @@
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
 													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/workspaces/{workspace}/operations/core.listLinks": {
+			"post": {
+				"operationId": "core.listLinks",
+				"parameters": [
+					{
+						"name": "workspace",
+						"in": "path",
+						"required": true,
+						"schema": { "type": "string", "format": "uuid" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"object": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"maxLength": 50,
+												"pattern": "^[a-z][a-zA-Z0-9]*$"
+											},
+											"id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"plugin": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 55
+											}
+										},
+										"required": ["type", "id", "plugin"]
+									},
+									"limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+									"cursor": {
+										"anyOf": [
+											{ "type": "string", "maxLength": 3306 },
+											{ "type": "null" }
+										]
+									}
+								},
+								"required": ["object", "limit", "cursor"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"links": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": { "type": "string" },
+													"object": {
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"maxLength": 50,
+																"pattern": "^[a-z][a-zA-Z0-9]*$"
+															},
+															"id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 200
+															},
+															"plugin": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 55
+															},
+															"title": { "type": "string" }
+														},
+														"required": ["type", "id", "plugin", "title"],
+														"additionalProperties": false
+													}
+												},
+												"required": ["type", "object"],
+												"additionalProperties": false
+											}
+										},
+										"nextCursor": { "type": ["string", "null"] }
+									},
+									"required": ["links", "nextCursor"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: missing_right, operation_outside_token_scope, not_object_holder, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"missing_right",
+														"operation_outside_token_scope",
+														"not_object_holder",
+														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the call was denied: workspace_not_found, object_not_found",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": ["workspace_not_found", "object_not_found"]
 												}
 											}
 										}

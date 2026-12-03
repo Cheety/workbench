@@ -703,6 +703,7 @@ async function operationsOf(
 	return [
 		...coreOperations(
 			catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
+			new Set(plugins.flatMap((plugin) => plugin.linkTypes)),
 		),
 		...plugins.flatMap((plugin) => plugin.operations),
 	];

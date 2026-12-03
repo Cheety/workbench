@@ -3053,6 +3053,31 @@ describe("cron jobs of a plugin", () => {
 			{ cronJobs: ["sendDigest"] },
 			["cronJobs[0] must", "cron job definition"],
 		],
+		[
+			"link types that are not a list",
+			{ linkTypes: { name: "acme/board.blocks" } },
+			["linkTypes must", "list"],
+		],
+		[
+			"a link type named for another plugin",
+			{ linkTypes: [{ name: "acme/other.blocks" }] },
+			["linkTypes[0]", 'link type of plugin "acme/board"'],
+		],
+		[
+			"a link type that is not in kebab-case",
+			{ linkTypes: [{ name: "acme/board.derivedFrom" }] },
+			["linkTypes[0]", '"acme/board.derived-from"'],
+		],
+		[
+			"a link type declared twice",
+			{
+				linkTypes: [
+					{ name: "acme/board.blocks" },
+					{ name: "acme/board.blocks" },
+				],
+			},
+			'link type "acme/board.blocks" is declared more than once',
+		],
 	])("rejects a plugin with %s", async (_case, declared, facts) => {
 		const { plugins } = await start({
 			packages: [

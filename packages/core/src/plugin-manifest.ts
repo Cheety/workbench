@@ -8,6 +8,7 @@ import {
 } from "./event-registry.ts";
 import { isRecord } from "./is-record.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
+import { readLinkTypes } from "./link-types.ts";
 import type { LoadFailureReason } from "./load-failures.ts";
 import {
 	type RegisteredOperation,
@@ -42,6 +43,7 @@ export type ValidPlugin = {
 	readonly events: readonly RegisteredEvent[];
 	readonly subscriptions: readonly RegisteredSubscription[];
 	readonly jobs: readonly RegisteredJob[];
+	readonly linkTypes: readonly string[];
 	loadMigrations(): Promise<readonly Migration[]>;
 	activate(ctx: PluginContext): Promise<void>;
 	deactivate(): Promise<void>;
@@ -107,6 +109,7 @@ export async function validatePlugin(
 		jobs: definition.jobs,
 		cronJobs: definition.cronJobs,
 	});
+	const linkTypes = readLinkTypes(declaredId, definition.linkTypes);
 	const problems = [
 		...nameProblems(definition.manifest, declaredId),
 		...requires.problems,
@@ -120,6 +123,7 @@ export async function validatePlugin(
 		...events.problems,
 		...subscriptions.problems,
 		...jobs.problems,
+		...linkTypes.problems,
 	];
 	if (!isSemVerVersion(version))
 		problems.push("package.json version must be a SemVer version");
@@ -138,6 +142,7 @@ export async function validatePlugin(
 			events: events.value,
 			subscriptions: subscriptions.value,
 			jobs: jobs.value,
+			linkTypes: linkTypes.value,
 			loadMigrations: loadMigrations ?? (async () => []),
 			activate: async (ctx) => {
 				if (typeof definition.activate === "function")
