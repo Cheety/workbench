@@ -14,6 +14,7 @@ import {
 	type PluginContext,
 	type PluginDefinition,
 	type RightDefinition,
+	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -25,7 +26,6 @@ import {
 	type MigrateSchemas,
 	type PluginPackage,
 	startPlugins,
-	UndeclaredCapabilityError,
 	type UnreadablePackage,
 } from "./kernel.ts";
 import {

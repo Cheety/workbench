@@ -5,6 +5,7 @@ import {
 	type KeyObject,
 	randomBytes,
 } from "node:crypto";
+import { UnopenableSecretError } from "@workbench/sdk";
 
 const CIPHER = "aes-256-gcm";
 
@@ -25,15 +26,6 @@ export type SealedSecret = {
 	/** The ciphertext followed by the authentication tag. */
 	readonly ciphertext: Uint8Array;
 };
-
-export class UnopenableSecretError extends Error {
-	constructor() {
-		super(
-			"a stored secret could not be decrypted: the secrets key differs from the one that encrypted it, or the stored row was changed",
-		);
-		this.name = "UnopenableSecretError";
-	}
-}
 
 export class InvalidSecretsKeyError extends Error {
 	constructor() {

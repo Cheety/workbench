@@ -8,12 +8,12 @@ import {
 	type SecretScope,
 	SecretValue,
 	type Sql,
+	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import type { SecretsKey } from "./secrets-key.ts";
-import { UndeclaredCapabilityError } from "./undeclared-capability-error.ts";
 
 const MAX_SECRETS_OF_A_HOLDER = 100;
 

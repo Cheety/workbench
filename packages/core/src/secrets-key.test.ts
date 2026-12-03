@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-	InvalidSecretsKeyError,
-	SecretsKey,
-	UnopenableSecretError,
-} from "./secrets-key.ts";
+import { UnopenableSecretError } from "@workbench/sdk";
+import { InvalidSecretsKeyError, SecretsKey } from "./secrets-key.ts";
 
 const KEY = SecretsKey.fromBase64(
 	"c2VjcmV0cy1rZXktb2YtdGhpcy10ZXN0LTMyLWJ5dGU=",

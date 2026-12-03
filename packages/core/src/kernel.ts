@@ -7,6 +7,7 @@ import {
 	SECRETS_CAPABILITY,
 	type SecretsCapability,
 	subscribedEventOf,
+	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import {
 	acceptContributions,
@@ -49,7 +50,6 @@ import type { SchemaName } from "./schema-name.ts";
 import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { catalogSettings, type SettingCatalog } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
-import { UndeclaredCapabilityError } from "./undeclared-capability-error.ts";
 
 export type { HookTimeout } from "./hook-timeout.ts";
 export type { LoadFailure } from "./load-failures.ts";
@@ -58,7 +58,6 @@ export type {
 	PluginPackage,
 	UnreadablePackage,
 } from "./plugin-catalog.ts";
-export { UndeclaredCapabilityError } from "./undeclared-capability-error.ts";
 
 export type CapabilityProviders = Readonly<Record<string, () => unknown>>;
 

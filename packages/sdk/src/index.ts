@@ -34,8 +34,22 @@ export type PluginManifest = {
 };
 
 export type PluginContext = {
+	/** Throws UndeclaredCapabilityError unless the manifest declares the capability. */
 	capability(name: string): unknown;
 };
+
+/**
+ * Thrown by `ctx.capability` in `activate` and by `ctx.findSecret` when the
+ * plugin did not declare the capability in its manifest.
+ */
+export class UndeclaredCapabilityError extends Error {
+	constructor(plugin: string, capability: string) {
+		super(
+			`plugin ${JSON.stringify(plugin)} did not declare the capability ${JSON.stringify(capability)} in its manifest`,
+		);
+		this.name = "UndeclaredCapabilityError";
+	}
+}
 
 export type PluginDefinition = {
 	readonly manifest: PluginManifest;

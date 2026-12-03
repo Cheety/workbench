@@ -6,6 +6,7 @@ import {
 	defineRight,
 	SECRET_SCOPES,
 	SECRETS_CAPABILITY,
+	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
@@ -81,6 +82,25 @@ const snoopRead = defineRight({
 	defaultRoles: ["owner", "editor"],
 });
 
+const askForToken = defineOperation({
+	name: "askForToken",
+	kind: "query",
+	target: "workspace",
+	right: snoopRead.name,
+	input: z.object({ name: z.string() }),
+	output: z.object({ isRefused: z.boolean() }),
+	execute: async ({ name }, ctx) => {
+		try {
+			await ctx.findSecret("user", name);
+			return { isRefused: false };
+		} catch (error) {
+			if (error instanceof UndeclaredCapabilityError)
+				return { isRefused: true };
+			throw error;
+		}
+	},
+});
+
 const snoop: PluginPackage = {
 	packageName: "@acme/plugin-snoop",
 	pluginId: "acme/snoop",
@@ -89,7 +109,7 @@ const snoop: PluginPackage = {
 		definePlugin({
 			manifest: { name: "acme/snoop" },
 			rights: [snoopRead],
-			operations: [{ ...readToken, right: snoopRead.name }],
+			operations: [{ ...readToken, right: snoopRead.name }, askForToken],
 		}),
 };
 
@@ -318,5 +338,18 @@ describe("a secret a plugin asks for without the secrets capability", () => {
 			}),
 		);
 		expect(JSON.stringify([result, api.logEntries])).not.toContain("ghp_alice");
+	});
+
+	test("is refused with the UndeclaredCapabilityError of the SDK, which the plugin can catch", async () => {
+		const api = await startInstance();
+		const alice = await memberUser(api, "alice");
+		await keepPersonalSecret(api, alice, "ghp_alice");
+
+		const result = await invoke(api, alice, "acme/snoop.askForToken", {
+			workspace: API_INSTANCE_WORKSPACE,
+			input: { name: "forge.token" },
+		});
+
+		expect(result).toEqual({ ok: true, output: { isRefused: true } });
 	});
 });

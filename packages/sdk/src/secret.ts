@@ -19,6 +19,20 @@ export type SecretsCapability = {
 	readonly scopes: readonly SecretScope[];
 };
 
+/**
+ * Thrown by `ctx.findSecret` when the stored value does not decrypt: the
+ * secrets key of the instance differs from the one that encrypted it, or the
+ * stored row was changed.
+ */
+export class UnopenableSecretError extends Error {
+	constructor() {
+		super(
+			"a stored secret could not be decrypted: the secrets key differs from the one that encrypted it, or the stored row was changed",
+		);
+		this.name = "UnopenableSecretError";
+	}
+}
+
 const REDACTED = "[redacted]";
 
 /**
