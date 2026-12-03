@@ -38,6 +38,7 @@ import {
 	PostgresGate,
 } from "./postgres.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
+import { TEST_SECRETS_KEY } from "./secrets-key.ts";
 
 export const API_INSTANCE_WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
@@ -315,7 +316,11 @@ async function startedApiInstance(
 		createInstanceAdminUser: async (name, password) => {
 			const id = await createTestUser(name, password);
 			const config = loadConfig({
-				env: { DATABASE_URL: database.url, INSTANCE_ADMIN_USERS: id },
+				env: {
+					DATABASE_URL: database.url,
+					SECRETS_KEY: TEST_SECRETS_KEY,
+					INSTANCE_ADMIN_USERS: id,
+				},
 				readSecretFile: (path) => readFileSync(path, "utf8"),
 			});
 			instanceAdmins.push(...config.instanceAdmins);

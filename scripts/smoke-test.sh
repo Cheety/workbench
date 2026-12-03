@@ -68,6 +68,7 @@ prepare() {
 	chmod 700 "$work/$project/secrets"
 	printf '%s\n' "$password" > "$work/$project/secrets/postgres_password"
 	printf 'postgres://workbench:%s@postgres:5432/workbench\n' "$password" > "$work/$project/secrets/database_url"
+	openssl rand -base64 32 > "$work/$project/secrets/secrets_key"
 	chmod 644 "$work/$project/secrets/"*
 	cat > "$work/$project/.env" <<-EOF
 		COMPOSE_PROJECT_NAME=$project

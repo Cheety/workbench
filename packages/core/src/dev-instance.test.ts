@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Subprocess } from "bun";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
 const DEV_INSTANCE = new URL("./dev-instance.ts", import.meta.url).pathname;
 
@@ -39,6 +40,7 @@ describe("an instance started by bun dev", () => {
 			env: {
 				PATH: process.env.PATH ?? "",
 				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
 				PORT: "0",
 			},
 			stdin: "pipe",

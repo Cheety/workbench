@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { buildClient } from "./client-build.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
 const BUILD_CLIENT = new URL("./build-client.ts", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
@@ -108,6 +109,7 @@ async function startInstance(
 		env: {
 			PATH: process.env.PATH ?? "",
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: String(port),
 			PLUGINS: "workbench/default-layout,workbench/reference",
 			CLIENT_DIRECTORY: clientDirectory,
@@ -211,7 +213,7 @@ beforeAll(async () => {
 	);
 	await runToSuccess(
 		[process.execPath, CREATE_USER, "--name", USER.name],
-		{ DATABASE_URL: database.url },
+		{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 		`${USER.password}\n`,
 	);
 	shellUrl = (await startInstance(releaseDirectory, 0)).url;

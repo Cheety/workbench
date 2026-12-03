@@ -5,6 +5,11 @@ import { z } from "zod";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
+import {
+	InvalidSecretsKeyError,
+	SECRETS_KEY_BYTES,
+	SecretsKey,
+} from "./secrets-key.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 const REDACTED = "[redacted]";
@@ -42,6 +47,7 @@ export const OIDC_CALLBACK_PATH = `${OIDC_LOGIN_PATH}/callback`;
 
 export type Config = {
 	readonly databaseUrl: Secret;
+	readonly secretsKey: SecretsKey;
 	readonly port: number;
 	readonly logLevel: LogLevel;
 	readonly readinessTimeoutMs: number;
@@ -151,8 +157,19 @@ const clientDirectory = z
 	.refine((path) => isAbsolute(path))
 	.default(DEFAULT_CLIENT_DIRECTORY);
 
+const secretsKey = z.string().transform((text, context) => {
+	try {
+		return SecretsKey.fromBase64(text);
+	} catch (error) {
+		if (!(error instanceof InvalidSecretsKeyError)) throw error;
+		context.addIssue({ code: "custom", message: "invalid secrets key" });
+		return z.NEVER;
+	}
+});
+
 const schema = z.object({
 	DATABASE_URL: z.string().refine(isPostgresUrl),
+	SECRETS_KEY: secretsKey,
 	PORT: integerIn(PORT_RANGE).default(DEFAULT_PORT),
 	LOG_LEVEL: z.enum(LOG_LEVELS).default(DEFAULT_LOG_LEVEL),
 	READINESS_TIMEOUT_MS: integerIn(READINESS_TIMEOUT_MS_RANGE).default(
@@ -188,6 +205,7 @@ type Variable = keyof z.input<typeof schema>;
 
 const EXPECTATIONS: Record<Variable, string> = {
 	DATABASE_URL: `must be a ${POSTGRES_SCHEMES.map((scheme) => `${scheme}://`).join(" or ")} URL with a host`,
+	SECRETS_KEY: `must be ${SECRETS_KEY_BYTES} random bytes in base64, such as the output of openssl rand -base64 ${SECRETS_KEY_BYTES}`,
 	PORT: integerExpectation(PORT_RANGE),
 	LOG_LEVEL: `must be one of ${LOG_LEVELS.join(", ")}`,
 	READINESS_TIMEOUT_MS: integerExpectation(READINESS_TIMEOUT_MS_RANGE),
@@ -269,6 +287,7 @@ function resolveVariables(
 ): Record<Variable, ResolvedValue | ConfigIssue> {
 	return {
 		DATABASE_URL: resolveSecret(source, "DATABASE_URL"),
+		SECRETS_KEY: resolveSecret(source, "SECRETS_KEY"),
 		PORT: resolvePlain(source, "PORT"),
 		LOG_LEVEL: resolvePlain(source, "LOG_LEVEL"),
 		READINESS_TIMEOUT_MS: resolvePlain(source, "READINESS_TIMEOUT_MS"),
@@ -343,6 +362,7 @@ export function loadConfig(source: ConfigSource): Config {
 
 	return {
 		databaseUrl: new Secret(parsed.data.DATABASE_URL),
+		secretsKey: parsed.data.SECRETS_KEY,
 		port: parsed.data.PORT,
 		logLevel: parsed.data.LOG_LEVEL,
 		readinessTimeoutMs: parsed.data.READINESS_TIMEOUT_MS,

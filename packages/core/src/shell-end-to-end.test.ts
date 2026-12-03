@@ -15,6 +15,7 @@ import {
 } from "playwright";
 import { z } from "zod";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
 const BUILD_CLIENT = new URL("./build-client.ts", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
@@ -201,7 +202,7 @@ async function createShellUser(user: ShellUser): Promise<string> {
 		JSON.parse(
 			await runToSuccess(
 				[process.execPath, CREATE_USER, "--name", user.name],
-				{ DATABASE_URL: database.url },
+				{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 				`${user.password}\n`,
 			),
 		),
@@ -218,14 +219,14 @@ beforeAll(async () => {
 	);
 	await runToSuccess(
 		[process.execPath, CREATE_USER, "--name", USER.name],
-		{ DATABASE_URL: database.url },
+		{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 		`${USER.password}\n`,
 	);
 	memberId = createdUserSchema.parse(
 		JSON.parse(
 			await runToSuccess(
 				[process.execPath, CREATE_USER, "--name", MEMBER.name],
-				{ DATABASE_URL: database.url },
+				{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 				`${MEMBER.password}\n`,
 			),
 		),
@@ -234,7 +235,7 @@ beforeAll(async () => {
 		JSON.parse(
 			await runToSuccess(
 				[process.execPath, CREATE_USER, "--name", PUBLISHER.name],
-				{ DATABASE_URL: database.url },
+				{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 				`${PUBLISHER.password}\n`,
 			),
 		),
@@ -243,7 +244,7 @@ beforeAll(async () => {
 		JSON.parse(
 			await runToSuccess(
 				[process.execPath, CREATE_USER, "--name", CHOOSER.name],
-				{ DATABASE_URL: database.url },
+				{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 				`${CHOOSER.password}\n`,
 			),
 		),
@@ -252,7 +253,7 @@ beforeAll(async () => {
 		JSON.parse(
 			await runToSuccess(
 				[process.execPath, CREATE_USER, "--name", INSTANCE_ADMIN.name],
-				{ DATABASE_URL: database.url },
+				{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 				`${INSTANCE_ADMIN.password}\n`,
 			),
 		),
@@ -289,6 +290,7 @@ function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
 		env: {
 			PATH: process.env.PATH ?? "",
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: plugins,
 			CLIENT_DIRECTORY: clientDirectory,

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
 
@@ -55,14 +56,19 @@ async function createUser(database: FreshDatabase, name: string) {
 	const created = await run(
 		CREATE_USER,
 		["--name", name],
-		{ DATABASE_URL: database.url },
+		{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 		`${PASSWORD}\n`,
 	);
 	return createdUser.parse(JSON.parse(created.stdout)).user;
 }
 
 function link(database: FreshDatabase, args: readonly string[]) {
-	return run(COMMAND, args, { DATABASE_URL: database.url, ...OIDC }, "");
+	return run(
+		COMMAND,
+		args,
+		{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY, ...OIDC },
+		"",
+	);
 }
 
 function logEntriesOf(stderr: string): unknown[] {
@@ -156,7 +162,7 @@ describe("linking an OIDC identity to a user by command", () => {
 		const linked = await run(
 			COMMAND,
 			["--user", user, "--subject", SUBJECT],
-			{ DATABASE_URL: database.url },
+			{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
 			"",
 		);
 

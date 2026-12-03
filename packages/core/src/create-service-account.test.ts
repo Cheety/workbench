@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { authenticateToken, UNLIMITED_TOKEN_SCOPE } from "./api-tokens.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
 const COMMAND = new URL("./create-service-account.ts", import.meta.url)
 	.pathname;
@@ -20,7 +21,11 @@ async function freshDatabase(): Promise<FreshDatabase> {
 
 async function runCommand(databaseUrl: string, args: readonly string[]) {
 	const command = Bun.spawn([process.execPath, COMMAND, ...args], {
-		env: { PATH: process.env.PATH ?? "", DATABASE_URL: databaseUrl },
+		env: {
+			PATH: process.env.PATH ?? "",
+			DATABASE_URL: databaseUrl,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+		},
 		stdout: "pipe",
 		stderr: "pipe",
 	});
