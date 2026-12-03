@@ -198,21 +198,21 @@ Ein Paket, dessen `package.json` nicht lesbar ist oder `workbench.plugin` in and
 
 Kann ein Plugin nicht geladen werden, startet die Instanz trotzdem. Das Log nennt jeden Ladefehler als Eintrag `plugin not loaded` mit `plugin`, `reason` und einer ausformulierten Meldung in `detail`; der Eintrag `plugins started` fasst aktive (`active`) und nicht geladene (`notLoaded`) Plugins zusammen. Hat Code des Plugins oder der Core beim Bereitstellen einer Capability einen Fehler geworfen, steht er mit Name, Meldung und Stacktrace in `error`, ebenso im Eintrag `plugin failed to deactivate`. Fehlermeldungen eines Plugins stehen damit im Log und dürfen keine Secrets enthalten.
 
-| `reason`                 | Bedeutung                                                                                                                                                      |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_manifest`       | Manifest, Rechte, Operationen, Settings, Events, Event-Abos, Jobs, Services oder Paketversion ungültig, Einstieg nicht ladbar, ID anders als im Paket.         |
-| `invalid_plugin_id`      | Der Eintrag in `PLUGINS` oder `manifest.name` fehlt oder ist keine Plugin-ID: ohne Herausgeber, mit anderen Zeichen oder mit einem Schema-Namen über 63 Bytes. |
-| `load_timed_out`         | Der Einstieg des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` geladen.                                                                           |
-| `unknown_plugin`         | In `PLUGINS` genannt, aber kein Plugin-Paket stellt das Plugin bereit.                                                                                         |
-| `duplicate_plugin`       | Mehrere Plugin-Pakete deklarieren dieselbe Plugin-ID; keines davon wird geladen.                                                                               |
-| `missing_dependency`     | Kein Plugin-Paket stellt ein vorausgesetztes Plugin bereit, oder es ist nicht in `PLUGINS` aktiviert.                                                          |
-| `version_mismatch`       | Die Version eines vorausgesetzten Plugins erfüllt die Range nicht.                                                                                             |
-| `dependency_not_loaded`  | Ein vorausgesetztes Plugin wurde selbst nicht geladen; `detail` nennt dessen Ursache.                                                                          |
-| `dependency_cycle`       | Plugins setzen einander im Kreis voraus; jedes Plugin des Kreises erhält diesen Grund.                                                                         |
-| `capability_unavailable` | Der Core konnte eine deklarierte Capability nicht bereitstellen; `activate` wurde nicht aufgerufen.                                                            |
-| `migration_failed`       | Das Schema des Plugins konnte nicht migriert werden; `detail` nennt die Migration und den Fehler.                                                              |
-| `activation_failed`      | `activate` des Plugins ist fehlgeschlagen.                                                                                                                     |
-| `activation_timed_out`   | `activate` des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` fertig.                                                                              |
+| `reason`                 | Bedeutung                                                                                                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_manifest`       | Manifest, Rechte, Operationen, Settings, Events, Event-Abos, Jobs, Services, Extension Points, Beiträge oder Paketversion ungültig, Einstieg nicht ladbar, ID anders als im Paket. |
+| `invalid_plugin_id`      | Der Eintrag in `PLUGINS` oder `manifest.name` fehlt oder ist keine Plugin-ID: ohne Herausgeber, mit anderen Zeichen oder mit einem Schema-Namen über 63 Bytes.                     |
+| `load_timed_out`         | Der Einstieg des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` geladen.                                                                                               |
+| `unknown_plugin`         | In `PLUGINS` genannt, aber kein Plugin-Paket stellt das Plugin bereit.                                                                                                             |
+| `duplicate_plugin`       | Mehrere Plugin-Pakete deklarieren dieselbe Plugin-ID; keines davon wird geladen.                                                                                                   |
+| `missing_dependency`     | Kein Plugin-Paket stellt ein vorausgesetztes Plugin bereit, oder es ist nicht in `PLUGINS` aktiviert.                                                                              |
+| `version_mismatch`       | Die Version eines vorausgesetzten Plugins erfüllt die Range nicht.                                                                                                                 |
+| `dependency_not_loaded`  | Ein vorausgesetztes Plugin wurde selbst nicht geladen; `detail` nennt dessen Ursache.                                                                                              |
+| `dependency_cycle`       | Plugins setzen einander im Kreis voraus; jedes Plugin des Kreises erhält diesen Grund.                                                                                             |
+| `capability_unavailable` | Der Core konnte eine deklarierte Capability nicht bereitstellen; `activate` wurde nicht aufgerufen.                                                                                |
+| `migration_failed`       | Das Schema des Plugins konnte nicht migriert werden; `detail` nennt die Migration und den Fehler.                                                                                  |
+| `activation_failed`      | `activate` des Plugins ist fehlgeschlagen.                                                                                                                                         |
+| `activation_timed_out`   | `activate` des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` fertig.                                                                                                  |
 
 ### Plugin-Paket anlegen
 
@@ -1210,7 +1210,7 @@ Ein Plugin importiert aus einem anderen Plugin nur dessen Contract (ADR-0004). E
 }
 ```
 
-Andere Plugins importieren ihn als `@workbench/plugin-board/contract`; das Referenz-Plugin veröffentlicht so `@workbench/plugin-reference/contract`. Der Contract ist das Verzeichnis dieser Datei, hier `src/contract/`, ohne die Tests darin. Er darf aus mehreren Dateien bestehen und enthält nur Typen, Schemas, Event-Definitionen, [Service-Contracts](#services) und Werte-Typen.
+Andere Plugins importieren ihn als `@workbench/plugin-board/contract`; das Referenz-Plugin veröffentlicht so `@workbench/plugin-reference/contract`. Der Contract ist das Verzeichnis dieser Datei, hier `src/contract/`, ohne die Tests darin. Er darf aus mehreren Dateien bestehen und enthält nur Typen, Schemas, Event-Definitionen, [Service-Contracts](#services), [Extension Points](#extension-points) und Werte-Typen.
 
 Die Architekturtests in `packages/architecture` lassen `bun run check` scheitern, wenn
 
@@ -1244,6 +1244,33 @@ export const issueProvider = defineServiceContract<IssueProvider>({
 Jedes Plugin, auch ein anderes als `acme/issues`, bietet einen Service zu ihm in `services` seiner Definition an: `services: [implementService(issueProvider, { forge: () => "GitHub" })]`. Ein Service ist ein Objekt im Prozess, ohne eigene Transaktion und ohne `ctx`; er liest keine Daten seines Plugins. Eine Operation ruft mit `ctx.services(issueProvider)` die Services aller aktiven Plugins zu diesem Contract ab, als `{ plugin, service }` nach Plugin-ID geordnet; bieten mehrere Plugins einen an, etwa einen je Forge, kommen alle. Ohne aktives anbietendes Plugin ist die Liste leer; wer einen Service nutzt, braucht dafür kein `requires` und entscheidet selbst, was er ohne ihn tut. Das nutzende Plugin importiert den Contract wie jeden anderen (siehe [Contract](#contract)) und nennt dessen Paket in seinen `dependencies`.
 
 Ein Plugin ist ungültig (`invalid_manifest`), wenn `services` keine Liste ist, ein Contract keine Plugin-ID oder keinen Namen in PascalCase mit höchstens 64 Zeichen nennt, die Implementierung kein Objekt ist oder das Plugin einen Contract mehr als einmal implementiert.
+
+### Extension Points
+
+Ein Plugin lässt andere Plugins über einen Extension Point zu sich beitragen (ADR-0045). Es deklariert ihn in seinem Contract mit einem Schlüssel in camelCase (höchstens 64 Zeichen) und einem Standard Schema und nennt ihn in `extensionPoints` seiner Definition:
+
+```ts
+import { defineExtensionPoint } from "@workbench/sdk";
+import { z } from "zod";
+
+export const signatures = defineExtensionPoint({
+	plugin: "acme/mail",
+	name: "signatures",
+	schema: z.object({ key: z.string(), text: z.string().max(500) }),
+});
+```
+
+Ein anderes Plugin leistet in `contributions` seiner Definition einen Beitrag: `contributions: [contribute(signatures, { key: "legal", text: "…" })]`. Nach der Aktivierung aller Plugins prüft der Kernel jeden Beitrag der aktiven Plugins mit dem Schema aus der Definition des deklarierenden Plugins, nicht mit dem aus der Kopie des Contracts, die das beitragende Plugin kennt. Eine Operation des deklarierenden Plugins liest die angenommenen Beiträge mit `await ctx.contributionsTo(signatures)` als `{ plugin, value }`, nach der Plugin-ID des beitragenden Plugins und dann nach der Reihenfolge in `contributions` geordnet; `value` ist die Ausgabe des Schemas. Ein anderes Plugin kann sie nicht lesen: `ctx.contributionsTo` wirft für einen Extension Point, den das aufrufende Plugin nicht deklariert, und die Operation scheitert mit `internal`.
+
+Ein Beitrag, der nicht angenommen wird, ist kein Ladefehler: Das beitragende Plugin bleibt aktiv, mit seinen übrigen Beiträgen. Das Log nennt jeden solchen Beitrag mit `plugin` (dem beitragenden Plugin), `extensionPoint` und `reason`:
+
+| Eintrag                          | `reason`                     | Bedeutung                                                                                                                                                  |
+| -------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contribution rejected` (Fehler) | `invalid_contribution`       | Das Schema des Extension Point nimmt den Beitrag nicht an oder wirft; `detail` nennt jeden Mangel mit seinem Pfad, ein geworfener Fehler steht in `error`. |
+| `contribution dropped` (Info)    | `plugin_not_active`          | Das deklarierende Plugin ist nicht aktiv, etwa weil es nicht in `PLUGINS` steht. Ein Beitrag setzt kein `requires` voraus.                                 |
+| `contribution dropped` (Warnung) | `undeclared_extension_point` | Das deklarierende Plugin ist aktiv, deklariert den Extension Point aber nicht, etwa wegen eines Tippfehlers oder weil seine Version ihn nicht mehr kennt.  |
+
+Ein Plugin ist ungültig (`invalid_manifest`), wenn `extensionPoints` oder `contributions` keine Liste ist, ein Extension Point eine andere Plugin-ID als die eigene, einen anderen Schlüssel als einen in camelCase oder kein Standard Schema hat oder doppelt deklariert ist, oder ein Beitrag keinen Extension Point mit Plugin-ID und Schlüssel nennt.
 
 ## Umgebungsvariablen
 

@@ -1385,6 +1385,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 		registry: plugins.operations,
 		settings: plugins.settings,
 		services: plugins.services,
+		contributions: plugins.contributions,
 		events: plugins.events,
 		newAuditEntryId: () => crypto.randomUUID(),
 		newEventId: () => crypto.randomUUID(),

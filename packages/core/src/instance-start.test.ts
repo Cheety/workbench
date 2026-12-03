@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { NO_CONTRIBUTIONS } from "./contribution-registry.ts";
 import type { DatabaseWaitOutcome } from "./database-wait.ts";
 import {
 	type RegisteredEvent,
@@ -31,6 +32,7 @@ function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
 		operations: registerOperations([]),
 		settings: NO_SETTINGS,
 		services: NO_SERVICES,
+		contributions: NO_CONTRIBUTIONS,
 		events: registerEvents({ active: [], notActive: [] }),
 		jobs: registerJobs([]),
 		deactivate: async () => "clean",

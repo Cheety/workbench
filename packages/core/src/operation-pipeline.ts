@@ -23,6 +23,7 @@ import {
 	recordAuditEntry,
 } from "./audit.ts";
 import type { Secret } from "./config.ts";
+import type { ContributionRegistry } from "./contribution-registry.ts";
 import { recordEventInWorkspaces } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
@@ -86,6 +87,7 @@ export type OperationPipelineOptions = {
 	readonly registry: OperationRegistry;
 	readonly settings: SettingLookup;
 	readonly services: ServiceRegistry;
+	readonly contributions: ContributionRegistry;
 	readonly events: EventRegistry;
 	readonly now: () => Date;
 	readonly newId: () => string;
@@ -708,6 +710,11 @@ async function executeScoped(
 							workspace: scoped.workspace,
 							actor,
 						}),
+						contributionsTo: (extensionPoint) =>
+							options.contributions.contributionsTo(
+								ownerName(scoped.operation.owner),
+								extensionPoint,
+							),
 						objects: objectRegisterOf({
 							transaction,
 							plugin: ownerName(scoped.operation.owner),
@@ -1142,7 +1149,12 @@ function contextOf(
 	>,
 	effects: Pick<
 		OperationContext,
-		"auth" | "publish" | "enqueue" | "readSetting" | "objects"
+		| "auth"
+		| "publish"
+		| "enqueue"
+		| "readSetting"
+		| "objects"
+		| "contributionsTo"
 	>,
 ): OperationContext {
 	return {
@@ -1158,6 +1170,7 @@ function contextOf(
 		readSetting: effects.readSetting,
 		objects: effects.objects,
 		services: (contract) => sources.services.implementationsOf(contract),
+		contributionsTo: effects.contributionsTo,
 	};
 }
 

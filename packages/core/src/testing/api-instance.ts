@@ -216,6 +216,7 @@ async function startedApiInstance(
 			registry: running.operations,
 			settings: running.settings,
 			services: running.services,
+			contributions: running.contributions,
 			events: running.events,
 			now: () => clock,
 			newId,

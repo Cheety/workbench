@@ -5,6 +5,10 @@ import {
 	type PluginContext,
 	subscribedEventOf,
 } from "@workbench/sdk";
+import {
+	acceptContributions,
+	type ContributionRegistry,
+} from "./contribution-registry.ts";
 import { CORE_EVENTS } from "./core-events.ts";
 import { CORE_JOBS } from "./core-jobs.ts";
 import { coreOperations } from "./core-operations.ts";
@@ -77,6 +81,7 @@ export type RunningPlugins = {
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
 	readonly services: ServiceRegistry;
+	readonly contributions: ContributionRegistry;
 	deactivate(): Promise<DeactivationOutcome>;
 };
 
@@ -107,6 +112,7 @@ export async function startPlugins(
 		notActive,
 	});
 	warnOfUndeclaredEvents(active, events, logger);
+	const contributions = await acceptContributions(active, logger);
 	const activeNames = active.map((plugin) => plugin.name);
 	logger.info("plugins started", {
 		active: activeNames,
@@ -135,6 +141,7 @@ export async function startPlugins(
 			...CORE_JOBS,
 		]),
 		services: registerServices(active.flatMap((plugin) => plugin.services)),
+		contributions,
 		deactivate: () => {
 			deactivation ??= deactivate(active, options);
 			return deactivation;

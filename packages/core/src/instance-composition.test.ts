@@ -6,6 +6,7 @@ import {
 	type OidcConfig,
 	Secret,
 } from "./config.ts";
+import { NO_CONTRIBUTIONS } from "./contribution-registry.ts";
 import { coreOperations } from "./core-operations.ts";
 import { registerEvents } from "./event-registry.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -87,6 +88,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 			),
 			settings: NO_SETTINGS,
 			services: NO_SERVICES,
+			contributions: NO_CONTRIBUTIONS,
 			events: registerEvents({ active: [], notActive: [] }),
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,

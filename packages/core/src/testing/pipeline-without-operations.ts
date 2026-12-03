@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { Secret } from "../config.ts";
+import { NO_CONTRIBUTIONS } from "../contribution-registry.ts";
 import { registerEvents } from "../event-registry.ts";
 import { registerJobs } from "../job-registry.ts";
 import type { Logger } from "../logger.ts";
@@ -29,6 +30,7 @@ export function pipelineWithoutOperations({
 		registry: registerOperations([]),
 		settings: NO_SETTINGS,
 		services: NO_SERVICES,
+		contributions: NO_CONTRIBUTIONS,
 		events: registerEvents({ active: [], notActive: [] }),
 		now,
 		newId,

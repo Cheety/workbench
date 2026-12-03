@@ -132,6 +132,7 @@ async function startBellPipeline(
 		registry: plugins.operations,
 		settings: plugins.settings,
 		services: plugins.services,
+		contributions: plugins.contributions,
 		events: plugins.events,
 		jobs: plugins.jobs,
 		now: () => createdAt,

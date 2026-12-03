@@ -9,6 +9,7 @@ import {
 	loadClientAssets,
 } from "./client-assets.ts";
 import { Secret } from "./config.ts";
+import { NO_CONTRIBUTIONS } from "./contribution-registry.ts";
 import { registerEvents } from "./event-registry.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import type { HttpApi } from "./http-api.ts";
@@ -78,6 +79,7 @@ async function startTestServer(
 			registry: operations,
 			settings: NO_SETTINGS,
 			services: NO_SERVICES,
+			contributions: NO_CONTRIBUTIONS,
 			events: registerEvents({ active: [], notActive: [] }),
 			now: () => NOW,
 			newId: () => "00000000-0000-4000-8000-000000000001",

@@ -1,5 +1,11 @@
 import { DATABASE_CAPABILITY, type PluginContext } from "@workbench/sdk";
 import {
+	type DeclaredContribution,
+	type DeclaredExtensionPoint,
+	readContributions,
+	readExtensionPoints,
+} from "./contribution-registry.ts";
+import {
 	isEventSubscriptionCapability,
 	type RegisteredEvent,
 	type RegisteredSubscription,
@@ -46,6 +52,8 @@ export type ValidPlugin = {
 	readonly jobs: readonly RegisteredJob[];
 	readonly linkTypes: readonly string[];
 	readonly services: readonly RegisteredService[];
+	readonly extensionPoints: readonly DeclaredExtensionPoint[];
+	readonly contributions: readonly DeclaredContribution[];
 	loadMigrations(): Promise<readonly Migration[]>;
 	activate(ctx: PluginContext): Promise<void>;
 	deactivate(): Promise<void>;
@@ -113,6 +121,11 @@ export async function validatePlugin(
 	});
 	const linkTypes = readLinkTypes(declaredId, definition.linkTypes);
 	const services = readServices(declaredId, definition.services);
+	const extensionPoints = readExtensionPoints(
+		declaredId,
+		definition.extensionPoints,
+	);
+	const contributions = readContributions(definition.contributions);
 	const problems = [
 		...nameProblems(definition.manifest, declaredId),
 		...requires.problems,
@@ -128,6 +141,8 @@ export async function validatePlugin(
 		...jobs.problems,
 		...linkTypes.problems,
 		...services.problems,
+		...extensionPoints.problems,
+		...contributions.problems,
 	];
 	if (!isSemVerVersion(version))
 		problems.push("package.json version must be a SemVer version");
@@ -148,6 +163,8 @@ export async function validatePlugin(
 			jobs: jobs.value,
 			linkTypes: linkTypes.value,
 			services: services.value,
+			extensionPoints: extensionPoints.value,
+			contributions: contributions.value,
 			loadMigrations: loadMigrations ?? (async () => []),
 			activate: async (ctx) => {
 				if (typeof definition.activate === "function")

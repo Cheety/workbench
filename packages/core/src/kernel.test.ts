@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	contribute,
 	defineCronJob,
 	defineEvent,
 	defineEventSubscription,
+	defineExtensionPoint,
 	defineJob,
 	defineOperation,
 	definePlugin,
@@ -3197,5 +3199,197 @@ describe("services of a plugin", () => {
 		});
 
 		expect(plugins.services.implementationsOf(contract)).toEqual([]);
+	});
+});
+
+describe("extension points and contributions of a plugin", () => {
+	const cardColors = defineExtensionPoint({
+		plugin: "acme/board",
+		name: "cardColors",
+		schema: z.object({ hex: z.string() }),
+	});
+
+	test.each([
+		[
+			"extension points that are not a list",
+			{ extensionPoints: cardColors },
+			["extensionPoints must", "list"],
+		],
+		[
+			"an extension point of another plugin",
+			{ extensionPoints: [{ ...cardColors, plugin: "acme/themes" }] },
+			["extensionPoints[0]", 'extension point of plugin "acme/board"'],
+		],
+		[
+			"an extension point whose key is not in camelCase",
+			{ extensionPoints: [{ ...cardColors, name: "card-colors" }] },
+			["extensionPoints[0]", "camelCase"],
+		],
+		[
+			"an extension point without a schema",
+			{ extensionPoints: [{ ...cardColors, schema: { hex: "string" } }] },
+			["extensionPoints[0]", "Standard Schema"],
+		],
+		[
+			"an extension point declared twice",
+			{ extensionPoints: [cardColors, cardColors] },
+			['extension point "acme/board.cardColors" is declared more than once'],
+		],
+		[
+			"contributions that are not a list",
+			{ contributions: contribute(cardColors, { hex: "#000000" }) },
+			["contributions must", "list"],
+		],
+		[
+			"a contribution that names no extension point",
+			{ contributions: [{ value: { hex: "#000000" } }] },
+			["contributions[0]", "extension point"],
+		],
+		[
+			"a contribution to an extension point without a plugin ID",
+			{
+				contributions: [
+					{
+						extensionPoint: { name: "cardColors" },
+						value: { hex: "#000000" },
+					},
+				],
+			},
+			["contributions[0]", "plugin ID"],
+		],
+	])("rejects a plugin with %s", async (_case, declared, facts) => {
+		const { plugins } = await start({
+			packages: [
+				{
+					packageName: "@workbench/plugin-board",
+					pluginId: "acme/board",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/board" },
+						...declared,
+					}),
+				},
+			],
+			enabledPlugins: ["acme/board"],
+		});
+
+		expect(plugins.failures).toEqual([
+			{
+				plugin: "acme/board",
+				reason: "invalid_manifest",
+				detail: naming('"@workbench/plugin-board"', ...facts),
+			},
+		]);
+	});
+
+	test("rejects a contribution whose schema throws and loads the contributing plugin", async () => {
+		const failing = defineExtensionPoint({
+			plugin: "acme/board",
+			name: "cardColors",
+			schema: {
+				"~standard": {
+					version: 1,
+					vendor: "acme",
+					validate: () => {
+						throw new Error("the schema is broken");
+					},
+				},
+			},
+		});
+
+		const { plugins, entries } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [failing],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [contribute(failing, { hex: "#000000" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+		});
+
+		expect(plugins.active).toEqual(["acme/board", "acme/themes"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "contribution rejected",
+				plugin: "acme/themes",
+				extensionPoint: "acme/board.cardColors",
+				reason: "invalid_contribution",
+				detail: naming("the schema is broken"),
+				error: expect.objectContaining({ message: "the schema is broken" }),
+			}),
+		);
+	});
+
+	test("checks a contribution against the schema of the declaring plugin, not the one the contributing plugin knows", async () => {
+		const known = defineExtensionPoint({
+			...cardColors,
+			schema: z.object({ hex: z.string() }),
+		});
+		const declared = defineExtensionPoint({
+			...cardColors,
+			schema: z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/) }),
+		});
+
+		const { entries } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [declared],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [contribute(known, { hex: "sky blue" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+		});
+
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				message: "contribution rejected",
+				plugin: "acme/themes",
+				reason: "invalid_contribution",
+			}),
+		);
+	});
+
+	test("drops the contributions of a plugin that is not loaded", async () => {
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [cardColors],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: {
+							name: "acme/themes",
+							requires: { "acme/missing": "^1.0.0" },
+						},
+						contributions: [contribute(cardColors, { hex: "#000000" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+		});
+
+		expect(
+			await plugins.contributions.contributionsTo("acme/board", cardColors),
+		).toEqual([]);
 	});
 });

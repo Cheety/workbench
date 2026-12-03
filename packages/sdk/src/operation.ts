@@ -1,4 +1,8 @@
 import type { EventDefinition } from "./event.ts";
+import type {
+	AcceptedContribution,
+	ExtensionPoint,
+} from "./extension-point.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
@@ -98,6 +102,14 @@ export type OperationContext = {
 	services<Service>(
 		contract: ServiceContract<Service>,
 	): readonly ProvidedService<Service>[];
+	/**
+	 * The contributions the kernel accepted at start for an extension point of
+	 * the calling plugin, ordered by contributing plugin and then as it lists
+	 * them. Throws if the calling plugin does not declare the extension point.
+	 */
+	contributionsTo<Contribution>(
+		extensionPoint: ExtensionPoint<Contribution>,
+	): Promise<readonly AcceptedContribution<Contribution>[]>;
 };
 
 export type OperationDefinition<Input, Output> = {
