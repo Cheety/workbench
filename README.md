@@ -200,7 +200,7 @@ Kann ein Plugin nicht geladen werden, startet die Instanz trotzdem. Das Log nenn
 
 | `reason`                 | Bedeutung                                                                                                                                                      |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_manifest`       | Manifest, Rechte, Operationen, Settings, Events, Event-Abos, Jobs oder Paketversion ungültig, Einstieg nicht ladbar, ID anders als im Paket.                   |
+| `invalid_manifest`       | Manifest, Rechte, Operationen, Settings, Events, Event-Abos, Jobs, Services oder Paketversion ungültig, Einstieg nicht ladbar, ID anders als im Paket.         |
 | `invalid_plugin_id`      | Der Eintrag in `PLUGINS` oder `manifest.name` fehlt oder ist keine Plugin-ID: ohne Herausgeber, mit anderen Zeichen oder mit einem Schema-Namen über 63 Bytes. |
 | `load_timed_out`         | Der Einstieg des Plugins wurde nicht innerhalb von `PLUGIN_HOOK_TIMEOUT_MS` geladen.                                                                           |
 | `unknown_plugin`         | In `PLUGINS` genannt, aber kein Plugin-Paket stellt das Plugin bereit.                                                                                         |
@@ -1210,7 +1210,7 @@ Ein Plugin importiert aus einem anderen Plugin nur dessen Contract (ADR-0004). E
 }
 ```
 
-Andere Plugins importieren ihn als `@workbench/plugin-board/contract`; das Referenz-Plugin veröffentlicht so `@workbench/plugin-reference/contract`. Der Contract ist das Verzeichnis dieser Datei, hier `src/contract/`, ohne die Tests darin. Er darf aus mehreren Dateien bestehen und enthält nur Typen, Schemas, Event-Definitionen und Werte-Typen.
+Andere Plugins importieren ihn als `@workbench/plugin-board/contract`; das Referenz-Plugin veröffentlicht so `@workbench/plugin-reference/contract`. Der Contract ist das Verzeichnis dieser Datei, hier `src/contract/`, ohne die Tests darin. Er darf aus mehreren Dateien bestehen und enthält nur Typen, Schemas, Event-Definitionen, [Service-Contracts](#services) und Werte-Typen.
 
 Die Architekturtests in `packages/architecture` lassen `bun run check` scheitern, wenn
 
@@ -1225,6 +1225,25 @@ Die Architekturtests in `packages/architecture` lassen `bun run check` scheitern
 - eine Datei im Client-Teil eines Plugins (im Verzeichnis der Datei aus `workbench.plugin.client`) außerhalb der Tests etwas anderes importiert als eigene Dateien in diesem Verzeichnis über einen relativen Pfad (auch Texte als JSON, aber nichts unter `node_modules` und keine Datei des Plugins außerhalb des Verzeichnisses), `@workbench/ui`, `@workbench/sdk/client`, `react`, `react/jsx-runtime` oder den Contract eines Plugins (`foreign_client_import`), etwa ein Stylesheet wie `bootstrap/dist/css/bootstrap.css` oder ein nicht installiertes Paket (ADR-0032),
 - der Core oder das SDK außerhalb ihrer Tests ein Plugin-Paket importiert, auch dessen Contract oder über einen relativen Pfad; der Kernel findet die Plugin-Pakete erst zur Laufzeit (ADR-0007),
 - ein Paket unter `packages/` dockview importiert (`dockview`, `dockview-core`, `dockview-react` oder ein anderes `dockview-…`, auch über einen Pfad nach `node_modules`), außer der Shell in `packages/core/src/client` außerhalb ihrer Tests; auch kein Test darf es (ADR-0033). Die Tests der Architektur selbst sind ausgenommen, weil sie solche Importe als Text ihrer Fixtures enthalten.
+
+### Services
+
+Ein Plugin bietet anderen Plugins Funktion als Service an (ADR-0045). Den Service-Contract deklariert das Plugin, dem er gehört, in seinem Contract; der Typ des Services steht nur für TypeScript daneben:
+
+```ts
+import { defineServiceContract } from "@workbench/sdk";
+
+export type IssueProvider = { forge(): string };
+
+export const issueProvider = defineServiceContract<IssueProvider>({
+	plugin: "acme/issues",
+	name: "IssueProvider",
+});
+```
+
+Jedes Plugin, auch ein anderes als `acme/issues`, bietet einen Service zu ihm in `services` seiner Definition an: `services: [implementService(issueProvider, { forge: () => "GitHub" })]`. Ein Service ist ein Objekt im Prozess, ohne eigene Transaktion und ohne `ctx`; er liest keine Daten seines Plugins. Eine Operation ruft mit `ctx.services(issueProvider)` die Services aller aktiven Plugins zu diesem Contract ab, als `{ plugin, service }` nach Plugin-ID geordnet; bieten mehrere Plugins einen an, etwa einen je Forge, kommen alle. Ohne aktives anbietendes Plugin ist die Liste leer; wer einen Service nutzt, braucht dafür kein `requires` und entscheidet selbst, was er ohne ihn tut. Das nutzende Plugin importiert den Contract wie jeden anderen (siehe [Contract](#contract)) und nennt dessen Paket in seinen `dependencies`.
+
+Ein Plugin ist ungültig (`invalid_manifest`), wenn `services` keine Liste ist, ein Contract keine Plugin-ID oder keinen Namen in PascalCase mit höchstens 64 Zeichen nennt, die Implementierung kein Objekt ist oder das Plugin einen Contract mehr als einmal implementiert.
 
 ## Umgebungsvariablen
 

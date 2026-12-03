@@ -19,6 +19,7 @@ import { NO_LINK_TYPES } from "./link-types.ts";
 import type { Logger } from "./logger.ts";
 import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
+import { NO_SERVICES } from "./service-registry.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
 	FAKE_OIDC_CLIENT_ID,
@@ -85,6 +86,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 				coreOperations(NO_SETTINGS, NO_LINK_TYPES),
 			),
 			settings: NO_SETTINGS,
+			services: NO_SERVICES,
 			events: registerEvents({ active: [], notActive: [] }),
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,

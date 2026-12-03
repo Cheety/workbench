@@ -39,6 +39,7 @@ import type {
 	SchemaMigrations,
 } from "./schema-migrations.ts";
 import type { SchemaName } from "./schema-name.ts";
+import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { catalogSettings, type SettingCatalog } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -75,6 +76,7 @@ export type RunningPlugins = {
 	readonly settings: SettingCatalog;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
+	readonly services: ServiceRegistry;
 	deactivate(): Promise<DeactivationOutcome>;
 };
 
@@ -132,6 +134,7 @@ export async function startPlugins(
 			...active.flatMap((plugin) => plugin.jobs),
 			...CORE_JOBS,
 		]),
+		services: registerServices(active.flatMap((plugin) => plugin.services)),
 		deactivate: () => {
 			deactivation ??= deactivate(active, options);
 			return deactivation;

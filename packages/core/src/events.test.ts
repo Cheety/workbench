@@ -323,6 +323,7 @@ async function startLedgerComposedAsInstance() {
 		instance: {
 			operations: plugins.operations,
 			settings: plugins.settings,
+			services: plugins.services,
 			events: plugins.events,
 			jobs: plugins.jobs,
 			hasCoreSchema: () => true,
@@ -415,6 +416,7 @@ async function startInstanceOn(
 		...sources,
 		registry: plugins.operations,
 		settings: plugins.settings,
+		services: plugins.services,
 		newAuditEntryId: () => crypto.randomUUID(),
 		newEventId: () => crypto.randomUUID(),
 		eventsCommitted: () => {},

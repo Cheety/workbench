@@ -19,6 +19,7 @@ import { isPluginId, pluginIdProblem } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { readRights } from "./rights.ts";
 import type { Migration } from "./schema-migrations.ts";
+import { type RegisteredService, readServices } from "./service-registry.ts";
 import { type DeclaredSetting, readSettings } from "./settings.ts";
 
 const SEMVER_VERSION =
@@ -44,6 +45,7 @@ export type ValidPlugin = {
 	readonly subscriptions: readonly RegisteredSubscription[];
 	readonly jobs: readonly RegisteredJob[];
 	readonly linkTypes: readonly string[];
+	readonly services: readonly RegisteredService[];
 	loadMigrations(): Promise<readonly Migration[]>;
 	activate(ctx: PluginContext): Promise<void>;
 	deactivate(): Promise<void>;
@@ -110,6 +112,7 @@ export async function validatePlugin(
 		cronJobs: definition.cronJobs,
 	});
 	const linkTypes = readLinkTypes(declaredId, definition.linkTypes);
+	const services = readServices(declaredId, definition.services);
 	const problems = [
 		...nameProblems(definition.manifest, declaredId),
 		...requires.problems,
@@ -124,6 +127,7 @@ export async function validatePlugin(
 		...subscriptions.problems,
 		...jobs.problems,
 		...linkTypes.problems,
+		...services.problems,
 	];
 	if (!isSemVerVersion(version))
 		problems.push("package.json version must be a SemVer version");
@@ -143,6 +147,7 @@ export async function validatePlugin(
 			subscriptions: subscriptions.value,
 			jobs: jobs.value,
 			linkTypes: linkTypes.value,
+			services: services.value,
 			loadMigrations: loadMigrations ?? (async () => []),
 			activate: async (ctx) => {
 				if (typeof definition.activate === "function")

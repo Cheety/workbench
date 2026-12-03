@@ -10,6 +10,7 @@ import {
 } from "./operation-registry.ts";
 import type { CoreSchemaMigration } from "./schema-migrations.ts";
 import type { StartupStatus } from "./server.ts";
+import { NO_SERVICES, type ServiceRegistry } from "./service-registry.ts";
 import { NO_SETTINGS, type SettingLookup } from "./settings.ts";
 
 export type StartedPlugins = Pick<
@@ -18,6 +19,7 @@ export type StartedPlugins = Pick<
 	| "failures"
 	| "operations"
 	| "settings"
+	| "services"
 	| "events"
 	| "jobs"
 	| "deactivate"
@@ -68,6 +70,7 @@ export type InstanceStart = {
 	activePlugins(): readonly string[];
 	readonly operations: OperationRegistry;
 	readonly settings: SettingLookup;
+	readonly services: ServiceRegistry;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
 	run(): Promise<StartedPlugins>;
@@ -84,6 +87,7 @@ const NO_PLUGINS: StartedPlugins = {
 	failures: [],
 	operations: registerOperations([]),
 	settings: NO_SETTINGS,
+	services: NO_SERVICES,
 	events: registerEvents({ active: [], notActive: [] }),
 	jobs: registerJobs([]),
 	deactivate: async () => "clean",
@@ -98,6 +102,7 @@ export function createInstanceStart(
 	let hasCoreSchema = false;
 	let operations = NO_PLUGINS.operations;
 	let settings = NO_PLUGINS.settings;
+	let services = NO_PLUGINS.services;
 	let events = NO_PLUGINS.events;
 	let jobs = NO_PLUGINS.jobs;
 	let activePlugins = NO_PLUGINS.active;
@@ -134,6 +139,7 @@ export function createInstanceStart(
 		}
 		operations = plugins.operations;
 		settings = plugins.settings;
+		services = plugins.services;
 		events = plugins.events;
 		jobs = plugins.jobs;
 		activePlugins = plugins.active;
@@ -160,6 +166,9 @@ export function createInstanceStart(
 			operationNames: () => operations.operationNames(),
 		},
 		settings: { get: (name) => settings.get(name) },
+		services: {
+			implementationsOf: (contract) => services.implementationsOf(contract),
+		},
 		events: {
 			findEvent: (name) => events.findEvent(name),
 			subscriptions: () => events.subscriptions(),

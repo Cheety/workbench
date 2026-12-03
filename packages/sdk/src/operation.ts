@@ -1,6 +1,7 @@
 import type { EventDefinition } from "./event.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
+import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
 export const OPERATION_KINDS = ["query", "mutation"] as const;
@@ -90,6 +91,13 @@ export type OperationContext = {
 	 */
 	readSetting<Value>(setting: SettingDefinition<Value>): Promise<Value>;
 	readonly objects: ObjectRegister;
+	/**
+	 * The services of all active plugins that implement the contract, ordered
+	 * by plugin ID; empty while no active plugin offers one.
+	 */
+	services<Service>(
+		contract: ServiceContract<Service>,
+	): readonly ProvidedService<Service>[];
 };
 
 export type OperationDefinition<Input, Output> = {

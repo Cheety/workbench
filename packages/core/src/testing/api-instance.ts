@@ -215,6 +215,7 @@ async function startedApiInstance(
 			sql: database.sql,
 			registry: running.operations,
 			settings: running.settings,
+			services: running.services,
 			events: running.events,
 			now: () => clock,
 			newId,

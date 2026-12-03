@@ -6,7 +6,9 @@ import {
 	defineJob,
 	defineOperation,
 	definePlugin,
+	defineServiceContract,
 	eventSubscriptionCapability,
+	implementService,
 	type PluginContext,
 	type PluginDefinition,
 	type RightDefinition,
@@ -3101,5 +3103,99 @@ describe("cron jobs of a plugin", () => {
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
+	});
+});
+
+describe("services of a plugin", () => {
+	const issueProvider = { plugin: "acme/issues", name: "IssueProvider" };
+	const provider = { forge: () => "GitHub" };
+
+	test.each([
+		[
+			"services that are not a list",
+			{ services: { contract: issueProvider, implementation: provider } },
+			["services must", "list"],
+		],
+		[
+			"a service that names no plugin in its contract",
+			{
+				services: [
+					{ contract: { name: "IssueProvider" }, implementation: provider },
+				],
+			},
+			["services[0]", "plugin ID"],
+		],
+		[
+			"a service contract that is not in PascalCase",
+			{
+				services: [
+					{
+						contract: { ...issueProvider, name: "issue-provider" },
+						implementation: provider,
+					},
+				],
+			},
+			["services[0]", "PascalCase"],
+		],
+		[
+			"a service without an implementation",
+			{ services: [{ contract: issueProvider }] },
+			["services[0]", "object as its implementation"],
+		],
+		[
+			"a service contract implemented twice",
+			{
+				services: [
+					{ contract: issueProvider, implementation: provider },
+					{ contract: issueProvider, implementation: provider },
+				],
+			},
+			[
+				'service contract "acme/issues.IssueProvider" is implemented more than once',
+			],
+		],
+	])("rejects a plugin with %s", async (_case, declared, facts) => {
+		const { plugins } = await start({
+			packages: [
+				{
+					packageName: "@workbench/plugin-github",
+					pluginId: "acme/github",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/github" },
+						...declared,
+					}),
+				},
+			],
+			enabledPlugins: ["acme/github"],
+		});
+
+		expect(plugins.failures).toEqual([
+			{
+				plugin: "acme/github",
+				reason: "invalid_manifest",
+				detail: naming('"@workbench/plugin-github"', ...facts),
+			},
+		]);
+	});
+
+	test("are not offered by a plugin that is not loaded", async () => {
+		const contract = defineServiceContract<typeof provider>(issueProvider);
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: {
+							name: "acme/github",
+							requires: { "acme/missing": "^1.0.0" },
+						},
+						services: [implementService(contract, provider)],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/github"],
+		});
+
+		expect(plugins.services.implementationsOf(contract)).toEqual([]);
 	});
 });

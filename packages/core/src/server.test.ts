@@ -21,6 +21,7 @@ import {
 	type StartupStatus,
 	startServer,
 } from "./server.ts";
+import { NO_SERVICES } from "./service-registry.ts";
 import { createSessions } from "./sessions.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
@@ -76,6 +77,7 @@ async function startTestServer(
 			sql,
 			registry: operations,
 			settings: NO_SETTINGS,
+			services: NO_SERVICES,
 			events: registerEvents({ active: [], notActive: [] }),
 			now: () => NOW,
 			newId: () => "00000000-0000-4000-8000-000000000001",
