@@ -212,6 +212,31 @@ function listBacklinks(
 	});
 }
 
+async function auditEntries(
+	harness: OperationHarness,
+	workspace: string,
+): Promise<readonly unknown[]> {
+	const listed = await harness.call({
+		actor: ALICE,
+		workspace,
+		operation: "core.listAuditEntries",
+		input: { limit: 100, cursor: null },
+	});
+	return z
+		.object({
+			ok: z.literal(true),
+			output: z.object({ entries: z.array(z.unknown()) }),
+		})
+		.parse(listed).output.entries;
+}
+
+const DENIED_FOREIGN_OBJECT = expect.objectContaining({
+	actor: ALICE,
+	operation: "core.linkObjects",
+	result: "denied",
+	reason: "object_not_found",
+});
+
 function linked(
 	...links: readonly {
 		readonly type?: string;
@@ -317,6 +342,9 @@ describe("links that are refused", () => {
 		expect(await listBacklinks(harness, foreign, foreignBook)).toEqual(
 			linked(),
 		);
+		expect(await auditEntries(harness, workspace)).toContainEqual(
+			DENIED_FOREIGN_OBJECT,
+		);
 	});
 
 	test("refuses a link from an object of another workspace", async () => {
@@ -340,6 +368,9 @@ describe("links that are refused", () => {
 
 		expect(refused).toEqual(NOT_FOUND("object_not_found"));
 		expect(await listBacklinks(harness, workspace, dune)).toEqual(linked());
+		expect(await auditEntries(harness, workspace)).toContainEqual(
+			DENIED_FOREIGN_OBJECT,
+		);
 	});
 
 	test("refuses a link with a link type no active plugin declares", async () => {
