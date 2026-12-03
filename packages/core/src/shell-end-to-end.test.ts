@@ -2555,6 +2555,63 @@ describe("the links in a browser", () => {
 	);
 
 	test(
+		"drops the answers to an opening and a search that arrive after the user closed the dialog",
+		async () => {
+			const workspace = await createWorkspace("Links closed early", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "links of an object");
+			const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+			const releaseLinks = await holdRequests(
+				page,
+				LINK_LISTS,
+				`"id":"${workspace}-note"`,
+			);
+			const releaseSearch = await holdRequests(
+				page,
+				OBJECT_SEARCH,
+				'"query":"Sen"',
+			);
+			await findObjects(dialog, "Min");
+			await dialog
+				.getByRole("button", { name: "Minutes", exact: true })
+				.click();
+			await dialog
+				.getByText("The links are loading…", { exact: true })
+				.waitFor();
+			await findObjects(dialog, "Sen");
+			await dialog
+				.getByRole("button", { name: "Close links", exact: true })
+				.click();
+			await dialog.waitFor({ state: "hidden" });
+			const lateAnswers = Promise.all([
+				page.waitForResponse(/core\.listLinks$/),
+				page.waitForResponse(/core\.listBacklinks$/),
+				page.waitForResponse(/core\.searchObjects$/),
+			]);
+
+			await releaseLinks();
+			await releaseSearch();
+			await lateAnswers;
+			await runFromPalette(page, "summary");
+			await untilCommandSays(page, "Show the reference summary: done.");
+			await runFromPalette(page, "links of an object");
+			await dialog.waitFor();
+
+			expect({
+				headings: await dialog.getByRole("heading", { level: 3 }).count(),
+				found: await dialog
+					.getByRole("button", { name: "Send the minutes", exact: true })
+					.count(),
+			}).toEqual({ headings: 0, found: 0 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"shows links as not loaded, not the object as not available, once the user is no longer a member of the workspace",
 		async () => {
 			const workspace = await createWorkspace("Links left", [

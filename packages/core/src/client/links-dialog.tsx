@@ -160,6 +160,8 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 			ref={dialog}
 			aria-labelledby={headingId}
 			onClose={() => {
+				searches.start();
+				openings.start();
 				setSearch({ kind: "none" });
 				setShown({ kind: "none" });
 			}}
