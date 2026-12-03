@@ -15,7 +15,7 @@ import { defineInstanceOperation } from "./operation-registry.ts";
 import type { SecretsKey } from "./secrets-key.ts";
 import { UndeclaredCapabilityError } from "./undeclared-capability-error.ts";
 
-export const MAX_SECRETS_OF_A_HOLDER = 100;
+const MAX_SECRETS_OF_A_HOLDER = 100;
 
 const MAX_SECRET_NAME_LENGTH = 100;
 
@@ -71,7 +71,7 @@ function bindingOf(holder: SecretHolder, name: string): string {
 	return `${holder.scope}:${holderKeyOf(holder)}:${name}`;
 }
 
-export function personalHolderOf(actor: Actor): SecretHolder {
+function personalHolderOf(actor: Actor): SecretHolder {
 	switch (actor.kind) {
 		case "user":
 			return { scope: "user", user: actor.id };
@@ -99,7 +99,7 @@ function holderOf(
 	}
 }
 
-export type SecretReading = {
+type SecretReading = {
 	readonly sql: Sql;
 	readonly key: SecretsKey;
 	readonly plugin: string;
@@ -131,7 +131,7 @@ const sealedRow = z.object({
 });
 
 /** The value of the secret under the name, or undefined if the holder has none. */
-export async function findSecretValue(
+async function findSecretValue(
 	sql: Sql,
 	key: SecretsKey,
 	{ holder, name }: { readonly holder: SecretHolder; readonly name: string },
