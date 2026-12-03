@@ -198,3 +198,22 @@ describe("the backlinks of an object", () => {
 		expect(explained).not.toContain("Sort");
 	});
 });
+
+describe("a link from an object to itself", () => {
+	test("cannot be stored", async () => {
+		const sql = await migratedDatabase();
+		await sql`
+			INSERT INTO core.workspaces (id, name, created_at)
+			VALUES ('00000000-0000-4000-8000-000000000001', 'Workspace 1', now())`;
+		await sql`
+			INSERT INTO core.objects (plugin, type, id, workspace_id, title)
+			VALUES ('acme/library', 'book', 'dune', '00000000-0000-4000-8000-000000000001', 'Dune')`;
+
+		const stored = sql`
+			INSERT INTO core.links
+				(workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id)
+			VALUES ('00000000-0000-4000-8000-000000000001', 'acme/library', 'book', 'dune', ${CITES}, 'acme/library', 'book', 'dune')`;
+
+		await expect(stored).rejects.toThrow("links_not_self_check");
+	});
+});

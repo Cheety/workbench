@@ -213,6 +213,16 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 					"undeclared_link_type",
 					`no active plugin declares the link type ${quote(type)}`,
 				);
+			if (
+				from.plugin === to.plugin &&
+				from.type === to.type &&
+				from.id === to.id
+			)
+				throw new OperationError(
+					"rejected",
+					"self_link",
+					"an object cannot link to itself",
+				);
 			try {
 				await ctx.sql`
 					INSERT INTO core.links

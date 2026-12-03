@@ -397,6 +397,26 @@ describe("links that are refused", () => {
 		expect(await listLinks(harness, workspace, essay)).toEqual(linked());
 	});
 
+	test("refuses a link from an object to itself", async () => {
+		const harness = await startInstance();
+		const { workspace, essay } = await libraryWith(harness, [
+			{ actor: ALICE, role: "owner" },
+		]);
+
+		const refused = await link(harness, workspace, { from: essay, to: essay });
+
+		expect(refused).toEqual({
+			ok: false,
+			failure: {
+				code: "core.self_link",
+				kind: "rejected",
+				detail: "an object cannot link to itself",
+				issues: [],
+			},
+		});
+		expect(await listLinks(harness, workspace, essay)).toEqual(linked());
+	});
+
 	test("refuses a link from an object nobody registered", async () => {
 		const harness = await startInstance();
 		const { workspace, dune } = await libraryWith(harness, [
