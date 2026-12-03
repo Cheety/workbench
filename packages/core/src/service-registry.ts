@@ -4,7 +4,7 @@ import type {
 	ServiceImplementation,
 } from "@workbench/sdk";
 import { isRecord } from "./is-record.ts";
-import { isPluginId } from "./plugin-id.ts";
+import { comparePluginIds, isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 
 const SERVICE_CONTRACT_NAME = /^[A-Z][A-Za-z0-9]*$/;
@@ -78,7 +78,9 @@ function readService(
 export function registerServices(
 	services: readonly RegisteredService[],
 ): ServiceRegistry {
-	const ordered = services.toSorted((a, b) => a.plugin.localeCompare(b.plugin));
+	const ordered = services.toSorted((a, b) =>
+		comparePluginIds(a.plugin, b.plugin),
+	);
 	return {
 		implementationsOf: (contract) =>
 			ordered.flatMap(({ plugin, offered }) =>

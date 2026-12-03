@@ -2,7 +2,7 @@ import type { AcceptedContribution, ExtensionPoint } from "@workbench/sdk";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { isRecord } from "./is-record.ts";
 import type { Logger } from "./logger.ts";
-import { isPluginId } from "./plugin-id.ts";
+import { comparePluginIds, isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
 
@@ -164,7 +164,9 @@ export async function acceptContributions(
 			});
 		}
 	const activeNames = new Set(active.map((plugin) => plugin.name));
-	const contributors = active.toSorted((a, b) => a.name.localeCompare(b.name));
+	const contributors = active.toSorted((a, b) =>
+		comparePluginIds(a.name, b.name),
+	);
 	for (const { name: plugin, contributions } of contributors)
 		for (const contribution of contributions) {
 			const extensionPoint = declared.get(contribution.extensionPoint);
