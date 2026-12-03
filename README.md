@@ -189,7 +189,7 @@ export default definePlugin({
 - `name` ist die Plugin-ID, unter der die Instanz-Config und andere Plugins das Plugin ansprechen: `<herausgeber>/<name>`, etwa `workbench/reference` (ADR-0043). Herausgeber und Name bestehen je aus Kleinbuchstaben und Ziffern, Bindestriche nur einzeln dazwischen (nicht am Anfang, nicht am Ende, nicht doppelt), zusammen höchstens 54 Zeichen, damit der Name seines Schemas (`plugin_<herausgeber>__<name>`) in die 63 Bytes passt, die Postgres für Namen vorsieht. Die eingebauten Plugins haben den Herausgeber `workbench`. Fehlt `name` oder ist es keine gültige Plugin-ID, wird das Plugin nicht geladen (`invalid_plugin_id`, nicht `invalid_manifest`). Die ID muss der in der `package.json` gleichen. Der Core heißt `core`, ohne Herausgeber; ein Plugin kann deshalb nicht so heißen. Die Version ist die `version` der `package.json`.
 - `requires` nennt vorausgesetzte Plugins mit SemVer-Range (`^`, `~`, Vergleichsoperatoren, `x`/`*`, mit Leerzeichen oder `||` kombiniert).
 - `linkTypes` (neben `manifest`) nennt die Link-Typen des Plugins, je mit `defineLinkType({ name })` aus `@workbench/sdk`; `name` ist die Plugin-ID, ein Punkt und ein Schlüssel aus Kleinbuchstaben und Ziffern mit einzelnen Bindestrichen dazwischen, höchstens 50 Zeichen, etwa `acme/board.blocks` (siehe [Links](#links)). Ein Link-Typ mit anderem Namen oder ein doppelt deklarierter macht das Manifest ungültig (`invalid_manifest`).
-- `capabilities` nennt die Capabilities, die das Plugin braucht. `ctx.capability(name)` liefert nur deklarierte und wirft sonst einen Fehler. Der Core bietet `database` an (`DATABASE_CAPABILITY` aus `@workbench/sdk`) und je Event ein Event-Abo, `event:<plugin>.<Event>` (siehe [Events](#events)); ein Manifest, das eine unbekannte deklariert, ist ungültig.
+- `capabilities` nennt die Capabilities, die das Plugin braucht. `ctx.capability(name)` liefert nur deklarierte und wirft sonst einen Fehler. Der Core bietet `database` an (`DATABASE_CAPABILITY` aus `@workbench/sdk`), `secrets` (`SECRETS_CAPABILITY`, siehe [Secrets im Plugin](#secrets-im-plugin)) und je Event ein Event-Abo, `event:<plugin>.<Event>` (siehe [Events](#events)); ein Manifest, das eine unbekannte deklariert, ist ungültig.
 
 Beim Start entdeckt der Kernel die Plugin-Pakete, lädt die Einstiege der in `PLUGINS` genannten Plugins, löst ihre `requires` auf und aktiviert sie, vorausgesetzte zuerst. Von einem Plugin, das nicht in `PLUGINS` steht, läuft kein Code, und seine Mängel sind kein Ladefehler. Beim Shutdown (`SIGTERM`, `SIGINT`) stoppt erst der Server, dann endet die Zustellung der [Events](#events): Ein laufender Handler wird abgewartet, höchstens seine Frist, weitere Zustellungen beginnen nicht und bleiben für den nächsten Start liegen. Ebenso endet danach die Job-Queue (siehe [Jobs](#jobs)): Ein laufender Job wird abgewartet, höchstens seine Frist, weitere beginnen nicht. Danach werden die Plugins in umgekehrter Reihenfolge deaktiviert. Änderungen an `PLUGINS` wirken nach einem Neustart.
 
@@ -1242,6 +1242,34 @@ Die Architekturtests in `packages/architecture` lassen `bun run check` scheitern
 - eine Datei im Client-Teil eines Plugins (im Verzeichnis der Datei aus `workbench.plugin.client`) außerhalb der Tests etwas anderes importiert als eigene Dateien in diesem Verzeichnis über einen relativen Pfad (auch Texte als JSON, aber nichts unter `node_modules` und keine Datei des Plugins außerhalb des Verzeichnisses), `@workbench/ui`, `@workbench/sdk/client`, `react`, `react/jsx-runtime` oder den Contract eines Plugins (`foreign_client_import`), etwa ein Stylesheet wie `bootstrap/dist/css/bootstrap.css` oder ein nicht installiertes Paket (ADR-0032),
 - der Core oder das SDK außerhalb ihrer Tests ein Plugin-Paket importiert, auch dessen Contract oder über einen relativen Pfad; der Kernel findet die Plugin-Pakete erst zur Laufzeit (ADR-0007),
 - ein Paket unter `packages/` dockview importiert (`dockview`, `dockview-core`, `dockview-react` oder ein anderes `dockview-…`, auch über einen Pfad nach `node_modules`), außer der Shell in `packages/core/src/client` außerhalb ihrer Tests; auch kein Test darf es (ADR-0033). Die Tests der Architektur selbst sind ausgenommen, weil sie solche Importe als Text ihrer Fixtures enthalten.
+
+### Secrets im Plugin
+
+Eine Operation eines Plugins liest ein [Secret](#secrets) mit `ctx.findSecret(scope, name)`, nur wenn das Plugin die Capability `secrets` deklariert (ADR-0046):
+
+```ts
+import { definePlugin, SECRETS_CAPABILITY } from "@workbench/sdk";
+
+definePlugin({
+	manifest: { name: "acme/forge", capabilities: [SECRETS_CAPABILITY] },
+	operations: [
+		defineOperation({
+			// …
+			execute: async (input, ctx) => {
+				const token = await ctx.findSecret("user", "forge.token");
+				if (token === null) return { linked: false };
+				return { linked: await forge.check(token.reveal()) };
+			},
+		}),
+	],
+});
+```
+
+- `scope` ist einer der Werte aus `SECRET_SCOPES`: `instance` liest das Secret der Instanz, `workspace` das des Workspace der Operation, `user` das des aufrufenden Nutzers und `service_account` das des aufrufenden Service-Accounts. Fehlt das Secret in genau diesem Scope, ist das Ergebnis `null`; der Core greift nie auf einen anderen Scope zurück, ein Nutzer-Secret ist also nie über `workspace` oder `instance` erreichbar, und kein Plugin liest das Secret eines anderen Nutzers. Für einen Service-Account ist `user` immer `null`, für einen Nutzer `service_account`.
+- Das Ergebnis ist ein `SecretValue`: `reveal()` gibt den Wert heraus, `JSON.stringify`, `String` und die Inspektion zeigen `[redacted]`. Was das Plugin danach mit dem Wert tut, verantwortet es; er gehört in keine Ausgabe, kein Event und kein Log.
+- Ohne die Capability wirft `findSecret` einen `UndeclaredCapabilityError`; die Operation scheitert mit `internal_error` (500), und das Log nennt den Fehler im Eintrag `operation failed`. Hat ein anderer Schlüssel als der aus `SECRETS_KEY` das Secret verschlüsselt, wirft es `UnopenableSecretError` mit derselben Folge.
+- Event-Handler und Jobs lesen Secrets über die Operationen, die sie aufrufen, als deren Akteur. `ctx.capability("secrets")` in `activate` liefert nur `{ scopes }`, keinen Zugriff auf Werte.
+- Das [Test-Harness](#test-harness) verschlüsselt mit einem festen Schlüssel; ein Test hinterlegt das Secret eines Nutzers mit `core.setPersonalSecret` als dieser Nutzer.
 
 ### Services
 

@@ -75,6 +75,8 @@ type DescribedOperation = {
 export type WorkspaceOperation = DescribedOperation & {
 	readonly scope: "workspace";
 	readonly target: OperationTarget;
+	/** The capabilities its plugin declares in its manifest; none for the core. */
+	readonly capabilities: readonly string[];
 	readonly grant: RoleGrant | InstanceAdminGrant;
 	execute(input: unknown, ctx: OperationContext): Promise<unknown>;
 };
@@ -197,6 +199,7 @@ export function instanceAdminWorkspaceOperationOf(
 		...describedCoreOperationOf(owner, definition),
 		scope: "workspace",
 		target: definition.target,
+		capabilities: [],
 		grant: { by: "instance_admin" },
 		execute: (value, ctx) => definition.execute(value, ctx),
 	};
@@ -285,6 +288,7 @@ export function readOperations(
 	owner: Owner,
 	declared: unknown,
 	rights: DeclaredRights,
+	capabilities: readonly string[],
 ): OperationsRead {
 	if (declared === undefined) return { value: [], problems: [] };
 	if (!Array.isArray(declared))
@@ -305,7 +309,7 @@ export function readOperations(
 			continue;
 		}
 		seen.add(read.operation.name);
-		value.push(read.operation);
+		value.push({ ...read.operation, capabilities });
 	}
 	return { value, problems };
 }
@@ -398,6 +402,7 @@ function readOperation(
 			kind: validKind,
 			scope: "workspace",
 			target: validTarget,
+			capabilities: [],
 			right: validRight,
 			takesIdempotencyKey: TAKES_IDEMPOTENCY_KEY[validKind],
 			grant: { by: "role", grantedTo },

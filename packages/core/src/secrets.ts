@@ -1,14 +1,19 @@
 import {
 	type Actor,
 	defineRight,
+	type OperationContext,
 	OperationError,
 	SECRET_SCOPES,
+	SECRETS_CAPABILITY,
+	type SecretScope,
+	SecretValue,
 	type Sql,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import type { SecretsKey } from "./secrets-key.ts";
+import { UndeclaredCapabilityError } from "./undeclared-capability-error.ts";
 
 export const MAX_SECRETS_OF_A_HOLDER = 100;
 
@@ -73,6 +78,51 @@ export function personalHolderOf(actor: Actor): SecretHolder {
 		case "service_account":
 			return { scope: "service_account", serviceAccount: actor.id };
 	}
+}
+
+/** The holder a scope means for the actor in the workspace, if any. */
+function holderOf(
+	scope: SecretScope,
+	{ actor, workspace }: { readonly actor: Actor; readonly workspace: string },
+): SecretHolder | undefined {
+	switch (scope) {
+		case "instance":
+			return { scope };
+		case "workspace":
+			return { scope, workspace };
+		case "user":
+			return actor.kind === "user" ? { scope, user: actor.id } : undefined;
+		case "service_account":
+			return actor.kind === "service_account"
+				? { scope, serviceAccount: actor.id }
+				: undefined;
+	}
+}
+
+export type SecretReading = {
+	readonly sql: Sql;
+	readonly key: SecretsKey;
+	readonly plugin: string;
+	readonly capabilities: readonly string[];
+	readonly actor: Actor;
+	readonly workspace: string;
+};
+
+/** `ctx.findSecret` for an operation of the plugin, called by the actor in the workspace. */
+export function secretFinderOf(
+	reading: SecretReading,
+): OperationContext["findSecret"] {
+	return async (scope, name) => {
+		if (!reading.capabilities.includes(SECRETS_CAPABILITY))
+			throw new UndeclaredCapabilityError(reading.plugin, SECRETS_CAPABILITY);
+		const holder = holderOf(scope, reading);
+		if (holder === undefined) return null;
+		const value = await findSecretValue(reading.sql, reading.key, {
+			holder,
+			name,
+		});
+		return value === undefined ? null : new SecretValue(value);
+	};
 }
 
 const sealedRow = z.object({

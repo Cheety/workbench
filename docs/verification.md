@@ -327,6 +327,19 @@ Wie die Shell die Commands des Referenz-Plugins in der Palette listet und ausfü
 bun test packages/core/src/shell-end-to-end.test.ts -t "command palette in a browser|keyboard shortcuts in a browser"
 ```
 
+## Ein persönliches Secret hinterlegen
+
+Den Server und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Der Service-Account hinterlegt ein Secret und listet seine Secrets, danach ein Blick in die Tabelle und ins Log:
+
+```sh
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setPersonalSecret -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -d '{"name":"forge.token","value":"ghp_verify-token"}'
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listPersonalSecrets -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -d '{}'
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "SELECT scope, name, octet_length(nonce) AS nonce_bytes, octet_length(ciphertext) AS ciphertext_bytes, position(convert_to('ghp_', 'UTF8') IN ciphertext) AS plaintext_at FROM core.secrets"
+grep -c 'ghp_verify-token' /tmp/workbench-verify.log
+```
+
+Die erste Antwort nennt `name`, `scope` `service_account` und `updatedAt`, die zweite `secrets` mit `name`, `scope`, `createdAt` und `updatedAt`; keine nennt den Wert. `core.secrets` hält 12 Bytes Nonce und 32 Bytes Chiffretext (16 Bytes mehr als der Wert), `plaintext_at` ist `0`, und `grep -c` zählt `0`. Ein Neustart mit einem anderen `SECRETS_KEY` lässt die Zeile stehen, aber ein Plugin, das sie mit `ctx.findSecret` liest, scheitert dann mit `internal_error` und `UnopenableSecretError` im Log. Wie ein Plugin ein Secret je Scope liest und ohne die Capability `secrets` abgewiesen wird, zeigen die Tests in `packages/core/src/plugin-secrets.test.ts`; dass keine Zeile des Schemas `core`, keine Antwort und kein Log-Eintrag den Wert enthält, die in `packages/core/src/secrets-at-rest.test.ts`.
+
 ## Mit lokalem Passwort anmelden
 
 Einen Nutzer anlegen, das Passwort aus einer Datei, und den Server wie unter [Server starten](#server-starten) starten, aber mit dem Nutzer in `INSTANCE_ADMIN_USERS`:

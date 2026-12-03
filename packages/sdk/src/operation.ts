@@ -5,6 +5,7 @@ import type {
 } from "./extension-point.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
+import type { SecretScope, SecretValue } from "./secret.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
@@ -101,6 +102,16 @@ export type OperationContext = {
 	contributionsTo<Contribution>(
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
+	/**
+	 * The secret under the name in exactly the scope asked for, or null if
+	 * there is none; no other scope stands in. `user` and `service_account`
+	 * mean the calling actor, so `user` is null for a service account and
+	 * `service_account` for a user; `workspace` means the workspace of the
+	 * operation. Throws UndeclaredCapabilityError unless the plugin declares
+	 * the capability `secrets`, and UnopenableSecretError if the secrets key
+	 * of the instance did not encrypt the stored value.
+	 */
+	findSecret(scope: SecretScope, name: string): Promise<SecretValue | null>;
 };
 
 export type OperationDefinition<Input, Output> = {

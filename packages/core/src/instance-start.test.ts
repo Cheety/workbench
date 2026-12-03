@@ -393,6 +393,7 @@ const renameLabel: RegisteredOperation = {
 	kind: "mutation",
 	scope: "workspace",
 	target: "workspace",
+	capabilities: [],
 	right: "acme/board.label.edit",
 	takesIdempotencyKey: true,
 	grant: { by: "role", grantedTo: new Set(["owner"]) },

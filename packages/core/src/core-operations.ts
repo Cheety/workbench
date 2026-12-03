@@ -152,11 +152,13 @@ export function coreOperations(
 			link.listBacklinks,
 		],
 		rights.value,
+		[],
 	);
 	const settingChanges = readOperations(
 		CORE_OWNER,
 		[setting.setWorkspaceSetting, setting.clearWorkspaceSetting],
 		rights.value,
+		[],
 	);
 	const problems = [
 		...rights.problems,

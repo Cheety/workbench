@@ -3,6 +3,9 @@ import {
 	type DatabaseCapability,
 	type EventSubscriptionCapability,
 	type PluginContext,
+	SECRET_SCOPES,
+	SECRETS_CAPABILITY,
+	type SecretsCapability,
 	subscribedEventOf,
 } from "@workbench/sdk";
 import {
@@ -46,6 +49,7 @@ import type { SchemaName } from "./schema-name.ts";
 import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { catalogSettings, type SettingCatalog } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
+import { UndeclaredCapabilityError } from "./undeclared-capability-error.ts";
 
 export type { HookTimeout } from "./hook-timeout.ts";
 export type { LoadFailure } from "./load-failures.ts";
@@ -54,6 +58,7 @@ export type {
 	PluginPackage,
 	UnreadablePackage,
 } from "./plugin-catalog.ts";
+export { UndeclaredCapabilityError } from "./undeclared-capability-error.ts";
 
 export type CapabilityProviders = Readonly<Record<string, () => unknown>>;
 
@@ -84,15 +89,6 @@ export type RunningPlugins = {
 	readonly contributions: ContributionRegistry;
 	deactivate(): Promise<DeactivationOutcome>;
 };
-
-export class UndeclaredCapabilityError extends Error {
-	constructor(plugin: string, capability: string) {
-		super(
-			`plugin ${quote(plugin)} did not declare the capability ${quote(capability)} in its manifest`,
-		);
-		this.name = "UndeclaredCapabilityError";
-	}
-}
 
 export async function startPlugins(
 	options: KernelOptions,
@@ -184,7 +180,11 @@ async function activateEnabledPlugins(
 	const { valid, activationOrder } = await resolvePlugins(
 		catalogPlugins(
 			packages,
-			[DATABASE_CAPABILITY, ...Object.keys(options.capabilityProviders)],
+			[
+				DATABASE_CAPABILITY,
+				SECRETS_CAPABILITY,
+				...Object.keys(options.capabilityProviders),
+			],
 			options.hookTimeout,
 		),
 		options.enabledPlugins,
@@ -385,6 +385,10 @@ function provide(
 	if (capability === DATABASE_CAPABILITY) {
 		const database: DatabaseCapability = { schema: pluginSchemaName(plugin) };
 		return database;
+	}
+	if (capability === SECRETS_CAPABILITY) {
+		const secrets: SecretsCapability = { scopes: SECRET_SCOPES };
+		return secrets;
 	}
 	const event = subscribedEventOf(capability);
 	if (event !== undefined) {

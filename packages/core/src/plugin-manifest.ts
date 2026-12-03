@@ -107,6 +107,7 @@ export async function validatePlugin(
 		pluginOwner(declaredId),
 		definition.operations,
 		rights.value,
+		capabilities.value,
 	);
 	const settings = await readSettings(declaredId, definition.settings);
 	const events = readEvents(declaredId, definition.events);

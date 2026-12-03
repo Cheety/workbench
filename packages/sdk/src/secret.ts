@@ -14,6 +14,11 @@ export const SECRET_SCOPES = [
  */
 export type SecretScope = (typeof SECRET_SCOPES)[number];
 
+/** What `ctx.capability("secrets")` returns in `activate`. */
+export type SecretsCapability = {
+	readonly scopes: readonly SecretScope[];
+};
+
 const REDACTED = "[redacted]";
 
 /**
