@@ -14,9 +14,9 @@ const USAGE = "usage: create-plugin --name <publisher>/<name>";
 type Refusal = new (...args: never[]) => Error;
 
 const REFUSAL_REASONS: readonly (readonly [Refusal, string])[] = [
-	[InvalidPluginIdError, "invalid_name"],
+	[InvalidPluginIdError, "invalid_plugin_id"],
 	[ReservedPublisherError, "reserved_publisher"],
-	[PluginIdTakenError, "plugin_name_taken"],
+	[PluginIdTakenError, "plugin_id_taken"],
 	[PluginPackageExistsError, "package_exists"],
 ];
 
@@ -26,7 +26,7 @@ const REPOSITORY_DIRECTORY = fileURLToPath(
 
 const PACKAGES_DIRECTORY = fileURLToPath(new URL("../../", import.meta.url));
 
-function readName(args: readonly string[]): string | undefined {
+function readPluginId(args: readonly string[]): string | undefined {
 	try {
 		const { values } = parseArgs({
 			args: [...args],
@@ -55,7 +55,7 @@ const logger = createLogger({
 	write: (line) => process.stderr.write(`${line}\n`),
 });
 
-const pluginId = readName(Bun.argv.slice(2));
+const pluginId = readPluginId(Bun.argv.slice(2));
 if (pluginId === undefined) {
 	process.stderr.write(`${USAGE}\n`);
 	process.exit(1);
