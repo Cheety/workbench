@@ -132,12 +132,13 @@ describe("a task of the tasks plugin", () => {
 			{ actor: ALICE, role: "owner" },
 		]);
 		const { note, task } = await noteAndTask(started, workspace);
-		await started.call({
+		const linked = await started.call({
 			actor: ALICE,
 			workspace,
 			operation: "core.linkObjects",
 			input: { from: taskRef(task), to: noteRef(note), type: DERIVED_FROM },
 		});
+		expect(linked).toMatchObject({ ok: true });
 
 		const removed = await started.call({
 			actor: ALICE,
