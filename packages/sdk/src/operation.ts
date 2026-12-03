@@ -95,20 +95,9 @@ export type OperationContext = {
 	 */
 	readSetting<Value>(setting: SettingDefinition<Value>): Promise<Value>;
 	readonly objects: ObjectRegister;
-	/**
-	 * The services of all active plugins that implement the contract, ordered
-	 * by plugin ID; empty while no active plugin offers one.
-	 */
 	services<Service>(
 		contract: ServiceContract<Service>,
 	): readonly ProvidedService<Service>[];
-	/**
-	 * The contributions the kernel accepted at start for an extension point of
-	 * the calling plugin, ordered by contributing plugin and then as it lists
-	 * them, each as the output of the schema when the kernel checked it. Throws
-	 * if the calling plugin does not declare this extension point, the very
-	 * object it lists in `extensionPoints`.
-	 */
 	contributionsTo<Contribution>(
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;

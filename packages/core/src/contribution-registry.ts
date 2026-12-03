@@ -37,7 +37,6 @@ export type ContributionsRead = {
 	readonly problems: readonly string[];
 };
 
-/** The plugin whose definition the kernel reads contributions and extension points from. */
 export type ContributingPlugin = {
 	readonly name: string;
 	readonly extensionPoints: readonly DeclaredExtensionPoint[];
@@ -45,12 +44,6 @@ export type ContributingPlugin = {
 };
 
 export type ContributionRegistry = {
-	/**
-	 * The accepted contributions to an extension point of `plugin`, ordered by
-	 * contributing plugin and then as it lists them; throws
-	 * `UndeclaredExtensionPointError` for an extension point the active plugin
-	 * does not declare.
-	 */
 	contributionsTo<Contribution>(
 		plugin: string,
 		extensionPoint: ExtensionPoint<Contribution>,
@@ -151,12 +144,6 @@ function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
 		: undefined;
 }
 
-/**
- * Checks the contributions of the active plugins against the schemas of the
- * extension points the active plugins declare. A refused contribution is
- * rejected, one to an extension point no active plugin declares dropped;
- * neither affects the contributing plugin otherwise.
- */
 export async function acceptContributions(
 	active: readonly ContributingPlugin[],
 	check: ContributionCheck,
@@ -221,12 +208,6 @@ type AcceptedContributions<Contribution> = {
 	readonly contributions: AcceptedContribution<Contribution>[];
 };
 
-/**
- * Narrows by origin: the kernel accepted the contributions as the output of
- * this very schema, so they have its type without running the schema, and
- * its transforms, a second time. Another object of the same name, such as a
- * copy of an older contract, is not the extension point the plugin declares.
- */
 function isAcceptedBy<Contribution>(
 	accepted: AcceptedContributions<unknown>,
 	extensionPoint: ExtensionPoint<Contribution>,
@@ -253,10 +234,6 @@ type Checked =
 	| { readonly accepted: true; readonly value: unknown }
 	| { readonly accepted: false };
 
-/**
- * Each check of a contribution runs the schema, which is code of the
- * declaring plugin, so it has a deadline like the hooks of a plugin.
- */
 export type ContributionCheck = {
 	readonly hookTimeout: HookTimeout;
 	readonly logger: Logger;

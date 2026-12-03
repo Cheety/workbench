@@ -22,10 +22,6 @@ export type ServicesRead = {
 };
 
 export type ServiceRegistry = {
-	/**
-	 * The services of the active plugins that implement the contract, ordered
-	 * by plugin ID.
-	 */
 	implementationsOf<Service>(
 		contract: ServiceContract<Service>,
 	): readonly ProvidedService<Service>[];
@@ -96,11 +92,6 @@ export function registerServices(
 
 export const NO_SERVICES: ServiceRegistry = registerServices([]);
 
-/**
- * Narrows by the name of the contract: TypeScript checked the implementation
- * against the contract where the offering plugin named it, and nothing can
- * check a service's type at runtime.
- */
 function isImplementationOf<Service>(
 	offered: ServiceImplementation<unknown>,
 	contract: ServiceContract<Service>,

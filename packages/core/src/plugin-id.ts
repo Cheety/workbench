@@ -86,8 +86,6 @@ export function pluginSchemaName(plugin: string): SchemaName {
 	);
 }
 
-// By code units rather than localeCompare, whose order depends on the ICU
-// locale of the runtime (as byOperationName in operation-registry.ts).
 export function comparePluginIds(left: string, right: string): number {
 	if (left < right) return -1;
 	if (left > right) return 1;
