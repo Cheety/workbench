@@ -241,11 +241,8 @@ describe("plugin discovery", () => {
 	test("finds and loads a plugin package that is linked into the directory", async () => {
 		const directory = await temporaryDirectory();
 		const elsewhere = await temporaryDirectory();
-		await writeNotesPlugin(join(elsewhere, "acme/notes"), "./src/plugin.ts");
-		await symlink(
-			join(elsewhere, "acme/notes"),
-			join(directory, "plugin-notes"),
-		);
+		await writeNotesPlugin(join(elsewhere, "notes"), "./src/plugin.ts");
+		await symlink(join(elsewhere, "notes"), join(directory, "plugin-notes"));
 
 		const { packages, unreadable } = await discoverPluginPackages(directory)();
 		const definition = await packages[0]?.loadDefinition();
