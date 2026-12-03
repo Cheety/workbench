@@ -24,7 +24,6 @@ const DOMAIN_TERMS: readonly DomainTerm[] = [
 	{ singular: "note", plural: "notes" },
 	{ singular: "sprint", plural: "sprints" },
 	{ singular: "swimlane", plural: "swimlanes" },
-	{ singular: "task", plural: "tasks" },
 	{ singular: "ticket", plural: "tickets" },
 	{ singular: "whiteboard", plural: "whiteboards" },
 ];
