@@ -10,10 +10,9 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
+import { MAX_TITLE_LENGTH } from "./object-title.ts";
 import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-
-const MAX_TITLE_LENGTH = 200;
 
 export const MAX_ID_LENGTH = 200;
 

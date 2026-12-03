@@ -1,5 +1,6 @@
 import { Button, Input, Label, useMessages } from "@workbench/ui";
 import { type FormEvent, type RefObject, useId, useState } from "react";
+import { MAX_TITLE_LENGTH } from "../object-title.ts";
 import { latestRequest } from "./latest-request.ts";
 import {
 	type FoundObject,
@@ -173,7 +174,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 					<Input
 						id={queryId}
 						value={query}
-						maxLength={200}
+						maxLength={MAX_TITLE_LENGTH}
 						onChange={(event) => setQuery(event.target.value)}
 					/>
 				</span>
