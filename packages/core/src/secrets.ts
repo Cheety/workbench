@@ -245,7 +245,14 @@ export const setPersonalSecretOperation = defineInstanceOperation({
 	right: secretKeep.name,
 	input: z.object({
 		name: secretName,
-		value: z.string().min(1).max(MAX_SECRET_VALUE_LENGTH),
+		value: z
+			.string()
+			.min(1)
+			.max(MAX_SECRET_VALUE_LENGTH)
+			.refine(
+				(value) => value.isWellFormed(),
+				"Not well-formed Unicode text: a lone surrogate would not survive encryption",
+			),
 	}),
 	output: z.object({
 		name: z.string(),

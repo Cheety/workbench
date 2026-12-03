@@ -186,6 +186,7 @@ describe("the personal secrets of an actor", () => {
 		["a name of 101 characters", `f${"o".repeat(100)}`, FORGE_TOKEN],
 		["an empty value", "forge.token", ""],
 		["a value of 16385 characters", "forge.token", "x".repeat(16_385)],
+		["a value with a lone surrogate", "forge.token", "ghp_\ud800"],
 	])("reject %s as invalid input", async (_case, name, value) => {
 		const harness = await startInstance();
 
