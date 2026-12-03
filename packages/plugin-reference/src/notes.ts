@@ -10,6 +10,7 @@ import {
 	MAX_NOTE_TITLE_LENGTH,
 	type Note,
 	noteCreated,
+	noteTemplate,
 	noteTemplates,
 } from "./contract/index.ts";
 
@@ -113,9 +114,7 @@ export const listNoteTemplates = defineOperation({
 	right: noteRead.name,
 	input: z.object({}),
 	output: z.object({
-		templates: z.array(
-			z.object({ plugin: z.string(), key: z.string(), title: z.string() }),
-		),
+		templates: z.array(noteTemplate.extend({ plugin: z.string() })),
 	}),
 	execute: async (_input, ctx) => ({
 		templates: (await ctx.contributionsTo(noteTemplates)).map(

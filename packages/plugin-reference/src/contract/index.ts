@@ -43,15 +43,18 @@ export type NoteTemplate = {
 	readonly title: string;
 };
 
+/** A template for a new note, as a plugin contributes it. */
+export const noteTemplate = z.object({
+	key: z
+		.string()
+		.regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
+		.max(50),
+	title: z.string().trim().min(1).max(MAX_NOTE_TITLE_LENGTH),
+}) satisfies z.ZodType<NoteTemplate>;
+
 /** Templates for new notes that other plugins contribute. */
 export const noteTemplates = defineExtensionPoint({
 	plugin: "workbench/reference",
 	name: "noteTemplates",
-	schema: z.object({
-		key: z
-			.string()
-			.regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
-			.max(50),
-		title: z.string().trim().min(1).max(MAX_NOTE_TITLE_LENGTH),
-	}) satisfies z.ZodType<NoteTemplate>,
+	schema: noteTemplate,
 });

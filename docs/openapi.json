@@ -8959,11 +8959,19 @@
 											"items": {
 												"type": "object",
 												"properties": {
-													"plugin": { "type": "string" },
-													"key": { "type": "string" },
-													"title": { "type": "string" }
+													"key": {
+														"type": "string",
+														"maxLength": 50,
+														"pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+													},
+													"title": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													},
+													"plugin": { "type": "string" }
 												},
-												"required": ["plugin", "key", "title"],
+												"required": ["key", "title", "plugin"],
 												"additionalProperties": false
 											}
 										}
