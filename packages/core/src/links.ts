@@ -140,6 +140,18 @@ async function requireRegistered(
 }
 
 /**
+ * The position before every link: the check of `link_type` rules out an empty
+ * one, so every row compares greater. Starting a first page there lets it
+ * share the query, and so the plan, of the pages after a cursor.
+ */
+const BEFORE_EVERY_LINK: LinkPosition = {
+	linkType: "",
+	plugin: "",
+	type: "",
+	id: "",
+};
+
+/**
  * The objects the links of `from` point to, after `after` in the order of
  * link type, plugin, type and id, with their titles.
  */
@@ -149,23 +161,16 @@ export function linksAfter(
 	after: LinkPosition | null,
 	upTo: number,
 ): Promise<readonly unknown[]> {
-	return after === null
-		? sql`
-			SELECT links.link_type, objects.plugin, objects.type, objects.id, objects.title
-			FROM core.links
-			JOIN core.objects ON (objects.plugin, objects.type, objects.id) = (links.to_plugin, links.to_type, links.to_id)
-			WHERE (links.from_plugin, links.from_type, links.from_id) = (${from.plugin}, ${from.type}, ${from.id})
-			ORDER BY links.link_type, links.to_plugin, links.to_type, links.to_id
-			LIMIT ${upTo}`
-		: sql`
-			SELECT links.link_type, objects.plugin, objects.type, objects.id, objects.title
-			FROM core.links
-			JOIN core.objects ON (objects.plugin, objects.type, objects.id) = (links.to_plugin, links.to_type, links.to_id)
-			WHERE (links.from_plugin, links.from_type, links.from_id) = (${from.plugin}, ${from.type}, ${from.id})
-				AND (links.link_type, links.to_plugin, links.to_type, links.to_id)
-					> (${after.linkType}, ${after.plugin}, ${after.type}, ${after.id})
-			ORDER BY links.link_type, links.to_plugin, links.to_type, links.to_id
-			LIMIT ${upTo}`;
+	const start = after ?? BEFORE_EVERY_LINK;
+	return sql`
+		SELECT links.link_type, objects.plugin, objects.type, objects.id, objects.title
+		FROM core.links
+		JOIN core.objects ON (objects.plugin, objects.type, objects.id) = (links.to_plugin, links.to_type, links.to_id)
+		WHERE (links.from_plugin, links.from_type, links.from_id) = (${from.plugin}, ${from.type}, ${from.id})
+			AND (links.link_type, links.to_plugin, links.to_type, links.to_id)
+				> (${start.linkType}, ${start.plugin}, ${start.type}, ${start.id})
+		ORDER BY links.link_type, links.to_plugin, links.to_type, links.to_id
+		LIMIT ${upTo}`;
 }
 
 export type Backlinks = {
@@ -184,30 +189,15 @@ export function backlinksAfter(
 	after: LinkPosition | null,
 	upTo: number,
 ): Promise<readonly unknown[]> {
-	if (linkType === null)
-		return after === null
-			? sql`
-				SELECT links.link_type, objects.plugin, objects.type, objects.id, objects.title
-				FROM core.links
-				JOIN core.objects ON (objects.plugin, objects.type, objects.id) = (links.from_plugin, links.from_type, links.from_id)
-				WHERE (links.to_plugin, links.to_type, links.to_id) = (${to.plugin}, ${to.type}, ${to.id})
-				ORDER BY links.link_type, links.from_plugin, links.from_type, links.from_id
-				LIMIT ${upTo}`
-			: sql`
-				SELECT links.link_type, objects.plugin, objects.type, objects.id, objects.title
-				FROM core.links
-				JOIN core.objects ON (objects.plugin, objects.type, objects.id) = (links.from_plugin, links.from_type, links.from_id)
-				WHERE (links.to_plugin, links.to_type, links.to_id) = (${to.plugin}, ${to.type}, ${to.id})
-					AND (links.link_type, links.from_plugin, links.from_type, links.from_id)
-						> (${after.linkType}, ${after.plugin}, ${after.type}, ${after.id})
-				ORDER BY links.link_type, links.from_plugin, links.from_type, links.from_id
-				LIMIT ${upTo}`;
-	return after === null
+	const start = after ?? BEFORE_EVERY_LINK;
+	return linkType === null
 		? sql`
 			SELECT links.link_type, objects.plugin, objects.type, objects.id, objects.title
 			FROM core.links
 			JOIN core.objects ON (objects.plugin, objects.type, objects.id) = (links.from_plugin, links.from_type, links.from_id)
-			WHERE (links.to_plugin, links.to_type, links.to_id, links.link_type) = (${to.plugin}, ${to.type}, ${to.id}, ${linkType})
+			WHERE (links.to_plugin, links.to_type, links.to_id) = (${to.plugin}, ${to.type}, ${to.id})
+				AND (links.link_type, links.from_plugin, links.from_type, links.from_id)
+					> (${start.linkType}, ${start.plugin}, ${start.type}, ${start.id})
 			ORDER BY links.link_type, links.from_plugin, links.from_type, links.from_id
 			LIMIT ${upTo}`
 		: sql`
@@ -216,7 +206,7 @@ export function backlinksAfter(
 			JOIN core.objects ON (objects.plugin, objects.type, objects.id) = (links.from_plugin, links.from_type, links.from_id)
 			WHERE (links.to_plugin, links.to_type, links.to_id, links.link_type) = (${to.plugin}, ${to.type}, ${to.id}, ${linkType})
 				AND (links.link_type, links.from_plugin, links.from_type, links.from_id)
-					> (${after.linkType}, ${after.plugin}, ${after.type}, ${after.id})
+					> (${start.linkType}, ${start.plugin}, ${start.type}, ${start.id})
 			ORDER BY links.link_type, links.from_plugin, links.from_type, links.from_id
 			LIMIT ${upTo}`;
 }
