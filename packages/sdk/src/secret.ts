@@ -23,7 +23,7 @@ const REDACTED = "[redacted]";
 
 /**
  * The value of a secret. It hands out the value only through `reveal()`;
- * JSON, string and inspection show `[redacted]`.
+ * JSON and string show `[redacted]`, inspection no value.
  */
 export class SecretValue {
 	readonly #value: string;

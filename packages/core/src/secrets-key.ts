@@ -46,7 +46,7 @@ export class InvalidSecretsKeyError extends Error {
 
 /**
  * The key of the instance that encrypts secrets with AES-256-GCM. It never
- * renders its bytes: JSON, string and inspection show `[redacted]`.
+ * renders its bytes: JSON and string show `[redacted]`, inspection no bytes.
  */
 export class SecretsKey {
 	readonly #key: KeyObject;
