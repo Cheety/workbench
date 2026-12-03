@@ -20,16 +20,16 @@ const foundObjectSchema = z.object({
 
 const foundObjectsSchema = z.object({ objects: z.array(foundObjectSchema) });
 
-const linkPageSchema = z.object({
-	links: z.array(z.object({ type: z.string(), object: foundObjectSchema })),
+const linkedObjectSchema = z.object({
+	type: z.string(),
+	object: foundObjectSchema,
 });
+
+const linkPageSchema = z.object({ links: z.array(linkedObjectSchema) });
 
 export type FoundObject = z.infer<typeof foundObjectSchema>;
 
-export type LinkedObject = {
-	readonly type: string;
-	readonly object: FoundObject;
-};
+export type LinkedObject = z.infer<typeof linkedObjectSchema>;
 
 /**
  * The links of an object as the instance answers: shown with the first 100
