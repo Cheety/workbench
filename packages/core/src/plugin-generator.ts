@@ -38,9 +38,9 @@ export class PluginIdTakenError extends Error {
 }
 
 export class ReservedPublisherError extends Error {
-	constructor(pluginId: PluginId, publisher: string) {
+	constructor(pluginId: PluginId) {
 		super(
-			`the publisher ${quote(publisher)} of the plugin ${quote(pluginId)} is reserved for the built-in plugins`,
+			`the publisher ${quote(pluginIdParts(pluginId).publisher)} of the plugin ${quote(pluginId)} is reserved for the built-in plugins`,
 		);
 		this.name = "ReservedPublisherError";
 	}
@@ -63,8 +63,7 @@ export async function createPluginPackage({
 }: PluginPackageRequest): Promise<CreatedPluginPackage> {
 	const id = pluginId(requested);
 	const { publisher, name } = pluginIdParts(id);
-	if (isReservedPublisher(publisher))
-		throw new ReservedPublisherError(id, publisher);
+	if (isReservedPublisher(publisher)) throw new ReservedPublisherError(id);
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
 	const taken = packages.find((found) => found.pluginId === id);
 	if (taken !== undefined) throw new PluginIdTakenError(id, taken.packageName);

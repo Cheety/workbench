@@ -81,10 +81,9 @@ export function pluginIdParts(id: PluginId): PluginIdParts {
 	};
 }
 
-/** The publisher of the built-in plugins, which no source may claim (ADR-0043). */
 const BUILT_IN_PUBLISHER = "workbench";
 
-/** Whether the publisher belongs to the built-in plugins, so no source or generated package may use it. */
+/** Whether the publisher belongs to the built-in plugins, so no source or generated package may use it (ADR-0043). */
 export function isReservedPublisher(publisher: string): boolean {
 	return publisher === BUILT_IN_PUBLISHER;
 }
