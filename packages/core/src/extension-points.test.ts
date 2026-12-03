@@ -6,6 +6,7 @@ import {
 	defineOperation,
 	definePlugin,
 	defineRight,
+	type OperationContext,
 	type PluginDefinition,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -279,6 +280,57 @@ describe("extension points of plugins", () => {
 			}),
 		);
 	});
+
+	test.each([
+		{
+			change: "reorders the list",
+			execute: async (_input: unknown, ctx: OperationContext) => {
+				Reflect.apply(
+					Array.prototype.reverse,
+					await ctx.contributionsTo(cardColors),
+					[],
+				);
+				return { colors: [] };
+			},
+		},
+		{
+			change: "renames a contributed value",
+			execute: async (_input: unknown, ctx: OperationContext) => {
+				const [first] = await ctx.contributionsTo(cardColors);
+				if (first !== undefined) first.value.name = "Changed";
+				return { colors: [] };
+			},
+		},
+	])(
+		"hand out the contributions as accepted after an operation of the declaring plugin $change",
+		async ({ execute }) => {
+			const changeCardColors = defineOperation({
+				...listCardColors,
+				name: "changeCardColors",
+				execute,
+			});
+			const instance = await started([
+				{ ...board, operations: [listCardColors, changeCardColors] },
+				themes(
+					{ name: "Sky", hex: "#87ceeb" },
+					{ name: "Moss", hex: "#8a9a5b" },
+				),
+			]);
+			await call(instance, "acme/board.changeCardColors");
+
+			const listed = await call(instance, "acme/board.listCardColors");
+
+			expect(listed).toEqual({
+				ok: true,
+				output: {
+					colors: [
+						{ plugin: "acme/themes", value: { name: "Sky", hex: "#87ceeb" } },
+						{ plugin: "acme/themes", value: { name: "Moss", hex: "#8a9a5b" } },
+					],
+				},
+			});
+		},
+	);
 
 	test("let no plugin but the declaring one read the contributions", async () => {
 		const instance = await started([

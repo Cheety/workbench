@@ -187,8 +187,10 @@ export async function acceptContributions(
 			if (value.accepted)
 				accepted
 					.get(extensionPoint.name)
-					?.contributions.push({ plugin, value: value.value });
+					?.contributions.push(frozen({ plugin, value: value.value }));
 		}
+	for (const { contributions } of accepted.values())
+		Object.freeze(contributions);
 	return {
 		contributionsTo: async (plugin, extensionPoint) => {
 			const name = `${extensionPoint.plugin}.${extensionPoint.name}`;
@@ -286,6 +288,18 @@ async function checked(
 		});
 	}
 	return { accepted: false };
+}
+
+function frozen<Value>(value: Value): Value {
+	freezeDeeply(value, new WeakSet());
+	return value;
+}
+
+function freezeDeeply(value: unknown, seen: WeakSet<object>): void {
+	if (typeof value !== "object" || value === null || seen.has(value)) return;
+	seen.add(value);
+	for (const property of Object.values(value)) freezeDeeply(property, seen);
+	if (!ArrayBuffer.isView(value)) Object.freeze(value);
 }
 
 function dropped(
