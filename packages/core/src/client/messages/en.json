@@ -113,5 +113,19 @@
 	"otherPersonalShortcuts": "Your shortcuts of commands not offered here",
 	"otherPersonalShortcut": "{command}: {shortcut}",
 	"shortcutsLoading": "Loading your shortcuts…",
-	"shortcutsLoadFailed": "Your shortcuts could not be loaded. Until you reload the page, no shortcut runs a command."
+	"shortcutsLoadFailed": "Your shortcuts could not be loaded. Until you reload the page, no shortcut runs a command.",
+	"links": "Links",
+	"showLinks": "Show the links of an object",
+	"findObject": "Find an object by the start of its title",
+	"findObjectSubmit": "Find",
+	"noObjectFound": "No object has a title that starts like this.",
+	"backlinks": "Backlinks",
+	"noLinks": "None",
+	"linkedObject": "{type}: {title}",
+	"objectUnavailable": "Object not available",
+	"linksLoading": "The links are loading…",
+	"loadMoreLinks": "Load more links",
+	"loadMoreBacklinks": "Load more backlinks",
+	"linksLoadFailed": "The links could not be loaded.",
+	"closeLinks": "Close links"
 }

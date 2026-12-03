@@ -37,6 +37,7 @@ describe("domain language in the core", () => {
 		["export function listAgentFactories(): void {}", "agent factory"],
 		["const swimlanes = [];", "swimlane"],
 		['router.get("/graph-views", list);', "graph view"],
+		["export type TaskStatus = 'open';", "task"],
 	])("is found in %s", async (source, term) => {
 		const core = await coreWith({ "src/columns.ts": source });
 

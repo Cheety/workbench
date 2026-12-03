@@ -15,6 +15,7 @@ import {
 	composeInstance,
 } from "./instance-composition.ts";
 import { registerJobs } from "./job-registry.ts";
+import { NO_LINK_TYPES } from "./link-types.ts";
 import type { Logger } from "./logger.ts";
 import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
@@ -80,7 +81,9 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		sql,
 		cancellation,
 		instance: {
-			operations: registerOperations(coreOperations(NO_SETTINGS)),
+			operations: registerOperations(
+				coreOperations(NO_SETTINGS, NO_LINK_TYPES),
+			),
 			settings: NO_SETTINGS,
 			events: registerEvents({ active: [], notActive: [] }),
 			jobs: registerJobs([]),

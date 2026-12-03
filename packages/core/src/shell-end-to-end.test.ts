@@ -2364,3 +2364,395 @@ describe("the keyboard shortcuts in a browser", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 });
+
+async function registerLinkedObjects(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title) VALUES
+			('workbench/reference', 'note', ${`${workspace}-note`}, ${workspace}, 'Minutes'),
+			('workbench/tasks', 'task', ${`${workspace}-task`}, ${workspace}, 'Send the minutes')`;
+	await database.sql`
+		INSERT INTO core.links (workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id)
+		VALUES (${workspace}, 'workbench/tasks', 'task', ${`${workspace}-task`}, 'workbench/tasks.derived-from',
+			'workbench/reference', 'note', ${`${workspace}-note`})`;
+}
+
+async function registerMoreThanAPageOfLinks(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title)
+		SELECT 'workbench/tasks', 'task', ${workspace} || '-task-' || lpad(n::text, 3, '0'), ${workspace}::uuid, 'Task ' || lpad(n::text, 3, '0')
+		FROM generate_series(1, 101) AS n`;
+	await database.sql`
+		INSERT INTO core.links (workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id)
+		SELECT ${workspace}::uuid, 'workbench/tasks', 'task', ${workspace} || '-task-' || lpad(n::text, 3, '0'), 'workbench/tasks.derived-from',
+			'workbench/reference', 'note', ${`${workspace}-note`}
+		FROM generate_series(1, 101) AS n
+		UNION ALL
+		SELECT ${workspace}::uuid, 'workbench/reference', 'note', ${`${workspace}-note`}, 'workbench/tasks.derived-from',
+			'workbench/tasks', 'task', ${workspace} || '-task-' || lpad(n::text, 3, '0')
+		FROM generate_series(1, 101) AS n`;
+}
+
+async function unregisterTask(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		DELETE FROM core.objects WHERE plugin = 'workbench/tasks' AND id = ${`${workspace}-task`}`;
+}
+
+async function leaveWorkspace(workspace: string, user: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		DELETE FROM core.memberships
+		WHERE workspace_id = ${workspace} AND actor_kind = 'user' AND actor_id = ${user}`;
+}
+
+async function openLinksOf(page: Page, title: string): Promise<Locator> {
+	await runFromPalette(page, "links of an object");
+	const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+	await dialog
+		.getByRole("textbox", { name: "Find an object by the start of its title" })
+		.fill(title.slice(0, 3));
+	await dialog.getByRole("button", { name: "Find", exact: true }).click();
+	await dialog.getByRole("button", { name: title, exact: true }).click();
+	await dialog.getByRole("heading", { name: title, exact: true }).waitFor();
+	return dialog;
+}
+
+async function registerSecondMinutes(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title) VALUES
+			('workbench/reference', 'note', ${`${workspace}-monday`}, ${workspace}, 'Minutes of Monday')`;
+}
+
+const LINK_LISTS = /\/operations\/core\.list(Links|Backlinks)$/;
+
+const OBJECT_SEARCH = "**/operations/core.searchObjects";
+
+async function holdRequests(
+	page: Page,
+	url: string | RegExp,
+	marker: string,
+): Promise<() => Promise<void>> {
+	const held: Route[] = [];
+	let isReleased = false;
+	await page.route(url, async (route) => {
+		if (isReleased || !(route.request().postData() ?? "").includes(marker))
+			await route.continue();
+		else held.push(route);
+	});
+	return async () => {
+		isReleased = true;
+		for (const route of held) await route.continue();
+	};
+}
+
+async function findObjects(dialog: Locator, query: string): Promise<void> {
+	await dialog
+		.getByRole("textbox", { name: "Find an object by the start of its title" })
+		.fill(query);
+	await dialog.getByRole("button", { name: "Find", exact: true }).click();
+}
+
+describe("the links in a browser", () => {
+	test(
+		"shows the backlinks of an object and an object that was unregistered meanwhile as not available",
+		async () => {
+			const workspace = await createWorkspace("Links", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const dialog = await openLinksOf(page, "Minutes");
+			const backlink = dialog.getByRole("button", {
+				name: "workbench/tasks.derived-from: Send the minutes",
+				exact: true,
+			});
+			await backlink.waitFor();
+			const violations = await wcagViolations(page);
+
+			await unregisterTask(workspace);
+			await backlink.click();
+
+			await dialog.getByText("Object not available", { exact: true }).waitFor();
+			expect(violations).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"loads the next page of links and of backlinks on request until none is left",
+		async () => {
+			const workspace = await createWorkspace("Links paged", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			await registerMoreThanAPageOfLinks(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const dialog = await openLinksOf(page, "Minutes");
+			const links = dialog.getByRole("region", { name: "Links", exact: true });
+			const backlinks = dialog.getByRole("region", {
+				name: "Backlinks",
+				exact: true,
+			});
+			const moreLinks = links.getByRole("button", {
+				name: "Load more links",
+				exact: true,
+			});
+			const moreBacklinks = backlinks.getByRole("button", {
+				name: "Load more backlinks",
+				exact: true,
+			});
+			const lastTask = "workbench/tasks.derived-from: Task 101";
+			await moreLinks.waitFor();
+			await moreBacklinks.waitFor();
+			const firstPages = {
+				links: await links.getByRole("listitem").count(),
+				backlinks: await backlinks.getByRole("listitem").count(),
+			};
+
+			await moreLinks.focus();
+			await page.keyboard.press("Enter");
+			await moreBacklinks.click();
+			await links
+				.getByRole("button", { name: lastTask, exact: true })
+				.waitFor();
+			await backlinks
+				.getByRole("button", { name: lastTask, exact: true })
+				.waitFor();
+
+			expect({
+				firstPages,
+				links: await links.getByRole("listitem").count(),
+				backlinks: await backlinks.getByRole("listitem").count(),
+				moreButtons: await dialog
+					.getByRole("button", { name: /^Load more/ })
+					.count(),
+			}).toEqual({
+				firstPages: { links: 100, backlinks: 100 },
+				links: 101,
+				backlinks: 102,
+				moreButtons: 0,
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"drops a further page of links that arrives after the user closed the dialog and opened the object again",
+		async () => {
+			const workspace = await createWorkspace("Links paged and closed", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			await registerMoreThanAPageOfLinks(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const held: Route[] = [];
+			await page.route(/\/operations\/core\.listLinks$/, async (route) => {
+				if ((route.request().postData() ?? "").includes('"cursor":null'))
+					await route.continue();
+				else held.push(route);
+			});
+			const dialog = await openLinksOf(page, "Minutes");
+			const links = dialog.getByRole("region", { name: "Links", exact: true });
+			await links
+				.getByRole("button", { name: "Load more links", exact: true })
+				.click();
+			await dialog
+				.getByRole("button", { name: "Close links", exact: true })
+				.click();
+			await dialog.waitFor({ state: "hidden" });
+			await openLinksOf(page, "Minutes");
+			await links
+				.getByRole("button", { name: "Load more links", exact: true })
+				.waitFor();
+			const lateAnswer = page.waitForResponse(/core\.listLinks$/);
+
+			for (const route of held) await route.continue();
+			await lateAnswer;
+			await findObjects(dialog, "Nothing");
+			await dialog
+				.getByText("No object has a title that starts like this.", {
+					exact: true,
+				})
+				.waitFor();
+
+			expect(await links.getByRole("listitem").count()).toBe(100);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps the object the user opened last when the links of one opened before answer later",
+		async () => {
+			const workspace = await createWorkspace("Links opened twice", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			await registerSecondMinutes(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "links of an object");
+			const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+			const release = await holdRequests(
+				page,
+				LINK_LISTS,
+				`"id":"${workspace}-note"`,
+			);
+			await findObjects(dialog, "Min");
+			await dialog
+				.getByRole("button", { name: "Minutes", exact: true })
+				.click();
+			await dialog
+				.getByRole("button", { name: "Minutes of Monday", exact: true })
+				.click();
+			await dialog
+				.getByRole("heading", { name: "Minutes of Monday", exact: true })
+				.waitFor();
+			const earlierAnswers = Promise.all([
+				page.waitForResponse(/core\.listLinks$/),
+				page.waitForResponse(/core\.listBacklinks$/),
+			]);
+
+			await release();
+			await earlierAnswers;
+			await findObjects(dialog, "Nothing");
+			await dialog
+				.getByText("No object has a title that starts like this.", {
+					exact: true,
+				})
+				.waitFor();
+
+			expect(
+				await dialog.getByRole("heading", { level: 3 }).allTextContents(),
+			).toEqual(["Minutes of Monday"]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps the objects of the search the user started last when one started before answers later",
+		async () => {
+			const workspace = await createWorkspace("Links searched twice", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "links of an object");
+			const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+			const release = await holdRequests(page, OBJECT_SEARCH, '"query":"Min"');
+			await findObjects(dialog, "Min");
+			await findObjects(dialog, "Sen");
+			const sendTheMinutes = dialog.getByRole("button", {
+				name: "Send the minutes",
+				exact: true,
+			});
+			await sendTheMinutes.waitFor();
+			const earlierAnswer = page.waitForResponse(/core\.searchObjects$/);
+
+			await release();
+			await earlierAnswer;
+			await sendTheMinutes.click();
+			await dialog
+				.getByRole("heading", { name: "Send the minutes", exact: true })
+				.waitFor();
+
+			expect(
+				await dialog
+					.getByRole("button", { name: "Minutes", exact: true })
+					.count(),
+			).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"drops the answers to an opening and a search that arrive after the user closed the dialog",
+		async () => {
+			const workspace = await createWorkspace("Links closed early", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "links of an object");
+			const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+			const releaseLinks = await holdRequests(
+				page,
+				LINK_LISTS,
+				`"id":"${workspace}-note"`,
+			);
+			const releaseSearch = await holdRequests(
+				page,
+				OBJECT_SEARCH,
+				'"query":"Sen"',
+			);
+			await findObjects(dialog, "Min");
+			await dialog
+				.getByRole("button", { name: "Minutes", exact: true })
+				.click();
+			await dialog
+				.getByText("The links are loading…", { exact: true })
+				.waitFor();
+			await findObjects(dialog, "Sen");
+			await dialog
+				.getByRole("button", { name: "Close links", exact: true })
+				.click();
+			await dialog.waitFor({ state: "hidden" });
+			const lateAnswers = Promise.all([
+				page.waitForResponse(/core\.listLinks$/),
+				page.waitForResponse(/core\.listBacklinks$/),
+				page.waitForResponse(/core\.searchObjects$/),
+			]);
+
+			await releaseLinks();
+			await releaseSearch();
+			await lateAnswers;
+			await runFromPalette(page, "summary");
+			await untilCommandSays(page, "Show the reference summary: done.");
+			await runFromPalette(page, "links of an object");
+			await dialog.waitFor();
+
+			expect({
+				headings: await dialog.getByRole("heading", { level: 3 }).count(),
+				found: await dialog
+					.getByRole("button", { name: "Send the minutes", exact: true })
+					.count(),
+			}).toEqual({ headings: 0, found: 0 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"shows links as not loaded, not the object as not available, once the user is no longer a member of the workspace",
+		async () => {
+			const workspace = await createWorkspace("Links left", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const dialog = await openLinksOf(page, "Minutes");
+			const backlink = dialog.getByRole("button", {
+				name: "workbench/tasks.derived-from: Send the minutes",
+				exact: true,
+			});
+			await backlink.waitFor();
+
+			await leaveWorkspace(workspace, commanderId);
+			await backlink.click();
+			const answer = dialog.getByText(
+				/^(The links could not be loaded\.|Object not available)$/,
+			);
+			await answer.waitFor();
+
+			expect(await answer.textContent()).toBe("The links could not be loaded.");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});

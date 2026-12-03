@@ -120,7 +120,10 @@ export async function startPlugins(
 		active: activeNames,
 		failures: failures.all,
 		operations: registerOperations([
-			...coreOperations(settings),
+			...coreOperations(
+				settings,
+				new Set(active.flatMap((plugin) => plugin.linkTypes)),
+			),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
 		settings,

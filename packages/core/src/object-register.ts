@@ -10,14 +10,13 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
+import { MAX_TITLE_LENGTH } from "./object-title.ts";
 import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 
-const MAX_TITLE_LENGTH = 200;
+export const MAX_ID_LENGTH = 200;
 
-const MAX_ID_LENGTH = 200;
-
-const MAX_TYPE_LENGTH = 50;
+export const MAX_TYPE_LENGTH = 50;
 
 const MAX_OBJECTS_AT_ONCE = 1000;
 
@@ -32,7 +31,7 @@ const MAX_CURSOR_BYTES =
 
 const MAX_CURSOR_LENGTH = Math.ceil((MAX_CURSOR_BYTES * 4) / 3);
 
-const objectKey = z.object({
+export const objectKey = z.object({
 	type: z
 		.string()
 		.max(MAX_TYPE_LENGTH)

@@ -113,5 +113,19 @@
 	"otherPersonalShortcuts": "Deine Tastenkürzel von Commands, die hier nicht angeboten werden",
 	"otherPersonalShortcut": "{command}: {shortcut}",
 	"shortcutsLoading": "Deine Tastenkürzel werden geladen…",
-	"shortcutsLoadFailed": "Deine Tastenkürzel konnten nicht geladen werden. Bis du die Seite neu lädst, führt kein Tastenkürzel einen Command aus."
+	"shortcutsLoadFailed": "Deine Tastenkürzel konnten nicht geladen werden. Bis du die Seite neu lädst, führt kein Tastenkürzel einen Command aus.",
+	"links": "Links",
+	"showLinks": "Links eines Objekts zeigen",
+	"findObject": "Objekt nach dem Anfang seines Titels finden",
+	"findObjectSubmit": "Finden",
+	"noObjectFound": "Kein Objekt hat einen Titel, der so beginnt.",
+	"backlinks": "Backlinks",
+	"noLinks": "Keine",
+	"linkedObject": "{type}: {title}",
+	"objectUnavailable": "Objekt nicht verfügbar",
+	"linksLoading": "Die Links werden geladen…",
+	"loadMoreLinks": "Weitere Links laden",
+	"loadMoreBacklinks": "Weitere Backlinks laden",
+	"linksLoadFailed": "Die Links konnten nicht geladen werden.",
+	"closeLinks": "Links schließen"
 }

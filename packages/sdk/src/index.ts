@@ -1,10 +1,12 @@
 import type { EventDefinition, EventSubscription } from "./event.ts";
 import type { CronJobDefinition, JobDefinition } from "./job.ts";
+import type { LinkTypeDefinition } from "./link.ts";
 import type { OperationDefinition, RightDefinition } from "./operation.ts";
 import type { SettingDefinition } from "./setting.ts";
 
 export * from "./event.ts";
 export * from "./job.ts";
+export * from "./link.ts";
 export * from "./object.ts";
 export * from "./operation.ts";
 export * from "./setting.ts";
@@ -36,6 +38,7 @@ export type PluginDefinition = {
 	readonly subscriptions?: readonly EventSubscription<unknown>[];
 	readonly jobs?: readonly JobDefinition<unknown>[];
 	readonly cronJobs?: readonly CronJobDefinition[];
+	readonly linkTypes?: readonly LinkTypeDefinition[];
 	activate?(ctx: PluginContext): void | Promise<void>;
 	deactivate?(): void | Promise<void>;
 };
