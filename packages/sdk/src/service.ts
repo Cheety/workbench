@@ -1,0 +1,29 @@
+export type ServiceContract<Service> = {
+	readonly plugin: string;
+	readonly name: string;
+	readonly "~service"?: Service;
+};
+
+export function defineServiceContract<Service>(contract: {
+	readonly plugin: string;
+	readonly name: string;
+}): ServiceContract<Service> {
+	return { plugin: contract.plugin, name: contract.name };
+}
+
+export type ServiceImplementation<Service> = {
+	readonly contract: ServiceContract<Service>;
+	readonly implementation: Service;
+};
+
+export function implementService<Service>(
+	contract: ServiceContract<Service>,
+	implementation: Service,
+): ServiceImplementation<Service> {
+	return { contract, implementation };
+}
+
+export type ProvidedService<Service> = {
+	readonly plugin: string;
+	readonly service: Service;
+};

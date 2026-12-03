@@ -1,8 +1,11 @@
+import { noteTitles } from "@workbench/plugin-reference/contract";
 import { defineOperation, defineRight } from "@workbench/sdk";
 import { z } from "zod";
 import { TASK_OBJECT_TYPE, type Task } from "./contract/index.ts";
 
 const MAX_TITLE_LENGTH = 200;
+
+const taskTitle = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
 
 const task = z.object({
 	id: z.string(),
@@ -21,12 +24,32 @@ export const taskEdit = defineRight({
 	defaultRoles: ["owner", "editor"],
 });
 
+export const taskRead = defineRight({
+	name: "workbench/tasks.task.read",
+	defaultRoles: ["owner", "editor", "viewer"],
+});
+
+export const suggestNoteTitle = defineOperation({
+	name: "suggestNoteTitle",
+	kind: "query",
+	target: "workspace",
+	right: taskRead.name,
+	input: z.object({ taskTitle: taskTitle }),
+	output: z.object({ title: z.string().nullable() }),
+	execute: async ({ taskTitle }, ctx) => {
+		const reference = ctx
+			.services(noteTitles)
+			.find(({ plugin }) => plugin === noteTitles.plugin);
+		return { title: reference?.service.titleFor(taskTitle) ?? null };
+	},
+});
+
 export const createTask = defineOperation({
 	name: "createTask",
 	kind: "mutation",
 	target: "workspace",
 	right: taskEdit.name,
-	input: z.object({ title: z.string().trim().min(1).max(MAX_TITLE_LENGTH) }),
+	input: z.object({ title: taskTitle }),
 	output: task,
 	execute: async ({ title }, ctx) => {
 		const [row] = await ctx.sql`

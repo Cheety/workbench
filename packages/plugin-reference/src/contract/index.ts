@@ -1,5 +1,11 @@
-import { defineEvent } from "@workbench/sdk";
+import {
+	defineEvent,
+	defineExtensionPoint,
+	defineServiceContract,
+} from "@workbench/sdk";
 import { z } from "zod";
+
+export const MAX_NOTE_TITLE_LENGTH = 200;
 
 export type NoteId = string;
 
@@ -14,4 +20,32 @@ export const noteCreated = defineEvent({
 	name: "NoteCreated",
 	version: 1,
 	payload: z.object({ noteId: z.string() }),
+});
+
+export type NoteTitles = {
+	titleFor(text: string): string;
+};
+
+export const noteTitles = defineServiceContract<NoteTitles>({
+	plugin: "workbench/reference",
+	name: "NoteTitles",
+});
+
+export type NoteTemplate = {
+	readonly key: string;
+	readonly title: string;
+};
+
+export const noteTemplate = z.object({
+	key: z
+		.string()
+		.regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
+		.max(50),
+	title: z.string().trim().min(1).max(MAX_NOTE_TITLE_LENGTH),
+}) satisfies z.ZodType<NoteTemplate>;
+
+export const noteTemplates = defineExtensionPoint({
+	plugin: "workbench/reference",
+	name: "noteTemplates",
+	schema: noteTemplate,
 });

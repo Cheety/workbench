@@ -291,7 +291,7 @@ describe("the command line listing the operations", () => {
 		expect(lines.at(-1)).toBe("");
 		const listed = lines.slice(0, -1).map((line) => line.split("\t").slice(1));
 		expect(listed).toHaveLength(
-			coreOperations(NO_SETTINGS, NO_LINK_TYPES).length + 3,
+			coreOperations(NO_SETTINGS, NO_LINK_TYPES).length + 4,
 		);
 		expect(listed).toEqual(
 			expect.arrayContaining([
@@ -300,6 +300,7 @@ describe("the command line listing the operations", () => {
 					kind,
 				]),
 				["workbench/reference.createNote", "mutation"],
+				["workbench/reference.listNoteTemplates", "query"],
 				["workbench/reference.listNotes", "query"],
 				["workbench/reference.renameNote", "mutation"],
 			]),

@@ -197,6 +197,8 @@ function harnessOf(
 		sql: calls,
 		registry: plugins.operations,
 		settings: plugins.settings,
+		services: plugins.services,
+		contributions: plugins.contributions,
 		events: plugins.events,
 		now,
 		newId,

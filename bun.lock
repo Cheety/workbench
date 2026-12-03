@@ -61,6 +61,7 @@
       "name": "@workbench/plugin-tasks",
       "version": "0.1.0",
       "dependencies": {
+        "@workbench/plugin-reference": "workspace:*",
         "@workbench/sdk": "workspace:*",
         "zod": "4.6.7",
       },

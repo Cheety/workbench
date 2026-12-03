@@ -1,6 +1,11 @@
 import type { EventDefinition } from "./event.ts";
+import type {
+	AcceptedContribution,
+	ExtensionPoint,
+} from "./extension-point.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
+import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
 export const OPERATION_KINDS = ["query", "mutation"] as const;
@@ -90,6 +95,12 @@ export type OperationContext = {
 	 */
 	readSetting<Value>(setting: SettingDefinition<Value>): Promise<Value>;
 	readonly objects: ObjectRegister;
+	services<Service>(
+		contract: ServiceContract<Service>,
+	): readonly ProvidedService<Service>[];
+	contributionsTo<Contribution>(
+		extensionPoint: ExtensionPoint<Contribution>,
+	): Promise<readonly AcceptedContribution<Contribution>[]>;
 };
 
 export type OperationDefinition<Input, Output> = {

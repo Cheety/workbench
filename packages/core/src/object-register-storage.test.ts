@@ -135,6 +135,8 @@ function searchContext(sql: Sql, workspace: string): OperationContext {
 		enqueue: unused,
 		readSetting: unused,
 		objects: { register: unused, unregister: unused },
+		services: unused,
+		contributionsTo: unused,
 	};
 }
 

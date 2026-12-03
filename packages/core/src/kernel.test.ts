@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	contribute,
 	defineCronJob,
 	defineEvent,
 	defineEventSubscription,
+	defineExtensionPoint,
 	defineJob,
 	defineOperation,
 	definePlugin,
+	defineServiceContract,
 	eventSubscriptionCapability,
+	implementService,
 	type PluginContext,
 	type PluginDefinition,
 	type RightDefinition,
@@ -3101,5 +3105,412 @@ describe("cron jobs of a plugin", () => {
 				detail: naming('"@workbench/plugin-board"', ...facts),
 			},
 		]);
+	});
+});
+
+describe("services of a plugin", () => {
+	const issueProvider = { plugin: "acme/issues", name: "IssueProvider" };
+	const provider = { forge: () => "GitHub" };
+
+	test.each([
+		[
+			"services that are not a list",
+			{ services: { contract: issueProvider, implementation: provider } },
+			["services must", "list"],
+		],
+		[
+			"a service that names no plugin in its contract",
+			{
+				services: [
+					{ contract: { name: "IssueProvider" }, implementation: provider },
+				],
+			},
+			["services[0]", "plugin ID"],
+		],
+		[
+			"a service contract that is not in PascalCase",
+			{
+				services: [
+					{
+						contract: { ...issueProvider, name: "issue-provider" },
+						implementation: provider,
+					},
+				],
+			},
+			["services[0]", "PascalCase"],
+		],
+		[
+			"a service without an implementation",
+			{ services: [{ contract: issueProvider }] },
+			["services[0]", "object as its implementation"],
+		],
+		[
+			"a service contract implemented twice",
+			{
+				services: [
+					{ contract: issueProvider, implementation: provider },
+					{ contract: issueProvider, implementation: provider },
+				],
+			},
+			[
+				'service contract "acme/issues.IssueProvider" is implemented more than once',
+			],
+		],
+	])("rejects a plugin with %s", async (_case, declared, facts) => {
+		const { plugins } = await start({
+			packages: [
+				{
+					packageName: "@workbench/plugin-github",
+					pluginId: "acme/github",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/github" },
+						...declared,
+					}),
+				},
+			],
+			enabledPlugins: ["acme/github"],
+		});
+
+		expect(plugins.failures).toEqual([
+			{
+				plugin: "acme/github",
+				reason: "invalid_manifest",
+				detail: naming('"@workbench/plugin-github"', ...facts),
+			},
+		]);
+	});
+
+	test("are not offered by a plugin that is not loaded", async () => {
+		const contract = defineServiceContract<typeof provider>(issueProvider);
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: {
+							name: "acme/github",
+							requires: { "acme/missing": "^1.0.0" },
+						},
+						services: [implementService(contract, provider)],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/github"],
+		});
+
+		expect(plugins.services.implementationsOf(contract)).toEqual([]);
+	});
+});
+
+describe("extension points and contributions of a plugin", () => {
+	const cardColors = defineExtensionPoint({
+		plugin: "acme/board",
+		name: "cardColors",
+		schema: z.object({ hex: z.string() }),
+	});
+
+	test.each([
+		[
+			"extension points that are not a list",
+			{ extensionPoints: cardColors },
+			["extensionPoints must", "list"],
+		],
+		[
+			"an extension point of another plugin",
+			{ extensionPoints: [{ ...cardColors, plugin: "acme/themes" }] },
+			["extensionPoints[0]", 'extension point of plugin "acme/board"'],
+		],
+		[
+			"an extension point whose key is not in camelCase",
+			{ extensionPoints: [{ ...cardColors, name: "card-colors" }] },
+			["extensionPoints[0]", "camelCase"],
+		],
+		[
+			"an extension point without a schema",
+			{ extensionPoints: [{ ...cardColors, schema: { hex: "string" } }] },
+			["extensionPoints[0]", "Standard Schema"],
+		],
+		[
+			"an extension point declared twice",
+			{ extensionPoints: [cardColors, cardColors] },
+			['extension point "acme/board.cardColors" is declared more than once'],
+		],
+		[
+			"contributions that are not a list",
+			{ contributions: contribute(cardColors, { hex: "#000000" }) },
+			["contributions must", "list"],
+		],
+		[
+			"a contribution that names no extension point",
+			{ contributions: [{ value: { hex: "#000000" } }] },
+			["contributions[0]", "extension point"],
+		],
+		[
+			"a contribution to an extension point without a plugin ID",
+			{
+				contributions: [
+					{
+						extensionPoint: { name: "cardColors" },
+						value: { hex: "#000000" },
+					},
+				],
+			},
+			["contributions[0]", "plugin ID"],
+		],
+	])("rejects a plugin with %s", async (_case, declared, facts) => {
+		const { plugins } = await start({
+			packages: [
+				{
+					packageName: "@workbench/plugin-board",
+					pluginId: "acme/board",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/board" },
+						...declared,
+					}),
+				},
+			],
+			enabledPlugins: ["acme/board"],
+		});
+
+		expect(plugins.failures).toEqual([
+			{
+				plugin: "acme/board",
+				reason: "invalid_manifest",
+				detail: naming('"@workbench/plugin-board"', ...facts),
+			},
+		]);
+	});
+
+	test("rejects a contribution whose schema throws and loads the contributing plugin", async () => {
+		const failing = defineExtensionPoint({
+			plugin: "acme/board",
+			name: "cardColors",
+			schema: {
+				"~standard": {
+					version: 1,
+					vendor: "acme",
+					validate: () => {
+						throw new Error("the schema is broken");
+					},
+				},
+			},
+		});
+
+		const { plugins, entries } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [failing],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [contribute(failing, { hex: "#000000" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+		});
+
+		expect(plugins.active).toEqual(["acme/board", "acme/themes"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "contribution rejected",
+				plugin: "acme/themes",
+				extensionPoint: "acme/board.cardColors",
+				reason: "invalid_contribution",
+				detail: naming("the schema is broken"),
+				error: expect.objectContaining({ message: "the schema is broken" }),
+			}),
+		);
+	});
+
+	test("checks a contribution against the schema of the declaring plugin, not the one the contributing plugin knows", async () => {
+		const known = defineExtensionPoint({
+			...cardColors,
+			schema: z.object({ hex: z.string() }),
+		});
+		const declared = defineExtensionPoint({
+			...cardColors,
+			schema: z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/) }),
+		});
+
+		const { entries } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [declared],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [contribute(known, { hex: "sky blue" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+		});
+
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				message: "contribution rejected",
+				plugin: "acme/themes",
+				reason: "invalid_contribution",
+			}),
+		);
+	});
+
+	test("drops the contributions of a plugin that is not loaded", async () => {
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [cardColors],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: {
+							name: "acme/themes",
+							requires: { "acme/missing": "^1.0.0" },
+						},
+						contributions: [contribute(cardColors, { hex: "#000000" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+		});
+
+		expect(
+			await plugins.contributions.contributionsTo("acme/board", cardColors),
+		).toEqual([]);
+	});
+});
+
+describe("a contribution whose check does not finish", () => {
+	test("is rejected after the hook timeout, and the plugins start all the same", async () => {
+		const timers = manualTimer();
+		const checking = Promise.withResolvers<void>();
+		const hangingColors = defineExtensionPoint({
+			plugin: "acme/board",
+			name: "cardColors",
+			schema: {
+				"~standard": {
+					version: 1,
+					vendor: "acme",
+					validate: () => {
+						checking.resolve();
+						return new Promise<never>(() => {});
+					},
+				},
+			},
+		});
+
+		const starting = start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [hangingColors],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [contribute(hangingColors, { hex: "#000000" })],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
+		});
+		await checking.promise;
+		timers.expire();
+		const { plugins, entries } = await starting;
+
+		expect(plugins.active).toEqual(["acme/board", "acme/themes"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "contribution rejected",
+				plugin: "acme/themes",
+				extensionPoint: "acme/board.cardColors",
+				reason: "contribution_timed_out",
+				detail: naming('"acme/themes"', '"acme/board.cardColors"', "5000 ms"),
+			}),
+		);
+		expect(
+			await plugins.contributions.contributionsTo("acme/board", hangingColors),
+		).toEqual([]);
+	});
+
+	test("are all rejected once a single hook timeout elapses, however many hang", async () => {
+		const timers = manualTimer();
+		const checking = Promise.withResolvers<void>();
+		const hangingColors = defineExtensionPoint({
+			plugin: "acme/board",
+			name: "cardColors",
+			schema: {
+				"~standard": {
+					version: 1,
+					vendor: "acme",
+					validate: () => {
+						checking.resolve();
+						return new Promise<never>(() => {});
+					},
+				},
+			},
+		});
+		const starting = start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						extensionPoints: [hangingColors],
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/themes" },
+						contributions: [
+							contribute(hangingColors, { hex: "#000000" }),
+							contribute(hangingColors, { hex: "#ffffff" }),
+						],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/themes"],
+			hookTimeout: { ms: 5000, setTimer: timers.setTimer },
+		});
+		await checking.promise;
+		const furtherHookTimeout = timers
+			.set()
+			.then(() =>
+				Promise.reject(
+					new Error("a further hook timeout started after the first elapsed"),
+				),
+			);
+
+		while (timers.isPending()) timers.expire();
+		const { plugins, entries } = await Promise.race([
+			starting,
+			furtherHookTimeout,
+		]);
+
+		expect(plugins.active).toEqual(["acme/board", "acme/themes"]);
+		expect(
+			entries.filter(
+				(entry) =>
+					entry.message === "contribution rejected" &&
+					entry.reason === "contribution_timed_out",
+			),
+		).toHaveLength(2);
 	});
 });

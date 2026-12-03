@@ -148,7 +148,7 @@ for body in '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","
 curl -si http://127.0.0.1:3123/api/mcp -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' | head -1
 ```
 
-`tools/list` nennt die siebenundvierzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `workbench__reference_createNote`, `workbench__reference_listNotes` und `workbench__reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_linkObjects`, `core_listAuditEntries`, `core_listBacklinks`, `core_listLinks`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_searchObjects`, `core_setWorkspaceSetting` und die drei des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/workbench/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
+`tools/list` nennt die siebenundvierzig Tools des Cores, von `core_adoptWorkspaceLayout` bis `core_unlockSetting`, und `workbench__reference_createNote`, `workbench__reference_listNoteTemplates`, `workbench__reference_listNotes` und `workbench__reference_renameNote`, jedes mit `input` im `inputSchema`. `workspace` nennen nur die Tools der Operationen auf einem Workspace: `core_adoptWorkspaceLayout`, `core_clearWorkspaceSetting`, `core_findLayout`, `core_getWorkspaceLayout`, `core_grantMembership`, `core_linkObjects`, `core_listAuditEntries`, `core_listBacklinks`, `core_listLinks`, `core_listSettings`, `core_listWorkspaceLayouts`, `core_publishLayout`, `core_revokeMembership`, `core_saveLayout`, `core_searchObjects`, `core_setWorkspaceSetting` und die vier des Referenz-Plugins. Der erste Aufruf antwortet mit einem Textblock, der die Notiz als JSON enthält, wie der Body von `POST …/operations/workbench/reference.createNote`; der zweite mit `isError: true` und Problem Details mit `code` `invalid_input`. Ohne Token antwortet der Endpunkt mit `401 Unauthorized`.
 
 ## Eine Operation per CLI aufrufen
 
@@ -223,6 +223,22 @@ Das erste Verlinken antwortet mit `from`, `to` und `type`, das zweite mit Proble
 
 ```sh
 bun test packages/core/src/links-storage.test.ts
+```
+
+## Einen Service und einen Extension Point zwischen Plugins nutzen
+
+Den Server wie unter [Objekte verlinken](#objekte-verlinken) mit `PLUGINS=workbench/reference,workbench/tasks` starten und Workspace und Token anlegen. Die Vorlagen für Notizen des Referenz-Plugins listen, zu denen `workbench/tasks` beiträgt, und `workbench/tasks` einen Titel für eine Notiz vorschlagen lassen, den es über den Service `NoteTitles` des Referenz-Plugins bildet:
+
+```sh
+export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/workbench/reference.listNoteTemplates" -H "Authorization: Bearer $TOKEN" -d '{}'; echo
+curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/workbench/tasks.suggestNoteTitle" -H "Authorization: Bearer $TOKEN" -d '{"taskTitle":"  Send   the minutes "}'; echo
+```
+
+Die Vorlagen sind `{"templates":[{"plugin":"workbench/tasks","key":"task-list","title":"Open tasks"}]}`, der Vorschlag `{"title":"Send the minutes"}`. Den Server mit `PLUGINS=workbench/tasks` neu starten: `workbench/tasks` lädt, das Log nennt vor `plugins started` den Eintrag `contribution dropped` mit `"plugin":"workbench/tasks"`, `"extensionPoint":"workbench/reference.noteTemplates"` und `"reason":"plugin_not_active"`, und der Vorschlag ist `{"title":null}`. Dass ein schemawidriger Beitrag als `contribution rejected` abgelehnt wird, ohne das beitragende Plugin zu verwerfen, und dass mehrere Plugins denselben Service-Contract zugleich implementieren, zeigen die Tests mit Fixture-Plugins:
+
+```sh
+bun test packages/core/src/extension-points.test.ts packages/core/src/services.test.ts
 ```
 
 ## Workspaces, Mitgliedschaften und Rollen über Operationen verwalten

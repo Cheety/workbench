@@ -6,6 +6,7 @@ import {
 	type OidcConfig,
 	Secret,
 } from "./config.ts";
+import { NO_CONTRIBUTIONS } from "./contribution-registry.ts";
 import { coreOperations } from "./core-operations.ts";
 import { registerEvents } from "./event-registry.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -19,6 +20,7 @@ import { NO_LINK_TYPES } from "./link-types.ts";
 import type { Logger } from "./logger.ts";
 import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
+import { NO_SERVICES } from "./service-registry.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
 	FAKE_OIDC_CLIENT_ID,
@@ -85,6 +87,8 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 				coreOperations(NO_SETTINGS, NO_LINK_TYPES),
 			),
 			settings: NO_SETTINGS,
+			services: NO_SERVICES,
+			contributions: NO_CONTRIBUTIONS,
 			events: registerEvents({ active: [], notActive: [] }),
 			jobs: registerJobs([]),
 			hasCoreSchema: () => true,

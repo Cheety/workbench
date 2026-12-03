@@ -23,6 +23,7 @@ import {
 	recordAuditEntry,
 } from "./audit.ts";
 import type { Secret } from "./config.ts";
+import type { ContributionRegistry } from "./contribution-registry.ts";
 import { recordEventInWorkspaces } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
@@ -52,6 +53,7 @@ import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, customRoleRights, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
+import type { ServiceRegistry } from "./service-registry.ts";
 import { settingReaderOf } from "./setting-operations.ts";
 import type { SettingLookup } from "./settings.ts";
 import { statementsIn } from "./transaction-statements.ts";
@@ -84,6 +86,8 @@ export type OperationPipelineOptions = {
 	readonly sql: SQL;
 	readonly registry: OperationRegistry;
 	readonly settings: SettingLookup;
+	readonly services: ServiceRegistry;
+	readonly contributions: ContributionRegistry;
 	readonly events: EventRegistry;
 	readonly now: () => Date;
 	readonly newId: () => string;
@@ -706,6 +710,11 @@ async function executeScoped(
 							workspace: scoped.workspace,
 							actor,
 						}),
+						contributionsTo: (extensionPoint) =>
+							options.contributions.contributionsTo(
+								ownerName(scoped.operation.owner),
+								extensionPoint,
+							),
 						objects: objectRegisterOf({
 							transaction,
 							plugin: ownerName(scoped.operation.owner),
@@ -1134,10 +1143,18 @@ type WorkspaceTransaction = {
 
 function contextOf(
 	{ actor, workspace, transaction }: WorkspaceTransaction,
-	sources: Pick<OperationPipelineOptions, "now" | "newId" | "random">,
+	sources: Pick<
+		OperationPipelineOptions,
+		"now" | "newId" | "random" | "services"
+	>,
 	effects: Pick<
 		OperationContext,
-		"auth" | "publish" | "enqueue" | "readSetting" | "objects"
+		| "auth"
+		| "publish"
+		| "enqueue"
+		| "readSetting"
+		| "objects"
+		| "contributionsTo"
 	>,
 ): OperationContext {
 	return {
@@ -1152,6 +1169,8 @@ function contextOf(
 		enqueue: effects.enqueue,
 		readSetting: effects.readSetting,
 		objects: effects.objects,
+		services: (contract) => sources.services.implementationsOf(contract),
+		contributionsTo: effects.contributionsTo,
 	};
 }
 

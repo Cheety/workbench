@@ -1,8 +1,14 @@
-import { DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
-import { noteCreated } from "./contract/index.ts";
+import {
+	DATABASE_CAPABILITY,
+	definePlugin,
+	implementService,
+} from "@workbench/sdk";
+import { noteCreated, noteTemplates, noteTitles } from "./contract/index.ts";
+import { noteTitlesOfReference } from "./note-titles.ts";
 import {
 	createNote,
 	listNotes,
+	listNoteTemplates,
 	noteCreate,
 	noteEdit,
 	noteOrder,
@@ -16,7 +22,9 @@ export default definePlugin({
 		capabilities: [DATABASE_CAPABILITY],
 	},
 	rights: [noteCreate, noteRead, noteEdit],
-	operations: [createNote, listNotes, renameNote],
+	operations: [createNote, listNotes, renameNote, listNoteTemplates],
 	settings: [noteOrder],
 	events: [noteCreated],
+	services: [implementService(noteTitles, noteTitlesOfReference)],
+	extensionPoints: [noteTemplates],
 });

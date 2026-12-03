@@ -85,3 +85,9 @@ export function pluginSchemaName(plugin: string): SchemaName {
 		),
 	);
 }
+
+export function comparePluginIds(left: string, right: string): number {
+	if (left < right) return -1;
+	if (left > right) return 1;
+	return 0;
+}

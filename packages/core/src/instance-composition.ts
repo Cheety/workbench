@@ -28,6 +28,8 @@ export type InstanceCompositionOptions = {
 		InstanceStart,
 		| "operations"
 		| "settings"
+		| "services"
+		| "contributions"
 		| "events"
 		| "jobs"
 		| "hasCoreSchema"
@@ -61,6 +63,8 @@ export async function composeInstance(
 		sql,
 		registry: instance.operations,
 		settings: instance.settings,
+		services: instance.services,
+		contributions: instance.contributions,
 		events: instance.events,
 		now,
 		newId,

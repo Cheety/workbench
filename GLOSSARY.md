@@ -75,8 +75,24 @@ Die vom Instanz-Admin freigegebene Ersetzung einer View oder eines Commands eine
 _Avoid_: Patch, Replacement
 
 **Contract**:
-Der öffentliche Teil eines Plugins (Service-Typen, Event-Definitionen, Schemas, Werte-Typen), den andere Plugins als einziges importieren dürfen.
+Der öffentliche Teil eines Plugins (Service-Contracts, Extension Points, Event-Definitionen, Schemas, Werte-Typen), den andere Plugins als einziges importieren dürfen.
 _Avoid_: Interface-Paket, API-Typen
+
+**Service-Contract**:
+Der im Contract eines Plugins benannte Typ eines Services, benannt mit der Plugin-ID und einem Namen in PascalCase, etwa `workbench/reference.NoteTitles`; ihn können mehrere Plugins zugleich implementieren, etwa einen `IssueProvider` je Forge.
+_Avoid_: Service-Interface, Schnittstelle, Port
+
+**Service**:
+Die Implementierung eines Service-Contracts, die ein Plugin in seiner Plugin-Definition anbietet; eine Operation eines Plugins ruft über den Service-Contract alle Services der aktiven Plugins zu ihm ab, jeden mit der Plugin-ID seines Plugins.
+_Avoid_: Dienst, Provider, Service-Account (das ist ein Akteur)
+
+**Extension Point**:
+Eine Stelle, die ein Plugin in seiner Plugin-Definition mit Namen und Schema deklariert, damit andere Plugins ihm Beiträge leisten, benannt mit der Plugin-ID und einem Schlüssel in camelCase, etwa `workbench/reference.noteTemplates`; nur das deklarierende Plugin liest die angenommenen Beiträge.
+_Avoid_: Erweiterungspunkt, Hook, Slot, Region (die ist eine Stelle des Layouts)
+
+**Beitrag**:
+Ein Wert, den ein Plugin in seiner Plugin-Definition einem Extension Point leistet; der Kernel nimmt ihn beim Start nur an, wenn das deklarierende Plugin aktiv ist und das Schema des Extension Point in dessen Definition ihn annimmt, sonst entfällt er, ohne dass das beitragende Plugin deshalb nicht lädt. Im Code `contribution`.
+_Avoid_: Region-Beitrag (das ist, was ein Client-Teil in einer Region zeigt), Extension, Plugin-Erweiterung
 
 **Setting**:
 Ein Wert, den ein Plugin in seiner Plugin-Definition mit Schlüssel, Schema, erlaubten Ebenen und Default deklariert und den der Core als `<plugin>.<key>` führt, oder den der Core ebenso selbst als `core.<key>` deklariert, etwa `core.theme`; das Schema beschreibt sich als JSON Schema, aus dem die UI das Formular rendert.

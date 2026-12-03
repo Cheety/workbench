@@ -1,3 +1,7 @@
+import {
+	type ContributionRegistry,
+	NO_CONTRIBUTIONS,
+} from "./contribution-registry.ts";
 import type { DatabaseWaitOutcome } from "./database-wait.ts";
 import { type EventRegistry, registerEvents } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
@@ -10,6 +14,7 @@ import {
 } from "./operation-registry.ts";
 import type { CoreSchemaMigration } from "./schema-migrations.ts";
 import type { StartupStatus } from "./server.ts";
+import { NO_SERVICES, type ServiceRegistry } from "./service-registry.ts";
 import { NO_SETTINGS, type SettingLookup } from "./settings.ts";
 
 export type StartedPlugins = Pick<
@@ -18,6 +23,8 @@ export type StartedPlugins = Pick<
 	| "failures"
 	| "operations"
 	| "settings"
+	| "services"
+	| "contributions"
 	| "events"
 	| "jobs"
 	| "deactivate"
@@ -68,6 +75,8 @@ export type InstanceStart = {
 	activePlugins(): readonly string[];
 	readonly operations: OperationRegistry;
 	readonly settings: SettingLookup;
+	readonly services: ServiceRegistry;
+	readonly contributions: ContributionRegistry;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
 	run(): Promise<StartedPlugins>;
@@ -84,6 +93,8 @@ const NO_PLUGINS: StartedPlugins = {
 	failures: [],
 	operations: registerOperations([]),
 	settings: NO_SETTINGS,
+	services: NO_SERVICES,
+	contributions: NO_CONTRIBUTIONS,
 	events: registerEvents({ active: [], notActive: [] }),
 	jobs: registerJobs([]),
 	deactivate: async () => "clean",
@@ -98,6 +109,8 @@ export function createInstanceStart(
 	let hasCoreSchema = false;
 	let operations = NO_PLUGINS.operations;
 	let settings = NO_PLUGINS.settings;
+	let services = NO_PLUGINS.services;
+	let contributions = NO_PLUGINS.contributions;
 	let events = NO_PLUGINS.events;
 	let jobs = NO_PLUGINS.jobs;
 	let activePlugins = NO_PLUGINS.active;
@@ -134,6 +147,8 @@ export function createInstanceStart(
 		}
 		operations = plugins.operations;
 		settings = plugins.settings;
+		services = plugins.services;
+		contributions = plugins.contributions;
 		events = plugins.events;
 		jobs = plugins.jobs;
 		activePlugins = plugins.active;
@@ -160,6 +175,13 @@ export function createInstanceStart(
 			operationNames: () => operations.operationNames(),
 		},
 		settings: { get: (name) => settings.get(name) },
+		services: {
+			implementationsOf: (contract) => services.implementationsOf(contract),
+		},
+		contributions: {
+			contributionsTo: (plugin, extensionPoint) =>
+				contributions.contributionsTo(plugin, extensionPoint),
+		},
 		events: {
 			findEvent: (name) => events.findEvent(name),
 			subscriptions: () => events.subscriptions(),

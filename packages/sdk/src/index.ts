@@ -1,14 +1,21 @@
 import type { EventDefinition, EventSubscription } from "./event.ts";
+import type {
+	ContributionDefinition,
+	ExtensionPoint,
+} from "./extension-point.ts";
 import type { CronJobDefinition, JobDefinition } from "./job.ts";
 import type { LinkTypeDefinition } from "./link.ts";
 import type { OperationDefinition, RightDefinition } from "./operation.ts";
+import type { ServiceImplementation } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
 export * from "./event.ts";
+export * from "./extension-point.ts";
 export * from "./job.ts";
 export * from "./link.ts";
 export * from "./object.ts";
 export * from "./operation.ts";
+export * from "./service.ts";
 export * from "./setting.ts";
 export * from "./shortcut.ts";
 export * from "./user-events.ts";
@@ -39,6 +46,9 @@ export type PluginDefinition = {
 	readonly jobs?: readonly JobDefinition<unknown>[];
 	readonly cronJobs?: readonly CronJobDefinition[];
 	readonly linkTypes?: readonly LinkTypeDefinition[];
+	readonly services?: readonly ServiceImplementation<unknown>[];
+	readonly extensionPoints?: readonly ExtensionPoint<unknown>[];
+	readonly contributions?: readonly ContributionDefinition<unknown>[];
 	activate?(ctx: PluginContext): void | Promise<void>;
 	deactivate?(): void | Promise<void>;
 };

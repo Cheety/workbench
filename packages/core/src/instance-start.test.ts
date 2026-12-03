@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { NO_CONTRIBUTIONS } from "./contribution-registry.ts";
 import type { DatabaseWaitOutcome } from "./database-wait.ts";
 import {
 	type RegisteredEvent,
@@ -20,6 +21,7 @@ import {
 } from "./operation-registry.ts";
 import { pluginOwner } from "./owner.ts";
 import type { CoreSchemaMigration } from "./schema-migrations.ts";
+import { NO_SERVICES } from "./service-registry.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
 
@@ -29,6 +31,8 @@ function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
 		failures,
 		operations: registerOperations([]),
 		settings: NO_SETTINGS,
+		services: NO_SERVICES,
+		contributions: NO_CONTRIBUTIONS,
 		events: registerEvents({ active: [], notActive: [] }),
 		jobs: registerJobs([]),
 		deactivate: async () => "clean",

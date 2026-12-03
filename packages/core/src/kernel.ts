@@ -5,6 +5,10 @@ import {
 	type PluginContext,
 	subscribedEventOf,
 } from "@workbench/sdk";
+import {
+	acceptContributions,
+	type ContributionRegistry,
+} from "./contribution-registry.ts";
 import { CORE_EVENTS } from "./core-events.ts";
 import { CORE_JOBS } from "./core-jobs.ts";
 import { coreOperations } from "./core-operations.ts";
@@ -39,6 +43,7 @@ import type {
 	SchemaMigrations,
 } from "./schema-migrations.ts";
 import type { SchemaName } from "./schema-name.ts";
+import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { catalogSettings, type SettingCatalog } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -75,6 +80,8 @@ export type RunningPlugins = {
 	readonly settings: SettingCatalog;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
+	readonly services: ServiceRegistry;
+	readonly contributions: ContributionRegistry;
 	deactivate(): Promise<DeactivationOutcome>;
 };
 
@@ -105,6 +112,10 @@ export async function startPlugins(
 		notActive,
 	});
 	warnOfUndeclaredEvents(active, events, logger);
+	const contributions = await acceptContributions(active, {
+		hookTimeout: options.hookTimeout,
+		logger,
+	});
 	const activeNames = active.map((plugin) => plugin.name);
 	logger.info("plugins started", {
 		active: activeNames,
@@ -132,6 +143,8 @@ export async function startPlugins(
 			...active.flatMap((plugin) => plugin.jobs),
 			...CORE_JOBS,
 		]),
+		services: registerServices(active.flatMap((plugin) => plugin.services)),
+		contributions,
 		deactivate: () => {
 			deactivation ??= deactivate(active, options);
 			return deactivation;
