@@ -233,17 +233,12 @@ export const OPERATION_NAME = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
 
 export const OPERATION_NAME_SEPARATOR = ".";
 
-// MCP clients take only letters, digits, "_" and "-" in a tool name, many at
-// most 64 of them. No part of an operation name contains "_", so "__" for the
-// slash of the plugin ID and "_" for the dot keep two operations apart
-// (ADR-0043).
 const MCP_TOOL_PUBLISHER_SEPARATOR = "__";
 
 const MCP_TOOL_NAME_SEPARATOR = "_";
 
 const MAX_MCP_TOOL_NAME_LENGTH = 64;
 
-/** The name of the MCP tool of the operation: `core_listWorkspaces`, or `<publisher>__<name>_<operation>` for an operation of a plugin. */
 export function mcpToolNameOf(operationName: string): string {
 	return operationName
 		.replace(PLUGIN_ID_SEPARATOR, MCP_TOOL_PUBLISHER_SEPARATOR)

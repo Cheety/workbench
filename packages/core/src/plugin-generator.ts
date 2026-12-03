@@ -13,8 +13,6 @@ import { systemFailureReason } from "./system-error.ts";
 
 const DIRECTORY_PREFIX = "plugin-";
 
-// No part of a plugin ID contains "--", so the directory of one plugin never
-// takes the name of another's (ADR-0043).
 const DIRECTORY_SEPARATOR = "--";
 
 const EXISTING_PATH = "EEXIST";
@@ -56,7 +54,6 @@ export type CreatedPluginPackage = {
 	readonly packageName: string;
 };
 
-/** Throws InvalidPluginIdError, ReservedPublisherError, PluginIdTakenError or PluginPackageExistsError and then writes nothing. */
 export async function createPluginPackage({
 	packagesDirectory,
 	pluginId: requested,

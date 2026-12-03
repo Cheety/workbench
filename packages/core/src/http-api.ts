@@ -39,8 +39,6 @@ export const API_VERSION = "1";
 export const OPERATION_PATH_TEMPLATE =
 	"/api/workspaces/{workspace}/operations/{operation}";
 
-// The operation of a plugin spans two segments, the slash of its plugin ID
-// between them (ADR-0043).
 const OPERATION_PATH_PATTERN =
 	/^\/api\/workspaces\/([^/]+)\/operations\/([^/]+(?:\/[^/]+)?)$/;
 

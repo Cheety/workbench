@@ -14,7 +14,6 @@ export const CORE_OWNER: Owner = { kind: "core" };
 
 export const CORE_OWNER_NAME = "core";
 
-/** `core` or a plugin ID: what precedes the dot in the names of operations, rights, events, settings and commands. */
 export const OWNER_NAME_PATTERN = `(?:${CORE_OWNER_NAME}|${PLUGIN_ID_PATTERN})`;
 
 export function isOwnerName(value: unknown): value is string {
