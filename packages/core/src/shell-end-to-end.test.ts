@@ -2377,6 +2377,23 @@ async function registerLinkedObjects(workspace: string): Promise<void> {
 			'workbench/reference', 'note', ${`${workspace}-note`})`;
 }
 
+async function registerMoreThanAPageOfLinks(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title)
+		SELECT 'workbench/tasks', 'task', ${workspace} || '-task-' || lpad(n::text, 3, '0'), ${workspace}::uuid, 'Task ' || lpad(n::text, 3, '0')
+		FROM generate_series(1, 101) AS n`;
+	await database.sql`
+		INSERT INTO core.links (workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id)
+		SELECT ${workspace}::uuid, 'workbench/tasks', 'task', ${workspace} || '-task-' || lpad(n::text, 3, '0'), 'workbench/tasks.derived-from',
+			'workbench/reference', 'note', ${`${workspace}-note`}
+		FROM generate_series(1, 101) AS n
+		UNION ALL
+		SELECT ${workspace}::uuid, 'workbench/reference', 'note', ${`${workspace}-note`}, 'workbench/tasks.derived-from',
+			'workbench/tasks', 'task', ${workspace} || '-task-' || lpad(n::text, 3, '0')
+		FROM generate_series(1, 101) AS n`;
+}
+
 async function unregisterTask(workspace: string): Promise<void> {
 	if (database === undefined) throw new Error("the database is missing");
 	await database.sql`
@@ -2461,6 +2478,110 @@ describe("the links in a browser", () => {
 
 			await dialog.getByText("Object not available", { exact: true }).waitFor();
 			expect(violations).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"loads the next page of links and of backlinks on request until none is left",
+		async () => {
+			const workspace = await createWorkspace("Links paged", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			await registerMoreThanAPageOfLinks(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const dialog = await openLinksOf(page, "Minutes");
+			const links = dialog.getByRole("region", { name: "Links", exact: true });
+			const backlinks = dialog.getByRole("region", {
+				name: "Backlinks",
+				exact: true,
+			});
+			const moreLinks = links.getByRole("button", {
+				name: "Load more links",
+				exact: true,
+			});
+			const moreBacklinks = backlinks.getByRole("button", {
+				name: "Load more backlinks",
+				exact: true,
+			});
+			const lastTask = "workbench/tasks.derived-from: Task 101";
+			await moreLinks.waitFor();
+			await moreBacklinks.waitFor();
+			const firstPages = {
+				links: await links.getByRole("listitem").count(),
+				backlinks: await backlinks.getByRole("listitem").count(),
+			};
+
+			await moreLinks.focus();
+			await page.keyboard.press("Enter");
+			await moreBacklinks.click();
+			await links
+				.getByRole("button", { name: lastTask, exact: true })
+				.waitFor();
+			await backlinks
+				.getByRole("button", { name: lastTask, exact: true })
+				.waitFor();
+
+			expect({
+				firstPages,
+				links: await links.getByRole("listitem").count(),
+				backlinks: await backlinks.getByRole("listitem").count(),
+				moreButtons: await dialog
+					.getByRole("button", { name: /^Load more/ })
+					.count(),
+			}).toEqual({
+				firstPages: { links: 100, backlinks: 100 },
+				links: 101,
+				backlinks: 102,
+				moreButtons: 0,
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"drops a further page of links that arrives after the user closed the dialog and opened the object again",
+		async () => {
+			const workspace = await createWorkspace("Links paged and closed", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			await registerMoreThanAPageOfLinks(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			const held: Route[] = [];
+			await page.route(/\/operations\/core\.listLinks$/, async (route) => {
+				if ((route.request().postData() ?? "").includes('"cursor":null'))
+					await route.continue();
+				else held.push(route);
+			});
+			const dialog = await openLinksOf(page, "Minutes");
+			const links = dialog.getByRole("region", { name: "Links", exact: true });
+			await links
+				.getByRole("button", { name: "Load more links", exact: true })
+				.click();
+			await dialog
+				.getByRole("button", { name: "Close links", exact: true })
+				.click();
+			await dialog.waitFor({ state: "hidden" });
+			await openLinksOf(page, "Minutes");
+			await links
+				.getByRole("button", { name: "Load more links", exact: true })
+				.waitFor();
+			const lateAnswer = page.waitForResponse(/core\.listLinks$/);
+
+			for (const route of held) await route.continue();
+			await lateAnswer;
+			await findObjects(dialog, "Nothing");
+			await dialog
+				.getByText("No object has a title that starts like this.", {
+					exact: true,
+				})
+				.waitFor();
+
+			expect(await links.getByRole("listitem").count()).toBe(100);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

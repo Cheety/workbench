@@ -1,22 +1,98 @@
 import { Button, Input, Label, useMessages } from "@workbench/ui";
-import { type FormEvent, type RefObject, useId, useState } from "react";
+import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { MAX_TITLE_LENGTH } from "../object-title.ts";
 import { latestRequest } from "./latest-request.ts";
 import {
 	type FoundObject,
+	findMoreLinks,
 	findObjectLinks,
+	type LinkDirection,
 	type LinkedObject,
+	type LinkPage,
+	type MoreLinks,
 	type ObjectLinks,
 	searchObjects,
 } from "./links-api.ts";
 import { SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
 import { reportDefect, type Session } from "./session.ts";
 
+type NextLinks =
+	| { readonly kind: "end" }
+	| { readonly kind: "more"; readonly cursor: string }
+	| { readonly kind: "loading"; readonly cursor: string }
+	| { readonly kind: "failed"; readonly cursor: string };
+
+type LinkSection = {
+	readonly links: readonly LinkedObject[];
+	readonly next: NextLinks;
+};
+
 export type ObjectLinksState =
 	| { readonly kind: "none" }
 	| { readonly kind: "loading" }
 	| { readonly kind: "failed" }
-	| ObjectLinks;
+	| { readonly kind: "unavailable" }
+	| {
+			readonly kind: "shown";
+			readonly object: FoundObject;
+			readonly links: LinkSection;
+			readonly backlinks: LinkSection;
+	  };
+
+function nextOf(page: LinkPage): NextLinks {
+	return page.nextCursor === null
+		? { kind: "end" }
+		: { kind: "more", cursor: page.nextCursor };
+}
+
+function stateOf(objectLinks: ObjectLinks): ObjectLinksState {
+	switch (objectLinks.kind) {
+		case "unavailable":
+			return objectLinks;
+		case "shown":
+			return {
+				kind: "shown",
+				object: objectLinks.object,
+				links: {
+					links: objectLinks.links.links,
+					next: nextOf(objectLinks.links),
+				},
+				backlinks: {
+					links: objectLinks.backlinks.links,
+					next: nextOf(objectLinks.backlinks),
+				},
+			};
+	}
+}
+
+function withNext(
+	state: ObjectLinksState,
+	direction: LinkDirection,
+	next: NextLinks,
+): ObjectLinksState {
+	if (state.kind !== "shown") return state;
+	return { ...state, [direction]: { ...state[direction], next } };
+}
+
+function withMore(
+	state: ObjectLinksState,
+	direction: LinkDirection,
+	more: MoreLinks,
+): ObjectLinksState {
+	if (state.kind !== "shown") return state;
+	switch (more.kind) {
+		case "unavailable":
+			return more;
+		case "page":
+			return {
+				...state,
+				[direction]: {
+					links: [...state[direction].links, ...more.page.links],
+					next: nextOf(more.page),
+				},
+			};
+	}
+}
 
 type Search =
 	| { readonly kind: "none" }
@@ -34,12 +110,16 @@ function linkedObjectText(
 
 function LinkList({
 	heading,
-	links,
+	loadMoreLabel,
+	section: { links, next },
 	onOpen,
+	onLoadMore,
 }: {
 	readonly heading: string;
-	readonly links: readonly LinkedObject[];
+	readonly loadMoreLabel: string;
+	readonly section: LinkSection;
 	readonly onOpen: (object: FoundObject) => void;
+	readonly onLoadMore: () => void;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const headingId = useId();
@@ -67,6 +147,17 @@ function LinkList({
 					))}
 				</ul>
 			)}
+			{next.kind === "failed" ? <p>{messages.linksLoadFailed}</p> : null}
+			{next.kind === "end" ? null : (
+				<Button
+					variant="outline"
+					size="sm"
+					aria-disabled={next.kind === "loading"}
+					onClick={onLoadMore}
+				>
+					{loadMoreLabel}
+				</Button>
+			)}
 		</section>
 	);
 }
@@ -74,9 +165,14 @@ function LinkList({
 export type ObjectLinksViewProps = {
 	readonly state: ObjectLinksState;
 	readonly onOpen: (object: FoundObject) => void;
+	readonly onLoadMore: (direction: LinkDirection) => void;
 };
 
-export function ObjectLinksView({ state, onOpen }: ObjectLinksViewProps) {
+export function ObjectLinksView({
+	state,
+	onOpen,
+	onLoadMore,
+}: ObjectLinksViewProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	switch (state.kind) {
 		case "none":
@@ -93,13 +189,17 @@ export function ObjectLinksView({ state, onOpen }: ObjectLinksViewProps) {
 					<h3 className="font-semibold">{state.object.title}</h3>
 					<LinkList
 						heading={messages.links}
-						links={state.links}
+						loadMoreLabel={messages.loadMoreLinks}
+						section={state.links}
 						onOpen={onOpen}
+						onLoadMore={() => onLoadMore("links")}
 					/>
 					<LinkList
 						heading={messages.backlinks}
-						links={state.backlinks}
+						loadMoreLabel={messages.loadMoreBacklinks}
+						section={state.backlinks}
 						onOpen={onOpen}
+						onLoadMore={() => onLoadMore("backlinks")}
 					/>
 				</article>
 			);
@@ -121,6 +221,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 	const [shown, setShown] = useState<ObjectLinksState>({ kind: "none" });
 	const [searches] = useState(latestRequest);
 	const [openings] = useState(latestRequest);
+	const isOpenedLast = useRef<() => boolean>(() => false);
 
 	const find = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -139,14 +240,43 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 
 	const open = (object: FoundObject) => {
 		const isLatest = openings.start();
+		isOpenedLast.current = isLatest;
 		setShown({ kind: "loading" });
 		findObjectLinks(session, workspace, object).then(
 			(links) => {
-				if (isLatest()) setShown(links);
+				if (isLatest()) setShown(stateOf(links));
 			},
 			(error) => {
 				reportDefect(error, reportError);
 				if (isLatest()) setShown({ kind: "failed" });
+			},
+		);
+	};
+
+	const loadMore = (direction: LinkDirection) => {
+		if (shown.kind !== "shown") return;
+		const { next } = shown[direction];
+		if (next.kind !== "more" && next.kind !== "failed") return;
+		const isSameOpening = isOpenedLast.current;
+		const { cursor } = next;
+		setShown((current) =>
+			withNext(current, direction, { kind: "loading", cursor }),
+		);
+		findMoreLinks(session, workspace, {
+			object: shown.object,
+			direction,
+			cursor,
+		}).then(
+			(more) => {
+				if (isSameOpening())
+					setShown((current) => withMore(current, direction, more));
+			},
+			(error) => {
+				reportDefect(error, reportError);
+				if (isSameOpening())
+					setShown((current) =>
+						withNext(current, direction, { kind: "failed", cursor }),
+					);
 			},
 		);
 	};
@@ -196,7 +326,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 				</ul>
 			) : null}
 			<div role="status">
-				<ObjectLinksView state={shown} onOpen={open} />
+				<ObjectLinksView state={shown} onOpen={open} onLoadMore={loadMore} />
 			</div>
 			<Button
 				className="mt-3"

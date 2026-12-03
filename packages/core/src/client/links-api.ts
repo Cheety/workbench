@@ -25,20 +25,39 @@ const linkedObjectSchema = z.object({
 	object: foundObjectSchema,
 });
 
-const linkPageSchema = z.object({ links: z.array(linkedObjectSchema) });
+const linkPageSchema = z.object({
+	links: z.array(linkedObjectSchema),
+	nextCursor: z.string().nullable(),
+});
 
 export type FoundObject = z.infer<typeof foundObjectSchema>;
 
 export type LinkedObject = z.infer<typeof linkedObjectSchema>;
 
+export type LinkPage = z.infer<typeof linkPageSchema>;
+
+export type LinkDirection = "links" | "backlinks";
+
 export type ObjectLinks =
 	| {
 			readonly kind: "shown";
 			readonly object: FoundObject;
-			readonly links: readonly LinkedObject[];
-			readonly backlinks: readonly LinkedObject[];
+			readonly links: LinkPage;
+			readonly backlinks: LinkPage;
 	  }
 	| { readonly kind: "unavailable" };
+
+export type MoreLinks =
+	| { readonly kind: "page"; readonly page: LinkPage }
+	| { readonly kind: "unavailable" };
+
+type LinkPageQuery = {
+	readonly object: FoundObject;
+	readonly direction: LinkDirection;
+	readonly cursor: string | null;
+};
+
+export type LinkPageRequest = LinkPageQuery & { readonly cursor: string };
 
 function workspaceOperationPath(workspace: string, operation: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
@@ -57,41 +76,74 @@ export async function searchObjects(
 	return foundObjectsSchema.parse(output).objects;
 }
 
+async function listLinkPage(
+	session: Session,
+	workspace: string,
+	{ object, direction, cursor }: LinkPageQuery,
+): Promise<LinkPage> {
+	const key = { plugin: object.plugin, type: object.type, id: object.id };
+	const page = { limit: LINKS_PAGE_SIZE, cursor };
+	const calls: Record<LinkDirection, () => Promise<unknown>> = {
+		links: () =>
+			callOperation(
+				session,
+				workspaceOperationPath(workspace, "core.listLinks"),
+				{ object: key, ...page },
+			),
+		backlinks: () =>
+			callOperation(
+				session,
+				workspaceOperationPath(workspace, "core.listBacklinks"),
+				{ object: key, type: null, ...page },
+			),
+	};
+	return linkPageSchema.parse(await calls[direction]());
+}
+
+function isObjectNotFound(error: unknown): boolean {
+	return (
+		error instanceof UnexpectedResponseError &&
+		error.problemCode === OBJECT_NOT_FOUND
+	);
+}
+
 export async function findObjectLinks(
 	session: Session,
 	workspace: string,
 	object: FoundObject,
 ): Promise<ObjectLinks> {
-	const key = { plugin: object.plugin, type: object.type, id: object.id };
 	try {
 		const [links, backlinks] = await Promise.all([
-			callOperation(
-				session,
-				workspaceOperationPath(workspace, "core.listLinks"),
-				{
-					object: key,
-					limit: LINKS_PAGE_SIZE,
-					cursor: null,
-				},
-			),
-			callOperation(
-				session,
-				workspaceOperationPath(workspace, "core.listBacklinks"),
-				{ object: key, type: null, limit: LINKS_PAGE_SIZE, cursor: null },
-			),
+			listLinkPage(session, workspace, {
+				object,
+				direction: "links",
+				cursor: null,
+			}),
+			listLinkPage(session, workspace, {
+				object,
+				direction: "backlinks",
+				cursor: null,
+			}),
 		]);
+		return { kind: "shown", object, links, backlinks };
+	} catch (error) {
+		if (isObjectNotFound(error)) return { kind: "unavailable" };
+		throw error;
+	}
+}
+
+export async function findMoreLinks(
+	session: Session,
+	workspace: string,
+	request: LinkPageRequest,
+): Promise<MoreLinks> {
+	try {
 		return {
-			kind: "shown",
-			object,
-			links: linkPageSchema.parse(links).links,
-			backlinks: linkPageSchema.parse(backlinks).links,
+			kind: "page",
+			page: await listLinkPage(session, workspace, request),
 		};
 	} catch (error) {
-		if (
-			error instanceof UnexpectedResponseError &&
-			error.problemCode === OBJECT_NOT_FOUND
-		)
-			return { kind: "unavailable" };
+		if (isObjectNotFound(error)) return { kind: "unavailable" };
 		throw error;
 	}
 }

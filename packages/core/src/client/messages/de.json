@@ -124,6 +124,8 @@
 	"linkedObject": "{type}: {title}",
 	"objectUnavailable": "Objekt nicht verfügbar",
 	"linksLoading": "Die Links werden geladen…",
+	"loadMoreLinks": "Weitere Links laden",
+	"loadMoreBacklinks": "Weitere Backlinks laden",
 	"linksLoadFailed": "Die Links konnten nicht geladen werden.",
 	"closeLinks": "Links schließen"
 }

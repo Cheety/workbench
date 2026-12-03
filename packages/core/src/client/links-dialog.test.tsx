@@ -21,7 +21,7 @@ const SEND_MINUTES = {
 function textOf(state: ObjectLinksState, locale: Locale = "de"): string {
 	return renderToStaticMarkup(
 		<LocaleProvider locale={locale}>
-			<ObjectLinksView state={state} onOpen={() => {}} />
+			<ObjectLinksView state={state} onOpen={() => {}} onLoadMore={() => {}} />
 		</LocaleProvider>,
 	)
 		.replaceAll(/<[^>]+>/g, " ")
@@ -44,10 +44,11 @@ describe("the links of an object in the shell", () => {
 		const text = textOf({
 			kind: "shown",
 			object: MINUTES,
-			links: [],
-			backlinks: [
-				{ type: "workbench/tasks.derived-from", object: SEND_MINUTES },
-			],
+			links: { links: [], next: { kind: "end" } },
+			backlinks: {
+				links: [{ type: "workbench/tasks.derived-from", object: SEND_MINUTES }],
+				next: { kind: "end" },
+			},
 		});
 
 		expect(text).toBe(
