@@ -12,6 +12,7 @@ const MAX_EXTENSION_POINT_KEY_LENGTH = 64;
 
 export type DeclaredExtensionPoint = {
 	readonly name: string;
+	readonly schema: unknown;
 	readonly validate: Validator;
 };
 
@@ -55,15 +56,6 @@ export class UndeclaredExtensionPointError extends Error {
 	}
 }
 
-export class RefusedContributionError extends Error {
-	constructor(extensionPoint: string) {
-		super(
-			`the schema the operation names refuses a contribution the kernel accepted for the extension point ${quote(extensionPoint)}`,
-		);
-		this.name = "RefusedContributionError";
-	}
-}
-
 export function readExtensionPoints(
 	plugin: string,
 	declared: unknown,
@@ -99,7 +91,7 @@ export function readExtensionPoints(
 			);
 			continue;
 		}
-		value.push({ name, validate });
+		value.push({ name, schema: candidate.schema, validate });
 	}
 	return { value, problems };
 }
@@ -162,11 +154,14 @@ export async function acceptContributions(
 	logger: Logger,
 ): Promise<ContributionRegistry> {
 	const declared = new Map<string, DeclaredExtensionPoint>();
-	const accepted = new Map<string, AcceptedContribution<unknown>[]>();
+	const accepted = new Map<string, AcceptedContributions<unknown>>();
 	for (const plugin of active)
 		for (const extensionPoint of plugin.extensionPoints) {
 			declared.set(extensionPoint.name, extensionPoint);
-			accepted.set(extensionPoint.name, []);
+			accepted.set(extensionPoint.name, {
+				schema: extensionPoint.schema,
+				contributions: [],
+			});
 		}
 	const activeNames = new Set(active.map((plugin) => plugin.name));
 	const contributors = active.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -179,26 +174,41 @@ export async function acceptContributions(
 			}
 			const value = await checked(plugin, contribution, extensionPoint, logger);
 			if (value.accepted)
-				accepted.get(extensionPoint.name)?.push({ plugin, value: value.value });
+				accepted
+					.get(extensionPoint.name)
+					?.contributions.push({ plugin, value: value.value });
 		}
 	return {
 		contributionsTo: async (plugin, extensionPoint) => {
 			const name = `${extensionPoint.plugin}.${extensionPoint.name}`;
 			const contributions = accepted.get(name);
-			if (extensionPoint.plugin !== plugin || contributions === undefined)
+			if (
+				extensionPoint.plugin !== plugin ||
+				contributions === undefined ||
+				!isAcceptedBy(contributions, extensionPoint)
+			)
 				throw new UndeclaredExtensionPointError(plugin, name);
-			return Promise.all(
-				contributions.map(async (contribution) => {
-					const result = await extensionPoint.schema["~standard"].validate(
-						contribution.value,
-					);
-					if (result.issues !== undefined)
-						throw new RefusedContributionError(name);
-					return { plugin: contribution.plugin, value: result.value };
-				}),
-			);
+			return contributions.contributions;
 		},
 	};
+}
+
+type AcceptedContributions<Contribution> = {
+	readonly schema: unknown;
+	readonly contributions: AcceptedContribution<Contribution>[];
+};
+
+/**
+ * Narrows by origin: the kernel accepted the contributions as the output of
+ * this very schema, so they have its type without running the schema, and
+ * its transforms, a second time. Another object of the same name, such as a
+ * copy of an older contract, is not the extension point the plugin declares.
+ */
+function isAcceptedBy<Contribution>(
+	accepted: AcceptedContributions<unknown>,
+	extensionPoint: ExtensionPoint<Contribution>,
+): accepted is AcceptedContributions<Contribution> {
+	return accepted.schema === extensionPoint.schema;
 }
 
 export const NO_CONTRIBUTIONS: ContributionRegistry = {

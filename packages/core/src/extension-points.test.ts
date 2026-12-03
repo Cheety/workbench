@@ -128,6 +128,48 @@ async function call(
 	return started.call({ actor: ALICE, workspace, operation, input: {} });
 }
 
+const taxRates = defineExtensionPoint({
+	plugin: "acme/ledger",
+	name: "taxRates",
+	schema: z.object({ percent: z.string().transform(Number) }),
+});
+
+const rateRead = defineRight({
+	name: "acme/ledger.rate.read",
+	defaultRoles: ["owner", "editor", "viewer"],
+});
+
+const listTaxRates = defineOperation({
+	name: "listTaxRates",
+	kind: "query",
+	target: "workspace",
+	right: rateRead.name,
+	input: z.object({}),
+	output: z.object({
+		rates: z.array(
+			z.object({
+				plugin: z.string(),
+				value: z.object({ percent: z.number() }),
+			}),
+		),
+	}),
+	execute: async (_input, ctx) => ({
+		rates: await ctx.contributionsTo(taxRates),
+	}),
+});
+
+const ledger = definePlugin({
+	manifest: { name: "acme/ledger" },
+	rights: [rateRead],
+	operations: [listTaxRates],
+	extensionPoints: [taxRates],
+});
+
+const germanTax = definePlugin({
+	manifest: { name: "acme/german-tax" },
+	contributions: [{ extensionPoint: taxRates, value: { percent: "19" } }],
+});
+
 describe("extension points of plugins", () => {
 	test("hand the declaring plugin the contributions of other plugins, each with its plugin", async () => {
 		const instance = await started([
@@ -144,6 +186,19 @@ describe("extension points of plugins", () => {
 					{ plugin: "acme/themes", value: { name: "Sky", hex: "#87ceeb" } },
 					{ plugin: "acme/themes", value: { name: "Moss", hex: "#8a9a5b" } },
 				],
+			},
+		});
+	});
+
+	test("hand the declaring plugin a contribution as its schema transformed it at start, without transforming it again", async () => {
+		const instance = await started([ledger, germanTax]);
+
+		const listed = await call(instance, "acme/ledger.listTaxRates");
+
+		expect(listed).toEqual({
+			ok: true,
+			output: {
+				rates: [{ plugin: "acme/german-tax", value: { percent: 19 } }],
 			},
 		});
 	});
@@ -232,4 +287,44 @@ describe("extension points of plugins", () => {
 
 		expect(listed).toMatchObject({ ok: false, failure: { kind: "internal" } });
 	});
+
+	test("let the declaring plugin read only through the extension point it declares, not through a copy of the same name", async () => {
+		const copy = defineExtensionPoint({
+			...cardColors,
+			schema: z.object({ name: z.string(), hex: z.string() }),
+		});
+		const listCopiedColors = defineOperation({
+			...listCardColors,
+			name: "listCopiedColors",
+			execute: async (_input, ctx) => ({
+				colors: await ctx.contributionsTo(copy),
+			}),
+		});
+		const instance = await started([
+			{ ...board, operations: [listCardColors, listCopiedColors] },
+			themes({ name: "Sky", hex: "#87ceeb" }),
+		]);
+
+		const listed = await call(instance, "acme/board.listCopiedColors");
+
+		expect(listed).toMatchObject({ ok: false, failure: { kind: "internal" } });
+		expect(instance.started.logEntries).toContainEqual(
+			undeclaredExtensionPoint('"acme/board"', '"acme/board.cardColors"'),
+		);
+	});
 });
+
+function undeclaredExtensionPoint(plugin: string, extensionPoint: string) {
+	return expect.objectContaining({
+		message: "operation failed",
+		reason: "execute_threw",
+		error: expect.objectContaining({
+			name: "UndeclaredExtensionPointError",
+			message: expect.stringMatching(
+				new RegExp(
+					`${RegExp.escape(plugin)}.*${RegExp.escape(extensionPoint)}`,
+				),
+			),
+		}),
+	});
+}

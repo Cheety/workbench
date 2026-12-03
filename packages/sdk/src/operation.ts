@@ -105,7 +105,9 @@ export type OperationContext = {
 	/**
 	 * The contributions the kernel accepted at start for an extension point of
 	 * the calling plugin, ordered by contributing plugin and then as it lists
-	 * them. Throws if the calling plugin does not declare the extension point.
+	 * them, each as the output of the schema when the kernel checked it. Throws
+	 * if the calling plugin does not declare this extension point, the very
+	 * object it lists in `extensionPoints`.
 	 */
 	contributionsTo<Contribution>(
 		extensionPoint: ExtensionPoint<Contribution>,
