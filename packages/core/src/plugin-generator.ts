@@ -2,7 +2,12 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import corePackage from "../package.json";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
-import { pluginId, pluginIdParts } from "./plugin-id.ts";
+import {
+	isReservedPublisher,
+	type PluginId,
+	pluginId,
+	pluginIdParts,
+} from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -32,6 +37,15 @@ export class PluginIdTakenError extends Error {
 	}
 }
 
+export class ReservedPublisherError extends Error {
+	constructor(pluginId: PluginId, publisher: string) {
+		super(
+			`the publisher ${quote(publisher)} of the plugin ${quote(pluginId)} is reserved for the built-in plugins`,
+		);
+		this.name = "ReservedPublisherError";
+	}
+}
+
 export type PluginPackageRequest = {
 	readonly packagesDirectory: string;
 	readonly pluginId: string;
@@ -42,13 +56,15 @@ export type CreatedPluginPackage = {
 	readonly packageName: string;
 };
 
-/** Throws InvalidPluginIdError, PluginIdTakenError or PluginPackageExistsError and then writes nothing. */
+/** Throws InvalidPluginIdError, ReservedPublisherError, PluginIdTakenError or PluginPackageExistsError and then writes nothing. */
 export async function createPluginPackage({
 	packagesDirectory,
 	pluginId: requested,
 }: PluginPackageRequest): Promise<CreatedPluginPackage> {
 	const id = pluginId(requested);
 	const { publisher, name } = pluginIdParts(id);
+	if (isReservedPublisher(publisher))
+		throw new ReservedPublisherError(id, publisher);
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
 	const taken = packages.find((found) => found.pluginId === id);
 	if (taken !== undefined) throw new PluginIdTakenError(id, taken.packageName);

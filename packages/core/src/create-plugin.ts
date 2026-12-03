@@ -5,6 +5,7 @@ import {
 	createPluginPackage,
 	PluginIdTakenError,
 	PluginPackageExistsError,
+	ReservedPublisherError,
 } from "./plugin-generator.ts";
 import { InvalidPluginIdError } from "./plugin-id.ts";
 
@@ -14,6 +15,7 @@ type Refusal = new (...args: never[]) => Error;
 
 const REFUSAL_REASONS: readonly (readonly [Refusal, string])[] = [
 	[InvalidPluginIdError, "invalid_name"],
+	[ReservedPublisherError, "reserved_publisher"],
 	[PluginIdTakenError, "plugin_name_taken"],
 	[PluginPackageExistsError, "package_exists"],
 ];

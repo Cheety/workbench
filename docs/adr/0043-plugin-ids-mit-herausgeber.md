@@ -85,4 +85,4 @@ Erwogen wurden:
 - Jeder Name, den ein Aufrufer sieht, ändert sich: Pfade, Tool-Namen, CLI-Kommandos, Rechte in eigenen Rollen, Settings, Tastenkürzel, Fehlercodes. Gespeicherte Werte unter alten Namen gibt es nicht, weil kein Deployment läuft; eine lokale Datenbank mit alten Zeilen bricht beim Prüfen der neuen CHECKs ab und ist neu anzulegen.
 - Listen nach Namen sortiert (Operationen, Settings) führen Plugins eines Herausgebers vor `c` jetzt vor dem Core.
 - Die Grenze von 64 Zeichen für Tool-Namen gilt auch für ein Plugin, das niemand über MCP ruft.
-- Dass der Herausgeber `workbench` den eingebauten Plugins vorbehalten ist, prüft der Core noch nicht; das folgt mit den Quellen (Story 8).
+- Dass der Herausgeber `workbench` den eingebauten Plugins vorbehalten ist (Story 8), prüft bisher nur der Generator: Er legt kein Paket mit diesem Herausgeber an (`reserved_publisher`). Beim Laden prüft der Core es nicht, weil jedes Plugin aus einem Paket des Repositorys kommt und eingebaute sich von anderen nicht unterscheiden; eine Quelle, die `workbench` beansprucht, lehnt der Core mit den Quellen ab (#90).

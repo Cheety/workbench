@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	InvalidPluginIdError,
 	isPluginId,
+	isReservedPublisher,
 	pluginId,
 	pluginIdParts,
 	pluginIdProblem,
@@ -68,6 +69,19 @@ describe("a plugin ID as a value", () => {
 	test("cannot be made from a text that is no plugin ID", () => {
 		expect(() => pluginId("sticky-notes")).toThrow(InvalidPluginIdError);
 	});
+});
+
+describe("the publisher of a plugin", () => {
+	test("workbench is reserved for the built-in plugins", () => {
+		expect(isReservedPublisher("workbench")).toBe(true);
+	});
+
+	test.each(["acme", "workbench-labs", "my-workbench"])(
+		"%p is free for any source",
+		(publisher) => {
+			expect(isReservedPublisher(publisher)).toBe(false);
+		},
+	);
 });
 
 describe("the schema of a plugin", () => {

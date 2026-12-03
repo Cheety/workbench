@@ -7,6 +7,7 @@ import {
 	createPluginPackage,
 	PluginIdTakenError,
 	PluginPackageExistsError,
+	ReservedPublisherError,
 } from "./plugin-generator.ts";
 import { InvalidPluginIdError } from "./plugin-id.ts";
 import {
@@ -164,6 +165,21 @@ describe("generating a plugin package", () => {
 		});
 
 		await expect(creation).rejects.toBeInstanceOf(InvalidPluginIdError);
+		expect(await readdir(packages)).toEqual(["node_modules"]);
+	});
+
+	test("refuses the publisher workbench, reserved for the built-in plugins, and writes nothing", async () => {
+		const packages = await packagesDirectory();
+
+		const creation = createPluginPackage({
+			packagesDirectory: packages,
+			pluginId: "workbench/time-tracking",
+		});
+
+		await expect(creation).rejects.toBeInstanceOf(ReservedPublisherError);
+		await expect(creation).rejects.toThrow(
+			'the publisher "workbench" of the plugin "workbench/time-tracking" is reserved for the built-in plugins',
+		);
 		expect(await readdir(packages)).toEqual(["node_modules"]);
 	});
 });
