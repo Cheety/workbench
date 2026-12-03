@@ -2395,6 +2395,46 @@ async function openLinksOf(page: Page, title: string): Promise<Locator> {
 	return dialog;
 }
 
+async function registerSecondMinutes(workspace: string): Promise<void> {
+	if (database === undefined) throw new Error("the database is missing");
+	await database.sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title) VALUES
+			('workbench/reference', 'note', ${`${workspace}-monday`}, ${workspace}, 'Minutes of Monday')`;
+}
+
+const LINK_LISTS = /\/operations\/core\.list(Links|Backlinks)$/;
+
+const OBJECT_SEARCH = "**/operations/core.searchObjects";
+
+/**
+ * Holds each request of the page matching `url` whose body contains `marker`
+ * until the returned function lets them through.
+ */
+async function holdRequests(
+	page: Page,
+	url: string | RegExp,
+	marker: string,
+): Promise<() => Promise<void>> {
+	const held: Route[] = [];
+	let isReleased = false;
+	await page.route(url, async (route) => {
+		if (isReleased || !(route.request().postData() ?? "").includes(marker))
+			await route.continue();
+		else held.push(route);
+	});
+	return async () => {
+		isReleased = true;
+		for (const route of held) await route.continue();
+	};
+}
+
+async function findObjects(dialog: Locator, query: string): Promise<void> {
+	await dialog
+		.getByRole("textbox", { name: "Find an object by the start of its title" })
+		.fill(query);
+	await dialog.getByRole("button", { name: "Find", exact: true }).click();
+}
+
 describe("the links in a browser", () => {
 	test(
 		"shows the backlinks of an object and an object that was unregistered meanwhile as not available",
@@ -2418,6 +2458,91 @@ describe("the links in a browser", () => {
 
 			await dialog.getByText("Object not available", { exact: true }).waitFor();
 			expect(violations).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps the object the user opened last when the links of one opened before answer later",
+		async () => {
+			const workspace = await createWorkspace("Links opened twice", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			await registerSecondMinutes(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "links of an object");
+			const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+			const release = await holdRequests(
+				page,
+				LINK_LISTS,
+				`"id":"${workspace}-note"`,
+			);
+			await findObjects(dialog, "Min");
+			await dialog
+				.getByRole("button", { name: "Minutes", exact: true })
+				.click();
+			await dialog
+				.getByRole("button", { name: "Minutes of Monday", exact: true })
+				.click();
+			await dialog
+				.getByRole("heading", { name: "Minutes of Monday", exact: true })
+				.waitFor();
+			const earlierAnswers = Promise.all([
+				page.waitForResponse(/core\.listLinks$/),
+				page.waitForResponse(/core\.listBacklinks$/),
+			]);
+
+			await release();
+			await earlierAnswers;
+			await findObjects(dialog, "Nothing");
+			await dialog
+				.getByText("No object has a title that starts like this.", {
+					exact: true,
+				})
+				.waitFor();
+
+			expect(
+				await dialog.getByRole("heading", { level: 3 }).allTextContents(),
+			).toEqual(["Minutes of Monday"]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps the objects of the search the user started last when one started before answers later",
+		async () => {
+			const workspace = await createWorkspace("Links searched twice", [
+				{ user: commanderId, role: "viewer" },
+			]);
+			await registerLinkedObjects(workspace);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "links of an object");
+			const dialog = page.getByRole("dialog", { name: "Links", exact: true });
+			const release = await holdRequests(page, OBJECT_SEARCH, '"query":"Min"');
+			await findObjects(dialog, "Min");
+			await findObjects(dialog, "Sen");
+			const sendTheMinutes = dialog.getByRole("button", {
+				name: "Send the minutes",
+				exact: true,
+			});
+			await sendTheMinutes.waitFor();
+			const earlierAnswer = page.waitForResponse(/core\.searchObjects$/);
+
+			await release();
+			await earlierAnswer;
+			await sendTheMinutes.click();
+			await dialog
+				.getByRole("heading", { name: "Send the minutes", exact: true })
+				.waitFor();
+
+			expect(
+				await dialog
+					.getByRole("button", { name: "Minutes", exact: true })
+					.count(),
+			).toBe(0);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

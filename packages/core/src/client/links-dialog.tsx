@@ -1,5 +1,6 @@
 import { Button, Input, Label, useMessages } from "@workbench/ui";
 import { type FormEvent, type RefObject, useId, useState } from "react";
+import { latestRequest } from "./latest-request.ts";
 import {
 	type FoundObject,
 	findObjectLinks,
@@ -121,25 +122,36 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 	const [query, setQuery] = useState("");
 	const [search, setSearch] = useState<Search>({ kind: "none" });
 	const [shown, setShown] = useState<ObjectLinksState>({ kind: "none" });
+	const [searches] = useState(latestRequest);
+	const [openings] = useState(latestRequest);
 
 	const find = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (query.trim() === "") return;
+		const isLatest = searches.start();
 		searchObjects(session, workspace, query).then(
-			(objects) => setSearch({ kind: "found", objects }),
+			(objects) => {
+				if (isLatest()) setSearch({ kind: "found", objects });
+			},
 			(error) => {
 				reportDefect(error, reportError);
-				setSearch({ kind: "failed" });
+				if (isLatest()) setSearch({ kind: "failed" });
 			},
 		);
 	};
 
 	const open = (object: FoundObject) => {
+		const isLatest = openings.start();
 		setShown({ kind: "loading" });
-		findObjectLinks(session, workspace, object).then(setShown, (error) => {
-			reportDefect(error, reportError);
-			setShown({ kind: "failed" });
-		});
+		findObjectLinks(session, workspace, object).then(
+			(links) => {
+				if (isLatest()) setShown(links);
+			},
+			(error) => {
+				reportDefect(error, reportError);
+				if (isLatest()) setShown({ kind: "failed" });
+			},
+		);
 	};
 
 	return (
