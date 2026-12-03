@@ -72,7 +72,16 @@ async function seedLinks(sql: SQL): Promise<void> {
 	await sql`ANALYZE core.links`;
 }
 
+const CUSTOM_PLANS_BEFORE_A_GENERIC_ONE = 5;
+
 const planRow = z.object({ "QUERY PLAN": z.string() });
+
+function planLinesOf(rows: unknown): string[] {
+	return z
+		.array(planRow)
+		.parse(rows)
+		.map((row) => row["QUERY PLAN"]);
+}
 
 function withPlaceholders(strings: TemplateStringsArray): string {
 	return strings
@@ -83,20 +92,37 @@ function withPlaceholders(strings: TemplateStringsArray): string {
 		);
 }
 
-function explainingIn(sql: SQL, plan: string[]): Sql {
+function literal(value: unknown): string {
+	return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+function preparedOnOneConnection(transaction: SQL, plan: string[]): Sql {
+	let executions = 0;
 	return async (strings, ...values) => {
-		const rows: unknown = await sql.unsafe(
-			`EXPLAIN ${withPlaceholders(strings)}`,
-			[...values],
-		);
-		plan.push(
-			...z
-				.array(planRow)
-				.parse(rows)
-				.map((row) => row["QUERY PLAN"]),
-		);
+		if (executions === 0)
+			await transaction.unsafe(`PREPARE page AS ${withPlaceholders(strings)}`);
+		executions += 1;
+		const execution = `EXECUTE page (${values.map(literal).join(", ")})`;
+		if (executions <= CUSTOM_PLANS_BEFORE_A_GENERIC_ONE) {
+			const rows: unknown[] = await transaction.unsafe(execution);
+			return rows;
+		}
+		plan.push(...planLinesOf(await transaction.unsafe(`EXPLAIN ${execution}`)));
 		return [];
 	};
+}
+
+async function planOfARepeatedPage(
+	sql: SQL,
+	readPage: (sql: Sql) => Promise<readonly unknown[]>,
+): Promise<string> {
+	const plan: string[] = [];
+	await sql.begin(async (transaction) => {
+		const prepared = preparedOnOneConnection(transaction, plan);
+		for (let read = 0; read <= CUSTOM_PLANS_BEFORE_A_GENERIC_ONE; read += 1)
+			await readPage(prepared);
+	});
+	return plan.join("\n");
 }
 
 const BOOK = { plugin: "acme/library", type: "book", id: "7-100" };
@@ -117,11 +143,11 @@ describe("the links of an object", () => {
 		async (_page, after) => {
 			const sql = await migratedDatabase();
 			await seedLinks(sql);
-			const plan: string[] = [];
 
-			await linksAfter(explainingIn(sql, plan), BOOK, after, 11);
+			const explained = await planOfARepeatedPage(sql, (prepared) =>
+				linksAfter(prepared, BOOK, after, 11),
+			);
 
-			const explained = plan.join("\n");
 			expect(explained).toMatch(/Index (Only )?Scan using links_pkey on links/);
 			expect(explained).toMatch(
 				/Index Cond: \(\(from_plugin = .*\) AND \(from_type = .*\) AND \(from_id = .*\)/,
@@ -141,16 +167,11 @@ describe("the backlinks of an object", () => {
 		async (_page, after) => {
 			const sql = await migratedDatabase();
 			await seedLinks(sql);
-			const plan: string[] = [];
 
-			await backlinksAfter(
-				explainingIn(sql, plan),
-				{ to: BOOK, linkType: CITES },
-				after,
-				11,
+			const explained = await planOfARepeatedPage(sql, (prepared) =>
+				backlinksAfter(prepared, { to: BOOK, linkType: CITES }, after, 11),
 			);
 
-			const explained = plan.join("\n");
 			expect(explained).toMatch(
 				/Index (Only )?Scan using links_to_type_idx on links/,
 			);
@@ -165,16 +186,11 @@ describe("the backlinks of an object", () => {
 	test("reads the backlinks of every link type through the same index", async () => {
 		const sql = await migratedDatabase();
 		await seedLinks(sql);
-		const plan: string[] = [];
 
-		await backlinksAfter(
-			explainingIn(sql, plan),
-			{ to: BOOK, linkType: null },
-			null,
-			11,
+		const explained = await planOfARepeatedPage(sql, (prepared) =>
+			backlinksAfter(prepared, { to: BOOK, linkType: null }, null, 11),
 		);
 
-		const explained = plan.join("\n");
 		expect(explained).toMatch(
 			/Index (Only )?Scan using links_to_type_idx on links/,
 		);
