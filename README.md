@@ -476,6 +476,7 @@ Ein Link ist eine gerichtete, typisierte Beziehung zwischen zwei Objekten im Obj
 - `core.link.edit` haben `owner` und `editor`, `core.link.read` alle drei Startrollen; ein `viewer` scheitert beim Verlinken mit `missing_right` (403). Ein Akteur ohne Mitgliedschaft erhält `workspace_not_found` (404), wie für einen Workspace, den es nicht gibt, und erfährt so auch keine Backlinks.
 - Meldet ein Plugin ein Objekt ab, entfernt der Core in derselben Transaktion seine Links in beide Richtungen; wird die Mutation zurückgerollt, bleiben sie.
 - Die Links eines Objekts liest der Core über den Primärschlüssel von `core.links`, der mit dem Ausgangsobjekt beginnt, seine Backlinks über den Index `links_to_type_idx` auf Zielobjekt und Link-Typ, beide schon in der Reihenfolge der Seite; die Tabelle der Links liest keine der drei Operationen ganz.
+- Das zweite Referenz-Plugin `workbench/tasks` (Paket `@workbench/plugin-tasks`) führt Aufgaben: `workbench/tasks.createTask` (`title`, 1–200 Zeichen) legt eine an und meldet sie mit dem Typ `task` an, `workbench/tasks.removeTask` (`taskId`) entfernt sie samt ihren Links; beide brauchen das Recht `workbench/tasks.task.edit` (`owner`, `editor`). Es deklariert den Link-Typ `workbench/tasks.derived-from`, mit dem eine Aufgabe etwa auf die Notiz des Referenz-Plugins zeigt, aus der sie entstand.
 - Links eines Link-Typs, dessen Plugin die Instanz nicht mehr aktiviert, bleiben und werden weiter genannt; nur neue Links dieses Typs scheitern mit `core.undeclared_link_type`.
 
 #### Settings

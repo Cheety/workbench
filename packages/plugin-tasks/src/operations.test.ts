@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import {
+	type OperationHarness,
+	type OperationResult,
+	pluginPackageAt,
+	startOperationHarness,
+} from "@workbench/core/testing";
+import type { Actor } from "@workbench/sdk";
+import { z } from "zod";
+import { DERIVED_FROM } from "./contract/index.ts";
+
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
+
+let harness: OperationHarness | undefined;
+
+afterEach(async () => {
+	await harness?.stop();
+	harness = undefined;
+});
+
+async function startTasksAndReference(): Promise<OperationHarness> {
+	harness = await startOperationHarness({
+		plugins: [
+			await pluginPackageAt(join(import.meta.dir, "..")),
+			await pluginPackageAt(
+				join(import.meta.dir, "..", "..", "plugin-reference"),
+			),
+		],
+	});
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	return harness;
+}
+
+function idOf(created: OperationResult): string {
+	if (!created.ok)
+		throw new Error(`the object was not created: ${created.failure.code}`);
+	return z.object({ id: z.string() }).parse(created.output).id;
+}
+
+async function noteAndTask(
+	started: OperationHarness,
+	workspace: string,
+): Promise<{ note: string; task: string }> {
+	const note = idOf(
+		await started.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/reference.createNote",
+			input: { title: "Meeting minutes" },
+		}),
+	);
+	const task = idOf(
+		await started.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/tasks.createTask",
+			input: { title: "Send the minutes" },
+		}),
+	);
+	return { note, task };
+}
+
+function noteRef(id: string) {
+	return { plugin: "workbench/reference", type: "note", id };
+}
+
+function taskRef(id: string) {
+	return { plugin: "workbench/tasks", type: "task", id };
+}
+
+function backlinksOfNote(
+	started: OperationHarness,
+	workspace: string,
+	note: string,
+): Promise<OperationResult> {
+	return started.call({
+		actor: ALICE,
+		workspace,
+		operation: "core.listBacklinks",
+		input: {
+			object: noteRef(note),
+			type: DERIVED_FROM,
+			limit: 10,
+			cursor: null,
+		},
+	});
+}
+
+describe("a task of the tasks plugin", () => {
+	test("links to a note of the reference plugin as derived from it", async () => {
+		const started = await startTasksAndReference();
+		const workspace = await started.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const { note, task } = await noteAndTask(started, workspace);
+
+		const linked = await started.call({
+			actor: ALICE,
+			workspace,
+			operation: "core.linkObjects",
+			input: { from: taskRef(task), to: noteRef(note), type: DERIVED_FROM },
+		});
+
+		expect(linked).toMatchObject({ ok: true });
+		expect(await backlinksOfNote(started, workspace, note)).toEqual({
+			ok: true,
+			output: {
+				links: [
+					{
+						type: "workbench/tasks.derived-from",
+						object: { ...taskRef(task), title: "Send the minutes" },
+					},
+				],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("takes its links along when it is removed", async () => {
+		const started = await startTasksAndReference();
+		const workspace = await started.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const { note, task } = await noteAndTask(started, workspace);
+		await started.call({
+			actor: ALICE,
+			workspace,
+			operation: "core.linkObjects",
+			input: { from: taskRef(task), to: noteRef(note), type: DERIVED_FROM },
+		});
+
+		const removed = await started.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/tasks.removeTask",
+			input: { taskId: task },
+		});
+
+		expect(removed).toEqual({ ok: true, output: {} });
+		expect(await backlinksOfNote(started, workspace, note)).toEqual({
+			ok: true,
+			output: { links: [], nextCursor: null },
+		});
+	});
+
+	test("cannot be removed from another workspace", async () => {
+		const started = await startTasksAndReference();
+		const alpha = await started.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const beta = await started.createWorkspace("Beta", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const { task } = await noteAndTask(started, alpha);
+
+		const refused = await started.call({
+			actor: ALICE,
+			workspace: beta,
+			operation: "workbench/tasks.removeTask",
+			input: { taskId: task },
+		});
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: { code: "object_not_found" },
+		});
+	});
+});
