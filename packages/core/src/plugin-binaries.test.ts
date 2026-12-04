@@ -104,10 +104,20 @@ const forge: PluginPackage = {
 
 let harness: OperationHarness | undefined;
 
+const directories: string[] = [];
+
 afterEach(async () => {
 	await harness?.stop();
 	harness = undefined;
+	for (const directory of directories.splice(0))
+		await rm(directory, { recursive: true });
 });
+
+async function temporaryDirectory(): Promise<string> {
+	const directory = await mkdtemp(join(tmpdir(), "workbench-exec-"));
+	directories.push(directory);
+	return directory;
+}
 
 async function startForge(
 	options: Partial<OperationHarnessOptions> = {},
@@ -184,12 +194,13 @@ describe("a binary the plugin declares", () => {
 describe("a binary the plugin does not declare", () => {
 	test("is refused with the UndeclaredCapabilityError of the SDK before it starts", async () => {
 		const { started, workspace } = await startForge();
+		const ranMarker = join(await temporaryDirectory(), "undeclared-binary-ran");
 
 		const result = await started.call({
 			actor: ALICE,
 			workspace,
 			operation: "acme/forge.runBinary",
-			input: runInput("touch", ["/tmp/workbench-undeclared-binary-ran"]),
+			input: runInput("touch", [ranMarker]),
 		});
 
 		expect(result).toEqual({
@@ -200,9 +211,7 @@ describe("a binary the plugin does not declare", () => {
 					'plugin "acme/forge" did not declare the capability "exec:touch" in its manifest',
 			},
 		});
-		expect(
-			await Bun.file("/tmp/workbench-undeclared-binary-ran").exists(),
-		).toBe(false);
+		expect(await Bun.file(ranMarker).exists()).toBe(false);
 	});
 
 	test("fails the operation with internal when the plugin does not catch the refusal", async () => {
@@ -240,13 +249,13 @@ describe("a binary the plugin does not declare", () => {
 });
 
 describe("the arguments of a binary", () => {
-	const specialArguments = [
-		"$(touch /tmp/workbench-shell-ran)",
+	const specialArguments = (directory: string) => [
+		`$(touch ${directory}/shell-ran)`,
 		"`id`",
 		"; echo injected",
 		"&& false || true",
 		"| cat",
-		"> /tmp/workbench-shell-redirect",
+		`> ${directory}/shell-redirect`,
 		"*",
 		"~",
 		"$HOME",
@@ -259,24 +268,26 @@ describe("the arguments of a binary", () => {
 
 	test("reach the binary unchanged, never interpreted by a shell", async () => {
 		const { started, workspace } = await startForge();
+		const directory = await temporaryDirectory();
+		const special = specialArguments(directory);
 
 		const result = await started.call({
 			actor: ALICE,
 			workspace,
 			operation: "acme/forge.runBinary",
-			input: runInput("printf", ["[%s]", ...specialArguments]),
+			input: runInput("printf", ["[%s]", ...special]),
 		});
 
 		expect(result).toEqual({
 			ok: true,
 			output: {
 				exitCode: 0,
-				stdout: specialArguments.map((argument) => `[${argument}]`).join(""),
+				stdout: special.map((argument) => `[${argument}]`).join(""),
 				stderr: "",
 			},
 		});
-		expect(await Bun.file("/tmp/workbench-shell-ran").exists()).toBe(false);
-		expect(await Bun.file("/tmp/workbench-shell-redirect").exists()).toBe(
+		expect(await Bun.file(join(directory, "shell-ran")).exists()).toBe(false);
+		expect(await Bun.file(join(directory, "shell-redirect")).exists()).toBe(
 			false,
 		);
 	});
@@ -314,7 +325,7 @@ describe("the timeout of a binary", () => {
 		const { started, workspace } = await startForge({
 			execTimer: timer.setTimer,
 		});
-		const directory = await mkdtemp(join(tmpdir(), "workbench-exec-"));
+		const directory = await temporaryDirectory();
 		const fifo = join(directory, "held-by-a-child");
 		Bun.spawnSync(["mkfifo", fifo]);
 		const heldByChild = createReadStream(fifo).resume();
@@ -337,7 +348,6 @@ describe("the timeout of a binary", () => {
 			output: expect.objectContaining({ refusal: "ExecTimedOutError" }),
 		});
 		await childGone;
-		await rm(directory, { recursive: true });
 	});
 
 	test("ends with the binary that finishes in time", async () => {
