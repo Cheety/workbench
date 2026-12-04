@@ -11,7 +11,6 @@ const listedOverrideSchema = z.object({
 	isApproved: z.boolean(),
 });
 
-/** An override an active plugin declares, as `core.listOverrides` lists it. */
 export type ListedOverride = z.infer<typeof listedOverrideSchema>;
 
 export async function listOverrides(
@@ -24,12 +23,6 @@ export async function listOverrides(
 		).overrides;
 }
 
-/**
- * The views and commands of the plugins with each approved override applied:
- * the replaced view or command keeps its name, so saved layouts, `openView`
- * and personal shortcuts reach the replacement; a view also keeps its allowed
- * regions, a command its default shortcut.
- */
 export function applyOverrides(
 	plugins: ClientPlugins,
 	overrides: readonly ListedOverride[],

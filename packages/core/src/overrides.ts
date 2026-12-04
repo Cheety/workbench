@@ -27,7 +27,6 @@ const OVERRIDE_TARGET = new RegExp(
 	`^(${PLUGIN_ID_PATTERN})\\.[a-z][a-zA-Z0-9]*$`,
 );
 
-/** An override an active plugin declares, as the core lists and approves it. */
 export type DeclaredOverride = {
 	readonly plugin: string;
 	readonly kind: OverrideKind;
@@ -35,7 +34,6 @@ export type DeclaredOverride = {
 	readonly replacement: string;
 };
 
-/** The overrides of the active plugins, by kind, target and plugin. */
 export type OverrideCatalog = readonly DeclaredOverride[];
 
 export const NO_OVERRIDES: OverrideCatalog = [];
@@ -216,7 +214,6 @@ function getOverride(
 	return declared;
 }
 
-/** The operations on the overrides the active plugins declare. */
 export function overrideOperationsOf(catalog: OverrideCatalog) {
 	const declaringPluginsJson = JSON.stringify([
 		...new Set(catalog.map(({ plugin }) => plugin)),

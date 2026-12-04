@@ -7,7 +7,6 @@ export type AuditedApiTokenLimits = {
 	readonly workspaces: readonly string[] | null;
 };
 
-/** The override an instance admin approved or revoked. */
 export type AuditedOverride = {
 	readonly plugin: string;
 	readonly kind: OverrideKind;
