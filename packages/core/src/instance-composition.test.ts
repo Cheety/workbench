@@ -21,6 +21,7 @@ import type { Logger } from "./logger.ts";
 import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
 import { NO_OVERRIDES } from "./overrides.ts";
+import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
 import { NO_SERVICES } from "./service-registry.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
@@ -86,7 +87,12 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		cancellation,
 		instance: {
 			operations: registerOperations(
-				coreOperations(NO_SETTINGS, NO_LINK_TYPES, NO_OVERRIDES),
+				coreOperations(
+					NO_SETTINGS,
+					NO_LINK_TYPES,
+					NO_OVERRIDES,
+					NO_REGISTRATIONS,
+				),
 			),
 			settings: NO_SETTINGS,
 			services: NO_SERVICES,

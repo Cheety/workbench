@@ -179,6 +179,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_listOverrides",
 			"core_listPersonalSecrets",
 			"core_listPersonalSettings",
+			"core_listPluginRegistrations",
 			"core_listServiceAccountApiTokens",
 			"core_listServiceAccounts",
 			"core_listSettings",

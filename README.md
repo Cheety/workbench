@@ -561,6 +561,18 @@ Ein Override ersetzt eine View oder einen Command eines Plugins durch die View o
 - Ein Akteur, der kein Instanz-Admin ist, erhält für `core.approveOverride` und `core.revokeOverride` `not_instance_admin` (403). Jede Freigabe und Abschaltung hinterlässt einen Audit-Eintrag, der in `override` Plugin, Art und Ziel nennt.
 - Die Shell fragt `core.listOverrides` nach der Anmeldung und setzt die freigegebenen um: Eine ersetzte View behält Namen und erlaubte Regionen und zeigt Titel und Komponente der ersetzenden; ein ersetzter Command behält Namen und Default-Tastenkürzel und übernimmt Titel und Aktion des ersetzenden. Gespeicherte Layouts, `openView` und persönliche Tastenkürzel erreichen so die Ersetzung. Fehlt die ersetzende View oder der ersetzende Command im Client-Teil, bleibt alles, wie es ist. Eine Freigabe oder Abschaltung wirkt mit dem nächsten Laden der Shell.
 
+#### Dev-Panel
+
+Das Dev-Panel zeigt die Registrierungen der aktiven Plugins nach Plugin gruppiert, damit Plugin-Autoren prüfen, wie ihr Plugin sich einfügt (ADR-0049). Die Shell öffnet es mit „Dev-Panel“ unter dem Layout und fragt dabei jedes Mal `core.listPluginRegistrations` und `core.listOverrides`; Views und Commands nimmt sie aus den geladenen Client-Teilen, so wie sie sie zeigt.
+
+| Operation                      | Art     | Wo      | Wer          | Eingabe | Ausgabe                                                                                                                                                                 |
+| ------------------------------ | ------- | ------- | ------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core.listPluginRegistrations` | `query` | Instanz | jeder Akteur | `{}`    | `plugins`, je `plugin`, `operations` (`name`, `kind`), `extensionPoints` (`name`, `contributions` je `plugin`), `events` (`name`, `version`), `subscriptions` (`event`) |
+
+- `core.listPluginRegistrations` nennt jedes aktive Plugin, nach Plugin-ID sortiert, ohne Seiten, auch eines ohne Registrierungen. Die Beiträge eines Extension Point stehen nach Plugin-ID des beitragenden Plugins und dann nach ihrer Reihenfolge in `contributions`; nur angenommene, ein abgelehnter oder entfallener steht im Log (`contribution rejected`, `contribution dropped`).
+- Die Operation nennt Registrierungen nur beim Namen: keine Schemas, keine Werte von Beiträgen oder Settings, keine Secrets. Den Wert eines Beitrags liest allein das deklarierende Plugin (ADR-0045).
+- Das Panel zeigt je Plugin Views und Commands mit Namen und Titel, Operationen mit Art, Extension Points mit den Plugins ihrer Beiträge, Events mit Version, Event-Abos und die Overrides, die das Plugin deklariert, freigegeben oder nicht.
+
 #### Secrets
 
 Ein Secret ist ein vertraulicher Wert unter einem Namen, etwa ein Forge-Token, in genau einem Secret-Scope: Instanz, Workspace, Nutzer oder Service-Account (ADR-0046). Der Core speichert ihn in `core.secrets` (Migration `0060_create_secrets.sql`), mit AES-256-GCM unter dem Schlüssel aus `SECRETS_KEY` verschlüsselt (siehe [Umgebungsvariablen](#umgebungsvariablen)), und gibt den Wert über keine Operation, kein Event und kein Log heraus; nur eine Operation eines Plugins mit der Capability `secrets` liest ihn (siehe [Secrets im Plugin](#secrets-im-plugin)). Persönliche Secrets hinterlegt jeder Akteur für sich: ein Nutzer im Scope `user`, ein Service-Account über sein API-Token im Scope `service_account`.

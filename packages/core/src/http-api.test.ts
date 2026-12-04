@@ -852,6 +852,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listOverrides", kind: "query" },
 				{ name: "core.listPersonalSecrets", kind: "query" },
 				{ name: "core.listPersonalSettings", kind: "query" },
+				{ name: "core.listPluginRegistrations", kind: "query" },
 				{ name: "core.listServiceAccountApiTokens", kind: "query" },
 				{ name: "core.listServiceAccounts", kind: "query" },
 				{ name: "core.listSettings", kind: "query" },

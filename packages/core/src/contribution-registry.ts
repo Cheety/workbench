@@ -43,6 +43,11 @@ export type ContributingPlugin = {
 	readonly contributions: readonly DeclaredContribution[];
 };
 
+export type ListedContribution = {
+	readonly extensionPoint: string;
+	readonly plugin: string;
+};
+
 export type ContributionRegistry = {
 	contributionsTo<Contribution>(
 		plugin: string,
@@ -144,10 +149,15 @@ function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
 		: undefined;
 }
 
+export type ContributionStart = {
+	readonly registry: ContributionRegistry;
+	readonly accepted: readonly ListedContribution[];
+};
+
 export async function acceptContributions(
 	active: readonly ContributingPlugin[],
 	check: ContributionCheck,
-): Promise<ContributionRegistry> {
+): Promise<ContributionStart> {
 	const { logger } = check;
 	const declared = new Map<string, DeclaredExtensionPoint>();
 	const accepted = new Map<string, AcceptedContributions<unknown>>();
@@ -181,14 +191,17 @@ export async function acceptContributions(
 				),
 			);
 		}
+	const listed: ListedContribution[] = [];
 	for (const { plugin, extensionPoint, outcome } of await Promise.all(checks))
-		if (outcome.accepted)
+		if (outcome.accepted) {
 			accepted
 				.get(extensionPoint)
 				?.contributions.push(frozen({ plugin, value: outcome.value }));
+			listed.push({ extensionPoint, plugin });
+		}
 	for (const { contributions } of accepted.values())
 		Object.freeze(contributions);
-	return {
+	const registry: ContributionRegistry = {
 		contributionsTo: async (plugin, extensionPoint) => {
 			const name = `${extensionPoint.plugin}.${extensionPoint.name}`;
 			const contributions = accepted.get(name);
@@ -201,6 +214,7 @@ export async function acceptContributions(
 			return contributions.contributions;
 		},
 	};
+	return { registry, accepted: listed };
 }
 
 type AcceptedContributions<Contribution> = {
