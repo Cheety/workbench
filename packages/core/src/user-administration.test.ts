@@ -665,11 +665,15 @@ describe("deleting a deactivated user for good", () => {
 			}),
 			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
 		);
-		await api.post(
+		const secret = await api.post(
 			"/api/operations/core.setPersonalSecret",
 			JSON.stringify({ name: "forge.token", value: "ghp_alice" }),
 			{ Cookie: session.cookie, "X-CSRF-Token": session.csrfToken },
 		);
+		expect(secret.status).toBe(200);
+		expect(
+			await api.database.sql`SELECT scope, user_id FROM core.secrets`,
+		).toEqual([{ scope: "user", user_id: alice }]);
 		await deactivate(api, admin.token, alice);
 
 		await deleteUser(api, admin.token, alice);
