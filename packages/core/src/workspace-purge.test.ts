@@ -274,7 +274,7 @@ describe("the purge of a deleted workspace", () => {
 			memberships: 0,
 			objects: 0,
 			links: 0,
-			audit_entries: 4,
+			audit_entries: 5,
 		});
 	});
 
@@ -327,6 +327,38 @@ describe("the purge of a deleted workspace", () => {
 			objects: 2,
 			links: 1,
 			audit_entries: 3,
+		});
+	});
+
+	test("leaves an audit entry of the core naming the purged workspace", async () => {
+		const clock = { now: DELETED_AT };
+		const harness = await startLibrary(clock, []);
+		const workspace = await harness.createWorkspace("Shelf", []);
+		await deleteWorkspace(harness, workspace);
+
+		await purgeAt(harness, clock, AFTER_THE_TRASH_PERIOD);
+
+		expect(
+			await harness.call({
+				actor: ADMIN,
+				workspace: null,
+				operation: "core.listInstanceAuditEntries",
+				input: { limit: 1, cursor: null },
+			}),
+		).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{
+						occurredAt: AFTER_THE_TRASH_PERIOD.toISOString(),
+						actor: { kind: "service_account", id: "core" },
+						apiTokenId: null,
+						operation: "core.purgeElapsedWorkspaces",
+						result: "succeeded",
+						workspace,
+					},
+				],
+			},
 		});
 	});
 

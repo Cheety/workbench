@@ -5,6 +5,7 @@ import {
 	defineOperation,
 	defineRight,
 	OVERRIDE_KINDS,
+	type Sql,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -457,7 +458,7 @@ function jsonListOf(listed: readonly string[] | null): string | null {
 }
 
 export async function recordAuditEntry(
-	transaction: SQL,
+	transaction: Sql,
 	entry: NewAuditEntry,
 ): Promise<void> {
 	switch (entry.outcome.result) {

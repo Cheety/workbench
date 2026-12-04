@@ -1,11 +1,15 @@
 import {
+	type Actor,
 	type CronJobDefinition,
 	defineCronJob,
 	type JobContext,
+	jobName,
 	type Sql,
 	workspaceDeleted,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { recordAuditEntry } from "./audit.ts";
+import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { recordEvent } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
@@ -24,6 +28,14 @@ export const PURGE_LIMITS: PurgeLimits = {
 	rowsPerRun: 10_000,
 };
 
+const PURGE_JOB_NAME = "purgeElapsedWorkspaces";
+
+/**
+ * The actor of the audit entry of a purge. The core has no service account;
+ * no service account can have this ID, since theirs are UUIDs.
+ */
+const CORE_ACTOR: Actor = { kind: "service_account", id: CORE_OWNER_NAME };
+
 const elapsedWorkspaceRow = z.object({ id: z.string() });
 
 /**
@@ -38,7 +50,7 @@ export function purgeElapsedWorkspaces(
 	limits: PurgeLimits,
 ): CronJobDefinition {
 	return defineCronJob({
-		name: "purgeElapsedWorkspaces",
+		name: PURGE_JOB_NAME,
 		schedule: "*/5 * * * *",
 		maxAttempts: 3,
 		run: async (_job, ctx) => {
@@ -196,6 +208,18 @@ async function purge(
 	workspace: string,
 ): Promise<void> {
 	const { sql } = ctx;
+	await recordAuditEntry(sql, {
+		id: ctx.newId(),
+		occurredAt: ctx.now(),
+		actor: CORE_ACTOR,
+		apiTokenId: null,
+		operation: jobName(CORE_OWNER_NAME, { name: PURGE_JOB_NAME }),
+		workspace,
+		outcome: {
+			result: "succeeded",
+			subject: { ...NO_AUDIT_SUBJECT, workspace },
+		},
+	});
 	await recordEvent(sql, events, {
 		id: ctx.newId(),
 		publisher: CORE_OWNER_NAME,
