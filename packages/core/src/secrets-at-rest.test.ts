@@ -20,13 +20,11 @@ function bearer(token: string): Record<string, string> {
 	return { Authorization: `Bearer ${token}` };
 }
 
-/** Every encoding of the value a column could hold it in. */
 function encodingsOf(value: string): readonly string[] {
 	const bytes = Buffer.from(value, "utf8");
 	return [value, bytes.toString("hex"), bytes.toString("base64")];
 }
 
-/** Every row of every table of the schema core, as JSON text. */
 async function rowsOfCore(api: ApiInstance): Promise<readonly string[]> {
 	const tables = z.array(z.object({ table_name: z.string() })).parse(
 		await api.database.sql`

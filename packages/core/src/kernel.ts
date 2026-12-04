@@ -383,8 +383,6 @@ function provide(
 		const database: DatabaseCapability = { schema: pluginSchemaName(plugin) };
 		return database;
 	}
-	// A plugin reads secrets per operation with ctx.findSecret, where actor and
-	// workspace are known; activate knows neither, so it gets no value.
 	if (capability === SECRETS_CAPABILITY) return undefined;
 	const event = subscribedEventOf(capability);
 	if (event !== undefined) {

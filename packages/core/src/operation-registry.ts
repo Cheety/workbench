@@ -75,7 +75,6 @@ type DescribedOperation = {
 export type WorkspaceOperation = DescribedOperation & {
 	readonly scope: "workspace";
 	readonly target: OperationTarget;
-	/** The capabilities its plugin declares in its manifest; none for the core. */
 	readonly capabilities: readonly string[];
 	readonly grant: RoleGrant | InstanceAdminGrant;
 	execute(input: unknown, ctx: OperationContext): Promise<unknown>;
@@ -284,7 +283,6 @@ export function findQualifiedOperationName(
 	return { plugin, name };
 }
 
-/** What the owner of operations declares besides them. */
 export type OwnerDeclarations = {
 	readonly rights: DeclaredRights;
 	readonly capabilities: readonly string[];

@@ -11,10 +11,8 @@ const CIPHER = "aes-256-gcm";
 
 export const SECRETS_KEY_BYTES = 32;
 
-/** The length of a nonce of AES-GCM in bytes. */
 export const SECRET_NONCE_BYTES = 12;
 
-/** The length of the authentication tag that ends each ciphertext, in bytes. */
 export const SECRET_TAG_BYTES = 16;
 
 const BASE64_OF_32_BYTES = /^[A-Za-z0-9+/]{43}=$/;
@@ -23,7 +21,6 @@ const REDACTED = "[redacted]";
 
 export type SealedSecret = {
 	readonly nonce: Uint8Array;
-	/** The ciphertext followed by the authentication tag. */
 	readonly ciphertext: Uint8Array;
 };
 
@@ -36,10 +33,6 @@ export class InvalidSecretsKeyError extends Error {
 	}
 }
 
-/**
- * The key of the instance that encrypts secrets with AES-256-GCM. It never
- * renders its bytes: JSON and string show `[redacted]`, inspection no bytes.
- */
 export class SecretsKey {
 	readonly #key: KeyObject;
 
@@ -47,20 +40,12 @@ export class SecretsKey {
 		this.#key = key;
 	}
 
-	/** Throws InvalidSecretsKeyError unless the text is 32 bytes in base64. */
 	static fromBase64(text: string): SecretsKey {
 		if (!BASE64_OF_32_BYTES.test(text)) throw new InvalidSecretsKeyError();
 		return new SecretsKey(createSecretKey(Buffer.from(text, "base64")));
 	}
 
-	/**
-	 * Encrypts the value with a fresh random nonce. The binding names where the
-	 * value is stored; `open` only succeeds with the same binding, so a sealed
-	 * value moved to another row does not decrypt.
-	 */
 	seal(value: string, binding: string): SealedSecret {
-		// Not injected like other randomness: a nonce that repeats under one key
-		// breaks AES-GCM, so no caller, not even a test, may choose it.
 		const nonce = randomBytes(SECRET_NONCE_BYTES);
 		const cipher = createCipheriv(CIPHER, this.#key, nonce, {
 			authTagLength: SECRET_TAG_BYTES,
@@ -74,7 +59,6 @@ export class SecretsKey {
 		return { nonce, ciphertext };
 	}
 
-	/** Throws UnopenableSecretError if key, binding or bytes do not match. */
 	open(sealed: SealedSecret, binding: string): string {
 		const { nonce, ciphertext } = sealed;
 		if (

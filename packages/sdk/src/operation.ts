@@ -102,15 +102,6 @@ export type OperationContext = {
 	contributionsTo<Contribution>(
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
-	/**
-	 * The secret under the name in exactly the scope asked for, or null if
-	 * there is none; no other scope stands in. `user` and `service_account`
-	 * mean the calling actor, so `user` is null for a service account and
-	 * `service_account` for a user; `workspace` means the workspace of the
-	 * operation. Throws UndeclaredCapabilityError unless the plugin declares
-	 * the capability `secrets`, and UnopenableSecretError if the secrets key
-	 * of the instance did not encrypt the stored value.
-	 */
 	findSecret(scope: SecretScope, name: string): Promise<SecretValue | null>;
 };
 

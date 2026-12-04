@@ -23,9 +23,6 @@ const MAX_SECRET_VALUE_LENGTH = 16_384;
 
 const SECRET_NAME = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 
-// The first key of the advisory lock on a holder, "secr" in ASCII. The
-// shortcuts lock the same text `user:<id>` under their own first key; without
-// it, setting a secret would wait for a shortcut of the same actor.
 const SECRETS_LOCK_SPACE = 0x73656372;
 
 export const personalSecretManage = defineRight({
@@ -33,7 +30,6 @@ export const personalSecretManage = defineRight({
 	defaultRoles: [],
 });
 
-/** Whom a secret belongs to: the scope and, but for the instance, its holder. */
 export type SecretHolder =
 	| { readonly scope: "instance" }
 	| { readonly scope: "workspace"; readonly workspace: string }
@@ -60,16 +56,11 @@ function columnsOf(holder: SecretHolder): HolderColumns {
 	}
 }
 
-/** The ID of the holder, empty for the instance, as the column `holder` derives it. */
 function holderKeyOf(holder: SecretHolder): string {
 	const { workspace, user, serviceAccount } = columnsOf(holder);
 	return workspace ?? user ?? serviceAccount ?? "";
 }
 
-/**
- * The place a value is sealed for. Neither names nor IDs contain `:`, so no
- * two places share a binding.
- */
 function bindingOf(holder: SecretHolder, name: string): string {
 	return `${holder.scope}:${holderKeyOf(holder)}:${name}`;
 }
@@ -83,7 +74,6 @@ function personalHolderOf(actor: Actor): SecretHolder {
 	}
 }
 
-/** The holder a scope means for the actor in the workspace, if any. */
 function holderOf(
 	scope: SecretScope,
 	{ actor, workspace }: { readonly actor: Actor; readonly workspace: string },
@@ -108,7 +98,6 @@ type SecretReading = {
 	readonly workspace: string;
 };
 
-/** `ctx.findSecret` for an operation of the plugin, called by the actor in the workspace. */
 export function secretFinderOf(
 	reading: SecretReading,
 ): OperationContext["findSecret"] {
@@ -130,7 +119,6 @@ const sealedRow = z.object({
 	ciphertext: z.instanceof(Uint8Array),
 });
 
-/** The value of the secret under the name, or undefined if the holder has none. */
 async function findSecretValue(
 	sql: Sql,
 	key: SecretsKey,
@@ -156,12 +144,6 @@ export type KeptSecret = {
 	readonly at: Date;
 };
 
-/**
- * Stores the value encrypted under the name, replacing the holder's value
- * under it. Returns false, storing nothing, if the holder keeps the most
- * secrets already and none under the name. Exported for tests, which seed
- * secrets of the instance and of workspaces that no operation sets yet.
- */
 export async function keepSecret(
 	sql: Sql,
 	key: SecretsKey,
