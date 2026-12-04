@@ -73,19 +73,31 @@ async function runToEnd(
 		detached: true,
 	});
 	let killedBecause: KillReason | undefined;
+	const killFailed = Promise.withResolvers<never>();
 	const kill = (reason: KillReason) => {
 		if (killedBecause !== undefined) return;
 		killedBecause = reason;
-		killProcessGroup(child.pid);
+		const failure = killProcessGroup(child.pid);
+		if (failure !== undefined) killFailed.reject(failure);
 	};
-	const cancelTimer = setTimer(() => kill("timed_out"), timeoutMs);
+	const cancelTimer = setTimer(() => {
+		if (!hasExited(child)) kill("timed_out");
+	}, timeoutMs);
 	try {
 		const tooLarge = () => kill("output_too_large");
-		const [stdout, stderr, exitCode] = await Promise.all([
-			readUpToLimit(child.stdout, tooLarge),
-			readUpToLimit(child.stderr, tooLarge),
-			child.exited,
-		]);
+		const [stdout, stderr, exitCode] = await Promise.race([
+			Promise.all([
+				readUpToLimit(child.stdout, tooLarge),
+				readUpToLimit(child.stderr, tooLarge),
+				child.exited,
+			]),
+			killFailed.promise,
+		]).catch((error: unknown) => {
+			const failure = killProcessGroup(child.pid);
+			throw failure === undefined
+				? error
+				: new AggregateError([error, failure]);
+		});
 		switch (killedBecause) {
 			case "timed_out":
 				throw new ExecTimedOutError(binary, timeoutMs);
@@ -99,13 +111,19 @@ async function runToEnd(
 	}
 }
 
-function killProcessGroup(pid: number): void {
+function hasExited(child: Bun.Subprocess): boolean {
+	return child.exitCode !== null || child.signalCode !== null;
+}
+
+function killProcessGroup(pid: number): unknown {
 	try {
 		process.kill(-pid, "SIGKILL");
+		return undefined;
 	} catch (error) {
 		// The group is gone once the binary and its children have all ended.
-		if (!(error instanceof Error && "code" in error && error.code === "ESRCH"))
-			throw error;
+		if (error instanceof Error && "code" in error && error.code === "ESRCH")
+			return undefined;
+		return error;
 	}
 }
 
