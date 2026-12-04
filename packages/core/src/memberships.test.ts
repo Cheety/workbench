@@ -147,6 +147,7 @@ async function startBellPipeline(
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		execTimer: setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf([ADMIN]),
 		logger,
 	});

@@ -2,6 +2,7 @@ import {
 	DATABASE_CAPABILITY,
 	type DatabaseCapability,
 	type EventSubscriptionCapability,
+	executedBinaryOf,
 	type PluginContext,
 	SECRETS_CAPABILITY,
 	subscribedEventOf,
@@ -384,6 +385,7 @@ function provide(
 		return database;
 	}
 	if (capability === SECRETS_CAPABILITY) return undefined;
+	if (executedBinaryOf(capability) !== undefined) return undefined;
 	const event = subscribedEventOf(capability);
 	if (event !== undefined) {
 		const subscription: EventSubscriptionCapability = { event };

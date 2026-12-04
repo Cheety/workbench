@@ -22,11 +22,13 @@ import {
 	type NewAuditEntry,
 	recordAuditEntry,
 } from "./audit.ts";
+import { binaryStarterOf } from "./binaries.ts";
 import type { Secret } from "./config.ts";
 import type { ContributionRegistry } from "./contribution-registry.ts";
 import { recordEventInWorkspaces } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
+import type { SetTimer } from "./hook-timeout.ts";
 import {
 	IDEMPOTENCY_KEY_RULE,
 	type IdempotencyKey,
@@ -103,6 +105,7 @@ export type OperationPipelineOptions = {
 	readonly newApiToken: () => Secret;
 	readonly newInvitationToken: () => Secret;
 	readonly secretsKey: SecretsKey;
+	readonly execTimer: SetTimer;
 	readonly isInstanceAdmin: (actor: Actor) => boolean;
 	readonly logger: Logger;
 };
@@ -726,6 +729,11 @@ async function executeScoped(
 							actor,
 							workspace: scoped.workspace,
 						}),
+						exec: binaryStarterOf({
+							plugin: ownerName(scoped.operation.owner),
+							capabilities: scoped.operation.capabilities,
+							setTimer: options.execTimer,
+						}),
 						objects: objectRegisterOf({
 							transaction,
 							plugin: ownerName(scoped.operation.owner),
@@ -1168,6 +1176,7 @@ function contextOf(
 		| "objects"
 		| "contributionsTo"
 		| "findSecret"
+		| "exec"
 	>,
 ): OperationContext {
 	return {
@@ -1185,6 +1194,7 @@ function contextOf(
 		services: (contract) => sources.services.implementationsOf(contract),
 		contributionsTo: effects.contributionsTo,
 		findSecret: effects.findSecret,
+		exec: effects.exec,
 	};
 }
 

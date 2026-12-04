@@ -2,7 +2,7 @@ import type { Actor } from "@workbench/sdk";
 import { SQL } from "bun";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
-import { setSystemTimer } from "../hook-timeout.ts";
+import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
 import { isInstanceAdminOf } from "../instance-admins.ts";
 import { createJobQueue } from "../job-queue.ts";
 import type { PluginPackage, RunningPlugins } from "../kernel.ts";
@@ -27,6 +27,7 @@ import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
 
+export type { SetTimer } from "../hook-timeout.ts";
 export type { PluginPackage } from "../kernel.ts";
 export type {
 	FailureKind,
@@ -37,6 +38,7 @@ export type {
 import { testSecretsKey } from "./secrets-key.ts";
 
 export type { ValidationIssue } from "../schema-validation.ts";
+export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
 export type OperationHarnessOptions = {
 	readonly plugins: readonly PluginPackage[];
@@ -47,6 +49,7 @@ export type OperationHarnessOptions = {
 	readonly newCorrelationId?: () => string;
 	readonly instanceAdmins?: readonly Actor[];
 	readonly connections?: number;
+	readonly execTimer?: SetTimer;
 };
 
 export type HarnessMember = {
@@ -216,6 +219,7 @@ function harnessOf(
 		newApiToken: sequentialTokens("wbt_harness-token"),
 		newInvitationToken: sequentialTokens("wbi_harness-token"),
 		secretsKey: testSecretsKey(),
+		execTimer: options.execTimer ?? setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf(options.instanceAdmins ?? []),
 		logger,
 	});

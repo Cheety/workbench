@@ -1397,6 +1397,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
 	});
 	return createJobQueue({

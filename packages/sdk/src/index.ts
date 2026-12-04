@@ -10,6 +10,7 @@ import type { ServiceImplementation } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
 export * from "./event.ts";
+export * from "./exec.ts";
 export * from "./extension-point.ts";
 export * from "./job.ts";
 export * from "./link.ts";

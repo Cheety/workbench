@@ -1,4 +1,5 @@
 import { DATABASE_CAPABILITY, type PluginContext } from "@workbench/sdk";
+import { isExecCapability } from "./binaries.ts";
 import {
 	type DeclaredContribution,
 	type DeclaredExtensionPoint,
@@ -244,7 +245,8 @@ function readCapabilities(
 			.filter(
 				(capability) =>
 					!offered.includes(capability) &&
-					!isEventSubscriptionCapability(capability),
+					!isEventSubscriptionCapability(capability) &&
+					!isExecCapability(capability),
 			)
 			.map(
 				(capability) =>

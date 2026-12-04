@@ -2,6 +2,7 @@ import type { SQL } from "bun";
 import { Secret } from "../config.ts";
 import { NO_CONTRIBUTIONS } from "../contribution-registry.ts";
 import { registerEvents } from "../event-registry.ts";
+import { setSystemTimer } from "../hook-timeout.ts";
 import { registerJobs } from "../job-registry.ts";
 import type { Logger } from "../logger.ts";
 import {
@@ -45,6 +46,7 @@ export function pipelineWithoutOperations({
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
 		logger,
 	});
