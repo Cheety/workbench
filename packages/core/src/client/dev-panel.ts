@@ -7,18 +7,12 @@ export type ShownRegistration = {
 	readonly title: string;
 };
 
-/** Everything an active plugin registers, on the server and in its client part. */
 export type DevPanelPlugin = ListedRegistrations & {
 	readonly views: readonly ShownRegistration[];
 	readonly commands: readonly ShownRegistration[];
 	readonly overrides: readonly Omit<ListedOverride, "plugin">[];
 };
 
-/**
- * The registrations of each active plugin, in the order the server lists the
- * plugins: views and commands as the shell loaded them, overrides under the
- * plugin that declares them.
- */
 export function devPanelOf(
 	registrations: readonly ListedRegistrations[],
 	shell: Pick<ClientPlugins, "views" | "commands">,

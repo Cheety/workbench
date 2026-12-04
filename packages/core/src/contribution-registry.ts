@@ -43,7 +43,6 @@ export type ContributingPlugin = {
 	readonly contributions: readonly DeclaredContribution[];
 };
 
-/** A contribution the kernel accepted: the extension point and the contributing plugin, never its value. */
 export type ListedContribution = {
 	readonly extensionPoint: string;
 	readonly plugin: string;
@@ -152,7 +151,6 @@ function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
 
 export type ContributionStart = {
 	readonly registry: ContributionRegistry;
-	/** Ordered by the plugin ID of the contributing plugin, then by its order in `contributions`. */
 	readonly accepted: readonly ListedContribution[];
 };
 

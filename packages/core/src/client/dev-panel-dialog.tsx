@@ -18,10 +18,6 @@ export type DevPanelDialogProps = {
 	readonly plugins: Pick<ClientPlugins, "views" | "commands">;
 };
 
-/**
- * The button that opens the registrations of the active plugins, asked anew
- * from the instance each time it opens.
- */
 export function DevPanelDialog({ session, plugins }: DevPanelDialogProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const dialog = useRef<HTMLDialogElement>(null);

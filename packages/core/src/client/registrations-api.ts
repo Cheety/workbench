@@ -17,7 +17,6 @@ const listedRegistrationsSchema = z.object({
 	subscriptions: z.array(z.object({ event: z.string() })),
 });
 
-/** What an active plugin registers on the server, as `core.listPluginRegistrations` names it. */
 export type ListedRegistrations = z.infer<typeof listedRegistrationsSchema>;
 
 export async function listPluginRegistrations(

@@ -113,9 +113,9 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
 /**
- * The operations of the core, with those on the settings, link types,
- * overrides and registrations of the active plugins. Throws
- * InvalidCoreOperationsError if a declaration of the core itself is invalid.
+ * The operations of the core, with those on the settings, link types and
+ * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
+ * the core itself is invalid.
  */
 export function coreOperations(
 	settings: SettingCatalog,

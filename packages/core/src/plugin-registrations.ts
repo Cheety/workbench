@@ -20,17 +20,12 @@ const pluginRegistrations = z.object({
 	subscriptions: z.array(z.object({ event: z.string() })),
 });
 
-/**
- * What an active plugin registers on the server, by name only: its schemas,
- * the values of its contributions and settings and its secrets stay out.
- */
 export type PluginRegistrations = z.infer<typeof pluginRegistrations>;
 
 export type RegistrationCatalog = readonly PluginRegistrations[];
 
 export const NO_REGISTRATIONS: RegistrationCatalog = [];
 
-/** The registrations of the active plugins, ordered by plugin ID. */
 export function catalogRegistrations(
 	active: readonly ValidPlugin[],
 	contributions: readonly ListedContribution[],
