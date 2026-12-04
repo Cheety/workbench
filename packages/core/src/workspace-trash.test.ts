@@ -366,3 +366,109 @@ describe("restoring a deleted workspace", () => {
 		});
 	});
 });
+
+type Gate = {
+	readonly reached: Promise<void>;
+	reach(): void;
+	readonly released: Promise<void>;
+	release(): void;
+};
+
+function gate(): Gate {
+	const reached = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<void>();
+	return {
+		reached: reached.promise,
+		reach: reached.resolve,
+		released: released.promise,
+		release: released.resolve,
+	};
+}
+
+function gatedLedger(entered: Gate): PluginPackage {
+	return {
+		packageName: "@workbench/plugin-ledger",
+		pluginId: "acme/ledger",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: { name: "acme/ledger" },
+				rights: [
+					{
+						name: "acme/ledger.entry.write",
+						defaultRoles: ["owner", "editor"],
+					},
+				],
+				operations: [
+					defineOperation({
+						name: "bookEntry",
+						kind: "mutation",
+						target: "workspace",
+						right: "acme/ledger.entry.write",
+						input: z.object({}),
+						output: z.object({ booked: z.boolean() }),
+						execute: async () => {
+							entered.reach();
+							await entered.released;
+							return { booked: true };
+						},
+					}),
+				],
+			}),
+	};
+}
+
+const waitingStatements = z.array(z.object({ waiting: z.number() })).length(1);
+
+async function untilAStatementWaitsForALock(
+	harness: OperationHarness,
+	stop: AbortSignal,
+): Promise<void> {
+	while (!stop.aborted) {
+		const [row] = waitingStatements.parse(
+			await harness.sql`
+				SELECT count(*)::integer AS waiting FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+		);
+		if (row !== undefined && row.waiting > 0) return;
+	}
+}
+
+describe("deleting a workspace while a mutation in it is in flight", () => {
+	test("waits until the mutation has committed", async () => {
+		const entered = gate();
+		const harness = await startOperationHarness({
+			plugins: [gatedLedger(entered)],
+			instanceAdmins: [ADMIN],
+			now: () => DELETED_AT,
+			connections: 4,
+		});
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+		]);
+		const booking = harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "acme/ledger.bookEntry",
+			input: {},
+		});
+		await entered.reached;
+		const stop = new AbortController();
+
+		const deleting = deleteWorkspace(harness, ADMIN, workspace);
+		const first = await Promise.race([
+			deleting.then(() => "deleted" as const),
+			untilAStatementWaitsForALock(harness, stop.signal).then(
+				() => "waiting" as const,
+			),
+		]);
+		stop.abort();
+		entered.release();
+
+		expect(first).toBe("waiting");
+		expect(await booking).toEqual({ ok: true, output: { booked: true } });
+		expect(await deleting).toMatchObject({ ok: true });
+	});
+});

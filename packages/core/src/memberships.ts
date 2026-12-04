@@ -51,20 +51,34 @@ export async function findMembership(
 	lock: MembershipLock,
 ): Promise<FoundMembership> {
 	if (!isWorkspaceId(workspace)) return { kind: "no_workspace" };
+	if (!(await isWorkspaceVisible(sql, workspace, lock)))
+		return { kind: "no_workspace" };
 	const membership = await membershipOf(sql, workspace, actor, lock);
-	if (membership !== undefined)
-		return { kind: "member", role: membership.role };
-	const [found] = z
+	return membership === undefined
+		? { kind: "not_member" }
+		: { kind: "member", role: membership.role };
+}
+
+/**
+ * With `share`, holds the row of the workspace until the transaction ends, so
+ * that deleting it waits for the mutation, and a mutation that waited for a
+ * delete sees the workspace in the trash.
+ */
+async function isWorkspaceVisible(
+	sql: SQL,
+	workspace: string,
+	lock: MembershipLock,
+): Promise<boolean> {
+	const rows = z
 		.array(workspaceRow)
 		.max(1)
 		.parse(
 			await sql`
 				SELECT id FROM core.workspaces
-				WHERE id = ${workspace} AND deleted_at IS NULL`,
+				WHERE id = ${workspace} AND deleted_at IS NULL
+				${lock === "share" ? sql`FOR SHARE` : sql``}`,
 		);
-	return found === undefined
-		? { kind: "no_workspace" }
-		: { kind: "not_member" };
+	return rows.length === 1;
 }
 
 type MembershipRow = z.infer<typeof membershipRow>;
@@ -84,11 +98,9 @@ async function membershipOf(
 		case "share": {
 			const membership = onlyMembershipOf(
 				await sql`
-					SELECT memberships.role FROM core.memberships
-					JOIN core.workspaces ON workspaces.id = memberships.workspace_id
-					WHERE memberships.workspace_id = ${workspace} AND memberships.actor_kind = ${actor.kind} AND memberships.actor_id = ${actor.id}
-						AND workspaces.deleted_at IS NULL
-					FOR SHARE OF memberships`,
+					SELECT role FROM core.memberships
+					WHERE workspace_id = ${workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}
+					FOR SHARE`,
 			);
 			if (membership === undefined) return undefined;
 			return (await shareRole(sql, membership.role)) === "shared"
@@ -98,10 +110,8 @@ async function membershipOf(
 		case "none":
 			return onlyMembershipOf(
 				await sql`
-					SELECT memberships.role FROM core.memberships
-					JOIN core.workspaces ON workspaces.id = memberships.workspace_id
-					WHERE memberships.workspace_id = ${workspace} AND memberships.actor_kind = ${actor.kind} AND memberships.actor_id = ${actor.id}
-						AND workspaces.deleted_at IS NULL`,
+					SELECT role FROM core.memberships
+					WHERE workspace_id = ${workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}`,
 			);
 	}
 }
