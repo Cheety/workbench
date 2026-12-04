@@ -73,7 +73,7 @@ export type EventPublicationInWorkspaces = Omit<
 };
 
 export function recordEvent(
-	transaction: SQL,
+	transaction: Sql,
 	events: EventRegistry,
 	{ id, workspace, ...publication }: EventPublication,
 ): Promise<void> {
@@ -84,7 +84,7 @@ export function recordEvent(
 }
 
 export async function recordEventInWorkspaces(
-	transaction: SQL,
+	transaction: Sql,
 	events: EventRegistry,
 	publication: EventPublicationInWorkspaces,
 ): Promise<void> {
@@ -100,25 +100,27 @@ export async function recordEventInWorkspaces(
 		event.validatePayload,
 	);
 	if (!payload.valid) throw new InvalidEventPayloadError(name, payload.issues);
-	const ids = transaction.array(
-		publication.occurrences.map(({ id }) => id),
-		"UUID",
+	const occurrences = JSON.stringify(
+		publication.occurrences.map(({ id, workspace }) => ({
+			id,
+			workspace_id: workspace,
+		})),
 	);
-	const workspaces = transaction.array(
-		publication.occurrences.map(({ workspace }) => workspace),
-		"UUID",
-	);
+	const ids = JSON.stringify(publication.occurrences.map(({ id }) => id));
+	const subscribers = JSON.stringify([...events.subscribersOf(name)]);
 	await transaction`
 		INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
 		SELECT occurrence.id, ${name}, ${event.version}, ${publication.occurredAt}, occurrence.workspace_id, ${payload.json}::text::jsonb
-		FROM unnest(${ids}::uuid[], ${workspaces}::uuid[]) WITH ORDINALITY AS occurrence(id, workspace_id, position)
+		FROM ROWS FROM (
+			jsonb_to_recordset(${occurrences}::text::jsonb) AS (id uuid, workspace_id uuid)
+		) WITH ORDINALITY AS occurrence(id, workspace_id, position)
 		ORDER BY occurrence.position`;
 	await transaction`
 		INSERT INTO core.event_deliveries (event_id, event_sequence, subscriber, next_attempt_at)
 		SELECT e.id, e.sequence, subscriber, ${publication.occurredAt}
 		FROM core.events e
-		CROSS JOIN unnest(${transaction.array([...events.subscribersOf(name)], "TEXT")}::text[]) AS subscriber
-		WHERE e.id = ANY(${ids}::uuid[])`;
+		CROSS JOIN jsonb_array_elements_text(${subscribers}::text::jsonb) AS subscriber
+		WHERE e.id IN (SELECT jsonb_array_elements_text(${ids}::text::jsonb)::uuid)`;
 }
 
 export type EventDeliveryOptions = {
