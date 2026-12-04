@@ -563,7 +563,7 @@ Ein Override ersetzt eine View oder einen Command eines Plugins durch die View o
 
 #### Dev-Panel
 
-Das Dev-Panel zeigt die Registrierungen der aktiven Plugins nach Plugin gruppiert, damit Plugin-Autoren prüfen, wie ihr Plugin sich einfügt (ADR-0049).
+Das Dev-Panel zeigt die Registrierungen der aktiven Plugins nach Plugin gruppiert, damit Plugin-Autoren prüfen, wie ihr Plugin sich einfügt (ADR-0049). Die Shell öffnet es mit „Dev-Panel“ unter dem Layout und fragt dabei jedes Mal `core.listPluginRegistrations` und `core.listOverrides`; Views und Commands nimmt sie aus den geladenen Client-Teilen, so wie sie sie zeigt.
 
 | Operation                      | Art     | Wo      | Wer          | Eingabe | Ausgabe                                                                                                                                                                 |
 | ------------------------------ | ------- | ------- | ------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -571,6 +571,7 @@ Das Dev-Panel zeigt die Registrierungen der aktiven Plugins nach Plugin gruppier
 
 - `core.listPluginRegistrations` nennt jedes aktive Plugin, nach Plugin-ID sortiert, ohne Seiten, auch eines ohne Registrierungen. Die Beiträge eines Extension Point stehen nach Plugin-ID des beitragenden Plugins und dann nach ihrer Reihenfolge in `contributions`; nur angenommene, ein abgelehnter oder entfallener steht im Log (`contribution rejected`, `contribution dropped`).
 - Die Operation nennt Registrierungen nur beim Namen: keine Schemas, keine Werte von Beiträgen oder Settings, keine Secrets. Den Wert eines Beitrags liest allein das deklarierende Plugin (ADR-0045).
+- Das Panel zeigt je Plugin Views und Commands mit Namen und Titel, Operationen mit Art, Extension Points mit den Plugins ihrer Beiträge, Events mit Version, Event-Abos und die Overrides, die das Plugin deklariert, freigegeben oder nicht.
 
 #### Secrets
 

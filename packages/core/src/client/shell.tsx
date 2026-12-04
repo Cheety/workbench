@@ -15,6 +15,7 @@ import type {
 import { CommandCenter } from "./command-center.tsx";
 import { RESET_LAYOUT_COMMAND } from "./commands.ts";
 import { useIsOnline } from "./connectivity.ts";
+import { DevPanelDialog } from "./dev-panel-dialog.tsx";
 import type {
 	ArrangedRegions,
 	SavedRegions,
@@ -359,6 +360,7 @@ function ReadyShell({
 							commands={commands}
 							shell={shell}
 						/>
+						<DevPanelDialog session={session} plugins={plugins} />
 					</div>
 				</div>
 			);
