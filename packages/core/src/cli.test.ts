@@ -15,6 +15,7 @@ import { Secret } from "./config.ts";
 import { coreOperations } from "./core-operations.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { NO_LINK_TYPES } from "./link-types.ts";
+import { NO_OVERRIDES } from "./overrides.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
 	API_INSTANCE_WORKSPACE,
@@ -291,14 +292,13 @@ describe("the command line listing the operations", () => {
 		expect(lines.at(-1)).toBe("");
 		const listed = lines.slice(0, -1).map((line) => line.split("\t").slice(1));
 		expect(listed).toHaveLength(
-			coreOperations(NO_SETTINGS, NO_LINK_TYPES).length + 4,
+			coreOperations(NO_SETTINGS, NO_LINK_TYPES, NO_OVERRIDES).length + 4,
 		);
 		expect(listed).toEqual(
 			expect.arrayContaining([
-				...coreOperations(NO_SETTINGS, NO_LINK_TYPES).map(({ name, kind }) => [
-					name,
-					kind,
-				]),
+				...coreOperations(NO_SETTINGS, NO_LINK_TYPES, NO_OVERRIDES).map(
+					({ name, kind }) => [name, kind],
+				),
 				["workbench/reference.createNote", "mutation"],
 				["workbench/reference.listNoteTemplates", "query"],
 				["workbench/reference.listNotes", "query"],

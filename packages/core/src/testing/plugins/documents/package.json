@@ -1,0 +1,13 @@
+{
+	"name": "@fixture/plugin-documents",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"workbench": {
+		"plugin": {
+			"name": "acme/documents",
+			"entry": "./plugin.ts",
+			"client": "./client.ts"
+		}
+	}
+}

@@ -3119,6 +3119,81 @@ describe("cron jobs of a plugin", () => {
 			},
 			'link type "acme/board.blocks" is declared more than once',
 		],
+		[
+			"overrides that are not a list",
+			{
+				overrides: {
+					kind: "view",
+					target: "acme/notes.list",
+					replacement: "cards",
+				},
+			},
+			["overrides must", "list"],
+		],
+		[
+			"an override of a kind other than view or command",
+			{
+				overrides: [
+					{ kind: "layout", target: "acme/notes.list", replacement: "cards" },
+				],
+			},
+			["overrides[0]", '"view" or "command"'],
+		],
+		[
+			"an override whose target names no plugin",
+			{
+				overrides: [{ kind: "view", target: "list", replacement: "cards" }],
+			},
+			["overrides[0]", "target", '"workbench/reference.overview"'],
+		],
+		[
+			"an override of a command of the core",
+			{
+				overrides: [
+					{ kind: "command", target: "core.resetLayout", replacement: "reset" },
+				],
+			},
+			["overrides[0]", "target", '"workbench/reference.overview"'],
+		],
+		[
+			"an override of its own view",
+			{
+				overrides: [
+					{ kind: "view", target: "acme/board.list", replacement: "cards" },
+				],
+			},
+			["overrides[0]", "another plugin"],
+		],
+		[
+			"an override whose replacement is not in camelCase",
+			{
+				overrides: [
+					{ kind: "view", target: "acme/notes.list", replacement: "Cards" },
+				],
+			},
+			["overrides[0]", "replacement", "camelCase"],
+		],
+		[
+			"two overrides of the same view",
+			{
+				overrides: [
+					{ kind: "view", target: "acme/notes.list", replacement: "cards" },
+					{ kind: "view", target: "acme/notes.list", replacement: "board" },
+				],
+			},
+			'the view "acme/notes.list" is overridden more than once',
+		],
+		[
+			"more than 50 overrides",
+			{
+				overrides: Array.from({ length: 51 }, (_, position) => ({
+					kind: "command",
+					target: `acme/notes.command${position}`,
+					replacement: "cards",
+				})),
+			},
+			["at most 50 overrides"],
+		],
 	])("rejects a plugin with %s", async (_case, declared, facts) => {
 		const { plugins } = await start({
 			packages: [

@@ -6,6 +6,7 @@ import type {
 import type { CronJobDefinition, JobDefinition } from "./job.ts";
 import type { LinkTypeDefinition } from "./link.ts";
 import type { OperationDefinition, RightDefinition } from "./operation.ts";
+import type { OverrideDefinition } from "./override.ts";
 import type { ServiceImplementation } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
@@ -16,6 +17,7 @@ export * from "./job.ts";
 export * from "./link.ts";
 export * from "./object.ts";
 export * from "./operation.ts";
+export * from "./override.ts";
 export * from "./secret.ts";
 export * from "./service.ts";
 export * from "./setting.ts";
@@ -60,6 +62,7 @@ export type PluginDefinition = {
 	readonly services?: readonly ServiceImplementation<unknown>[];
 	readonly extensionPoints?: readonly ExtensionPoint<unknown>[];
 	readonly contributions?: readonly ContributionDefinition<unknown>[];
+	readonly overrides?: readonly OverrideDefinition[];
 	activate?(ctx: PluginContext): void | Promise<void>;
 	deactivate?(): void | Promise<void>;
 };

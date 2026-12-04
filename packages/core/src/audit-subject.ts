@@ -1,10 +1,16 @@
-import type { Actor } from "@workbench/sdk";
+import type { Actor, OverrideKind } from "@workbench/sdk";
 import type { RoleName } from "./role-name.ts";
 
 export type AuditedApiTokenLimits = {
 	readonly expiresAt: Date;
 	readonly operations: readonly string[] | null;
 	readonly workspaces: readonly string[] | null;
+};
+
+export type AuditedOverride = {
+	readonly plugin: string;
+	readonly kind: OverrideKind;
+	readonly target: string;
 };
 
 export type AuditSubject = {
@@ -16,6 +22,7 @@ export type AuditSubject = {
 	readonly apiTokenLimits: AuditedApiTokenLimits | null;
 	/** The setting, `<plugin>.<key>`, whose value or lock the operation changed. */
 	readonly setting: string | null;
+	readonly override: AuditedOverride | null;
 };
 
 export const NO_AUDIT_SUBJECT: AuditSubject = {
@@ -26,4 +33,5 @@ export const NO_AUDIT_SUBJECT: AuditSubject = {
 	apiToken: null,
 	apiTokenLimits: null,
 	setting: null,
+	override: null,
 };

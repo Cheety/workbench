@@ -6,12 +6,11 @@ import type {
 } from "@workbench/sdk/client";
 import { LocaleProvider, useMessages } from "@workbench/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-	type ClientPluginLoaders,
-	type ClientPlugins,
-	type LayoutPlugin,
-	loadClientPlugins,
-	type ShellCommand,
+import type {
+	ClientPluginLoaders,
+	ClientPlugins,
+	LayoutPlugin,
+	ShellCommand,
 } from "./client-plugins.ts";
 import { CommandCenter } from "./command-center.tsx";
 import { RESET_LAYOUT_COMMAND } from "./commands.ts";
@@ -25,6 +24,7 @@ import { latestRequest } from "./latest-request.ts";
 import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
+import { listOverrides, loadShellPlugins } from "./overrides.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
 	findSession,
@@ -120,12 +120,17 @@ function ShellContent({ loaders, locale }: ShellProps) {
 	const session = state.kind === "loading_plugins" ? state.session : null;
 	useEffect(() => {
 		if (session === null) return;
-		listActivePlugins()
-			.then((active) => loadClientPlugins(loaders, active, locale))
-			.then(
-				(plugins) => setState({ kind: "ready", session, plugins }),
-				() => setState({ kind: "failed" }),
-			);
+		loadShellPlugins(
+			{
+				activePlugins: listActivePlugins,
+				overrides: () => listOverrides(session),
+			},
+			loaders,
+			locale,
+		).then(
+			(plugins) => setState({ kind: "ready", session, plugins }),
+			() => setState({ kind: "failed" }),
+		);
 	}, [session, loaders, locale]);
 
 	if (!isOnline && state.kind !== "ready")

@@ -21,6 +21,7 @@ import {
 	type RegisteredOperation,
 	readOperations,
 } from "./operation-registry.ts";
+import { type DeclaredOverride, readOverrides } from "./overrides.ts";
 import { pluginOwner } from "./owner.ts";
 import { isPluginId, pluginIdProblem } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
@@ -55,6 +56,7 @@ export type ValidPlugin = {
 	readonly services: readonly RegisteredService[];
 	readonly extensionPoints: readonly DeclaredExtensionPoint[];
 	readonly contributions: readonly DeclaredContribution[];
+	readonly overrides: readonly DeclaredOverride[];
 	loadMigrations(): Promise<readonly Migration[]>;
 	activate(ctx: PluginContext): Promise<void>;
 	deactivate(): Promise<void>;
@@ -127,6 +129,7 @@ export async function validatePlugin(
 		definition.extensionPoints,
 	);
 	const contributions = readContributions(definition.contributions);
+	const overrides = readOverrides(declaredId, definition.overrides);
 	const problems = [
 		...nameProblems(definition.manifest, declaredId),
 		...requires.problems,
@@ -144,6 +147,7 @@ export async function validatePlugin(
 		...services.problems,
 		...extensionPoints.problems,
 		...contributions.problems,
+		...overrides.problems,
 	];
 	if (!isSemVerVersion(version))
 		problems.push("package.json version must be a SemVer version");
@@ -166,6 +170,7 @@ export async function validatePlugin(
 			services: services.value,
 			extensionPoints: extensionPoints.value,
 			contributions: contributions.value,
+			overrides: overrides.value,
 			loadMigrations: loadMigrations ?? (async () => []),
 			activate: async (ctx) => {
 				if (typeof definition.activate === "function")

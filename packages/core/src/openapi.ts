@@ -23,6 +23,7 @@ import {
 	type OperationScope,
 	type RegisteredOperation,
 } from "./operation-registry.ts";
+import { catalogOverrides } from "./overrides.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import {
@@ -704,6 +705,7 @@ async function operationsOf(
 		...coreOperations(
 			catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
 			new Set(plugins.flatMap((plugin) => plugin.linkTypes)),
+			catalogOverrides(plugins.flatMap((plugin) => plugin.overrides)),
 		),
 		...plugins.flatMap((plugin) => plugin.operations),
 	];
