@@ -64,7 +64,6 @@ async function runToEnd(
 	command: readonly string[],
 	{ binary, timeoutMs, setTimer }: Run,
 ): Promise<ExecResult> {
-	// A process group of its own lets a kill reach the children the binary starts.
 	const child = Bun.spawn([...command], {
 		env: {},
 		stdin: "ignore",
@@ -120,7 +119,6 @@ function killProcessGroup(pid: number): unknown {
 		process.kill(-pid, "SIGKILL");
 		return undefined;
 	} catch (error) {
-		// The group is gone once the binary and its children have all ended.
 		if (error instanceof Error && "code" in error && error.code === "ESRCH")
 			return undefined;
 		return error;

@@ -4,7 +4,6 @@ export const MAX_EXEC_TIMEOUT_MS = 60_000;
 
 export const MAX_EXEC_OUTPUT_BYTES = 1_048_576;
 
-/** The capability that lets a plugin start the binary `binary` with `ctx.exec`. */
 export function execCapability(binary: string): string {
 	return `${EXEC_CAPABILITY_PREFIX}${binary}`;
 }
@@ -16,7 +15,6 @@ export function executedBinaryOf(capability: string): string | undefined {
 }
 
 export type ExecOptions = {
-	/** Whole milliseconds from 1 to `MAX_EXEC_TIMEOUT_MS`. */
 	readonly timeoutMs: number;
 };
 

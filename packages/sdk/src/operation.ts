@@ -104,16 +104,6 @@ export type OperationContext = {
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
 	findSecret(scope: SecretScope, name: string): Promise<SecretValue | null>;
-	/**
-	 * Starts `binary` from the PATH of the instance with `args` as its
-	 * arguments, without a shell and with an empty environment, and resolves
-	 * with its exit code and output once it ends. A non-zero exit code is a
-	 * result, not an error. Throws `UndeclaredCapabilityError` unless the
-	 * plugin declares `execCapability(binary)`, `InvalidExecTimeoutError`,
-	 * `BinaryNotFoundError`, `ExecTimedOutError` after killing the binary once
-	 * `timeoutMs` pass, and `ExecOutputTooLargeError` after killing it once
-	 * stdout or stderr exceed `MAX_EXEC_OUTPUT_BYTES`.
-	 */
 	exec(
 		binary: string,
 		args: readonly string[],
