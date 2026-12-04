@@ -124,6 +124,7 @@ const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	invitation_redeemed: "invalid_invitation",
 	invitation_revoked: "invalid_invitation",
 	invitation_expired: "invalid_invitation",
+	workspace_not_found: "invalid_invitation",
 	redemption_throttled: "throttled",
 	deactivated_user: "deactivated_user",
 };

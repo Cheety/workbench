@@ -46,6 +46,6 @@ Damit der Cron-Job das Event schreiben kann, nimmt `recordEventInWorkspaces` die
 
 - Eine neue Tabelle des Cores mit einem Fremdschlüssel auf `core.workspaces` muss in der Bereinigung entfernt werden; sonst scheitert der Cron-Job, landet nach drei Versuchen im Dead-Letter, und der Workspace bleibt unsichtbar liegen.
 - Es gibt keine Operation, die die Workspaces im Papierkorb listet; der Instanz-Admin findet ihre IDs über `core.listInstanceAuditEntries` (`core.deleteWorkspace`).
-- Eine Einladung in einen gelöschten Workspace, die vor dem Löschen angelegt wurde, lässt sich bis zur Bereinigung weiter einlösen; die Mitgliedschaft, die sie gibt, ist unsichtbar wie der Workspace.
+- Eine Einladung in einen gelöschten Workspace, die vor dem Löschen angelegt wurde, lässt sich nicht einlösen (`workspace_not_found` im Log); nach einer Wiederherstellung gilt sie wieder bis zu ihrem Ablauf. Das Einlösen sperrt die Zeile des Workspace mit `FOR SHARE`, sodass ein gleichzeitiges Löschen auf das Einlösen wartet.
 - Die Bereinigung liest `core.jobs`, `core.invitations` und `core.idempotency_keys` nach `workspace_id` ohne eigenen Index; das geschieht einmal je bereinigtem Workspace.
 - Daten eines Plugins, das beim Bereinigen nicht aktiv ist, entfernt es erst, wenn es innerhalb der Zustellfrist wieder aktiv wird; sonst landet die Zustellung im Dead-Letter, und die Daten bleiben in seinem Schema.
