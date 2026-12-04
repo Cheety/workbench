@@ -34,6 +34,8 @@ Eine Operation eines Plugins liest ein Secret mit `ctx.findSecret(scope, name)` 
 
 `findSecret` gelingt nur einem Plugin, das `secrets` in `manifest.capabilities` deklariert. Der Kernel bietet die Capability an und reicht die Capabilities eines Plugins mit seinen Operationen an die Pipeline; ohne sie wirft `findSecret` einen `UndeclaredCapabilityError`, und die Operation scheitert mit `internal`. Ein Plugin liest so jedes Secret im Scope, nicht nur eigene; die Capability ist das Vertrauen, das der Instanz-Admin dem Plugin mit der Aktivierung gibt (Story 54: ein Forge-Token, das das Plugin der Forge nutzt).
 
+Die Capability ist eine Sperre im Contract von `ctx`, keine Isolation. Ein Plugin läuft im Prozess der Instanz, mit deren Verbindung zur Datenbank und deren Umgebung: `ctx.sql` könnte `core.secrets` lesen, `SECRETS_KEY` steht im Prozess, und die zusätzlich authentifizierten Daten ergeben sich aus Spalten im Klartext. Die Capability hält so ein vertrauenswürdiges Plugin davon ab, Secrets versehentlich zu lesen, und macht den Zugriff im Manifest sichtbar; ein feindliches Plugin hält sie nicht auf. Plugins sind vertrauenswürdig (Spec #1, ADR-0030), und dass ein Plugin kein fremdes Schema liest, ist eine Konvention, die die Architekturtests prüfen (ADR-0003).
+
 Erwogen wurden:
 
 - eine Vererbung wie bei Settings: Nutzer vor Workspace vor Instanz. Das Ticket verbietet sie, und ein Plugin wüsste nicht mehr, wessen Token es benutzt; ein Nutzer-Secret stünde sonst in jedem Workspace, in dem der Nutzer handelt, unter einem Namen, den auch der Workspace vergeben könnte.
@@ -41,6 +43,7 @@ Erwogen wurden:
 - ein Besitzer in der Anfrage, etwa `findSecret({ user }, name)`. Dann läse ein Plugin die Secrets jedes Nutzers, nicht nur die des Aufrufers.
 - Secrets je Plugin getrennt, sodass jedes Plugin nur seine eigenen Namen liest. Das Forge-Token hinterlegt der Nutzer einmal, und mehrere Plugins (Forge, CI) sollen es lesen.
 - der Wert als `string`. Ein String landet mit `JSON.stringify` oder im Logger ungeschützt in Ausgabe und Log.
+- eine Rolle in Postgres je Plugin ohne Rechte auf `core.secrets` und ein Schlüssel, den der Core nach dem Start aus der Umgebung entfernt. Erst das hielte ein feindliches Plugin auf; es ändert, wie jedes Plugin die Datenbank erreicht, und braucht eine eigene Entscheidung.
 
 ## Consequences
 
@@ -48,4 +51,5 @@ Erwogen wurden:
 - Ein neuer Schlüssel macht jedes gespeicherte Secret unlesbar: `findSecret` wirft dann `UnopenableSecretError`, und die Operation scheitert mit `internal`. Eine Rotation (mehrere Schlüssel mit Kennung, Umverschlüsselung im Batch) braucht eine eigene Entscheidung. Wer den Schlüssel verliert, verliert alle Secrets; der Betreiber sichert ihn getrennt vom Backup der Datenbank.
 - Name, Scope, Besitzer und Zeitpunkte eines Secrets liegen im Klartext; nur der Wert ist verschlüsselt.
 - Was ein Plugin mit dem Wert tut, nachdem es `reveal()` gerufen hat, prüft der Core nicht.
+- Ein Plugin ohne die Capability `secrets` erhält über `ctx.findSecret` keinen Wert; an `core.secrets` und den Schlüssel käme es im Prozess trotzdem, wenn es das wollte. Wer ein Plugin aktiviert, vertraut ihm.
 - Operationen für Secrets der Instanz und der Workspaces fehlen noch (siehe oben).
