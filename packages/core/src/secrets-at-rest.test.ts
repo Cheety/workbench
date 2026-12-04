@@ -104,28 +104,4 @@ describe("a personal secret kept over HTTP", () => {
 
 		expect(stored).toEqual([]);
 	});
-
-	test("is stored as the nonce and ciphertext the secrets key sealed", async () => {
-		const api = await startInstance();
-		const { token } = await api.issueIdentifiedToken("owner");
-		await api.post(
-			"/api/operations/core.setPersonalSecret",
-			JSON.stringify({ name: "forge.token", value: FORGE_TOKEN }),
-			bearer(token),
-		);
-
-		const [stored] = z
-			.array(
-				z.object({
-					nonce: z.instanceof(Uint8Array),
-					ciphertext: z.instanceof(Uint8Array),
-				}),
-			)
-			.parse(
-				await api.database.sql`SELECT nonce, ciphertext FROM core.secrets`,
-			);
-
-		expect(stored?.nonce.length).toBe(12);
-		expect(stored?.ciphertext.length).toBe(Buffer.byteLength(FORGE_TOKEN) + 16);
-	});
 });

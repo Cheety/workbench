@@ -21,6 +21,7 @@ import {
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "../schema-migrations.ts";
+import type { SecretsKey } from "../secrets-key.ts";
 import { startServer } from "../server.ts";
 import { createServiceAccount } from "../service-accounts.ts";
 import { createSessions } from "../sessions.ts";
@@ -54,6 +55,7 @@ const OIDC_PROVIDER_TIMEOUT_MS = 10_000;
 
 export type ApiInstanceOptions = {
 	readonly oidcFetch: OidcFetch | null;
+	readonly secretsKey?: SecretsKey;
 };
 
 export class OidcIdentityNotLinkedError extends Error {
@@ -236,7 +238,7 @@ async function startedApiInstance(
 				createdInvitations += 1;
 				return new Secret(`wbi_created-invitation-${createdInvitations}`);
 			},
-			secretsKey: testSecretsKey(),
+			secretsKey: options.secretsKey ?? testSecretsKey(),
 			isInstanceAdmin,
 			logger,
 		}),

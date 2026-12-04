@@ -14,6 +14,7 @@ import { grantMembership } from "./memberships.ts";
 import type { OperationResult } from "./operation-pipeline.ts";
 import { roleName } from "./role-name.ts";
 import { keepSecret, type SecretHolder } from "./secrets.ts";
+import { SecretsKey } from "./secrets-key.ts";
 import {
 	API_INSTANCE_WORKSPACE,
 	type ApiInstance,
@@ -27,6 +28,10 @@ const PASSWORD = "correct horse battery staple";
 const OTHER_WORKSPACE = "00000000-0000-4000-8000-00000000bbbb";
 
 const KEPT_AT = new Date("2026-11-26T08:00:00.000Z");
+
+const OTHER_SECRETS_KEY = SecretsKey.fromBase64(
+	"b3RoZXItc2VjcmV0cy1rZXktb2Ytd29ya2JlbmNoLTM=",
+);
 
 const tokenRead = defineRight({
 	name: "acme/forge.token.read",
@@ -119,10 +124,19 @@ afterEach(async () => {
 	for (const instance of instances.splice(0)) await instance.stop();
 });
 
-async function startInstance(): Promise<ApiInstance> {
-	const instance = await startApiInstance([forge, snoop]);
+async function startInstanceUnder(
+	secretsKey: SecretsKey,
+): Promise<ApiInstance> {
+	const instance = await startApiInstance([forge, snoop], {
+		oidcFetch: null,
+		secretsKey,
+	});
 	instances.push(instance);
 	return instance;
+}
+
+async function startInstance(): Promise<ApiInstance> {
+	return startInstanceUnder(testSecretsKey());
 }
 
 async function memberUser(api: ApiInstance, name: string): Promise<Actor> {
@@ -194,6 +208,49 @@ async function tokenIn(
 		workspace,
 		input: { scope, name: "forge.token" },
 	});
+}
+
+const storedSecretRow = z.object({
+	id: z.string(),
+	scope: z.string(),
+	workspace_id: z.string().nullable(),
+	user_id: z.string().nullable(),
+	service_account_id: z.string().nullable(),
+	name: z.string(),
+	nonce: z.instanceof(Uint8Array),
+	ciphertext: z.instanceof(Uint8Array),
+	created_at: z.date(),
+	updated_at: z.date(),
+});
+
+async function copySecrets(from: ApiInstance, to: ApiInstance): Promise<void> {
+	const rows = z.array(storedSecretRow).parse(
+		await from.database.sql`
+			SELECT id, scope, workspace_id, user_id, service_account_id, name,
+				nonce, ciphertext, created_at, updated_at
+			FROM core.secrets`,
+	);
+	await to.database.sql`INSERT INTO core.secrets ${to.database.sql(rows)}`;
+}
+
+type SecretReader = {
+	readonly api: ApiInstance;
+	readonly alice: Actor;
+};
+
+async function readerOfCopiedSecret(
+	secretsKey: SecretsKey,
+): Promise<SecretReader> {
+	const keeper = await startInstance();
+	await keepPersonalSecret(
+		keeper,
+		await memberUser(keeper, "alice"),
+		"ghp_alice",
+	);
+	const api = await startInstanceUnder(secretsKey);
+	const alice = await memberUser(api, "alice");
+	await copySecrets(keeper, api);
+	return { api, alice };
 }
 
 describe("a secret a plugin reads with the secrets capability", () => {
@@ -323,6 +380,35 @@ describe("a secret whose ciphertext lies at another place than it was sealed for
 			UPDATE core.secrets SET user_id = ${bob.id} WHERE user_id = ${alice.id}`;
 
 		const result = await tokenIn(api, bob, "user");
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "internal_error", kind: "internal" },
+		});
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "operation failed",
+				operation: "acme/forge.readToken",
+				error: expect.objectContaining({ name: "UnopenableSecretError" }),
+			}),
+		);
+		expect(JSON.stringify([result, api.logEntries])).not.toContain("ghp_alice");
+	});
+});
+
+describe("a secret whose ciphertext is copied to another instance", () => {
+	test("opens under the secrets key that sealed it", async () => {
+		const { api, alice } = await readerOfCopiedSecret(testSecretsKey());
+
+		const result = await tokenIn(api, alice, "user");
+
+		expect(result).toEqual({ ok: true, output: { value: "ghp_alice" } });
+	});
+
+	test("fails the operation under another secrets key, without the plaintext in the answer or the log", async () => {
+		const { api, alice } = await readerOfCopiedSecret(OTHER_SECRETS_KEY);
+
+		const result = await tokenIn(api, alice, "user");
 
 		expect(result).toMatchObject({
 			ok: false,
