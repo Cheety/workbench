@@ -1,0 +1,131 @@
+import { describe, expect, test } from "bun:test";
+import { shortcut } from "@workbench/sdk";
+import type { ShellView } from "@workbench/sdk/client";
+import { commandName } from "../command-name.ts";
+import type { ClientPlugins, ShellCommand } from "./client-plugins.ts";
+import { applyOverrides, type ListedOverride } from "./overrides.ts";
+
+const NotesList = () => null;
+
+const BoardCards = () => null;
+
+const NOTES_LIST: ShellView = {
+	id: "acme/notes.list",
+	title: "Notes",
+	component: NotesList,
+	regions: ["main", "sidebar"],
+};
+
+const BOARD_CARDS: ShellView = {
+	id: "acme/board.cards",
+	title: "Cards",
+	component: BoardCards,
+	regions: ["sidebar"],
+};
+
+const createNote = (): unknown => ({ title: "Note" });
+
+const createCard = (): unknown => ({ title: "Card" });
+
+const CREATE_NOTE: ShellCommand = {
+	id: commandName("acme/notes.createNote"),
+	title: "Create note",
+	defaultShortcut: shortcut("Alt+N"),
+	action: {
+		kind: "operation",
+		operation: "acme/notes.createNote",
+		input: createNote,
+	},
+};
+
+const CREATE_CARD: ShellCommand = {
+	id: commandName("acme/board.createCard"),
+	title: "Create card",
+	defaultShortcut: null,
+	action: {
+		kind: "operation",
+		operation: "acme/board.createCard",
+		input: createCard,
+	},
+};
+
+const PLUGINS: ClientPlugins = {
+	layouts: [],
+	views: [NOTES_LIST, BOARD_CARDS],
+	settingLabels: new Map(),
+	commands: [CREATE_NOTE, CREATE_CARD],
+	contributions: [],
+};
+
+const LIST_BY_CARDS: ListedOverride = {
+	plugin: "acme/board",
+	kind: "view",
+	target: "acme/notes.list",
+	replacement: "cards",
+	isApproved: true,
+};
+
+const CREATE_NOTE_BY_CARD: ListedOverride = {
+	plugin: "acme/board",
+	kind: "command",
+	target: "acme/notes.createNote",
+	replacement: "createCard",
+	isApproved: true,
+};
+
+describe("an override the instance admin approved", () => {
+	test("shows the title and component of the replacing view under the name and in the regions of the replaced one", () => {
+		const { views } = applyOverrides(PLUGINS, [LIST_BY_CARDS]);
+
+		expect(views).toEqual([
+			{
+				id: "acme/notes.list",
+				title: "Cards",
+				component: BoardCards,
+				regions: ["main", "sidebar"],
+			},
+			BOARD_CARDS,
+		]);
+	});
+
+	test("gives the replaced command the title and action of the replacing one and keeps its name and default shortcut", () => {
+		const { commands } = applyOverrides(PLUGINS, [CREATE_NOTE_BY_CARD]);
+
+		expect(commands).toEqual([
+			{
+				id: commandName("acme/notes.createNote"),
+				title: "Create card",
+				defaultShortcut: shortcut("Alt+N"),
+				action: CREATE_CARD.action,
+			},
+			CREATE_CARD,
+		]);
+	});
+
+	test("leaves the replaced view as it is while the replacing plugin has no view of that id", () => {
+		const { views } = applyOverrides(PLUGINS, [
+			{ ...LIST_BY_CARDS, replacement: "lanes" },
+		]);
+
+		expect(views).toEqual(PLUGINS.views);
+	});
+
+	test("leaves the views alone for the override of a command of the same name", () => {
+		const { views } = applyOverrides(PLUGINS, [
+			{ ...LIST_BY_CARDS, kind: "command" },
+		]);
+
+		expect(views).toEqual(PLUGINS.views);
+	});
+});
+
+describe("an override the instance admin has not approved", () => {
+	test("leaves the views and commands of every plugin as they are", () => {
+		const shown = applyOverrides(PLUGINS, [
+			{ ...LIST_BY_CARDS, isApproved: false },
+			{ ...CREATE_NOTE_BY_CARD, isApproved: false },
+		]);
+
+		expect(shown).toEqual(PLUGINS);
+	});
+});

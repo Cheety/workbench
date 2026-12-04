@@ -559,6 +559,7 @@ Ein Override ersetzt eine View oder einen Command eines Plugins durch die View o
 - `core.listOverrides` nennt jedes Override, das ein aktives Plugin deklariert, nach `kind`, `target` und `plugin` sortiert, ohne Seiten; aktiv ist eines mit `isApproved: true`.
 - Ein Override, das kein aktives Plugin deklariert, scheitert in `core.approveOverride` mit `core.override_not_found` (404). Je Ziel gibt der Instanz-Admin höchstens ein Override frei; das eines zweiten Plugins scheitert mit `core.override_taken` (409), das das Plugin nennt, dessen Override er erst abschalten muss. `core.revokeOverride` gelingt auch für ein Override, das kein aktives Plugin mehr deklariert, und für eines, das nicht freigegeben ist.
 - Ein Akteur, der kein Instanz-Admin ist, erhält für `core.approveOverride` und `core.revokeOverride` `not_instance_admin` (403). Jede Freigabe und Abschaltung hinterlässt einen Audit-Eintrag, der in `override` Plugin, Art und Ziel nennt.
+- Die Shell fragt `core.listOverrides` nach der Anmeldung und setzt die freigegebenen um: Eine ersetzte View behält Namen und erlaubte Regionen und zeigt Titel und Komponente der ersetzenden; ein ersetzter Command behält Namen und Default-Tastenkürzel und übernimmt Titel und Aktion des ersetzenden. Gespeicherte Layouts, `openView` und persönliche Tastenkürzel erreichen so die Ersetzung. Fehlt die ersetzende View oder der ersetzende Command im Client-Teil, bleibt alles, wie es ist. Eine Freigabe oder Abschaltung wirkt mit dem nächsten Laden der Shell.
 
 #### Secrets
 

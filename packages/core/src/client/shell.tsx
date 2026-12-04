@@ -25,6 +25,7 @@ import { latestRequest } from "./latest-request.ts";
 import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
+import { applyOverrides, listOverrides } from "./overrides.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
 	findSession,
@@ -120,8 +121,13 @@ function ShellContent({ loaders, locale }: ShellProps) {
 	const session = state.kind === "loading_plugins" ? state.session : null;
 	useEffect(() => {
 		if (session === null) return;
-		listActivePlugins()
-			.then((active) => loadClientPlugins(loaders, active, locale))
+		Promise.all([
+			listActivePlugins().then((active) =>
+				loadClientPlugins(loaders, active, locale),
+			),
+			listOverrides(session),
+		])
+			.then(([loaded, overrides]) => applyOverrides(loaded, overrides))
 			.then(
 				(plugins) => setState({ kind: "ready", session, plugins }),
 				() => setState({ kind: "failed" }),
