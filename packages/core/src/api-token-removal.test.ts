@@ -73,7 +73,10 @@ async function startCoreJobs(): Promise<CoreJobs> {
 		sql: database.sql,
 		cancellation: database.cancellation,
 		jobs: registerJobs(
-			coreJobs(registerEvents({ active: [CORE_EVENTS], notActive: [] })),
+			coreJobs(
+				registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+				logger,
+			),
 		),
 		hasCoreSchema: () => true,
 		now: clock.now,

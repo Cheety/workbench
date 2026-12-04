@@ -12,6 +12,8 @@ import { recordAuditEntry } from "./audit.ts";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { recordEvent } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
+import { describeThrown } from "./failure-reason.ts";
+import type { Logger } from "./logger.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
 import { lastElapsedDeletionAt } from "./workspaces.ts";
 
@@ -38,46 +40,107 @@ const CORE_ACTOR: Actor = { kind: "service_account", id: CORE_OWNER_NAME };
 
 const elapsedWorkspaceRow = z.object({ id: z.string() });
 
+export type WorkspacePurge = {
+	readonly events: EventRegistry;
+	readonly limits: PurgeLimits;
+	readonly logger: Logger;
+};
+
 /**
  * Purges every workspace whose trash period has ended: removes its rows from
  * the tables of the core, keeps its audit entries and publishes
  * `core.WorkspaceDeleted` in the same transaction, so a workspace is purged
  * and announced exactly once. A workspace with more rows than one run may
- * remove keeps the rest for the next run.
+ * remove keeps the rest for the next run. A workspace whose purge fails is
+ * logged and left for the next run; the others of the run are purged.
  */
-export function purgeElapsedWorkspaces(
-	events: EventRegistry,
-	limits: PurgeLimits,
-): CronJobDefinition {
+export function purgeElapsedWorkspaces({
+	events,
+	limits,
+	logger,
+}: WorkspacePurge): CronJobDefinition {
 	return defineCronJob({
 		name: PURGE_JOB_NAME,
 		schedule: "*/5 * * * *",
 		maxAttempts: 3,
 		run: async (_job, ctx) => {
 			const lastElapsedDeletion = lastElapsedDeletionAt(ctx.now());
+			const failed: string[] = [];
 			let removableRows = limits.rowsPerRun;
 			for (
 				let attempted = 0;
 				attempted < limits.workspacesPerRun;
 				attempted += 1
 			) {
-				const workspace = await findElapsedWorkspace(
-					ctx.sql,
+				const workspace = await findElapsedWorkspace(ctx.sql, {
 					lastElapsedDeletion,
-				);
+					failed,
+				});
 				if (workspace === undefined) return;
-				const removal = await removeRows(ctx.sql, workspace, removableRows);
-				removableRows -= removal.removed;
-				if (!removal.isComplete) return;
-				await purge(ctx, events, workspace);
+				const outcome = await purgeOnItsOwn(ctx, events, {
+					workspace,
+					atMost: removableRows,
+				});
+				switch (outcome.kind) {
+					case "failed":
+						logger.error("workspace not purged", {
+							job: jobName(CORE_OWNER_NAME, { name: PURGE_JOB_NAME }),
+							workspace,
+							error: describeThrown(outcome.error),
+						});
+						failed.push(workspace);
+						break;
+					case "unfinished":
+						return;
+					case "purged":
+						removableRows -= outcome.removed;
+				}
 			}
 		},
 	});
 }
 
+type PurgeOutcome =
+	| { readonly kind: "purged"; readonly removed: number }
+	| { readonly kind: "unfinished" }
+	| { readonly kind: "failed"; readonly error: unknown };
+
+/**
+ * Purges one workspace within a savepoint of the attempt's transaction, so
+ * that its failure rolls back only its own rows and the run goes on with the
+ * next workspace. A failure after the deadline of the attempt also fails the
+ * rollback and so the attempt.
+ */
+async function purgeOnItsOwn(
+	ctx: JobContext,
+	events: EventRegistry,
+	{
+		workspace,
+		atMost,
+	}: { readonly workspace: string; readonly atMost: number },
+): Promise<PurgeOutcome> {
+	const { sql } = ctx;
+	await sql`SAVEPOINT workspace_purge`;
+	try {
+		const removal = await removeRows(sql, workspace, atMost);
+		if (removal.isComplete) await purge(ctx, events, workspace);
+		await sql`RELEASE SAVEPOINT workspace_purge`;
+		return removal.isComplete
+			? { kind: "purged", removed: removal.removed }
+			: { kind: "unfinished" };
+	} catch (error) {
+		await sql`ROLLBACK TO SAVEPOINT workspace_purge`;
+		await sql`RELEASE SAVEPOINT workspace_purge`;
+		return { kind: "failed", error };
+	}
+}
+
 async function findElapsedWorkspace(
 	sql: Sql,
-	lastElapsedDeletion: Date,
+	{
+		lastElapsedDeletion,
+		failed,
+	}: { readonly lastElapsedDeletion: Date; readonly failed: readonly string[] },
 ): Promise<string | undefined> {
 	const [found] = z
 		.array(elapsedWorkspaceRow)
@@ -86,6 +149,7 @@ async function findElapsedWorkspace(
 			await sql`
 				SELECT id FROM core.workspaces
 				WHERE deleted_at <= ${lastElapsedDeletion}
+					AND id NOT IN (SELECT jsonb_array_elements_text(${JSON.stringify(failed)}::text::jsonb)::uuid)
 				ORDER BY deleted_at, id
 				LIMIT 1
 				FOR UPDATE SKIP LOCKED`,

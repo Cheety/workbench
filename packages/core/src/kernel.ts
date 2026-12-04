@@ -140,7 +140,7 @@ export async function startPlugins(
 		events,
 		jobs: registerJobs([
 			...active.flatMap((plugin) => plugin.jobs),
-			...coreJobs(events),
+			...coreJobs(events, logger),
 		]),
 		services: registerServices(active.flatMap((plugin) => plugin.services)),
 		contributions,

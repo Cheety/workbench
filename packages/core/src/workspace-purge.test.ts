@@ -31,7 +31,11 @@ import {
 import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
-import { type PurgeLimits, purgeElapsedWorkspaces } from "./workspace-purge.ts";
+import {
+	PURGE_LIMITS,
+	type PurgeLimits,
+	purgeElapsedWorkspaces,
+} from "./workspace-purge.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -397,7 +401,18 @@ type LimitedPurge = {
 	deletedWorkspaceWith(rows: WorkspaceRows): Promise<string>;
 	runAgain(): Promise<void>;
 	publishedWorkspaceDeleted(workspace: string): Promise<number>;
+	remainingRows(workspace: string): Promise<RemainingRows>;
 };
+
+const remainingRows = z.tuple([
+	z.object({
+		workspaces: z.number(),
+		objects: z.number(),
+		memberships: z.number(),
+	}),
+]);
+
+type RemainingRows = z.infer<typeof remainingRows>[0];
 
 const databaseCleanups: (() => Promise<void>)[] = [];
 
@@ -425,7 +440,7 @@ async function startLimitedPurge(limits: PurgeLimits): Promise<LimitedPurge> {
 	const events = registerEvents({ active: [CORE_EVENTS], notActive: [] });
 	const purge = readJobs(CORE_OWNER, {
 		jobs: undefined,
-		cronJobs: [purgeElapsedWorkspaces(events, limits)],
+		cronJobs: [purgeElapsedWorkspaces({ events, limits, logger })],
 	});
 	const jobs = createJobQueue({
 		sql: database.sql,
@@ -479,6 +494,16 @@ async function startLimitedPurge(limits: PurgeLimits): Promise<LimitedPurge> {
 				);
 			return row?.published ?? 0;
 		},
+		remainingRows: async (workspace) => {
+			const [row] = remainingRows.parse(
+				await database.sql`
+					SELECT
+						(SELECT count(*) FROM core.workspaces WHERE id = ${workspace})::integer AS workspaces,
+						(SELECT count(*) FROM core.objects WHERE workspace_id = ${workspace})::integer AS objects,
+						(SELECT count(*) FROM core.memberships WHERE workspace_id = ${workspace})::integer AS memberships`,
+			);
+			return row;
+		},
 	};
 }
 
@@ -494,6 +519,45 @@ async function publishedAfterEachRun(
 	}
 	return published;
 }
+
+describe("the purge of a workspace that fails", () => {
+	test("leaves that workspace for the next run, purges the others and logs the failure", async () => {
+		const purge = await startLimitedPurge(PURGE_LIMITS);
+		const failing = await purge.deletedWorkspaceWith({
+			objects: 1,
+			memberships: 1,
+		});
+		const purgeable = await purge.deletedWorkspaceWith({
+			objects: 1,
+			memberships: 1,
+		});
+		await purge.sql`
+			CREATE TABLE public.unpurged_references (
+				workspace_id uuid NOT NULL REFERENCES core.workspaces (id)
+			)`;
+		await purge.sql`INSERT INTO public.unpurged_references VALUES (${failing})`;
+
+		await purge.runAgain();
+
+		expect({
+			failing: await purge.publishedWorkspaceDeleted(failing),
+			purgeable: await purge.publishedWorkspaceDeleted(purgeable),
+		}).toEqual({ failing: 0, purgeable: 1 });
+		expect(await purge.remainingRows(failing)).toEqual({
+			workspaces: 1,
+			objects: 1,
+			memberships: 1,
+		});
+		expect(purge.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "workspace not purged",
+				workspace: failing,
+				error: expect.objectContaining({ name: "PostgresError" }),
+			}),
+		);
+	});
+});
 
 describe("the purge of a workspace with more rows than one run removes", () => {
 	test("finishes over several runs and publishes WorkspaceDeleted exactly once", async () => {
