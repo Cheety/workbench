@@ -46,6 +46,11 @@ import {
 	overrideRead,
 } from "./overrides.ts";
 import { CORE_OWNER } from "./owner.ts";
+import {
+	listPluginRegistrationsOf,
+	type RegistrationCatalog,
+	registrationRead,
+} from "./plugin-registrations.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
@@ -108,14 +113,15 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
 /**
- * The operations of the core, with those on the settings, link types and
- * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
- * the core itself is invalid.
+ * The operations of the core, with those on the settings, link types,
+ * overrides and registrations of the active plugins. Throws
+ * InvalidCoreOperationsError if a declaration of the core itself is invalid.
  */
 export function coreOperations(
 	settings: SettingCatalog,
 	linkTypes: ReadonlySet<string>,
 	overrides: OverrideCatalog,
+	registrations: RegistrationCatalog,
 ): readonly RegisteredOperation[] {
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);
@@ -133,6 +139,7 @@ export function coreOperations(
 		objectSearch,
 		overrideAdminister,
 		overrideRead,
+		registrationRead,
 		roleDefine,
 		personalSecretManage,
 		serviceAccountManage,
@@ -250,6 +257,11 @@ export function coreOperations(
 		instanceOperationOf(CORE_OWNER, override.approveOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.revokeOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.listOverrides, EVERY_ACTOR),
+		instanceOperationOf(
+			CORE_OWNER,
+			listPluginRegistrationsOf(registrations),
+			EVERY_ACTOR,
+		),
 		instanceOperationOf(CORE_OWNER, setting.listPersonalSettings, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.setUserSetting, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.clearUserSetting, EVERY_ACTOR),

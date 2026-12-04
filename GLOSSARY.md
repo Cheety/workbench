@@ -78,6 +78,10 @@ _Avoid_: Kommando (das ist ein CLI-Kommando), Befehl, Tool (das ist ein MCP-Tool
 Die vom Instanz-Admin freigegebene Ersetzung einer View oder eines Commands eines Plugins durch ein anderes Plugin, das es in seiner Plugin-Definition deklariert; aktiv ist es, solange es freigegeben und sein Plugin aktiv ist. Im Code heißt die Freigabe `approve`, das Abschalten `revoke`.
 _Avoid_: Patch, Replacement
 
+**Registrierung**:
+Was ein aktives Plugin der Instanz bekannt macht: View, Command, Operation, Extension Point samt angenommener Beiträge, Event, Event-Abo und Override. Im Code `registration`. Nicht das Anlegen eines Nutzers; das sind Einladung und Einlösung.
+_Avoid_: Erweiterung, Hook
+
 **Contract**:
 Der öffentliche Teil eines Plugins (Service-Contracts, Extension Points, Event-Definitionen, Schemas, Werte-Typen), den andere Plugins als einziges importieren dürfen.
 _Avoid_: Interface-Paket, API-Typen
@@ -305,6 +309,10 @@ _Avoid_: lokale Aktion, Frontend-Action
 **Command-Palette**:
 Der Dialog der Shell, der jeden Command zeigt, den der Nutzer im gezeigten Workspace ausführen darf, nach dem Getippten filtert und den gewählten ausführt; `Ctrl+K` öffnet ihn.
 _Avoid_: Befehlsleiste, Launcher, Quick Open
+
+**Dev-Panel**:
+Der Dialog der Shell, der die Registrierungen der aktiven Plugins nach Plugin gruppiert zeigt, damit Plugin-Autoren prüfen, wie ihr Plugin sich einfügt; er nennt jede Registrierung beim Namen, nie Werte, Schemas oder Secrets.
+_Avoid_: Debug-Panel, Inspector, Entwicklerwerkzeuge
 
 **Tastenkürzel**:
 Die Tastenkombination, die einen Command auslöst, als Text in kanonischer Form wie `Alt+Shift+N`. Ein Command kann ein Default-Tastenkürzel deklarieren; jeder Akteur überschreibt es für sich mit einem persönlichen Tastenkürzel oder mit keinem. Im Code `shortcut`.

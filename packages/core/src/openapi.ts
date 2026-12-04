@@ -26,6 +26,7 @@ import {
 import { catalogOverrides } from "./overrides.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
+import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
 import {
 	PROBLEM_CONTENT_TYPE,
 	type Problem,
@@ -706,6 +707,7 @@ async function operationsOf(
 			catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
 			new Set(plugins.flatMap((plugin) => plugin.linkTypes)),
 			catalogOverrides(plugins.flatMap((plugin) => plugin.overrides)),
+			NO_REGISTRATIONS,
 		),
 		...plugins.flatMap((plugin) => plugin.operations),
 	];

@@ -43,6 +43,12 @@ export type ContributingPlugin = {
 	readonly contributions: readonly DeclaredContribution[];
 };
 
+/** A contribution the kernel accepted: the extension point and the contributing plugin, never its value. */
+export type ListedContribution = {
+	readonly extensionPoint: string;
+	readonly plugin: string;
+};
+
 export type ContributionRegistry = {
 	contributionsTo<Contribution>(
 		plugin: string,
@@ -144,13 +150,19 @@ function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
 		: undefined;
 }
 
+export type AcceptedContributions = {
+	readonly registry: ContributionRegistry;
+	/** Ordered by the plugin ID of the contributing plugin, then by its order in `contributions`. */
+	readonly listed: readonly ListedContribution[];
+};
+
 export async function acceptContributions(
 	active: readonly ContributingPlugin[],
 	check: ContributionCheck,
-): Promise<ContributionRegistry> {
+): Promise<AcceptedContributions> {
 	const { logger } = check;
 	const declared = new Map<string, DeclaredExtensionPoint>();
-	const accepted = new Map<string, AcceptedContributions<unknown>>();
+	const accepted = new Map<string, ExtensionPointContributions<unknown>>();
 	for (const plugin of active)
 		for (const extensionPoint of plugin.extensionPoints) {
 			declared.set(extensionPoint.name, extensionPoint);
@@ -181,14 +193,17 @@ export async function acceptContributions(
 				),
 			);
 		}
+	const listed: ListedContribution[] = [];
 	for (const { plugin, extensionPoint, outcome } of await Promise.all(checks))
-		if (outcome.accepted)
+		if (outcome.accepted) {
 			accepted
 				.get(extensionPoint)
 				?.contributions.push(frozen({ plugin, value: outcome.value }));
+			listed.push({ extensionPoint, plugin });
+		}
 	for (const { contributions } of accepted.values())
 		Object.freeze(contributions);
-	return {
+	const registry: ContributionRegistry = {
 		contributionsTo: async (plugin, extensionPoint) => {
 			const name = `${extensionPoint.plugin}.${extensionPoint.name}`;
 			const contributions = accepted.get(name);
@@ -201,17 +216,18 @@ export async function acceptContributions(
 			return contributions.contributions;
 		},
 	};
+	return { registry, listed };
 }
 
-type AcceptedContributions<Contribution> = {
+type ExtensionPointContributions<Contribution> = {
 	readonly schema: unknown;
 	readonly contributions: AcceptedContribution<Contribution>[];
 };
 
 function isAcceptedBy<Contribution>(
-	accepted: AcceptedContributions<unknown>,
+	accepted: ExtensionPointContributions<unknown>,
 	extensionPoint: ExtensionPoint<Contribution>,
-): accepted is AcceptedContributions<Contribution> {
+): accepted is ExtensionPointContributions<Contribution> {
 	return accepted.schema === extensionPoint.schema;
 }
 

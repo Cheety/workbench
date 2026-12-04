@@ -39,6 +39,7 @@ import {
 } from "./plugin-catalog.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
+import { catalogRegistrations } from "./plugin-registrations.ts";
 import { dependencyNotLoaded, resolvePlugins } from "./plugin-resolution.ts";
 import { quote } from "./quote.ts";
 import type {
@@ -107,10 +108,11 @@ export async function startPlugins(
 		notActive,
 	});
 	warnOfUndeclaredEvents(active, events, logger);
-	const contributions = await acceptContributions(active, {
-		hookTimeout: options.hookTimeout,
-		logger,
-	});
+	const { registry: contributions, listed: acceptedContributions } =
+		await acceptContributions(active, {
+			hookTimeout: options.hookTimeout,
+			logger,
+		});
 	const activeNames = active.map((plugin) => plugin.name);
 	logger.info("plugins started", {
 		active: activeNames,
@@ -130,6 +132,7 @@ export async function startPlugins(
 				settings,
 				new Set(active.flatMap((plugin) => plugin.linkTypes)),
 				catalogOverrides(active.flatMap((plugin) => plugin.overrides)),
+				catalogRegistrations(active, acceptedContributions),
 			),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
