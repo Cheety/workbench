@@ -108,7 +108,7 @@ export async function startPlugins(
 		notActive,
 	});
 	warnOfUndeclaredEvents(active, events, logger);
-	const { registry: contributions, listed: acceptedContributions } =
+	const { registry: contributions, accepted: acceptedContributions } =
 		await acceptContributions(active, {
 			hookTimeout: options.hookTimeout,
 			logger,

@@ -150,19 +150,19 @@ function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
 		: undefined;
 }
 
-export type AcceptedContributions = {
+export type ContributionStart = {
 	readonly registry: ContributionRegistry;
 	/** Ordered by the plugin ID of the contributing plugin, then by its order in `contributions`. */
-	readonly listed: readonly ListedContribution[];
+	readonly accepted: readonly ListedContribution[];
 };
 
 export async function acceptContributions(
 	active: readonly ContributingPlugin[],
 	check: ContributionCheck,
-): Promise<AcceptedContributions> {
+): Promise<ContributionStart> {
 	const { logger } = check;
 	const declared = new Map<string, DeclaredExtensionPoint>();
-	const accepted = new Map<string, ExtensionPointContributions<unknown>>();
+	const accepted = new Map<string, AcceptedContributions<unknown>>();
 	for (const plugin of active)
 		for (const extensionPoint of plugin.extensionPoints) {
 			declared.set(extensionPoint.name, extensionPoint);
@@ -216,18 +216,18 @@ export async function acceptContributions(
 			return contributions.contributions;
 		},
 	};
-	return { registry, listed };
+	return { registry, accepted: listed };
 }
 
-type ExtensionPointContributions<Contribution> = {
+type AcceptedContributions<Contribution> = {
 	readonly schema: unknown;
 	readonly contributions: AcceptedContribution<Contribution>[];
 };
 
 function isAcceptedBy<Contribution>(
-	accepted: ExtensionPointContributions<unknown>,
+	accepted: AcceptedContributions<unknown>,
 	extensionPoint: ExtensionPoint<Contribution>,
-): accepted is ExtensionPointContributions<Contribution> {
+): accepted is AcceptedContributions<Contribution> {
 	return accepted.schema === extensionPoint.schema;
 }
 

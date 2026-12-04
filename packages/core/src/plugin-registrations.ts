@@ -1,34 +1,30 @@
-import {
-	defineRight,
-	OPERATION_KINDS,
-	type OperationKind,
-} from "@workbench/sdk";
+import { defineRight, OPERATION_KINDS } from "@workbench/sdk";
 import { z } from "zod";
 import type { ListedContribution } from "./contribution-registry.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { comparePluginIds } from "./plugin-id.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 
+const pluginRegistrations = z.object({
+	plugin: z.string(),
+	operations: z.array(
+		z.object({ name: z.string(), kind: z.enum(OPERATION_KINDS) }),
+	),
+	extensionPoints: z.array(
+		z.object({
+			name: z.string(),
+			contributions: z.array(z.object({ plugin: z.string() })),
+		}),
+	),
+	events: z.array(z.object({ name: z.string(), version: z.number() })),
+	subscriptions: z.array(z.object({ event: z.string() })),
+});
+
 /**
  * What an active plugin registers on the server, by name only: its schemas,
  * the values of its contributions and settings and its secrets stay out.
  */
-export type PluginRegistrations = {
-	readonly plugin: string;
-	readonly operations: readonly {
-		readonly name: string;
-		readonly kind: OperationKind;
-	}[];
-	readonly extensionPoints: readonly {
-		readonly name: string;
-		readonly contributions: readonly { readonly plugin: string }[];
-	}[];
-	readonly events: readonly {
-		readonly name: string;
-		readonly version: number;
-	}[];
-	readonly subscriptions: readonly { readonly event: string }[];
-};
+export type PluginRegistrations = z.infer<typeof pluginRegistrations>;
 
 export type RegistrationCatalog = readonly PluginRegistrations[];
 
@@ -62,22 +58,7 @@ export const registrationRead = defineRight({
 });
 
 const listedRegistrations = z.object({
-	plugins: z.array(
-		z.object({
-			plugin: z.string(),
-			operations: z.array(
-				z.object({ name: z.string(), kind: z.enum(OPERATION_KINDS) }),
-			),
-			extensionPoints: z.array(
-				z.object({
-					name: z.string(),
-					contributions: z.array(z.object({ plugin: z.string() })),
-				}),
-			),
-			events: z.array(z.object({ name: z.string(), version: z.number() })),
-			subscriptions: z.array(z.object({ event: z.string() })),
-		}),
-	),
+	plugins: z.array(pluginRegistrations),
 });
 
 export function listPluginRegistrationsOf(catalog: RegistrationCatalog) {
