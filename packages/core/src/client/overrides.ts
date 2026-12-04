@@ -16,11 +16,14 @@ export type ListedOverride = z.infer<typeof listedOverrideSchema>;
 export async function listOverrides(
 	session: Session,
 ): Promise<readonly ListedOverride[]> {
-	return z
-		.object({ overrides: z.array(listedOverrideSchema) })
-		.parse(
-			await callOperation(session, "/api/operations/core.listOverrides", {}),
-		).overrides;
+	return listedOverridesOf(
+		await callOperation(session, "/api/operations/core.listOverrides", {}),
+	);
+}
+
+export function listedOverridesOf(output: unknown): readonly ListedOverride[] {
+	return z.object({ overrides: z.array(listedOverrideSchema) }).parse(output)
+		.overrides;
 }
 
 export function applyOverrides(
