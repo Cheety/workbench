@@ -9,7 +9,7 @@ import { z } from "zod";
 import { recordEvent } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
-import { TRASH_PERIOD_MS } from "./workspaces.ts";
+import { lastElapsedDeletionAt } from "./workspaces.ts";
 
 const MOST_PURGED_WORKSPACES_PER_RUN = 10;
 
@@ -32,14 +32,12 @@ export function purgeElapsedWorkspaces(
 		schedule: "*/5 * * * *",
 		maxAttempts: 3,
 		run: async (_job, ctx) => {
-			const trashPeriodStartedBy = new Date(
-				ctx.now().getTime() - TRASH_PERIOD_MS,
-			);
+			const lastElapsedDeletion = lastElapsedDeletionAt(ctx.now());
 			let removableObjects = MOST_REMOVED_OBJECTS_PER_RUN;
 			for (let run = 0; run < MOST_PURGED_WORKSPACES_PER_RUN; run += 1) {
 				const workspace = await findElapsedWorkspace(
 					ctx.sql,
-					trashPeriodStartedBy,
+					lastElapsedDeletion,
 				);
 				if (workspace === undefined) return;
 				const removed = await removeObjects(
@@ -57,7 +55,7 @@ export function purgeElapsedWorkspaces(
 
 async function findElapsedWorkspace(
 	sql: Sql,
-	trashPeriodStartedBy: Date,
+	lastElapsedDeletion: Date,
 ): Promise<string | undefined> {
 	const [found] = z
 		.array(elapsedWorkspaceRow)
@@ -65,7 +63,7 @@ async function findElapsedWorkspace(
 		.parse(
 			await sql`
 				SELECT id FROM core.workspaces
-				WHERE deleted_at <= ${trashPeriodStartedBy}
+				WHERE deleted_at <= ${lastElapsedDeletion}
 				ORDER BY deleted_at, id
 				LIMIT 1
 				FOR UPDATE SKIP LOCKED`,

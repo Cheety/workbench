@@ -70,7 +70,15 @@ export const createWorkspaceOperation = defineInstanceOperation({
 	}),
 });
 
-export const TRASH_PERIOD_MS = 30 * DAY_MS;
+const TRASH_PERIOD_MS = 30 * DAY_MS;
+
+/**
+ * The latest deletion whose trash period has ended at `now`: a workspace
+ * deleted at or before it can no longer be restored and is due for its purge.
+ */
+export function lastElapsedDeletionAt(now: Date): Date {
+	return new Date(now.getTime() - TRASH_PERIOD_MS);
+}
 
 const trashedWorkspaceRow = z.object({
 	id: z.string(),
@@ -149,13 +157,10 @@ export const restoreWorkspaceOperation = defineInstanceOperation({
 	input: z.object({ workspace: z.uuid() }),
 	output: workspace,
 	execute: async ({ workspace }, ctx) => {
-		const trashPeriodStartedAfter = new Date(
-			ctx.now().getTime() - TRASH_PERIOD_MS,
-		);
 		const restored = onlyWorkspaceOf(
 			await ctx.sql`
 				UPDATE core.workspaces SET deleted_at = NULL
-				WHERE id = ${workspace} AND deleted_at > ${trashPeriodStartedAfter}
+				WHERE id = ${workspace} AND deleted_at > ${lastElapsedDeletionAt(ctx.now())}
 				RETURNING id, name, deleted_at`,
 		);
 		const found =
