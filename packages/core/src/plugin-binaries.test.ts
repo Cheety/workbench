@@ -350,6 +350,40 @@ describe("the timeout of a binary", () => {
 		await childGone;
 	});
 
+	test("kills the children that still hold the output of a binary that has exited", async () => {
+		const timer = manualTimer();
+		const { started, workspace } = await startForge({
+			execTimer: timer.setTimer,
+		});
+
+		const directory = await temporaryDirectory();
+		const fifo = join(directory, "held-by-the-binary");
+		Bun.spawnSync(["mkfifo", fifo]);
+		const heldByBinary = createReadStream(fifo).resume();
+		const binaryGone = once(heldByBinary, "end");
+
+		const timerSet = timer.set();
+		const running = started.call({
+			actor: ALICE,
+			workspace,
+			operation: "acme/forge.runBinary",
+			input: runInput("sh", [
+				"-c",
+				'exec 3> "$1"; sleep 600 3>&- &',
+				"sh",
+				fifo,
+			]),
+		});
+		await timerSet;
+		await binaryGone;
+		timer.expire();
+
+		expect(await running).toEqual({
+			ok: true,
+			output: expect.objectContaining({ refusal: "ExecTimedOutError" }),
+		});
+	});
+
 	test("ends with the binary that finishes in time", async () => {
 		const timer = manualTimer();
 		const { started, workspace } = await startForge({

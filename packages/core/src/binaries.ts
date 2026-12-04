@@ -73,6 +73,7 @@ async function runToEnd(
 		detached: true,
 	});
 	let killedBecause: KillReason | undefined;
+	let hasFinished = false;
 	const killFailed = Promise.withResolvers<never>();
 	const kill = (reason: KillReason) => {
 		if (killedBecause !== undefined) return;
@@ -81,7 +82,7 @@ async function runToEnd(
 		if (failure !== undefined) killFailed.reject(failure);
 	};
 	const cancelTimer = setTimer(() => {
-		if (!hasExited(child)) kill("timed_out");
+		if (!hasFinished) kill("timed_out");
 	}, timeoutMs);
 	try {
 		const tooLarge = () => kill("output_too_large");
@@ -90,7 +91,10 @@ async function runToEnd(
 				readUpToLimit(child.stdout, tooLarge),
 				readUpToLimit(child.stderr, tooLarge),
 				child.exited,
-			]),
+			]).then((ended) => {
+				hasFinished = true;
+				return ended;
+			}),
 			killFailed.promise,
 		]).catch((error: unknown) => {
 			const failure = killProcessGroup(child.pid);
@@ -109,10 +113,6 @@ async function runToEnd(
 	} finally {
 		cancelTimer();
 	}
-}
-
-function hasExited(child: Bun.Subprocess): boolean {
-	return child.exitCode !== null || child.signalCode !== null;
 }
 
 function killProcessGroup(pid: number): unknown {
