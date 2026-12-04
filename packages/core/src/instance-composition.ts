@@ -78,6 +78,7 @@ export async function composeInstance(
 		newApiToken: () => newApiToken(options.randomBytes),
 		newInvitationToken: () => newInvitationToken(options.randomBytes),
 		secretsKey: config.secretsKey,
+		execTimer: setTimer,
 		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
 		logger,
 	});

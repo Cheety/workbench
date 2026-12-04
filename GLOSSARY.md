@@ -70,6 +70,10 @@ _Avoid_: Backup (das sichert die ganze Datenbank), Dump, Checkpoint
 Ein technisches Vermögen, das ein Plugin im Manifest deklariert und nur dann erhält, z. B. Datenbankzugriff, ein Event-Abo oder ein ausführbares Binary.
 _Avoid_: Permission, Berechtigung, Recht
 
+**Binary**:
+Ein ausführbares Programm im `PATH` der Instanz, etwa `git`, das ein Plugin mit der Capability `exec:<name>` im Manifest deklariert und in einer Operation über `ctx.exec` startet, mit Argumenten als Liste, ohne Shell und mit Frist.
+_Avoid_: Kommando (das ist ein CLI-Kommando), Befehl, Tool (das ist ein MCP-Tool), Prozess
+
 **Override**:
 Die vom Instanz-Admin freigegebene Ersetzung einer View oder eines Commands eines Plugins durch ein anderes Plugin.
 _Avoid_: Patch, Replacement

@@ -239,6 +239,7 @@ async function startedApiInstance(
 				return new Secret(`wbi_created-invitation-${createdInvitations}`);
 			},
 			secretsKey: options.secretsKey ?? testSecretsKey(),
+			execTimer: setSystemTimer,
 			isInstanceAdmin,
 			logger,
 		}),

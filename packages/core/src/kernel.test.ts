@@ -354,6 +354,30 @@ describe("plugin kernel", () => {
 			["manifest.capabilities", '"teleport"', "does not offer"],
 		],
 		[
+			"an exec capability that names a path instead of a binary",
+			{ manifest: { name: "acme/board", capabilities: ["exec:/bin/sh"] } },
+			"1.0.0",
+			["manifest.capabilities", '"exec:/bin/sh"', "does not offer"],
+		],
+		[
+			"an exec capability that climbs out of the PATH",
+			{ manifest: { name: "acme/board", capabilities: ["exec:../git"] } },
+			"1.0.0",
+			["manifest.capabilities", '"exec:../git"', "does not offer"],
+		],
+		[
+			"an exec capability that names no binary",
+			{ manifest: { name: "acme/board", capabilities: ["exec:"] } },
+			"1.0.0",
+			["manifest.capabilities", '"exec:"', "does not offer"],
+		],
+		[
+			"an exec capability whose binary reads as an option",
+			{ manifest: { name: "acme/board", capabilities: ["exec:-rf"] } },
+			"1.0.0",
+			["manifest.capabilities", '"exec:-rf"', "does not offer"],
+		],
+		[
 			"a package version that is not SemVer",
 			{ manifest: { name: "acme/board" } },
 			"one",

@@ -1,4 +1,5 @@
 import type { EventDefinition } from "./event.ts";
+import type { ExecOptions, ExecResult } from "./exec.ts";
 import type {
 	AcceptedContribution,
 	ExtensionPoint,
@@ -103,6 +104,11 @@ export type OperationContext = {
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
 	findSecret(scope: SecretScope, name: string): Promise<SecretValue | null>;
+	exec(
+		binary: string,
+		args: readonly string[],
+		options: ExecOptions,
+	): Promise<ExecResult>;
 };
 
 export type OperationDefinition<Input, Output> = {

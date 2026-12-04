@@ -138,6 +138,7 @@ function searchContext(sql: Sql, workspace: string): OperationContext {
 		services: unused,
 		contributionsTo: unused,
 		findSecret: unused,
+		exec: unused,
 	};
 }
 

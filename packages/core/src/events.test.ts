@@ -434,6 +434,7 @@ async function startInstanceOn(
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
 	});
 	const delivery = createEventDelivery({
