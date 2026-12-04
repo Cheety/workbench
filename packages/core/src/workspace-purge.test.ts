@@ -10,12 +10,28 @@ import {
 	type PublishedEvent,
 	workspaceDeleted,
 } from "@workbench/sdk";
+import type { SQL } from "bun";
 import { z } from "zod";
+import { Secret } from "./config.ts";
+import { CORE_EVENTS } from "./core-events.ts";
+import { registerEvents } from "./event-registry.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
+import { createJobQueue } from "./job-queue.ts";
+import { readJobs, registerJobs } from "./job-registry.ts";
+import { CORE_OWNER } from "./owner.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	migrateCoreSchema,
+} from "./schema-migrations.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
+import { createFreshDatabase } from "./testing/postgres.ts";
+import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
+import { type PurgeLimits, purgeElapsedWorkspaces } from "./workspace-purge.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -332,5 +348,164 @@ describe("the purge of a deleted workspace", () => {
 			ok: false,
 			failure: { code: "core.workspace_not_found", kind: "not_found" },
 		});
+	});
+});
+
+const NOT_STOPPED = new AbortController().signal;
+
+const FIVE_MINUTES_MS = 300_000;
+
+const LIMITED_RUN_STARTED_AT = new Date("2026-12-26T08:05:00.000Z");
+
+type WorkspaceRows = { readonly objects: number; readonly memberships: number };
+
+type LimitedPurge = {
+	readonly sql: SQL;
+	readonly logEntries: readonly LogEntry[];
+	deletedWorkspaceWith(rows: WorkspaceRows): Promise<string>;
+	runAgain(): Promise<void>;
+	publishedWorkspaceDeleted(workspace: string): Promise<number>;
+};
+
+const databaseCleanups: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+	for (const cleanup of databaseCleanups.splice(0)) await cleanup();
+});
+
+async function startLimitedPurge(limits: PurgeLimits): Promise<LimitedPurge> {
+	const database = await createFreshDatabase();
+	databaseCleanups.push(() => database.drop());
+	let now = LIMITED_RUN_STARTED_AT;
+	const { logger, entries } = recordingLogger(() => now);
+	await migrateCoreSchema(
+		{
+			databaseUrl: new Secret(database.url),
+			connectionTimeoutMs: 10_000,
+			statementTimeoutMs: 60_000,
+			lockRetryDelayMs: () => 0,
+			setTimer: setSystemTimer,
+			logger,
+		},
+		CORE_MIGRATIONS_DIRECTORY,
+		NOT_STOPPED,
+	);
+	const events = registerEvents({ active: [CORE_EVENTS], notActive: [] });
+	const purge = readJobs(CORE_OWNER, {
+		jobs: undefined,
+		cronJobs: [purgeElapsedWorkspaces(events, limits)],
+	});
+	const jobs = createJobQueue({
+		sql: database.sql,
+		cancellation: database.cancellation,
+		jobs: registerJobs(purge.value),
+		hasCoreSchema: () => true,
+		now: () => now,
+		newId: () => crypto.randomUUID(),
+		newJobId: () => crypto.randomUUID(),
+		random: () => 0.5,
+		runTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline: pipelineWithoutOperations({
+			sql: database.sql,
+			now: () => now,
+			newId: () => crypto.randomUUID(),
+			logger,
+		}),
+		logger,
+	});
+	await jobs.runDue(NOT_STOPPED);
+	return {
+		sql: database.sql,
+		logEntries: entries,
+		deletedWorkspaceWith: async ({ objects, memberships }) => {
+			const workspace = crypto.randomUUID();
+			await database.sql`
+				INSERT INTO core.workspaces (id, name, created_at, deleted_at)
+				VALUES (${workspace}, 'Shelf', ${DELETED_AT}, ${DELETED_AT})`;
+			await database.sql`
+				INSERT INTO core.objects (plugin, type, id, workspace_id, title)
+				SELECT 'acme/library', 'book', ${workspace} || '-' || n, ${workspace}, 'Book ' || n
+				FROM generate_series(1, ${objects}::integer) AS n`;
+			await database.sql`
+				INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at)
+				SELECT ${workspace}, 'service_account', 'agent-' || n, 'viewer', ${DELETED_AT}
+				FROM generate_series(1, ${memberships}::integer) AS n`;
+			return workspace;
+		},
+		runAgain: async () => {
+			now = new Date(now.getTime() + FIVE_MINUTES_MS);
+			await jobs.runDue(NOT_STOPPED);
+		},
+		publishedWorkspaceDeleted: async (workspace) => {
+			const [row] = z
+				.array(z.object({ published: z.number() }))
+				.length(1)
+				.parse(
+					await database.sql`
+						SELECT count(*)::integer AS published FROM core.events
+						WHERE name = 'core.WorkspaceDeleted' AND workspace_id = ${workspace}`,
+				);
+			return row?.published ?? 0;
+		},
+	};
+}
+
+async function publishedAfterEachRun(
+	purge: LimitedPurge,
+	workspace: string,
+	runs: number,
+): Promise<number[]> {
+	const published: number[] = [];
+	for (let run = 0; run < runs; run += 1) {
+		await purge.runAgain();
+		published.push(await purge.publishedWorkspaceDeleted(workspace));
+	}
+	return published;
+}
+
+describe("the purge of a workspace with more rows than one run removes", () => {
+	test("finishes over several runs and publishes WorkspaceDeleted exactly once", async () => {
+		const purge = await startLimitedPurge({
+			workspacesPerRun: 10,
+			rowsPerRun: 2,
+		});
+		const workspace = await purge.deletedWorkspaceWith({
+			objects: 5,
+			memberships: 0,
+		});
+
+		const published = await publishedAfterEachRun(purge, workspace, 4);
+
+		expect(published).toEqual([0, 0, 1, 1]);
+	});
+
+	test("counts every row of the workspace, not only its objects, against the limit of a run", async () => {
+		const purge = await startLimitedPurge({
+			workspacesPerRun: 10,
+			rowsPerRun: 2,
+		});
+		const workspace = await purge.deletedWorkspaceWith({
+			objects: 0,
+			memberships: 3,
+		});
+
+		const published = await publishedAfterEachRun(purge, workspace, 2);
+
+		expect(published).toEqual([0, 1]);
+	});
+
+	test("finishes a workspace whose rows fill a run exactly within that run", async () => {
+		const purge = await startLimitedPurge({
+			workspacesPerRun: 10,
+			rowsPerRun: 2,
+		});
+		const workspace = await purge.deletedWorkspaceWith({
+			objects: 1,
+			memberships: 1,
+		});
+
+		const published = await publishedAfterEachRun(purge, workspace, 1);
+
+		expect(published).toEqual([1]);
 	});
 });

@@ -14,14 +14,14 @@ import { lastElapsedDeletionAt } from "./workspaces.ts";
 export type PurgeLimits = {
 	/** The most workspaces one run purges. */
 	readonly workspacesPerRun: number;
-	/** The most objects one run removes, over all its workspaces. */
-	readonly objectsPerRun: number;
+	/** The most rows of the core one run removes, over all its workspaces. */
+	readonly rowsPerRun: number;
 };
 
 /** Bounds a run so that it stays well within the time of a job attempt. */
 export const PURGE_LIMITS: PurgeLimits = {
 	workspacesPerRun: 10,
-	objectsPerRun: 10_000,
+	rowsPerRun: 10_000,
 };
 
 const elapsedWorkspaceRow = z.object({ id: z.string() });
@@ -30,7 +30,7 @@ const elapsedWorkspaceRow = z.object({ id: z.string() });
  * Purges every workspace whose trash period has ended: removes its rows from
  * the tables of the core, keeps its audit entries and publishes
  * `core.WorkspaceDeleted` in the same transaction, so a workspace is purged
- * and announced exactly once. A workspace with more objects than one run may
+ * and announced exactly once. A workspace with more rows than one run may
  * remove keeps the rest for the next run.
  */
 export function purgeElapsedWorkspaces(
@@ -43,7 +43,7 @@ export function purgeElapsedWorkspaces(
 		maxAttempts: 3,
 		run: async (_job, ctx) => {
 			const lastElapsedDeletion = lastElapsedDeletionAt(ctx.now());
-			let removableObjects = limits.objectsPerRun;
+			let removableRows = limits.rowsPerRun;
 			for (
 				let attempted = 0;
 				attempted < limits.workspacesPerRun;
@@ -54,13 +54,9 @@ export function purgeElapsedWorkspaces(
 					lastElapsedDeletion,
 				);
 				if (workspace === undefined) return;
-				const removed = await removeObjects(
-					ctx.sql,
-					workspace,
-					removableObjects,
-				);
-				removableObjects -= removed;
-				if (removableObjects === 0) return;
+				const removal = await removeRows(ctx.sql, workspace, removableRows);
+				removableRows -= removal.removed;
+				if (!removal.isComplete) return;
 				await purge(ctx, events, workspace);
 			}
 		},
@@ -85,20 +81,113 @@ async function findElapsedWorkspace(
 	return found?.id;
 }
 
-async function removeObjects(
+type Removal = { readonly removed: number; readonly isComplete: boolean };
+
+type RemoveFromTable = (
 	sql: Sql,
 	workspace: string,
 	atMost: number,
-): Promise<number> {
-	const removed = await sql`
-		DELETE FROM core.objects
-		WHERE (plugin, type, id) IN (
-			SELECT plugin, type, id FROM core.objects
-			WHERE workspace_id = ${workspace}
-			LIMIT ${atMost}
+) => Promise<readonly unknown[]>;
+
+const removedRows = z.tuple([
+	z.object({ removed: z.number(), found: z.number() }),
+]);
+
+/**
+ * Each statement removes at most `atMost` rows of the workspace from one
+ * table. It finds one row more than it removes, so a table the limit empties
+ * exactly counts as complete. It selects the rows by an index on
+ * `workspace_id` and deletes them by `ctid`, which Postgres resolves with a
+ * TID scan instead of a scan of the table. Links come before objects, so
+ * removing an object cascades to no link any more.
+ */
+const TABLES_OF_A_WORKSPACE: readonly RemoveFromTable[] = [
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.links WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.links WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
 		)
-		RETURNING id`;
-	return removed.length;
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.objects WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.objects WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.memberships WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.memberships WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.invitations WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.invitations WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.layouts WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.layouts WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.workspace_layouts WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.workspace_layouts WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.workspace_setting_values WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.workspace_setting_values WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.secrets WHERE scope = 'workspace' AND holder = ${workspace}::text LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.secrets WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.idempotency_keys WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.idempotency_keys WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.jobs WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.jobs WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+];
+
+async function removeRows(
+	sql: Sql,
+	workspace: string,
+	atMost: number,
+): Promise<Removal> {
+	let removed = 0;
+	for (const removeFromTable of TABLES_OF_A_WORKSPACE) {
+		const [table] = removedRows.parse(
+			await removeFromTable(sql, workspace, atMost - removed),
+		);
+		removed += table.removed;
+		if (table.found > table.removed) return { removed, isComplete: false };
+	}
+	return { removed, isComplete: true };
 }
 
 async function purge(
@@ -107,16 +196,6 @@ async function purge(
 	workspace: string,
 ): Promise<void> {
 	const { sql } = ctx;
-	await sql`DELETE FROM core.memberships WHERE workspace_id = ${workspace}`;
-	await sql`DELETE FROM core.invitations WHERE workspace_id = ${workspace}`;
-	await sql`DELETE FROM core.layouts WHERE workspace_id = ${workspace}`;
-	await sql`DELETE FROM core.workspace_layouts WHERE workspace_id = ${workspace}`;
-	await sql`DELETE FROM core.workspace_setting_values WHERE workspace_id = ${workspace}`;
-	await sql`
-		DELETE FROM core.secrets
-		WHERE scope = 'workspace' AND holder = ${workspace}::text`;
-	await sql`DELETE FROM core.idempotency_keys WHERE workspace_id = ${workspace}`;
-	await sql`DELETE FROM core.jobs WHERE workspace_id = ${workspace}`;
 	await recordEvent(sql, events, {
 		id: ctx.newId(),
 		publisher: CORE_OWNER_NAME,
