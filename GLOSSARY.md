@@ -75,7 +75,7 @@ Ein ausführbares Programm im `PATH` der Instanz, etwa `git`, das ein Plugin mit
 _Avoid_: Kommando (das ist ein CLI-Kommando), Befehl, Tool (das ist ein MCP-Tool), Prozess
 
 **Override**:
-Die vom Instanz-Admin freigegebene Ersetzung einer View oder eines Commands eines Plugins durch ein anderes Plugin.
+Die vom Instanz-Admin freigegebene Ersetzung einer View oder eines Commands eines Plugins durch ein anderes Plugin, das es in seiner Plugin-Definition deklariert; aktiv ist es, solange es freigegeben und sein Plugin aktiv ist. Im Code heißt die Freigabe `approve`, das Abschalten `revoke`.
 _Avoid_: Patch, Replacement
 
 **Contract**:
