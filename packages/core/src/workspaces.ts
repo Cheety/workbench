@@ -1,6 +1,7 @@
 import { defineRight, OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { DAY_MS } from "./day.ts";
 import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { roleNameSchema } from "./role-name.ts";
@@ -68,8 +69,6 @@ export const createWorkspaceOperation = defineInstanceOperation({
 		workspace: id,
 	}),
 });
-
-const DAY_MS = 86_400_000;
 
 export const TRASH_PERIOD_MS = 30 * DAY_MS;
 

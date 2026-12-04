@@ -8,6 +8,7 @@ import {
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import { fullJitterBackoff } from "./database-wait.ts";
+import { DAY_MS } from "./day.ts";
 import type {
 	EventRegistry,
 	RegisteredSubscription,
@@ -143,8 +144,6 @@ export type EventDelivery = {
 const RETRY = { baseMs: 1_000, capMs: 300_000 } as const;
 
 const MOST_ATTEMPTS = 25;
-
-const DAY_MS = 86_400_000;
 
 const DELIVERY_DEADLINE_MS = 30 * DAY_MS;
 

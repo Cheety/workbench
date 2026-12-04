@@ -11,6 +11,7 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import { fullJitterBackoff } from "./database-wait.ts";
+import { DAY_MS } from "./day.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import {
@@ -120,8 +121,6 @@ const RETRY = { baseMs: 5_000, capMs: 3_600_000 } as const;
 const SHORTEST_RETRY_MS = 1;
 
 const MOST_CAUGHT_UP_DUE_TIMES = 10;
-
-const DAY_MS = 86_400_000;
 
 const RETENTIONS = [
 	{ state: "completed", ms: 7 * DAY_MS },
