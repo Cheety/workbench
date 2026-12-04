@@ -407,19 +407,24 @@ describe("the timeout of a binary", () => {
 			const { started, workspace } = await startForge({
 				execTimer: timer.setTimer,
 			});
+			const marker = join(await temporaryDirectory(), "binary-ran");
 
 			const result = await started.call({
 				actor: ALICE,
 				workspace,
 				operation: "acme/forge.runBinary",
-				input: { binary: "printf", args: ["ran"], timeoutMs },
+				input: {
+					binary: "sh",
+					args: ["-c", 'touch "$1"', "sh", marker],
+					timeoutMs,
+				},
 			});
 
 			expect(result).toEqual({
 				ok: true,
 				output: expect.objectContaining({ refusal: "InvalidExecTimeoutError" }),
 			});
-			expect(timer.delaysMs).toEqual([]);
+			expect(await Bun.file(marker).exists()).toBe(false);
 		},
 	);
 });
