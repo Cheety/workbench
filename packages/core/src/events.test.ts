@@ -33,6 +33,7 @@ import {
 } from "./testing/operation-harness.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
@@ -330,7 +331,12 @@ async function startLedgerComposedAsInstance() {
 			hasCoreSchema: () => true,
 			activePlugins: () => plugins.active,
 		},
-		config: { pluginHookTimeoutMs: 10_000, instanceAdmins: [], oidc: null },
+		config: {
+			pluginHookTimeoutMs: 10_000,
+			instanceAdmins: [],
+			oidc: null,
+			secretsKey: testSecretsKey(),
+		},
 		now: () => new Date("2026-11-27T09:00:00.000Z"),
 		newId: () => crypto.randomUUID(),
 		random: () => 0.5,
@@ -427,6 +433,7 @@ async function startInstanceOn(
 		jobsCommitted: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
+		secretsKey: testSecretsKey(),
 		isInstanceAdmin: () => false,
 	});
 	const delivery = createEventDelivery({

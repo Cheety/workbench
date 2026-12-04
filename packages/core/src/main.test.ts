@@ -14,6 +14,7 @@ import {
 	PostgresGate,
 	TEST_DATABASE_URL,
 } from "./testing/postgres.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
@@ -139,7 +140,11 @@ async function operatorTokenOfOwner(database: FreshDatabase): Promise<string> {
 			"1",
 		],
 		{
-			env: { PATH: process.env.PATH ?? "", DATABASE_URL: database.url },
+			env: {
+				PATH: process.env.PATH ?? "",
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+			},
 			stdout: "pipe",
 			stderr: "pipe",
 		},
@@ -175,8 +180,29 @@ describe("instance start", () => {
 		expect(JSON.parse(stderr)).toMatchObject({
 			level: "error",
 			message: "invalid configuration, not starting",
-			issues: [{ variable: "DATABASE_URL", problem: "is required" }],
+			issues: [
+				{ variable: "DATABASE_URL", problem: "is required" },
+				{ variable: "SECRETS_KEY", problem: "is required" },
+			],
 		});
+	});
+
+	test("aborts before touching the database when the secrets key is missing", async () => {
+		const database = await freshDatabase();
+		const instance = spawnInstance({ DATABASE_URL: database.url });
+
+		const exitCode = await instance.exited;
+		const stderr = await new Response(instance.stderr).text();
+		const [{ count }] = await database.sql`
+			SELECT count(*)::int AS count FROM pg_namespace WHERE nspname = 'core'`;
+
+		expect(exitCode).toBe(1);
+		expect(JSON.parse(stderr)).toMatchObject({
+			level: "error",
+			message: "invalid configuration, not starting",
+			issues: [{ variable: "SECRETS_KEY", problem: "is required" }],
+		});
+		expect(count).toBe(0);
 	});
 
 	test("aborts without printing the value of an invalid secret", async () => {
@@ -200,6 +226,7 @@ describe("instance start", () => {
 		const port = occupyPort();
 		const instance = spawnInstance({
 			DATABASE_URL: TEST_DATABASE_URL,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: String(port),
 		});
 
@@ -228,6 +255,7 @@ describe("instance start", () => {
 		const database = await freshDatabase();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 		});
 		const log = readLog(instance.stdout);
@@ -253,6 +281,7 @@ describe("the client bundle of an instance", () => {
 		temporaryDirectories.push(clientDirectory);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			CLIENT_DIRECTORY: clientDirectory,
 		});
@@ -277,6 +306,7 @@ describe("plugins of an instance", () => {
 		const database = await freshDatabase();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		});
@@ -311,6 +341,7 @@ describe("plugins of an instance", () => {
 		const database = await freshDatabase();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 		});
 
@@ -341,6 +372,7 @@ describe("plugins of an instance", () => {
 		const database = await freshDatabase();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "acme/ghost,workbench/reference",
 		});
@@ -373,6 +405,7 @@ describe("migrations at start", () => {
 		const database = await freshDatabase();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		});
@@ -403,6 +436,7 @@ describe("migrations at start", () => {
 		const database = await freshDatabase();
 		const env = {
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		};
@@ -443,6 +477,7 @@ describe("migrations at start", () => {
 		const database = await freshDatabase();
 		const env = {
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		};
@@ -476,6 +511,7 @@ describe("migrations at start", () => {
 		openGate = gate;
 		const instance = spawnInstance({
 			DATABASE_URL: gate.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		});
@@ -510,6 +546,7 @@ describe("migrations at start", () => {
 		});
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		});
@@ -547,6 +584,7 @@ describe("HTTP API of an instance", () => {
 		const token = await operatorTokenOfOwner(database);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		});
@@ -586,7 +624,11 @@ describe("HTTP API of an instance", () => {
 				"1",
 			],
 			{
-				env: { PATH: process.env.PATH ?? "", DATABASE_URL: database.url },
+				env: {
+					PATH: process.env.PATH ?? "",
+					DATABASE_URL: database.url,
+					SECRETS_KEY: TEST_SECRETS_KEY,
+				},
 				stdout: "pipe",
 				stderr: "pipe",
 			},
@@ -596,6 +638,7 @@ describe("HTTP API of an instance", () => {
 			.parse(JSON.parse(await new Response(command.stdout).text()));
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 			INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
@@ -629,6 +672,7 @@ describe("MCP endpoint of an instance", () => {
 		const token = await operatorTokenOfOwner(database);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
 			PLUGINS: "workbench/reference",
 		});

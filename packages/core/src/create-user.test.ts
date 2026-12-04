@@ -8,6 +8,7 @@ import {
 } from "./schema-migrations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
 const COMMAND = new URL("./create-user.ts", import.meta.url).pathname;
 
@@ -33,7 +34,11 @@ async function runCommand(
 	stdin: string,
 ) {
 	const command = Bun.spawn([process.execPath, COMMAND, ...args], {
-		env: { PATH: process.env.PATH ?? "", DATABASE_URL: databaseUrl },
+		env: {
+			PATH: process.env.PATH ?? "",
+			DATABASE_URL: databaseUrl,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+		},
 		stdin: new TextEncoder().encode(stdin),
 		stdout: "pipe",
 		stderr: "pipe",

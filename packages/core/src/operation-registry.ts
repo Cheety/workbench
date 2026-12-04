@@ -22,6 +22,7 @@ import { PLUGIN_ID_SEPARATOR } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { type DeclaredRights, isRightOf } from "./rights.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
+import type { SecretsKey } from "./secrets-key.ts";
 
 export type RoleGrant = {
 	readonly by: "role";
@@ -50,6 +51,7 @@ export type InstanceContext = {
 	newId(): string;
 	newApiToken(): Secret;
 	newInvitationToken(): Secret;
+	readonly secretsKey: SecretsKey;
 	publish<Payload>(
 		event: EventDefinition<Payload>,
 		payload: Payload,
@@ -73,6 +75,7 @@ type DescribedOperation = {
 export type WorkspaceOperation = DescribedOperation & {
 	readonly scope: "workspace";
 	readonly target: OperationTarget;
+	readonly capabilities: readonly string[];
 	readonly grant: RoleGrant | InstanceAdminGrant;
 	execute(input: unknown, ctx: OperationContext): Promise<unknown>;
 };
@@ -195,6 +198,7 @@ export function instanceAdminWorkspaceOperationOf(
 		...describedCoreOperationOf(owner, definition),
 		scope: "workspace",
 		target: definition.target,
+		capabilities: [],
 		grant: { by: "instance_admin" },
 		execute: (value, ctx) => definition.execute(value, ctx),
 	};
@@ -279,10 +283,15 @@ export function findQualifiedOperationName(
 	return { plugin, name };
 }
 
+export type OwnerDeclarations = {
+	readonly rights: DeclaredRights;
+	readonly capabilities: readonly string[];
+};
+
 export function readOperations(
 	owner: Owner,
 	declared: unknown,
-	rights: DeclaredRights,
+	declarations: OwnerDeclarations,
 ): OperationsRead {
 	if (declared === undefined) return { value: [], problems: [] };
 	if (!Array.isArray(declared))
@@ -291,7 +300,7 @@ export function readOperations(
 	const problems: string[] = [];
 	const seen = new Set<string>();
 	for (const [position, candidate] of declared.entries()) {
-		const read = readOperation(owner, rights, position, candidate);
+		const read = readOperation(owner, declarations, position, candidate);
 		if (!read.valid) {
 			problems.push(...read.problems);
 			continue;
@@ -314,7 +323,7 @@ type OperationRead =
 
 function readOperation(
 	owner: Owner,
-	rights: DeclaredRights,
+	{ rights, capabilities }: OwnerDeclarations,
 	position: number,
 	candidate: unknown,
 ): OperationRead {
@@ -396,6 +405,7 @@ function readOperation(
 			kind: validKind,
 			scope: "workspace",
 			target: validTarget,
+			capabilities,
 			right: validRight,
 			takesIdempotencyKey: TAKES_IDEMPOTENCY_KEY[validKind],
 			grant: { by: "role", grantedTo },

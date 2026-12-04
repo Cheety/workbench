@@ -15,6 +15,7 @@ export * from "./job.ts";
 export * from "./link.ts";
 export * from "./object.ts";
 export * from "./operation.ts";
+export * from "./secret.ts";
 export * from "./service.ts";
 export * from "./setting.ts";
 export * from "./shortcut.ts";
@@ -35,6 +36,15 @@ export type PluginManifest = {
 export type PluginContext = {
 	capability(name: string): unknown;
 };
+
+export class UndeclaredCapabilityError extends Error {
+	constructor(plugin: string, capability: string) {
+		super(
+			`plugin ${JSON.stringify(plugin)} did not declare the capability ${JSON.stringify(capability)} in its manifest`,
+		);
+		this.name = "UndeclaredCapabilityError";
+	}
+}
 
 export type PluginDefinition = {
 	readonly manifest: PluginManifest;

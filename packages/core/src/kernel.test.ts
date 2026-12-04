@@ -14,6 +14,7 @@ import {
 	type PluginContext,
 	type PluginDefinition,
 	type RightDefinition,
+	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -25,7 +26,6 @@ import {
 	type MigrateSchemas,
 	type PluginPackage,
 	startPlugins,
-	UndeclaredCapabilityError,
 	type UnreadablePackage,
 } from "./kernel.ts";
 import {
@@ -1805,6 +1805,19 @@ describe("plugin schemas", () => {
 		expect(() => contexts.get("acme/cards")?.capability("database")).toThrow(
 			'plugin "acme/cards" did not declare the capability "database" in its manifest',
 		);
+	});
+
+	test("hands a plugin with the secrets capability no value in activate, where it reads no secret", async () => {
+		const { contexts, plugin } = capturingContexts();
+
+		await start({
+			packages: [
+				packageOf(plugin({ name: "acme/forge", capabilities: ["secrets"] })),
+			],
+			enabledPlugins: ["acme/forge"],
+		});
+
+		expect(contexts.get("acme/forge")?.capability("secrets")).toBeUndefined();
 	});
 
 	test("does not load a plugin whose schema migration fails, nor the plugins requiring it", async () => {

@@ -31,6 +31,7 @@ import {
 	PostgresGate,
 } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 
 const PARALLEL_PROBES = 300;
 
@@ -92,6 +93,7 @@ async function startTestServer(
 			random: () => 0.5,
 			newApiToken: () => new Secret("wbt_unused-token"),
 			newInvitationToken: () => new Secret("wbi_unused-token"),
+			secretsKey: testSecretsKey(),
 			isInstanceAdmin: () => false,
 			logger,
 		}),

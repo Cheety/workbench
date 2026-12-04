@@ -3,7 +3,9 @@ import {
 	type DatabaseCapability,
 	type EventSubscriptionCapability,
 	type PluginContext,
+	SECRETS_CAPABILITY,
 	subscribedEventOf,
+	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import {
 	acceptContributions,
@@ -84,15 +86,6 @@ export type RunningPlugins = {
 	readonly contributions: ContributionRegistry;
 	deactivate(): Promise<DeactivationOutcome>;
 };
-
-export class UndeclaredCapabilityError extends Error {
-	constructor(plugin: string, capability: string) {
-		super(
-			`plugin ${quote(plugin)} did not declare the capability ${quote(capability)} in its manifest`,
-		);
-		this.name = "UndeclaredCapabilityError";
-	}
-}
 
 export async function startPlugins(
 	options: KernelOptions,
@@ -184,7 +177,11 @@ async function activateEnabledPlugins(
 	const { valid, activationOrder } = await resolvePlugins(
 		catalogPlugins(
 			packages,
-			[DATABASE_CAPABILITY, ...Object.keys(options.capabilityProviders)],
+			[
+				DATABASE_CAPABILITY,
+				SECRETS_CAPABILITY,
+				...Object.keys(options.capabilityProviders),
+			],
 			options.hookTimeout,
 		),
 		options.enabledPlugins,
@@ -386,6 +383,7 @@ function provide(
 		const database: DatabaseCapability = { schema: pluginSchemaName(plugin) };
 		return database;
 	}
+	if (capability === SECRETS_CAPABILITY) return undefined;
 	const event = subscribedEventOf(capability);
 	if (event !== undefined) {
 		const subscription: EventSubscriptionCapability = { event };

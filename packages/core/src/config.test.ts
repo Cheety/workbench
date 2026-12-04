@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type CliConfigSource,
+	type Config,
 	InvalidCliConfigError,
 	InvalidConfigError,
 	loadCliConfig,
@@ -13,6 +14,34 @@ import {
 
 const DATABASE_URL =
 	"postgres://workbench:s3cr3t-pass@db.internal:5432/workbench";
+
+const SECRETS_KEY = "c2VjcmV0cy1rZXktb2YtdGhpcy10ZXN0LTMyLWJ5dGU=";
+
+const SECRETS_KEY_BYTES = Buffer.from(SECRETS_KEY, "base64");
+
+const FIRST_KEY_BYTES = [...SECRETS_KEY_BYTES.subarray(0, 4)];
+
+const KEY_RENDERINGS = [
+	["base64", SECRETS_KEY],
+	["raw text", SECRETS_KEY_BYTES.toString("latin1")],
+	["hex", SECRETS_KEY_BYTES.toString("hex")],
+	[
+		"spaced hex bytes",
+		FIRST_KEY_BYTES.map((byte) => byte.toString(16).padStart(2, "0")).join(" "),
+	],
+	["decimal bytes", FIRST_KEY_BYTES.join(", ")],
+] as const;
+
+const INSPECTED_SUBJECTS = [
+	["config", (config: Config) => Bun.inspect(config)],
+	["key", (config: Config) => Bun.inspect(config.secretsKey)],
+] as const;
+
+const INSPECTION_LEAKS = KEY_RENDERINGS.flatMap(([form, leak]) =>
+	INSPECTED_SUBJECTS.map(
+		([subject, inspect]) => [form, subject, inspect, leak] as const,
+	),
+);
 
 function noSecretFiles(): string {
 	throw new Error("no secret file expected");
@@ -44,7 +73,7 @@ function captureInvalidConfig(
 describe("loadConfig", () => {
 	test("returns a typed config with defaults when only the required variable is set", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL },
+			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -62,7 +91,12 @@ describe("loadConfig", () => {
 		"reads PORT %s as %d and READINESS_TIMEOUT_MS %s as %d",
 		(port, expectedPort, timeout, expectedTimeoutMs) => {
 			const config = loadConfig({
-				env: { DATABASE_URL, PORT: port, READINESS_TIMEOUT_MS: timeout },
+				env: {
+					DATABASE_URL,
+					SECRETS_KEY,
+					PORT: port,
+					READINESS_TIMEOUT_MS: timeout,
+				},
 				readSecretFile: noSecretFiles,
 			});
 
@@ -76,6 +110,7 @@ describe("loadConfig", () => {
 
 		expect(error.issues.map((issue) => issue.variable)).toEqual([
 			"DATABASE_URL",
+			"SECRETS_KEY",
 		]);
 		expect(error.message).toContain("DATABASE_URL");
 	});
@@ -96,7 +131,11 @@ describe("loadConfig", () => {
 	])(
 		"rejects %s set to %j and names it without echoing the value",
 		(variable, value) => {
-			const error = captureInvalidConfig({ DATABASE_URL, [variable]: value });
+			const error = captureInvalidConfig({
+				DATABASE_URL,
+				SECRETS_KEY,
+				[variable]: value,
+			});
 
 			expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
 			expect(error.message).toContain(variable);
@@ -109,7 +148,11 @@ describe("loadConfig", () => {
 		["READINESS_TIMEOUT_MS", " "],
 		["READINESS_TIMEOUT_MS", "0"],
 	])("rejects %s set to %j and names it", (variable, value) => {
-		const error = captureInvalidConfig({ DATABASE_URL, [variable]: value });
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			SECRETS_KEY,
+			[variable]: value,
+		});
 
 		expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
 		expect(error.message).toContain(variable);
@@ -123,7 +166,7 @@ describe("loadConfig", () => {
 	])(
 		"rejects DATABASE_URL set to %j and names it without echoing its password",
 		(value) => {
-			const error = captureInvalidConfig({ DATABASE_URL: value });
+			const error = captureInvalidConfig({ DATABASE_URL: value, SECRETS_KEY });
 
 			expect(error.issues.map((issue) => issue.variable)).toEqual([
 				"DATABASE_URL",
@@ -142,12 +185,13 @@ describe("loadConfig", () => {
 			"DATABASE_URL",
 			"LOG_LEVEL",
 			"PORT",
+			"SECRETS_KEY",
 		]);
 	});
 
 	test("treats an empty variable as unset", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL, PORT: "", LOG_LEVEL: "" },
+			env: { DATABASE_URL, SECRETS_KEY, PORT: "", LOG_LEVEL: "" },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -157,7 +201,10 @@ describe("loadConfig", () => {
 
 	test("reads a secret from the file named by its _FILE variable", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL_FILE: "/run/secrets/database_url" },
+			env: {
+				DATABASE_URL_FILE: "/run/secrets/database_url",
+				SECRETS_KEY,
+			},
 			readSecretFile: secretFilesOf({
 				"/run/secrets/database_url": `${DATABASE_URL}\n`,
 			}),
@@ -169,6 +216,7 @@ describe("loadConfig", () => {
 	test("rejects a secret given both directly and as a file", () => {
 		const error = captureInvalidConfig({
 			DATABASE_URL,
+			SECRETS_KEY,
 			DATABASE_URL_FILE: "/run/secrets/database_url",
 		});
 
@@ -182,7 +230,7 @@ describe("loadConfig", () => {
 
 	test("rejects an unreadable secret file and names the _FILE variable", () => {
 		const error = captureInvalidConfig(
-			{ DATABASE_URL_FILE: "/run/secrets/missing" },
+			{ DATABASE_URL_FILE: "/run/secrets/missing", SECRETS_KEY },
 			() => {
 				throw new Error("ENOENT");
 			},
@@ -200,7 +248,7 @@ describe("loadConfig", () => {
 		"rejects %s under the _FILE variable without echoing its content",
 		(_case, content, problem) => {
 			const error = captureInvalidConfig(
-				{ DATABASE_URL_FILE: "/run/secrets/database_url" },
+				{ DATABASE_URL_FILE: "/run/secrets/database_url", SECRETS_KEY },
 				() => content,
 			);
 
@@ -211,7 +259,7 @@ describe("loadConfig", () => {
 
 	test("never exposes a secret through serialization or inspection", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL },
+			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -226,7 +274,7 @@ describe("loadConfig", () => {
 
 	test("gives a plugin ten seconds to activate or deactivate unless told otherwise", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL },
+			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -238,7 +286,7 @@ describe("loadConfig", () => {
 		["600000", 600_000],
 	])("reads PLUGIN_HOOK_TIMEOUT_MS %s", (value, expected) => {
 		const config = loadConfig({
-			env: { DATABASE_URL, PLUGIN_HOOK_TIMEOUT_MS: value },
+			env: { DATABASE_URL, SECRETS_KEY, PLUGIN_HOOK_TIMEOUT_MS: value },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -250,6 +298,7 @@ describe("loadConfig", () => {
 		(value) => {
 			const error = captureInvalidConfig({
 				DATABASE_URL,
+				SECRETS_KEY,
 				PLUGIN_HOOK_TIMEOUT_MS: value,
 			});
 
@@ -264,7 +313,7 @@ describe("loadConfig", () => {
 
 	test("reads the client bundle from dist/client in the repository when CLIENT_DIRECTORY is not set", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL },
+			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -275,7 +324,11 @@ describe("loadConfig", () => {
 
 	test("reads the client bundle from the absolute path in CLIENT_DIRECTORY", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL, CLIENT_DIRECTORY: "/srv/workbench/client" },
+			env: {
+				DATABASE_URL,
+				SECRETS_KEY,
+				CLIENT_DIRECTORY: "/srv/workbench/client",
+			},
 			readSecretFile: noSecretFiles,
 		});
 
@@ -287,6 +340,7 @@ describe("loadConfig", () => {
 		(value) => {
 			const error = captureInvalidConfig({
 				DATABASE_URL,
+				SECRETS_KEY,
 				CLIENT_DIRECTORY: value,
 			});
 
@@ -298,7 +352,7 @@ describe("loadConfig", () => {
 
 	test("enables no plugins when PLUGINS is not set", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL },
+			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -309,6 +363,7 @@ describe("loadConfig", () => {
 		const config = loadConfig({
 			env: {
 				DATABASE_URL,
+				SECRETS_KEY,
 				PLUGINS: "workbench/reference, acme/kanban-board,4you/chat2",
 			},
 			readSecretFile: noSecretFiles,
@@ -330,7 +385,11 @@ describe("loadConfig", () => {
 		"passes PLUGINS with %s on, for the kernel to report it as a load failure",
 		(_case, value) => {
 			const config = loadConfig({
-				env: { DATABASE_URL, PLUGINS: `${value},workbench/reference` },
+				env: {
+					DATABASE_URL,
+					SECRETS_KEY,
+					PLUGINS: `${value},workbench/reference`,
+				},
 				readSecretFile: noSecretFiles,
 			});
 
@@ -341,6 +400,7 @@ describe("loadConfig", () => {
 	test("rejects PLUGINS with an empty entry", () => {
 		const error = captureInvalidConfig({
 			DATABASE_URL,
+			SECRETS_KEY,
 			PLUGINS: "workbench/reference,,acme/chat",
 		});
 
@@ -355,7 +415,7 @@ describe("loadConfig", () => {
 
 	test("names no instance admin when INSTANCE_ADMIN_SERVICE_ACCOUNTS is not set", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL },
+			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -369,7 +429,11 @@ describe("loadConfig", () => {
 		"names no instance admin when INSTANCE_ADMIN_SERVICE_ACCOUNTS is %s",
 		(_case, value) => {
 			const config = loadConfig({
-				env: { DATABASE_URL, INSTANCE_ADMIN_SERVICE_ACCOUNTS: value },
+				env: {
+					DATABASE_URL,
+					SECRETS_KEY,
+					INSTANCE_ADMIN_SERVICE_ACCOUNTS: value,
+				},
 				readSecretFile: noSecretFiles,
 			});
 
@@ -381,6 +445,7 @@ describe("loadConfig", () => {
 		const config = loadConfig({
 			env: {
 				DATABASE_URL,
+				SECRETS_KEY,
 				INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 					"7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e, 51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
 			},
@@ -399,6 +464,7 @@ describe("loadConfig", () => {
 	])("rejects INSTANCE_ADMIN_SERVICE_ACCOUNTS with %s", (_case, value) => {
 		const error = captureInvalidConfig({
 			DATABASE_URL,
+			SECRETS_KEY,
 			INSTANCE_ADMIN_SERVICE_ACCOUNTS: value,
 		});
 
@@ -415,6 +481,7 @@ describe("loadConfig", () => {
 		const config = loadConfig({
 			env: {
 				DATABASE_URL,
+				SECRETS_KEY,
 				INSTANCE_ADMIN_SERVICE_ACCOUNTS: "7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e",
 				INSTANCE_ADMIN_USERS: "51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
 			},
@@ -430,6 +497,7 @@ describe("loadConfig", () => {
 	test("rejects INSTANCE_ADMIN_USERS with a name instead of an ID", () => {
 		const error = captureInvalidConfig({
 			DATABASE_URL,
+			SECRETS_KEY,
 			INSTANCE_ADMIN_USERS: "admin",
 		});
 
@@ -442,6 +510,91 @@ describe("loadConfig", () => {
 	});
 });
 
+describe("loadConfig with the secrets key", () => {
+	test("refuses to start without SECRETS_KEY", () => {
+		const error = captureInvalidConfig({ DATABASE_URL });
+
+		expect(error.issues).toEqual([
+			{ variable: "SECRETS_KEY", problem: "is required" },
+		]);
+	});
+
+	test.each([
+		["a key of 16 bytes", "c2VjcmV0cy1rZXktb2YtMTY="],
+		["a key of 33 bytes", "c2VjcmV0cy1rZXktb2YtdGhpcy10ZXN0LTMzLWJ5dGVz"],
+		["text that is not base64", "secrets-key-of-this-test-32-byte"],
+	])(
+		"refuses to start with %s and names SECRETS_KEY without echoing it",
+		(_case, value) => {
+			const error = captureInvalidConfig({ DATABASE_URL, SECRETS_KEY: value });
+
+			expect(error.issues).toEqual([
+				{
+					variable: "SECRETS_KEY",
+					problem:
+						"must be 32 random bytes in base64, such as the output of openssl rand -base64 32",
+				},
+			]);
+			expect(error.message).not.toContain(value);
+		},
+	);
+
+	test("reads the key from the file named by SECRETS_KEY_FILE", () => {
+		const fromVariable = loadConfig({
+			env: { DATABASE_URL, SECRETS_KEY },
+			readSecretFile: noSecretFiles,
+		});
+		const fromFile = loadConfig({
+			env: { DATABASE_URL, SECRETS_KEY_FILE: "/run/secrets/secrets_key" },
+			readSecretFile: secretFilesOf({
+				"/run/secrets/secrets_key": `${SECRETS_KEY}\n`,
+			}),
+		});
+		const sealed = fromVariable.secretsKey.seal("ghp_forge-token", "binding");
+
+		expect(fromFile.secretsKey.open(sealed, "binding")).toBe("ghp_forge-token");
+	});
+
+	test("refuses to start with an empty SECRETS_KEY_FILE", () => {
+		const error = captureInvalidConfig(
+			{ DATABASE_URL, SECRETS_KEY_FILE: "/run/secrets/secrets_key" },
+			() => "\n",
+		);
+
+		expect(error.issues).toEqual([
+			{ variable: "SECRETS_KEY_FILE", problem: "names an empty file" },
+		]);
+	});
+
+	test.each([
+		["JSON", (key: unknown) => JSON.stringify(key), '"[redacted]"'],
+		["a string", (key: unknown) => String(key), "[redacted]"],
+	])("renders the key as redacted in %s", (_case, render, expected) => {
+		const config = loadConfig({
+			env: { DATABASE_URL, SECRETS_KEY },
+			readSecretFile: noSecretFiles,
+		});
+
+		const rendered = render(config.secretsKey);
+
+		expect(rendered).toBe(expected);
+	});
+
+	test.each(INSPECTION_LEAKS)(
+		"never shows the key as %s when inspecting the %s",
+		(_form, _subject, inspect, leak) => {
+			const config = loadConfig({
+				env: { DATABASE_URL, SECRETS_KEY },
+				readSecretFile: noSecretFiles,
+			});
+
+			const rendered = inspect(config);
+
+			expect(rendered).not.toContain(leak);
+		},
+	);
+});
+
 const OIDC = {
 	OIDC_ISSUER: "https://idp.example/realms/workbench",
 	OIDC_CLIENT_ID: "workbench",
@@ -452,7 +605,7 @@ const OIDC = {
 describe("loadConfig with OIDC", () => {
 	test("leaves only the local login when no OIDC variable is set", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL },
+			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -461,7 +614,7 @@ describe("loadConfig with OIDC", () => {
 
 	test("reads the provider, client and redirect URL when every OIDC variable is set", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL, ...OIDC },
+			env: { DATABASE_URL, SECRETS_KEY, ...OIDC },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -479,6 +632,7 @@ describe("loadConfig with OIDC", () => {
 		const config = loadConfig({
 			env: {
 				DATABASE_URL,
+				SECRETS_KEY,
 				...withoutSecret,
 				OIDC_CLIENT_SECRET_FILE: "/run/secrets/oidc_client_secret",
 			},
@@ -508,6 +662,7 @@ describe("loadConfig with OIDC", () => {
 		({ missing, given }) => {
 			const error = captureInvalidConfig({
 				DATABASE_URL,
+				SECRETS_KEY,
 				...Object.fromEntries(
 					given.map((variable) => [variable, OIDC[variable]]),
 				),
@@ -538,6 +693,7 @@ describe("loadConfig with OIDC", () => {
 		({ variable, value }) => {
 			const error = captureInvalidConfig({
 				DATABASE_URL,
+				SECRETS_KEY,
 				...OIDC,
 				[variable]: value,
 			});
@@ -550,6 +706,7 @@ describe("loadConfig with OIDC", () => {
 	test("rejects an issuer longer than 2048 characters", () => {
 		const error = captureInvalidConfig({
 			DATABASE_URL,
+			SECRETS_KEY,
 			...OIDC,
 			OIDC_ISSUER: `https://idp.example/${"a".repeat(2029)}`,
 		});
@@ -567,7 +724,7 @@ describe("loadConfig with OIDC", () => {
 		const issuer = `https://idp.example/${"a".repeat(2028)}`;
 
 		const config = loadConfig({
-			env: { DATABASE_URL, ...OIDC, OIDC_ISSUER: issuer },
+			env: { DATABASE_URL, SECRETS_KEY, ...OIDC, OIDC_ISSUER: issuer },
 			readSecretFile: noSecretFiles,
 		});
 
@@ -576,7 +733,7 @@ describe("loadConfig with OIDC", () => {
 
 	test("never exposes the client secret through the config", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL, ...OIDC },
+			env: { DATABASE_URL, SECRETS_KEY, ...OIDC },
 			readSecretFile: noSecretFiles,
 		});
 

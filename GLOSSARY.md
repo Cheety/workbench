@@ -47,7 +47,7 @@ Der dem Betreiber gemeldete Grund, aus dem ein in der Instanz-Config aktiviertes
 _Avoid_: Plugin-Fehler, Startfehler
 
 **Quelle**:
-Die Adresse einer `workbench-source.json`, die der Instanz-Admin der Instanz hinzufügt und die Plugins eines Herausgebers mit Versionen, Artefakten und Digests anbietet. Eine Quelle macht Plugins nur sichtbar; vertraut wird jedem Plugin erst, wenn der Instanz-Admin es installiert. Eine private Quelle verlangt ein Secret aus `core.secrets`; die eingebaute Quelle des Images liefert die eingebauten Plugins.
+Die Adresse einer `workbench-source.json`, die der Instanz-Admin der Instanz hinzufügt und die Plugins eines Herausgebers mit Versionen, Artefakten und Digests anbietet. Eine Quelle macht Plugins nur sichtbar; vertraut wird jedem Plugin erst, wenn der Instanz-Admin es installiert. Eine private Quelle verlangt ein Secret der Instanz aus `core.secrets`; die eingebaute Quelle des Images liefert die eingebauten Plugins.
 _Avoid_: Registry, Repository, Feed, Store
 
 **Herausgeber**:
@@ -342,7 +342,7 @@ Das endgültige Stilllegen eines Service-Accounts oder Nutzers durch den Instanz
 _Avoid_: Löschen, Sperren (das ist die Sperre eines Settings), Widerruf (das ist der eines einzelnen API-Tokens)
 
 **Löschung**:
-Das endgültige Entfernen eines deaktivierten Nutzers durch den Instanz-Admin: Seine Zeile, Sessions, Mitgliedschaften und OIDC-Identitäten sind fort, das Audit nennt statt seiner ein Pseudonym, und seine Inhalte in den Plugins bleiben. Einen Service-Account löscht niemand.
+Das endgültige Entfernen eines deaktivierten Nutzers durch den Instanz-Admin: Seine Zeile, Sessions, Mitgliedschaften, OIDC-Identitäten und Secrets sind fort, das Audit nennt statt seiner ein Pseudonym, und seine Inhalte in den Plugins bleiben. Einen Service-Account löscht niemand.
 _Avoid_: Deaktivierung (die geht ihr voraus), Entfernen, Anonymisierung
 
 **Pseudonym**:
@@ -365,6 +365,18 @@ _Avoid_: API-Key, Personal Access Token
 Die Operationen und Workspaces, auf die ein API-Token die Rechte seines Akteurs einschränkt; ohne Angabe schränkt er nicht ein. Im Code heißt er `scope`.
 _Avoid_: Berechtigung, Recht (das gewährt eine Rolle), Permission
 
+**Secret**:
+Ein vertraulicher Wert mit Namen in genau einem Secret-Scope, etwa ein Forge-Token, den der Core mit dem Secrets-Schlüssel verschlüsselt speichert und nie an einen Client gibt; ein Plugin mit der Capability `secrets` liest ihn in einer Operation. Ein persönliches Secret ist eines im Scope des Akteurs, der es hinterlegt.
+_Avoid_: Credential, Passwort, Geheimnis, Secret (für eine Docker-Secret-Datei der Konfiguration)
+
+**Secret-Scope**:
+Welche Art von Besitzer ein Secret hat: die Instanz, einen Workspace, einen Nutzer oder einen Service-Account. Ein Plugin fragt ein Secret in genau einem Secret-Scope ab, ohne Vererbung zwischen ihnen. Im Code heißt er `scope`, die Werte `instance`, `workspace`, `user` und `service_account`.
+_Avoid_: Ebene (das ist die eines Settings), Token-Scope, Namespace
+
+**Secrets-Schlüssel**:
+Die 32 Zufallsbytes aus `SECRETS_KEY`, mit denen die Instanz Secrets verschlüsselt; ohne ihn startet sie nicht. Im Code `SecretsKey`.
+_Avoid_: Master-Key, Passphrase
+
 **Widerruf**:
 Das endgültige Ungültigmachen eines API-Tokens durch seinen Akteur vor dem Ablaufdatum, samt aller Tokens, die mit ihm angelegt wurden; der nächste Aufruf mit einem von ihnen wird abgelehnt.
 _Avoid_: Löschen, Sperren (das ist die Sperre eines Settings), Deaktivieren
@@ -386,7 +398,7 @@ Eine von einem Plugin deklarierte, benannte Erlaubnis (z. B. `kanban.board.edit`
 _Avoid_: Permission, Scope, Privileg
 
 **Besitzer**:
-Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline lässt über `ctx.auth` nur ihn auf das Objekt zu, wenn das Plugin den Besitzer nennt. Im Code heißt er `holder`.
+Der Akteur, dem ein Objekt gehört, etwa weil er es angelegt hat; die Pipeline lässt über `ctx.auth` nur ihn auf das Objekt zu, wenn das Plugin den Besitzer nennt. Der Besitzer eines Secrets ist, was sein Secret-Scope nennt: die Instanz, ein Workspace, ein Nutzer oder ein Service-Account. Im Code heißt er `holder`.
 _Avoid_: Owner (das ist die Startrolle), Ersteller, Autor
 
 **Instanz-Admin**:

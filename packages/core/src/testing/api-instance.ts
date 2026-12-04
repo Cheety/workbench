@@ -21,6 +21,7 @@ import {
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "../schema-migrations.ts";
+import type { SecretsKey } from "../secrets-key.ts";
 import { startServer } from "../server.ts";
 import { createServiceAccount } from "../service-accounts.ts";
 import { createSessions } from "../sessions.ts";
@@ -38,6 +39,7 @@ import {
 	PostgresGate,
 } from "./postgres.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
+import { TEST_SECRETS_KEY, testSecretsKey } from "./secrets-key.ts";
 
 export const API_INSTANCE_WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
@@ -53,6 +55,7 @@ const OIDC_PROVIDER_TIMEOUT_MS = 10_000;
 
 export type ApiInstanceOptions = {
 	readonly oidcFetch: OidcFetch | null;
+	readonly secretsKey?: SecretsKey;
 };
 
 export class OidcIdentityNotLinkedError extends Error {
@@ -235,6 +238,7 @@ async function startedApiInstance(
 				createdInvitations += 1;
 				return new Secret(`wbi_created-invitation-${createdInvitations}`);
 			},
+			secretsKey: options.secretsKey ?? testSecretsKey(),
 			isInstanceAdmin,
 			logger,
 		}),
@@ -315,7 +319,11 @@ async function startedApiInstance(
 		createInstanceAdminUser: async (name, password) => {
 			const id = await createTestUser(name, password);
 			const config = loadConfig({
-				env: { DATABASE_URL: database.url, INSTANCE_ADMIN_USERS: id },
+				env: {
+					DATABASE_URL: database.url,
+					SECRETS_KEY: TEST_SECRETS_KEY,
+					INSTANCE_ADMIN_USERS: id,
+				},
 				readSecretFile: (path) => readFileSync(path, "utf8"),
 			});
 			instanceAdmins.push(...config.instanceAdmins);

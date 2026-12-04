@@ -5,6 +5,7 @@ import type {
 } from "./extension-point.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
+import type { SecretScope, SecretValue } from "./secret.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
@@ -101,6 +102,7 @@ export type OperationContext = {
 	contributionsTo<Contribution>(
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
+	findSecret(scope: SecretScope, name: string): Promise<SecretValue | null>;
 };
 
 export type OperationDefinition<Input, Output> = {

@@ -43,6 +43,12 @@ import { CORE_OWNER } from "./owner.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
+	listPersonalSecretsOperation,
+	personalSecretManage,
+	removePersonalSecretOperation,
+	setPersonalSecretOperation,
+} from "./secrets.ts";
+import {
 	createServiceAccountOperation,
 	deactivateServiceAccountOperation,
 	listServiceAccountsOperation,
@@ -118,6 +124,7 @@ export function coreOperations(
 		membershipManage,
 		objectSearch,
 		roleDefine,
+		personalSecretManage,
 		serviceAccountManage,
 		settingAdminister,
 		settingChoose,
@@ -128,6 +135,7 @@ export function coreOperations(
 		workspaceCreate,
 		workspaceList,
 	]);
+	const declarations = { rights: rights.value, capabilities: [] };
 	const grantedByRole = readOperations(
 		CORE_OWNER,
 		[
@@ -144,12 +152,12 @@ export function coreOperations(
 			link.listLinks,
 			link.listBacklinks,
 		],
-		rights.value,
+		declarations,
 	);
 	const settingChanges = readOperations(
 		CORE_OWNER,
 		[setting.setWorkspaceSetting, setting.clearWorkspaceSetting],
-		rights.value,
+		declarations,
 	);
 	const problems = [
 		...rights.problems,
@@ -235,6 +243,11 @@ export function coreOperations(
 		instanceOperationOf(CORE_OWNER, listShortcutsOperation, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setShortcutOperation, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, clearShortcutOperation, EVERY_ACTOR),
+		instanceOperationOf(CORE_OWNER, listPersonalSecretsOperation, EVERY_ACTOR),
+		withoutIdempotencyKey(
+			instanceOperationOf(CORE_OWNER, setPersonalSecretOperation, EVERY_ACTOR),
+		),
+		instanceOperationOf(CORE_OWNER, removePersonalSecretOperation, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, listWorkspacesOperation, EVERY_ACTOR),
 		withoutIdempotencyKey(
 			instanceOperationOf(CORE_OWNER, createApiTokenOperation, EVERY_ACTOR),

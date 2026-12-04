@@ -44,10 +44,10 @@ bun test packages/core/src/kernel.test.ts -t "activates required plugins first"
 ## Server starten
 
 ```sh
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/reference bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/reference bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
-Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, endet das Log mit diesen Einträgen (eine JSON-Zeile je Eintrag, hier gekürzt):
+`SECRETS_KEY` ist der Schlüssel, mit dem die Instanz Secrets verschlüsselt; die Rezepte nutzen alle denselben festen, damit gespeicherte Secrets einen Neustart überstehen. Ohne ihn endet der Start mit `invalid configuration, not starting` (siehe [Ungültige Konfiguration](#ungültige-konfiguration)). Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, endet das Log mit diesen Einträgen (eine JSON-Zeile je Eintrag, hier gekürzt):
 
 ```json
 {"level":"info","message":"server started","port":3123}
@@ -86,7 +86,7 @@ Den Server wie oben mit `PLUGINS=workbench/reference` starten. Dann einen Worksp
 
 ```sh
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "INSERT INTO core.workspaces (id, name, created_at) VALUES ('00000000-0000-4000-8000-00000000aaaa', 'Verify', now())"
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun packages/core/src/create-service-account.ts --name verify --valid-days 1 > /tmp/workbench-verify.json
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun packages/core/src/create-service-account.ts --name verify --valid-days 1 > /tmp/workbench-verify.json
 sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify.json > /tmp/workbench-verify.token
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at) VALUES ('00000000-0000-4000-8000-00000000aaaa', 'service_account', '$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify.json)', 'owner', now())"
 ```
@@ -246,9 +246,9 @@ bun test packages/core/src/extension-points.test.ts packages/core/src/services.t
 Einen Service-Account als Instanz-Admin und einen zweiten als Mitglied anlegen, dann den Server wie unter [Server starten](#server-starten) starten, aber mit dem Admin in `INSTANCE_ADMIN_SERVICE_ACCOUNTS`:
 
 ```sh
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun packages/core/src/create-service-account.ts --name admin --valid-days 1 > /tmp/workbench-verify-admin.json
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun packages/core/src/create-service-account.ts --name member --valid-days 1 > /tmp/workbench-verify-member.json
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_SERVICE_ACCOUNTS="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun packages/core/src/create-service-account.ts --name admin --valid-days 1 > /tmp/workbench-verify-admin.json
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun packages/core/src/create-service-account.ts --name member --valid-days 1 > /tmp/workbench-verify-member.json
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_SERVICE_ACCOUNTS="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
 Der Admin legt einen Workspace an, definiert die Rolle `reader` mit nur `workbench/reference.note.read` und gibt sie dem Mitglied; die ID des Workspace liegt danach in `/tmp/workbench-verify.workspace`:
@@ -327,14 +327,27 @@ Wie die Shell die Commands des Referenz-Plugins in der Palette listet und ausfü
 bun test packages/core/src/shell-end-to-end.test.ts -t "command palette in a browser|keyboard shortcuts in a browser"
 ```
 
+## Ein persönliches Secret hinterlegen
+
+Den Server und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Der Service-Account hinterlegt ein Secret und listet seine Secrets, danach ein Blick in die Tabelle und ins Log:
+
+```sh
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.setPersonalSecret -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -d '{"name":"forge.token","value":"ghp_verify-token"}'
+curl -s -X POST http://127.0.0.1:3123/api/operations/core.listPersonalSecrets -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" -d '{}'
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "SELECT scope, name, octet_length(nonce) AS nonce_bytes, octet_length(ciphertext) AS ciphertext_bytes, position(convert_to('ghp_', 'UTF8') IN ciphertext) AS plaintext_at FROM core.secrets"
+grep -c 'ghp_verify-token' /tmp/workbench-verify.log
+```
+
+Die erste Antwort nennt `name`, `scope` `service_account` und `updatedAt`, die zweite `secrets` mit `name`, `scope`, `createdAt` und `updatedAt`; keine nennt den Wert. `core.secrets` hält 12 Bytes Nonce und 32 Bytes Chiffretext (16 Bytes mehr als der Wert), `plaintext_at` ist `0`, und `grep -c` zählt `0`. Ein Neustart mit einem anderen `SECRETS_KEY` lässt die Zeile stehen, aber ein Plugin, das sie mit `ctx.findSecret` liest, scheitert dann mit `internal_error` und `UnopenableSecretError` im Log. Wie ein Plugin ein Secret je Scope liest und ohne die Capability `secrets` abgewiesen wird, zeigen die Tests in `packages/core/src/plugin-secrets.test.ts`; dass keine Zeile des Schemas `core`, keine Antwort und kein Log-Eintrag den Wert enthält, die in `packages/core/src/secrets-at-rest.test.ts`.
+
 ## Mit lokalem Passwort anmelden
 
 Einen Nutzer anlegen, das Passwort aus einer Datei, und den Server wie unter [Server starten](#server-starten) starten, aber mit dem Nutzer in `INSTANCE_ADMIN_USERS`:
 
 ```sh
 printf 'correct horse battery staple\n' > /tmp/workbench-verify.password
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun run --silent create-user --name admin < /tmp/workbench-verify.password > /tmp/workbench-verify-user.json
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_USERS="$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun run --silent create-user --name admin < /tmp/workbench-verify.password > /tmp/workbench-verify-user.json
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_USERS="$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
 Anmelden; Cookie und CSRF-Token liegen danach in Dateien, weil `curl` ein `Secure`-Cookie nicht über `http://127.0.0.1` zurückschickt:
@@ -435,7 +448,7 @@ Den Server und den Admin wie unter [Workspaces, Mitgliedschaften und Rollen übe
 ```sh
 export ADMIN="$(sed -E 's/.*"token":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)"
 printf 'correct horse battery staple\n' > /tmp/workbench-verify.password
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify bun run --silent create-user --name alice < /tmp/workbench-verify.password | sed -E 's/.*"user":"([^"]+)".*/\1/' > /tmp/workbench-verify-alice.id
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun run --silent create-user --name alice < /tmp/workbench-verify.password | sed -E 's/.*"user":"([^"]+)".*/\1/' > /tmp/workbench-verify-alice.id
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$(cat /tmp/workbench-verify.workspace)/operations/core.grantMembership" -H "Authorization: Bearer $ADMIN" -d "{\"actor\":{\"kind\":\"user\",\"id\":\"$(cat /tmp/workbench-verify-alice.id)\"},\"role\":\"editor\"}"; echo
 curl -si -X POST http://127.0.0.1:3123/api/session -H 'Content-Type: application/json' -d "{\"name\":\"alice\",\"password\":\"$(cat /tmp/workbench-verify.password)\"}" > /tmp/workbench-verify-login.txt
 grep -i '^set-cookie' /tmp/workbench-verify-login.txt | sed -E 's/.*(__Host-workbench-session=[^;]+).*/\1/' > /tmp/workbench-verify.cookie
@@ -465,7 +478,7 @@ curl -si http://127.0.0.1:3123/api/session/oidc | head -1
 Die Antwort ist `404` (`route_not_found`), der lokale Login bleibt. Mit nur einem Teil der Variablen bricht der Start ab:
 
 ```sh
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify OIDC_ISSUER=https://idp.example bun packages/core/src/main.ts; echo "exit $?"
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= OIDC_ISSUER=https://idp.example bun packages/core/src/main.ts; echo "exit $?"
 ```
 
 Der Prozess endet mit `exit 1` und `invalid configuration, not starting`, dessen `issues` `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` und `OIDC_REDIRECT_URL` mit `is required when another OIDC variable is set` nennen. Mit allen vier Variablen und einem Provider, den die Instanz nicht erreicht (etwa `OIDC_ISSUER=https://idp.invalid`, `OIDC_CLIENT_ID=workbench`, `OIDC_CLIENT_SECRET=secret`, `OIDC_REDIRECT_URL=https://workbench.example/api/session/oidc/callback`), startet sie und wird bereit; `curl -si http://127.0.0.1:3123/api/session/oidc` antwortet dann `502` (`oidc_provider_failed`), und das Log nennt `oidc provider failed` mit `reason` `provider_unreachable`.
@@ -473,7 +486,7 @@ Der Prozess endet mit `exit 1` und `invalid configuration, not starting`, dessen
 Eine Zuordnung anlegen und ansehen, mit den Variablen von eben und dem Nutzer aus [Mit lokalem Passwort anmelden](#mit-lokalem-passwort-anmelden):
 
 ```sh
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify OIDC_ISSUER=https://idp.invalid OIDC_CLIENT_ID=workbench OIDC_CLIENT_SECRET=secret OIDC_REDIRECT_URL=https://workbench.example/api/session/oidc/callback bun run --silent link-oidc-identity --user "$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" --subject 248289761001
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= OIDC_ISSUER=https://idp.invalid OIDC_CLIENT_ID=workbench OIDC_CLIENT_SECRET=secret OIDC_REDIRECT_URL=https://workbench.example/api/session/oidc/callback bun run --silent link-oidc-identity --user "$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" --subject 248289761001
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'TABLE core.oidc_identities'
 ```
 
@@ -495,7 +508,7 @@ Eine Instanz von Hand, wie unter „Betrieb mit Docker Compose“ in der README,
 
 ```sh
 docker build --tag workbench:local .
-mkdir -p -m 700 /tmp/workbench-compose/secrets && openssl rand -hex 24 > /tmp/workbench-compose/secrets/postgres_password && printf 'postgres://workbench:%s@postgres:5432/workbench\n' "$(cat /tmp/workbench-compose/secrets/postgres_password)" > /tmp/workbench-compose/secrets/database_url && chmod 644 /tmp/workbench-compose/secrets/*
+mkdir -p -m 700 /tmp/workbench-compose/secrets && openssl rand -hex 24 > /tmp/workbench-compose/secrets/postgres_password && printf 'postgres://workbench:%s@postgres:5432/workbench\n' "$(cat /tmp/workbench-compose/secrets/postgres_password)" > /tmp/workbench-compose/secrets/database_url && openssl rand -base64 32 > /tmp/workbench-compose/secrets/secrets_key && chmod 644 /tmp/workbench-compose/secrets/*
 sed -e 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=workbench-verify/' -e 's/^WORKBENCH_PORT=.*/WORKBENCH_PORT=38080/' -e 's|^SECRETS_DIRECTORY=.*|SECRETS_DIRECTORY=/tmp/workbench-compose/secrets|' .env.example > /tmp/workbench-compose/.env
 docker compose --env-file /tmp/workbench-compose/.env up --detach --wait
 curl -si http://127.0.0.1:38080/health/ready
@@ -512,7 +525,7 @@ docker compose --env-file /tmp/workbench-compose/.env down --volumes && rm -rf /
 
 ```sh
 bun run create-plugin --name acme/time-tracking
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify PORT=3123 PLUGINS=workbench/default-layout,workbench/reference,workbench/tasks,acme/time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/default-layout,workbench/reference,workbench/tasks,acme/time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
 ```
 
 Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-acme--time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` in einem der Assets, die die Instanz ausliefert:
@@ -542,7 +555,7 @@ Das Log nennt `"reason":"unknown_plugin"` mit `detail`, und `plugins started` f�
 ## Ohne Datenbank starten
 
 ```sh
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:1/none PORT=3123 bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:1/none SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
 Der Server startet, `/health/ready` antwortet `503`, `/health/live` `200`, und das Log wiederholt `database unreachable, retrying` mit `reason` und `retryInMs`, bis Postgres erreichbar ist oder der Prozess gestoppt wird.
@@ -553,7 +566,7 @@ Der Server startet, `/health/ready` antwortet `503`, `/health/live` `200`, und d
 PORT=abc bun packages/core/src/main.ts; echo "exit $?"
 ```
 
-Der Prozess endet sofort mit `exit 1` und einem Eintrag `invalid configuration, not starting`, dessen `issues` jede ungültige Variable mit `problem` nennen, hier `DATABASE_URL` (fehlt) und `PORT`; Werte erscheinen nie im Log.
+Der Prozess endet sofort mit `exit 1` und einem Eintrag `invalid configuration, not starting`, dessen `issues` jede ungültige Variable mit `problem` nennen, hier `DATABASE_URL` und `SECRETS_KEY` (fehlen) und `PORT`; Werte erscheinen nie im Log. Ein Schlüssel, der nicht 32 Bytes in Base64 sind, etwa `SECRETS_KEY=abc`, ergibt dasselbe mit `must be 32 random bytes in base64, …`.
 
 ## Stoppen
 

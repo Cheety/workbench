@@ -33,6 +33,9 @@ export type {
 	OperationFailure,
 	OperationResult,
 } from "../operation-pipeline.ts";
+
+import { testSecretsKey } from "./secrets-key.ts";
+
 export type { ValidationIssue } from "../schema-validation.ts";
 
 export type OperationHarnessOptions = {
@@ -212,6 +215,7 @@ function harnessOf(
 		random,
 		newApiToken: sequentialTokens("wbt_harness-token"),
 		newInvitationToken: sequentialTokens("wbi_harness-token"),
+		secretsKey: testSecretsKey(),
 		isInstanceAdmin: isInstanceAdminOf(options.instanceAdmins ?? []),
 		logger,
 	});

@@ -37,7 +37,7 @@ export type InstanceCompositionOptions = {
 	>;
 	readonly config: Pick<
 		Config,
-		"pluginHookTimeoutMs" | "instanceAdmins" | "oidc"
+		"pluginHookTimeoutMs" | "instanceAdmins" | "oidc" | "secretsKey"
 	>;
 	readonly oidcFetch: OidcFetch;
 	readonly now: () => Date;
@@ -77,6 +77,7 @@ export async function composeInstance(
 		random,
 		newApiToken: () => newApiToken(options.randomBytes),
 		newInvitationToken: () => newInvitationToken(options.randomBytes),
+		secretsKey: config.secretsKey,
 		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
 		logger,
 	});

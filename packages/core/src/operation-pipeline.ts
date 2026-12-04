@@ -52,6 +52,8 @@ import { quote } from "./quote.ts";
 import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, customRoleRights, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
+import { secretFinderOf } from "./secrets.ts";
+import type { SecretsKey } from "./secrets-key.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import type { ServiceRegistry } from "./service-registry.ts";
 import { settingReaderOf } from "./setting-operations.ts";
@@ -100,6 +102,7 @@ export type OperationPipelineOptions = {
 	readonly random: () => number;
 	readonly newApiToken: () => Secret;
 	readonly newInvitationToken: () => Secret;
+	readonly secretsKey: SecretsKey;
 	readonly isInstanceAdmin: (actor: Actor) => boolean;
 	readonly logger: Logger;
 };
@@ -715,6 +718,14 @@ async function executeScoped(
 								ownerName(scoped.operation.owner),
 								extensionPoint,
 							),
+						findSecret: secretFinderOf({
+							sql: statementsIn(transaction),
+							key: options.secretsKey,
+							plugin: ownerName(scoped.operation.owner),
+							capabilities: scoped.operation.capabilities,
+							actor,
+							workspace: scoped.workspace,
+						}),
 						objects: objectRegisterOf({
 							transaction,
 							plugin: ownerName(scoped.operation.owner),
@@ -742,6 +753,7 @@ async function executeScoped(
 				newId: options.newId,
 				newApiToken: options.newApiToken,
 				newInvitationToken: options.newInvitationToken,
+				secretsKey: options.secretsKey,
 				publish: publisher.publishInWorkspacesOf(transaction),
 			});
 	}
@@ -1155,6 +1167,7 @@ function contextOf(
 		| "readSetting"
 		| "objects"
 		| "contributionsTo"
+		| "findSecret"
 	>,
 ): OperationContext {
 	return {
@@ -1171,6 +1184,7 @@ function contextOf(
 		objects: effects.objects,
 		services: (contract) => sources.services.implementationsOf(contract),
 		contributionsTo: effects.contributionsTo,
+		findSecret: effects.findSecret,
 	};
 }
 

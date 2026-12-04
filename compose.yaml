@@ -10,6 +10,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL_FILE: /run/secrets/database_url
+      SECRETS_KEY_FILE: /run/secrets/secrets_key
       PORT: "3000"
       LOG_LEVEL: ${LOG_LEVEL:-}
       READINESS_TIMEOUT_MS: ${READINESS_TIMEOUT_MS:-}
@@ -19,6 +20,7 @@ services:
       INSTANCE_ADMIN_USERS: ${INSTANCE_ADMIN_USERS:-}
     secrets:
       - database_url
+      - secrets_key
     ports:
       - "127.0.0.1:${WORKBENCH_PORT:?WORKBENCH_PORT is required}:3000"
     networks:
@@ -88,3 +90,5 @@ secrets:
     file: ${SECRETS_DIRECTORY:-./secrets}/database_url
   postgres_password:
     file: ${SECRETS_DIRECTORY:-./secrets}/postgres_password
+  secrets_key:
+    file: ${SECRETS_DIRECTORY:-./secrets}/secrets_key
