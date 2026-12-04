@@ -216,6 +216,31 @@ describe("the personal secrets of an actor", () => {
 		expect(JSON.stringify(result)).not.toContain("ghp_");
 	});
 
+	test.each([
+		["an invalid name", "Forge token", FORGE_TOKEN],
+		[
+			"a value that is too long",
+			"forge.token",
+			`${FORGE_TOKEN}${"x".repeat(16_385)}`,
+		],
+		["a value with a lone surrogate", "forge.token", `${FORGE_TOKEN}\ud800`],
+	])(
+		"leave no plaintext in the answer or the log when %s is rejected",
+		async (_case, name, value) => {
+			const harness = await startInstance();
+
+			const result = await setPersonalSecret(harness, ALICE, name, value);
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { code: "invalid_input" },
+			});
+			expect(JSON.stringify([result, harness.logEntries])).not.toContain(
+				FORGE_TOKEN,
+			);
+		},
+	);
+
 	test("are at most 100 per actor", async () => {
 		const harness = await startInstance();
 		for (let index = 0; index < MAX_SECRETS_OF_AN_ACTOR; index += 1)
