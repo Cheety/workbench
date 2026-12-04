@@ -93,7 +93,7 @@ describe("a personal secret kept over HTTP", () => {
 	test("leaves no fingerprint of its input under an Idempotency-Key", async () => {
 		const api = await startInstance();
 		const { token } = await api.issueIdentifiedToken("owner");
-		await api.post(
+		const kept = await api.post(
 			"/api/operations/core.setPersonalSecret",
 			JSON.stringify({ name: "forge.token", value: FORGE_TOKEN }),
 			{ ...bearer(token), "Idempotency-Key": "keep-forge-token" },
@@ -102,6 +102,7 @@ describe("a personal secret kept over HTTP", () => {
 		const stored = await api.database.sql`
 			SELECT key FROM core.idempotency_keys`;
 
+		expect(kept.status).toBe(200);
 		expect(stored).toEqual([]);
 	});
 });
