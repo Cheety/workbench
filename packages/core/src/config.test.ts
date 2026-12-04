@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type CliConfigSource,
+	type Config,
 	InvalidCliConfigError,
 	InvalidConfigError,
 	loadCliConfig,
@@ -15,6 +16,32 @@ const DATABASE_URL =
 	"postgres://workbench:s3cr3t-pass@db.internal:5432/workbench";
 
 const SECRETS_KEY = "c2VjcmV0cy1rZXktb2YtdGhpcy10ZXN0LTMyLWJ5dGU=";
+
+const SECRETS_KEY_BYTES = Buffer.from(SECRETS_KEY, "base64");
+
+const FIRST_KEY_BYTES = [...SECRETS_KEY_BYTES.subarray(0, 4)];
+
+const KEY_RENDERINGS = [
+	["base64", SECRETS_KEY],
+	["raw text", SECRETS_KEY_BYTES.toString("latin1")],
+	["hex", SECRETS_KEY_BYTES.toString("hex")],
+	[
+		"spaced hex bytes",
+		FIRST_KEY_BYTES.map((byte) => byte.toString(16).padStart(2, "0")).join(" "),
+	],
+	["decimal bytes", FIRST_KEY_BYTES.join(", ")],
+] as const;
+
+const INSPECTED_SUBJECTS = [
+	["config", (config: Config) => Bun.inspect(config)],
+	["key", (config: Config) => Bun.inspect(config.secretsKey)],
+] as const;
+
+const INSPECTION_LEAKS = KEY_RENDERINGS.flatMap(([form, leak]) =>
+	INSPECTED_SUBJECTS.map(
+		([subject, inspect]) => [form, subject, inspect, leak] as const,
+	),
+);
 
 function noSecretFiles(): string {
 	throw new Error("no secret file expected");
@@ -539,23 +566,33 @@ describe("loadConfig with the secrets key", () => {
 		]);
 	});
 
-	test("never exposes the key through serialization or inspection", () => {
+	test.each([
+		["JSON", (key: unknown) => JSON.stringify(key), '"[redacted]"'],
+		["a string", (key: unknown) => String(key), "[redacted]"],
+	])("renders the key as redacted in %s", (_case, render, expected) => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 		});
 
-		const rendered = [
-			JSON.stringify(config),
-			String(config.secretsKey),
-			Bun.inspect(config),
-		];
+		const rendered = render(config.secretsKey);
 
-		expect(rendered.join("\n")).not.toContain(SECRETS_KEY);
-		expect(rendered.join("\n")).not.toContain(
-			"secrets-key-of-this-test-32-byte",
-		);
+		expect(rendered).toBe(expected);
 	});
+
+	test.each(INSPECTION_LEAKS)(
+		"never shows the key as %s when inspecting the %s",
+		(_form, _subject, inspect, leak) => {
+			const config = loadConfig({
+				env: { DATABASE_URL, SECRETS_KEY },
+				readSecretFile: noSecretFiles,
+			});
+
+			const rendered = inspect(config);
+
+			expect(rendered).not.toContain(leak);
+		},
+	);
 });
 
 const OIDC = {
