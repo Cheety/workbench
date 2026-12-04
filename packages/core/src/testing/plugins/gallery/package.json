@@ -1,0 +1,13 @@
+{
+	"name": "@fixture/plugin-gallery",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"workbench": {
+		"plugin": {
+			"name": "acme/gallery",
+			"entry": "./plugin.ts",
+			"client": "./client.ts"
+		}
+	}
+}
