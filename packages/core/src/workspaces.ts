@@ -1,4 +1,4 @@
-import { defineRight, type Sql } from "@workbench/sdk";
+import { defineRight, OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
@@ -33,6 +33,16 @@ export const workspaceCreate = defineRight({
 	defaultRoles: [],
 });
 
+export const workspaceDelete = defineRight({
+	name: "core.workspace.delete",
+	defaultRoles: [],
+});
+
+export const workspaceRestore = defineRight({
+	name: "core.workspace.restore",
+	defaultRoles: [],
+});
+
 export const workspaceList = defineRight({
 	name: "core.workspace.list",
 	defaultRoles: [],
@@ -57,6 +67,110 @@ export const createWorkspaceOperation = defineInstanceOperation({
 		...NO_AUDIT_SUBJECT,
 		workspace: id,
 	}),
+});
+
+const DAY_MS = 86_400_000;
+
+export const TRASH_PERIOD_MS = 30 * DAY_MS;
+
+const trashedWorkspaceRow = z.object({
+	id: z.string(),
+	name: z.string(),
+	deleted_at: z.date().nullable(),
+});
+
+type TrashedWorkspaceRow = z.infer<typeof trashedWorkspaceRow>;
+
+function onlyWorkspaceOf(
+	rows: readonly unknown[],
+): TrashedWorkspaceRow | undefined {
+	const [found] = z.array(trashedWorkspaceRow).max(1).parse(rows);
+	return found;
+}
+
+function workspaceNotFound(): OperationError {
+	return new OperationError(
+		"not_found",
+		"workspace_not_found",
+		"no workspace has this id",
+	);
+}
+
+const deletedWorkspace = workspace.extend({
+	deletedAt: z.iso.datetime(),
+	restorableUntil: z.iso.datetime(),
+});
+
+function describeDeleted(
+	id: string,
+	name: string,
+	deletedAt: Date,
+): z.infer<typeof deletedWorkspace> {
+	return {
+		id,
+		name,
+		deletedAt: deletedAt.toISOString(),
+		restorableUntil: new Date(
+			deletedAt.getTime() + TRASH_PERIOD_MS,
+		).toISOString(),
+	};
+}
+
+export const deleteWorkspaceOperation = defineInstanceOperation({
+	name: "deleteWorkspace",
+	kind: "mutation",
+	right: workspaceDelete.name,
+	input: z.object({ workspace: z.uuid() }),
+	output: deletedWorkspace,
+	execute: async ({ workspace }, ctx) => {
+		const deleted = onlyWorkspaceOf(
+			await ctx.sql`
+				UPDATE core.workspaces SET deleted_at = ${ctx.now()}
+				WHERE id = ${workspace} AND deleted_at IS NULL
+				RETURNING id, name, deleted_at`,
+		);
+		const found =
+			deleted ??
+			onlyWorkspaceOf(
+				await ctx.sql`
+					SELECT id, name, deleted_at FROM core.workspaces
+					WHERE id = ${workspace}`,
+			);
+		if (found === undefined || found.deleted_at === null)
+			throw workspaceNotFound();
+		return describeDeleted(found.id, found.name, found.deleted_at);
+	},
+	auditSubject: ({ workspace }) => ({ ...NO_AUDIT_SUBJECT, workspace }),
+});
+
+export const restoreWorkspaceOperation = defineInstanceOperation({
+	name: "restoreWorkspace",
+	kind: "mutation",
+	right: workspaceRestore.name,
+	input: z.object({ workspace: z.uuid() }),
+	output: workspace,
+	execute: async ({ workspace }, ctx) => {
+		const trashPeriodStartedAfter = new Date(
+			ctx.now().getTime() - TRASH_PERIOD_MS,
+		);
+		const restored = onlyWorkspaceOf(
+			await ctx.sql`
+				UPDATE core.workspaces SET deleted_at = NULL
+				WHERE id = ${workspace} AND deleted_at > ${trashPeriodStartedAfter}
+				RETURNING id, name, deleted_at`,
+		);
+		const found =
+			restored ??
+			onlyWorkspaceOf(
+				await ctx.sql`
+					SELECT id, name, deleted_at FROM core.workspaces
+					WHERE id = ${workspace}`,
+			);
+		if (found === undefined || found.deleted_at !== null)
+			throw workspaceNotFound();
+		return { id: found.id, name: found.name };
+	},
+	auditSubject: ({ workspace }) => ({ ...NO_AUDIT_SUBJECT, workspace }),
 });
 
 const listedWorkspaceRow = z.object({
@@ -100,6 +214,7 @@ export const listWorkspacesOperation = defineInstanceOperation({
 					FROM core.memberships
 					JOIN core.workspaces ON workspaces.id = memberships.workspace_id
 					WHERE memberships.actor_kind = ${ctx.actor.kind} AND memberships.actor_id = ${ctx.actor.id}
+						AND workspaces.deleted_at IS NULL
 					ORDER BY workspaces.name, workspaces.id
 					LIMIT ${upTo}`
 				: ctx.sql`
@@ -107,6 +222,7 @@ export const listWorkspacesOperation = defineInstanceOperation({
 					FROM core.memberships
 					JOIN core.workspaces ON workspaces.id = memberships.workspace_id
 					WHERE memberships.actor_kind = ${ctx.actor.kind} AND memberships.actor_id = ${ctx.actor.id}
+						AND workspaces.deleted_at IS NULL
 						AND (workspaces.name, workspaces.id) > (${after.name}, ${after.id})
 					ORDER BY workspaces.name, workspaces.id
 					LIMIT ${upTo}`,

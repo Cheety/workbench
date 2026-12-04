@@ -96,9 +96,13 @@ import {
 } from "./workspace-layouts.ts";
 import {
 	createWorkspaceOperation,
+	deleteWorkspaceOperation,
 	listWorkspacesOperation,
+	restoreWorkspaceOperation,
 	workspaceCreate,
+	workspaceDelete,
 	workspaceList,
+	workspaceRestore,
 } from "./workspaces.ts";
 
 export class InvalidCoreOperationsError extends Error {
@@ -150,7 +154,9 @@ export function coreOperations(
 		shortcutChoose,
 		userManage,
 		workspaceCreate,
+		workspaceDelete,
 		workspaceList,
+		workspaceRestore,
 	]);
 	const declarations = { rights: rights.value, capabilities: [] };
 	const grantedByRole = readOperations(
@@ -190,6 +196,8 @@ export function coreOperations(
 		instanceAdminWorkspaceOperationOf(CORE_OWNER, grantMembershipOperation),
 		instanceAdminWorkspaceOperationOf(CORE_OWNER, revokeMembershipOperation),
 		instanceOperationOf(CORE_OWNER, createWorkspaceOperation, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, deleteWorkspaceOperation, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, restoreWorkspaceOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, defineRoleOperation, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, listInstanceAuditEntries, INSTANCE_ADMIN),
 		withoutIdempotencyKey(

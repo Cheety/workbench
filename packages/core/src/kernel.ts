@@ -13,7 +13,7 @@ import {
 	type ContributionRegistry,
 } from "./contribution-registry.ts";
 import { CORE_EVENTS } from "./core-events.ts";
-import { CORE_JOBS } from "./core-jobs.ts";
+import { coreJobs } from "./core-jobs.ts";
 import { coreOperations } from "./core-operations.ts";
 import { coreSettings } from "./core-settings.ts";
 import { type EventRegistry, registerEvents } from "./event-registry.ts";
@@ -140,7 +140,7 @@ export async function startPlugins(
 		events,
 		jobs: registerJobs([
 			...active.flatMap((plugin) => plugin.jobs),
-			...CORE_JOBS,
+			...coreJobs(events),
 		]),
 		services: registerServices(active.flatMap((plugin) => plugin.services)),
 		contributions,

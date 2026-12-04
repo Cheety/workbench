@@ -105,7 +105,9 @@ export const createInvitationOperation = defineInstanceOperation({
 	}),
 	execute: async ({ workspace, role, validDays }, ctx) => {
 		const workspaces = await ctx.sql`
-			SELECT id FROM core.workspaces WHERE id = ${workspace} FOR SHARE`;
+			SELECT id FROM core.workspaces
+			WHERE id = ${workspace} AND deleted_at IS NULL
+			FOR SHARE`;
 		if (workspaces.length === 0)
 			throw new OperationError(
 				"not_found",

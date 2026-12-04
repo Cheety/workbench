@@ -1,4 +1,4 @@
-import { userDeactivated } from "@workbench/sdk";
+import { userDeactivated, workspaceDeleted } from "@workbench/sdk";
 import { type EventParticipant, readEvents } from "./event-registry.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
 
@@ -10,7 +10,10 @@ export class InvalidCoreEventsError extends Error {
 }
 
 function readCoreEvents(): EventParticipant {
-	const events = readEvents(CORE_OWNER_NAME, [userDeactivated]);
+	const events = readEvents(CORE_OWNER_NAME, [
+		userDeactivated,
+		workspaceDeleted,
+	]);
 	if (events.problems.length > 0)
 		throw new InvalidCoreEventsError(events.problems);
 	return { events: events.value, subscriptions: [] };

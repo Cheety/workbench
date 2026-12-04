@@ -1,4 +1,4 @@
-import type { Actor } from "@workbench/sdk";
+import type { Actor, Sql } from "@workbench/sdk";
 import { SQL } from "bun";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
@@ -72,6 +72,7 @@ export type HarnessCall = {
 
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
+	readonly sql: Sql;
 	createWorkspace(
 		name: string,
 		members: readonly HarnessMember[],
@@ -252,6 +253,7 @@ function harnessOf(
 		options.newCorrelationId ?? sequentialCorrelationIds();
 	return {
 		logEntries: entries,
+		sql: database.sql,
 		createWorkspace: async (name, members) => {
 			const id = newId();
 			const createdAt = now();

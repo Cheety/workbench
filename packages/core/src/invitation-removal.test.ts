@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
 import { Secret } from "./config.ts";
-import { CORE_JOBS } from "./core-jobs.ts";
+import { CORE_EVENTS } from "./core-events.ts";
+import { coreJobs } from "./core-jobs.ts";
+import { registerEvents } from "./event-registry.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import { createJobQueue, type JobQueue } from "./job-queue.ts";
 import { registerJobs } from "./job-registry.ts";
@@ -59,7 +61,9 @@ async function startCoreJobs(): Promise<CoreJobs> {
 	const jobs = createJobQueue({
 		sql: database.sql,
 		cancellation: database.cancellation,
-		jobs: registerJobs(CORE_JOBS),
+		jobs: registerJobs(
+			coreJobs(registerEvents({ active: [CORE_EVENTS], notActive: [] })),
+		),
 		hasCoreSchema: () => true,
 		now: () => now,
 		newId: () => crypto.randomUUID(),

@@ -57,7 +57,11 @@ export async function findMembership(
 	const [found] = z
 		.array(workspaceRow)
 		.max(1)
-		.parse(await sql`SELECT id FROM core.workspaces WHERE id = ${workspace}`);
+		.parse(
+			await sql`
+				SELECT id FROM core.workspaces
+				WHERE id = ${workspace} AND deleted_at IS NULL`,
+		);
 	return found === undefined
 		? { kind: "no_workspace" }
 		: { kind: "not_member" };
@@ -80,9 +84,11 @@ async function membershipOf(
 		case "share": {
 			const membership = onlyMembershipOf(
 				await sql`
-					SELECT role FROM core.memberships
-					WHERE workspace_id = ${workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}
-					FOR SHARE`,
+					SELECT memberships.role FROM core.memberships
+					JOIN core.workspaces ON workspaces.id = memberships.workspace_id
+					WHERE memberships.workspace_id = ${workspace} AND memberships.actor_kind = ${actor.kind} AND memberships.actor_id = ${actor.id}
+						AND workspaces.deleted_at IS NULL
+					FOR SHARE OF memberships`,
 			);
 			if (membership === undefined) return undefined;
 			return (await shareRole(sql, membership.role)) === "shared"
@@ -92,8 +98,10 @@ async function membershipOf(
 		case "none":
 			return onlyMembershipOf(
 				await sql`
-					SELECT role FROM core.memberships
-					WHERE workspace_id = ${workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}`,
+					SELECT memberships.role FROM core.memberships
+					JOIN core.workspaces ON workspaces.id = memberships.workspace_id
+					WHERE memberships.workspace_id = ${workspace} AND memberships.actor_kind = ${actor.kind} AND memberships.actor_id = ${actor.id}
+						AND workspaces.deleted_at IS NULL`,
 			);
 	}
 }

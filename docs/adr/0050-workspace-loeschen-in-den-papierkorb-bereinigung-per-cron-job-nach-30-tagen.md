@@ -1,0 +1,51 @@
+# Ein gelöschter Workspace liegt 30 Tage im Papierkorb, danach bereinigt ihn ein Cron-Job des Cores
+
+Story 49 verlangt (#42), dass der Instanz-Admin einen Workspace löscht, dieser sofort für alle unsichtbar und innerhalb einer Frist wiederherstellbar ist, und dass nach Ablauf `WorkspaceDeleted` genau einmal publiziert wird, damit jedes Plugin seine Daten des Workspace per Event entfernt. Ein Workspace gehört dem Core (ADR-0002); `core.idempotency_keys`, `core.audit_entries`, `core.events` und acht weitere Tabellen verweisen per Fremdschlüssel ohne `ON DELETE` auf `core.workspaces`.
+
+## Papierkorb als Spalte, Sichtbarkeit an einer Stelle
+
+`core.deleteWorkspace` setzt `core.workspaces.deleted_at` (Migration 0062), `core.restoreWorkspace` setzt die Spalte zurück; beide stehen nur dem Instanz-Admin zu (`core.workspace.delete`, `core.workspace.restore`, keiner Rolle zuzuordnen) und hinterlassen wie jede Mutation einen Audit-Eintrag mit dem Workspace. Die Prüfung der Mitgliedschaft in `findMembership` liest die Spalte mit: Für eine Operation auf einem gelöschten Workspace antwortet die Pipeline jedem Akteur, auch dem Instanz-Admin, Jobs und Event-Handlern, `workspace_not_found`, wie für einen, den es nicht gibt. `core.listWorkspaces` nennt ihn nicht, `core.createInvitation` lehnt ihn ab. Alles, was dem Workspace zugeordnet ist, bleibt bis zur Bereinigung unverändert stehen; eine Wiederherstellung ist deshalb nur das Zurücksetzen der Spalte, mit allen Mitgliedschaften, Objekten und Daten der Plugins.
+
+Erwogen wurden:
+
+- den Workspace sofort zu entfernen und ihn für die Frist in eine Archivtabelle zu kopieren. Dann müssten auch die Plugins ihre Daten archivieren und zurückspielen, wofür es weder Event noch Contract gibt.
+- `deleted_at` in jeder Abfrage eines Workspace einzeln zu prüfen. Die Pipeline prüft jede Operation auf einem Workspace über `findMembership`; dort genügt eine Stelle.
+
+## Frist: fest 30 Tage
+
+Die Papierkorb-Frist ist fest 30 Tage ab dem Löschen und rechnet mit der Uhr der Instanz, wie die anderen Fristen des Cores (Dead-Letter, Zustellfrist, Aufbewahrung von Tokens und Einladungen). Die Antwort von `core.deleteWorkspace` nennt `restorableUntil`. Ein Event, das vor dem Löschen publiziert wurde und dessen Zustellung wegen `workspace_not_found` scheitert, hat dieselbe Zustellfrist von 30 Tagen; wird der Workspace wiederhergestellt, gelingt sie beim nächsten Versuch.
+
+Erwogen wurden:
+
+- eine Frist aus der Instanz-Config (`WORKSPACE_TRASH_DAYS`). Ohne einen Betreiber, der danach fragt, wäre das eine Option „für später“; sie lässt sich additiv ergänzen.
+- 7 Tage. Ein Versehen, das über einen Urlaub hinaus unbemerkt bleibt, wäre dann nicht mehr umkehrbar.
+
+## Bereinigung per Cron-Job, Event in derselben Transaktion
+
+Der Cron-Job des Cores `core.purgeElapsedWorkspaces` läuft alle fünf Minuten. Er sperrt je Workspace, dessen Frist abgelaufen ist, die Zeile mit `FOR UPDATE SKIP LOCKED`, entfernt aus den Tabellen des Cores Objekte (Links folgen per Kaskade, ADR-0044), Mitgliedschaften, Einladungen, Layouts, Workspace-Layouts, Werte der Settings auf der Ebene Workspace, Secrets des Workspace, Idempotency-Keys und Jobs, schreibt `core.WorkspaceDeleted` in die Outbox und löscht die Zeile, alles in der Transaktion des Versuchs. Weil das Event und das Entfernen der Zeile gemeinsam festschreiben oder gemeinsam zurückrollen, publiziert er es genau einmal, auch wenn der Job für mehrere Fälligkeiten läuft, zwei Prozesse ihn ausführen oder ein Versuch scheitert und wiederholt wird. `core.restoreWorkspace` setzt `deleted_at` nur zurück, solange die Frist läuft (`UPDATE … WHERE deleted_at > jetzt − 30 Tage`); eine Wiederherstellung und eine Bereinigung schließen sich über die Zeilensperre aus.
+
+Je Lauf entfernt er höchstens 10 000 Objekte und bereinigt höchstens zehn Workspaces, damit ein Versuch innerhalb der Frist eines Jobs bleibt. Hat ein Workspace mehr Objekte, bleiben die übrigen für den nächsten Lauf, und erst der letzte publiziert das Event; bis dahin ist der Workspace schon unsichtbar und nicht mehr wiederherstellbar.
+
+Die Definition von `core.WorkspaceDeleted` liegt in `@workbench/sdk`, wie die von `core.UserDeactivated` (ADR-0031), Payload `workspace`. Ein Plugin entfernt seine Daten im Event-Handler direkt in seinem Schema, nicht über eine Operation: Der Workspace und damit jede Mitgliedschaft des Plugin-Service-Accounts sind zu diesem Zeitpunkt fort. Das Referenz-Plugin löscht seine Notizen mit `DELETE … WHERE workspace_id = …`; eine wiederholte Zustellung findet nichts mehr und bleibt wirkungslos.
+
+Erwogen wurden:
+
+- das Event zuerst zu publizieren und die Zeilen des Cores erst zu entfernen, wenn jede Zustellung gelungen ist. Dann hinge die Bereinigung an Plugins, die vielleicht nie wieder aktiv werden, bis zu ihrer Zustellfrist.
+- die Bereinigung als Operation des Cores, die der Cron-Job über `ctx.invoke()` aufruft. Sie stünde dann in HTTP-API, MCP und CLI, ohne dass ein Akteur sie aufrufen soll, und der Core hat keinen Plugin-Service-Account.
+
+Damit der Cron-Job das Event schreiben kann, nimmt `recordEventInWorkspaces` die schmale Schnittstelle `Sql` aus `@workbench/sdk` statt einer Verbindung von Bun und übergibt seine Listen als JSON; die Cron-Jobs des Cores entstehen deshalb mit der Registry der Events (`coreJobs(events)`).
+
+## Fremdschlüssel auf `core.workspaces`
+
+- `core.audit_entries`: Verweis gelöst (Migration 0063), die Einträge bleiben mit der ID des bereinigten Workspace stehen. Das Audit soll nachweisen, wer was getan hat, auch das Löschen selbst; die ID eines Workspace ist kein personenbezogenes Datum, sein Name steht nur in `core.workspaces`. Wie bei entfernten API-Tokens (Migration 0021) nennt ein Eintrag danach eine ID, die es nicht mehr gibt. Erwogen wurde, die Einträge zu löschen; dann fehlte der Nachweis des Löschens. Eine Kaskade hätte dieselbe Folge.
+- `core.events`: Verweis gelöst (Migration 0063). `core.WorkspaceDeleted` muss die Zeile seines Workspace überdauern, bis jede Zustellung gelungen oder im Dead-Letter ist; ältere Events des Workspace bleiben ebenso stehen und gehen nach ihrer Aufbewahrungsfrist (ADR-0015). Weil jedes abonnierende Plugin die Events in der Reihenfolge ihrer Sequenz erhält, kommt `WorkspaceDeleted` nach ihnen.
+- `core.idempotency_keys`: vorher entfernen. Ein Key auf einem bereinigten Workspace führt nie wieder zu einer Antwort, weil jede Operation dort `workspace_not_found` erhält; die Keys sind ohnehin nur 24 Stunden festgehalten.
+- Mitgliedschaften, Einladungen, Layouts, Workspace-Layouts, Werte der Settings, Secrets, Objekte und Jobs: vorher entfernen, in der Transaktion der Bereinigung. Eine Kaskade hätte dasselbe Ergebnis, verlangte aber, jeden dieser Fremdschlüssel neu anzulegen, und ein künftiger Fremdschlüssel ohne Kaskade ließe die Bereinigung laut scheitern statt still Daten zu entfernen, die vielleicht bleiben sollen.
+
+## Consequences
+
+- Eine neue Tabelle des Cores mit einem Fremdschlüssel auf `core.workspaces` muss in der Bereinigung entfernt werden; sonst scheitert der Cron-Job, landet nach drei Versuchen im Dead-Letter, und der Workspace bleibt unsichtbar liegen.
+- Es gibt keine Operation, die die Workspaces im Papierkorb listet; der Instanz-Admin findet ihre IDs über `core.listInstanceAuditEntries` (`core.deleteWorkspace`).
+- Eine Einladung in einen gelöschten Workspace, die vor dem Löschen angelegt wurde, lässt sich bis zur Bereinigung weiter einlösen; die Mitgliedschaft, die sie gibt, ist unsichtbar wie der Workspace.
+- Die Bereinigung liest `core.jobs`, `core.invitations` und `core.idempotency_keys` nach `workspace_id` ohne eigenen Index; das geschieht einmal je bereinigtem Workspace.
+- Daten eines Plugins, das beim Bereinigen nicht aktiv ist, entfernt es erst, wenn es innerhalb der Zustellfrist wieder aktiv wird; sonst landet die Zustellung im Dead-Letter, und die Daten bleiben in seinem Schema.
