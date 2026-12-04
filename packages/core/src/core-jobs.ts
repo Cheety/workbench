@@ -7,7 +7,7 @@ import { type RegisteredJob, readJobs } from "./job-registry.ts";
 import { removeElapsedLoginThrottles } from "./login-throttle.ts";
 import { CORE_OWNER } from "./owner.ts";
 import { removeExpiredSessions } from "./sessions.ts";
-import { purgeElapsedWorkspaces } from "./workspace-purge.ts";
+import { PURGE_LIMITS, purgeElapsedWorkspaces } from "./workspace-purge.ts";
 
 export class InvalidCoreJobsError extends Error {
 	constructor(problems: readonly string[]) {
@@ -26,7 +26,7 @@ export function coreJobs(events: EventRegistry): readonly RegisteredJob[] {
 			removeElapsedLoginThrottles,
 			removeElapsedLoginFailureAudits,
 			removeRedeemedRevokedAndExpiredInvitations,
-			purgeElapsedWorkspaces(events),
+			purgeElapsedWorkspaces(events, PURGE_LIMITS),
 		],
 	});
 	if (problems.length > 0) throw new InvalidCoreJobsError(problems);

@@ -11,9 +11,18 @@ import type { EventRegistry } from "./event-registry.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
 import { lastElapsedDeletionAt } from "./workspaces.ts";
 
-const MOST_PURGED_WORKSPACES_PER_RUN = 10;
+export type PurgeLimits = {
+	/** The most workspaces one run purges. */
+	readonly workspacesPerRun: number;
+	/** The most objects one run removes, over all its workspaces. */
+	readonly objectsPerRun: number;
+};
 
-const MOST_REMOVED_OBJECTS_PER_RUN = 10_000;
+/** Bounds a run so that it stays well within the time of a job attempt. */
+export const PURGE_LIMITS: PurgeLimits = {
+	workspacesPerRun: 10,
+	objectsPerRun: 10_000,
+};
 
 const elapsedWorkspaceRow = z.object({ id: z.string() });
 
@@ -26,6 +35,7 @@ const elapsedWorkspaceRow = z.object({ id: z.string() });
  */
 export function purgeElapsedWorkspaces(
 	events: EventRegistry,
+	limits: PurgeLimits,
 ): CronJobDefinition {
 	return defineCronJob({
 		name: "purgeElapsedWorkspaces",
@@ -33,10 +43,10 @@ export function purgeElapsedWorkspaces(
 		maxAttempts: 3,
 		run: async (_job, ctx) => {
 			const lastElapsedDeletion = lastElapsedDeletionAt(ctx.now());
-			let removableObjects = MOST_REMOVED_OBJECTS_PER_RUN;
+			let removableObjects = limits.objectsPerRun;
 			for (
 				let attempted = 0;
-				attempted < MOST_PURGED_WORKSPACES_PER_RUN;
+				attempted < limits.workspacesPerRun;
 				attempted += 1
 			) {
 				const workspace = await findElapsedWorkspace(
