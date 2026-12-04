@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import type { Actor } from "@workbench/sdk";
-import {
-	type ClientPluginLoaders,
-	type ClientPlugins,
-	loadClientPlugins,
+import type { Actor, OverrideKind } from "@workbench/sdk";
+import type {
+	ClientPluginLoaders,
+	ClientPlugins,
 } from "./client/client-plugins.ts";
-import { applyOverrides, listedOverridesOf } from "./client/overrides.ts";
+import { listedOverridesOf, loadShellPlugins } from "./client/overrides.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
@@ -63,7 +62,7 @@ function clientLoadersOf(
 
 async function approve(
 	harness: OperationHarness,
-	kind: string,
+	kind: OverrideKind,
 	target: string,
 ): Promise<void> {
 	const approved = await harness.call({
@@ -81,20 +80,26 @@ async function shellPluginsOf(
 	packages: readonly PluginPackage[],
 	actor: Actor,
 ): Promise<ClientPlugins> {
-	const listed = await harness.call({
-		actor,
-		workspace: null,
-		operation: "core.listOverrides",
-		input: {},
-	});
-	if (!listed.ok)
-		throw new Error(`listing the overrides failed with ${listed.failure.code}`);
-	const loaded = await loadClientPlugins(
+	return loadShellPlugins(
+		{
+			activePlugins: async () => packages.map(({ pluginId }) => pluginId),
+			overrides: async () => {
+				const listed = await harness.call({
+					actor,
+					workspace: null,
+					operation: "core.listOverrides",
+					input: {},
+				});
+				if (!listed.ok)
+					throw new Error(
+						`listing the overrides failed with ${listed.failure.code}`,
+					);
+				return listedOverridesOf(listed.output);
+			},
+		},
 		clientLoadersOf(packages),
-		packages.map(({ pluginId }) => pluginId),
 		"en",
 	);
-	return applyOverrides(loaded, listedOverridesOf(listed.output));
 }
 
 function shownUnder(plugins: ClientPlugins) {
