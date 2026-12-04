@@ -31,6 +31,7 @@ import {
 	type OperationRegistry,
 	registerOperations,
 } from "./operation-registry.ts";
+import { catalogOverrides } from "./overrides.ts";
 import {
 	catalogPlugins,
 	type PluginDiscovery,
@@ -128,6 +129,7 @@ export async function startPlugins(
 			...coreOperations(
 				settings,
 				new Set(active.flatMap((plugin) => plugin.linkTypes)),
+				catalogOverrides(active.flatMap((plugin) => plugin.overrides)),
 			),
 			...active.flatMap((plugin) => plugin.operations),
 		]),

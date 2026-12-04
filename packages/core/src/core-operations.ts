@@ -39,6 +39,12 @@ import {
 	readOperations,
 	withoutIdempotencyKey,
 } from "./operation-registry.ts";
+import {
+	type OverrideCatalog,
+	overrideAdminister,
+	overrideOperationsOf,
+	overrideRead,
+} from "./overrides.ts";
 import { CORE_OWNER } from "./owner.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
@@ -102,16 +108,18 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
 /**
- * The operations of the core, with those on the settings and link types of
- * the active plugins. Throws InvalidCoreOperationsError if a declaration of
+ * The operations of the core, with those on the settings, link types and
+ * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
  * the core itself is invalid.
  */
 export function coreOperations(
 	settings: SettingCatalog,
 	linkTypes: ReadonlySet<string>,
+	overrides: OverrideCatalog,
 ): readonly RegisteredOperation[] {
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);
+	const override = overrideOperationsOf(overrides);
 	const rights = readRights(CORE_OWNER, [
 		apiTokenManage,
 		auditRead,
@@ -123,6 +131,8 @@ export function coreOperations(
 		linkRead,
 		membershipManage,
 		objectSearch,
+		overrideAdminister,
+		overrideRead,
 		roleDefine,
 		personalSecretManage,
 		serviceAccountManage,
@@ -237,6 +247,9 @@ export function coreOperations(
 		),
 		instanceOperationOf(CORE_OWNER, setting.lockSetting, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, setting.unlockSetting, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, override.approveOverride, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, override.revokeOverride, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, override.listOverrides, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.listPersonalSettings, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.setUserSetting, EVERY_ACTOR),
 		instanceOperationOf(CORE_OWNER, setting.clearUserSetting, EVERY_ACTOR),
