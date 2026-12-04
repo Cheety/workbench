@@ -313,6 +313,32 @@ describe("a secret a plugin reads with the secrets capability", () => {
 	});
 });
 
+describe("a secret whose ciphertext lies at another place than it was sealed for", () => {
+	test("fails the operation without the plaintext in the answer or the log", async () => {
+		const api = await startInstance();
+		const alice = await memberUser(api, "alice");
+		const bob = await memberUser(api, "bob");
+		await keepPersonalSecret(api, alice, "ghp_alice");
+		await api.database.sql`
+			UPDATE core.secrets SET user_id = ${bob.id} WHERE user_id = ${alice.id}`;
+
+		const result = await tokenIn(api, bob, "user");
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "internal_error", kind: "internal" },
+		});
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "operation failed",
+				operation: "acme/forge.readToken",
+				error: expect.objectContaining({ name: "UnopenableSecretError" }),
+			}),
+		);
+		expect(JSON.stringify([result, api.logEntries])).not.toContain("ghp_alice");
+	});
+});
+
 describe("a secret a plugin asks for without the secrets capability", () => {
 	test("is refused, and the operation fails without the value", async () => {
 		const api = await startInstance();
