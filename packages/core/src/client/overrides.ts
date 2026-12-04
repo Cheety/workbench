@@ -1,10 +1,11 @@
+import { OVERRIDE_KINDS } from "@workbench/sdk";
 import { z } from "zod";
 import type { ClientPlugins } from "./client-plugins.ts";
 import { callOperation, type Session } from "./session.ts";
 
 const listedOverrideSchema = z.object({
 	plugin: z.string(),
-	kind: z.enum(["view", "command"]),
+	kind: z.enum(OVERRIDE_KINDS),
 	target: z.string(),
 	replacement: z.string(),
 	isApproved: z.boolean(),

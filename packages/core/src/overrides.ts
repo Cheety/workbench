@@ -192,13 +192,20 @@ function overrideAuditSubject({
 	return { ...NO_AUDIT_SUBJECT, override: { plugin, kind, target } };
 }
 
+function isSameOverride(left: NamedOverride, right: NamedOverride): boolean {
+	return (
+		left.plugin === right.plugin &&
+		left.kind === right.kind &&
+		left.target === right.target
+	);
+}
+
 function getOverride(
 	catalog: OverrideCatalog,
 	named: NamedOverride,
 ): DeclaredOverride {
-	const declared = catalog.find(
-		({ plugin, kind, target }) =>
-			plugin === named.plugin && kind === named.kind && target === named.target,
+	const declared = catalog.find((candidate) =>
+		isSameOverride(candidate, named),
 	);
 	if (declared === undefined)
 		throw new OperationError(
@@ -211,7 +218,7 @@ function getOverride(
 
 /** The operations on the overrides the active plugins declare. */
 export function overrideOperationsOf(catalog: OverrideCatalog) {
-	const declaringPlugins = JSON.stringify([
+	const declaringPluginsJson = JSON.stringify([
 		...new Set(catalog.map(({ plugin }) => plugin)),
 	]);
 
@@ -225,16 +232,13 @@ export function overrideOperationsOf(catalog: OverrideCatalog) {
 			const approvals = z.array(approvalRow).parse(
 				await ctx.sql`
 					SELECT plugin, kind, target FROM core.override_approvals
-					WHERE plugin IN (SELECT jsonb_array_elements_text(${declaringPlugins}::text::jsonb))`,
+					WHERE plugin IN (SELECT jsonb_array_elements_text(${declaringPluginsJson}::text::jsonb))`,
 			);
 			return {
 				overrides: catalog.map((declared) => ({
 					...declared,
-					isApproved: approvals.some(
-						(approval) =>
-							approval.plugin === declared.plugin &&
-							approval.kind === declared.kind &&
-							approval.target === declared.target,
+					isApproved: approvals.some((approval) =>
+						isSameOverride(approval, declared),
 					),
 				})),
 			};
