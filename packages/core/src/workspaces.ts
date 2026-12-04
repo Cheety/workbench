@@ -80,18 +80,18 @@ export function lastElapsedDeletionAt(now: Date): Date {
 	return new Date(now.getTime() - TRASH_PERIOD_MS);
 }
 
-const trashedWorkspaceRow = z.object({
+const workspaceDeletionRow = z.object({
 	id: z.string(),
 	name: z.string(),
 	deleted_at: z.date().nullable(),
 });
 
-type TrashedWorkspaceRow = z.infer<typeof trashedWorkspaceRow>;
+type WorkspaceDeletionRow = z.infer<typeof workspaceDeletionRow>;
 
-function onlyWorkspaceOf(
+function onlyWorkspaceDeletionOf(
 	rows: readonly unknown[],
-): TrashedWorkspaceRow | undefined {
-	const [found] = z.array(trashedWorkspaceRow).max(1).parse(rows);
+): WorkspaceDeletionRow | undefined {
+	const [found] = z.array(workspaceDeletionRow).max(1).parse(rows);
 	return found;
 }
 
@@ -130,7 +130,7 @@ export const deleteWorkspaceOperation = defineInstanceOperation({
 	input: z.object({ workspace: z.uuid() }),
 	output: deletedWorkspace,
 	execute: async ({ workspace }, ctx) => {
-		const deleted = onlyWorkspaceOf(
+		const deleted = onlyWorkspaceDeletionOf(
 			await ctx.sql`
 				UPDATE core.workspaces SET deleted_at = ${ctx.now()}
 				WHERE id = ${workspace} AND deleted_at IS NULL
@@ -138,7 +138,7 @@ export const deleteWorkspaceOperation = defineInstanceOperation({
 		);
 		const found =
 			deleted ??
-			onlyWorkspaceOf(
+			onlyWorkspaceDeletionOf(
 				await ctx.sql`
 					SELECT id, name, deleted_at FROM core.workspaces
 					WHERE id = ${workspace}`,
@@ -157,7 +157,7 @@ export const restoreWorkspaceOperation = defineInstanceOperation({
 	input: z.object({ workspace: z.uuid() }),
 	output: workspace,
 	execute: async ({ workspace }, ctx) => {
-		const restored = onlyWorkspaceOf(
+		const restored = onlyWorkspaceDeletionOf(
 			await ctx.sql`
 				UPDATE core.workspaces SET deleted_at = NULL
 				WHERE id = ${workspace} AND deleted_at > ${lastElapsedDeletionAt(ctx.now())}
@@ -165,7 +165,7 @@ export const restoreWorkspaceOperation = defineInstanceOperation({
 		);
 		const found =
 			restored ??
-			onlyWorkspaceOf(
+			onlyWorkspaceDeletionOf(
 				await ctx.sql`
 					SELECT id, name, deleted_at FROM core.workspaces
 					WHERE id = ${workspace}`,

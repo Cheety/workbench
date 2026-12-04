@@ -34,7 +34,11 @@ export function purgeElapsedWorkspaces(
 		run: async (_job, ctx) => {
 			const lastElapsedDeletion = lastElapsedDeletionAt(ctx.now());
 			let removableObjects = MOST_REMOVED_OBJECTS_PER_RUN;
-			for (let run = 0; run < MOST_PURGED_WORKSPACES_PER_RUN; run += 1) {
+			for (
+				let attempted = 0;
+				attempted < MOST_PURGED_WORKSPACES_PER_RUN;
+				attempted += 1
+			) {
 				const workspace = await findElapsedWorkspace(
 					ctx.sql,
 					lastElapsedDeletion,
