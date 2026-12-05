@@ -2,6 +2,7 @@ import { describeThrown } from "./failure-reason.ts";
 import type { RunningPlugins } from "./kernel.ts";
 import type { Logger } from "./logger.ts";
 import type { PollLoop } from "./poll-loop.ts";
+import type { RealtimeHub } from "./realtime-hub.ts";
 import type { RunningServer } from "./server.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -14,6 +15,7 @@ export type RunningInstance = {
 	readonly server: Pick<RunningServer, "stop">;
 	readonly eventDelivery: Pick<PollLoop, "stop">;
 	readonly jobQueue: Pick<PollLoop, "stop">;
+	readonly realtime: Pick<RealtimeHub, "stop">;
 	readonly plugins: Deactivatable | Promise<Deactivatable>;
 	readonly database: { readonly close: () => Promise<void> };
 };
@@ -26,14 +28,19 @@ export async function shutDownInstance(
 	const plugins = Promise.resolve(instance.plugins);
 	await plugins.catch(() => {});
 	const serverExitCode = await shutDown(instance.server, logger);
-	const eventDeliveryExitCode = await stopLoop(
+	const eventDeliveryExitCode = await stopRunning(
 		instance.eventDelivery,
 		"event delivery failed to stop",
 		logger,
 	);
-	const jobQueueExitCode = await stopLoop(
+	const jobQueueExitCode = await stopRunning(
 		instance.jobQueue,
 		"job queue failed to stop",
+		logger,
+	);
+	const realtimeExitCode = await stopRunning(
+		instance.realtime,
+		"realtime notifications failed to stop",
 		logger,
 	);
 	const pluginsExitCode = await deactivatePlugins(plugins, logger);
@@ -41,18 +48,19 @@ export async function shutDownInstance(
 	return serverExitCode === 0 &&
 		eventDeliveryExitCode === 0 &&
 		jobQueueExitCode === 0 &&
+		realtimeExitCode === 0 &&
 		pluginsExitCode === 0
 		? databaseExitCode
 		: 1;
 }
 
-async function stopLoop(
-	loop: Pick<PollLoop, "stop">,
+async function stopRunning(
+	running: { readonly stop: () => Promise<void> },
 	failureMessage: string,
 	logger: Logger,
 ): Promise<ExitCode> {
 	try {
-		await loop.stop();
+		await running.stop();
 		return 0;
 	} catch (error) {
 		logger.error(failureMessage, {

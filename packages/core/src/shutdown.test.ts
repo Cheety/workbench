@@ -20,6 +20,8 @@ type Loops = Pick<RunningInstance, "eventDelivery" | "jobQueue">;
 
 const STOPPED_LOOP: Pick<PollLoop, "stop"> = { stop: async () => {} };
 
+const STOPPED_REALTIME: RunningInstance["realtime"] = { stop: async () => {} };
+
 const LOOPS: readonly [
 	string,
 	string,
@@ -133,13 +135,18 @@ describe("shutdown", () => {
 });
 
 describe("instance shutdown", () => {
-	test("stops the server, then the event delivery and the job queue, deactivates the plugins, closes the database connections and exits with 0", async () => {
+	test("stops the server, then the event delivery, the job queue and the realtime notifications, deactivates the plugins, closes the database connections and exits with 0", async () => {
 		const { logger } = recordingLogger();
 		const journal: string[] = [];
 
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: {
+					stop: async () => {
+						journal.push("realtime notifications stopped");
+					},
+				},
 				eventDelivery: {
 					stop: async () => {
 						journal.push("event delivery stopped");
@@ -175,8 +182,43 @@ describe("instance shutdown", () => {
 			"server stopped",
 			"event delivery stopped",
 			"job queue stopped",
+			"realtime notifications stopped",
 			"plugins deactivated",
 			"database closed",
+		]);
+	});
+
+	test("reports it, exits with 1 and still closes the database when the realtime notifications fail to stop", async () => {
+		const { logger, entries } = recordingLogger();
+		const journal: string[] = [];
+
+		const exitCode = await shutDownInstance(
+			{
+				stopStartingPlugins: () => {},
+				realtime: { stop: () => Promise.reject(new Error("unlisten failed")) },
+				eventDelivery: STOPPED_LOOP,
+				jobQueue: STOPPED_LOOP,
+				database: {
+					close: async () => {
+						journal.push("database closed");
+					},
+				},
+				server: { stop: async () => {} },
+				plugins: { deactivate: async () => "clean" },
+			},
+			logger,
+		);
+
+		expect([exitCode, journal, entries]).toEqual([
+			1,
+			["database closed"],
+			[
+				expect.objectContaining({
+					level: "error",
+					message: "realtime notifications failed to stop",
+					error: expect.objectContaining({ message: "unlisten failed" }),
+				}),
+			],
 		]);
 	});
 
@@ -186,6 +228,7 @@ describe("instance shutdown", () => {
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
 				database: { close: () => Promise.reject(new Error("socket hang")) },
@@ -221,6 +264,7 @@ describe("instance shutdown", () => {
 			const shuttingDown = shutDownInstance(
 				{
 					stopStartingPlugins: () => {},
+					realtime: STOPPED_REALTIME,
 					...placed(loop),
 					database: {
 						close: async () => {
@@ -269,6 +313,7 @@ describe("instance shutdown", () => {
 			const shuttingDown = shutDownInstance(
 				{
 					stopStartingPlugins: () => {},
+					realtime: STOPPED_REALTIME,
 					...placed(loop),
 					database: {
 						close: async () => {
@@ -315,6 +360,7 @@ describe("instance shutdown", () => {
 			const exitCode = await shutDownInstance(
 				{
 					stopStartingPlugins: () => {},
+					realtime: STOPPED_REALTIME,
 					...placed({
 						stop: () => Promise.reject(new TypeError("poll loop defect")),
 					}),
@@ -364,6 +410,7 @@ describe("instance shutdown", () => {
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: STOPPED_LOOP,
 				jobQueue: STOPPED_LOOP,
 				database: {
@@ -396,6 +443,7 @@ describe("instance shutdown", () => {
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
 				database: { close: async () => {} },
@@ -424,6 +472,7 @@ describe("instance shutdown", () => {
 		const shuttingDown = shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
 				database: { close: async () => {} },
@@ -463,6 +512,7 @@ describe("instance shutdown", () => {
 		const shuttingDown = shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
 				database: { close: async () => {} },
@@ -497,6 +547,7 @@ describe("instance shutdown", () => {
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
 				database: { close: async () => {} },
@@ -530,6 +581,7 @@ describe("instance shutdown", () => {
 				database: { close: async () => {} },
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
+				realtime: STOPPED_REALTIME,
 				stopStartingPlugins: () => {
 					journal.push("start told to stop");
 					setImmediate(() => {
@@ -595,6 +647,7 @@ describe("failed plugin start", () => {
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
 				database: { close: async () => {} },
@@ -625,6 +678,7 @@ describe("failed plugin start", () => {
 		const exitCode = await shutDownInstance(
 			{
 				stopStartingPlugins: () => {},
+				realtime: STOPPED_REALTIME,
 				eventDelivery: { stop: async () => {} },
 				jobQueue: { stop: async () => {} },
 				database: { close: async () => {} },
