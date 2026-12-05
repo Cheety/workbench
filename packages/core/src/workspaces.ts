@@ -4,6 +4,7 @@ import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { DAY_MS } from "./day.ts";
 import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
+import { revokeChannelAccess } from "./realtime.ts";
 import { roleNameSchema } from "./role-name.ts";
 
 export type NewWorkspace = {
@@ -141,6 +142,7 @@ export const deleteWorkspaceOperation = defineInstanceOperation({
 			);
 		if (found === undefined || found.deleted_at === null)
 			throw workspaceNotFound();
+		await revokeChannelAccess(ctx.sql, { kind: "workspace", workspace });
 		return describeDeleted(found.id, found.name, found.deleted_at);
 	},
 	auditSubject: ({ workspace }) => ({ ...NO_AUDIT_SUBJECT, workspace }),

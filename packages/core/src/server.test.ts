@@ -17,6 +17,7 @@ import { registerJobs } from "./job-registry.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
 import { registerOperations } from "./operation-registry.ts";
 import { createPostgresCheck } from "./postgres.ts";
+import { createRealtimeHub, type RealtimeHub } from "./realtime-hub.ts";
 import {
 	type RunningServer,
 	type StartupStatus,
@@ -40,6 +41,7 @@ const NOW = new Date("2026-11-26T08:00:00.000Z");
 let running: RunningServer | undefined;
 let openGate: PostgresGate | undefined;
 let database: FreshDatabase | undefined;
+let realtime: RealtimeHub | undefined;
 
 let clientDirectory: string | undefined;
 
@@ -49,6 +51,8 @@ afterEach(async () => {
 	clientDirectory = undefined;
 	await running?.stop();
 	running = undefined;
+	await realtime?.stop();
+	realtime = undefined;
 	openGate?.close();
 	openGate = undefined;
 	await database?.drop();
@@ -66,6 +70,7 @@ async function startTestServer(
 	const { logger, entries } = recordingLogger();
 	let nextId = 1;
 	const operations = registerOperations([]);
+	realtime = createRealtimeHub({ sql, logger });
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, NOW),
 		sessions: await createSessions({
@@ -100,6 +105,7 @@ async function startTestServer(
 		}),
 		operations,
 		activePlugins: () => [],
+		realtime,
 	};
 	const server = startServer({
 		port: 0,

@@ -11,5 +11,9 @@
 	"createNoteCommand": "Create a note",
 	"untitledNote": "Untitled note",
 	"showSummaryCommand": "Show the reference summary",
-	"toolbarEntry": "The reference plugin contributes this entry to the toolbar of the main area."
+	"toolbarEntry": "The reference plugin contributes this entry to the toolbar of the main area.",
+	"notesTitle": "Notes of this workspace",
+	"notesLoading": "Loading the notes…",
+	"notesFailed": "The notes could not be loaded.",
+	"notesEmpty": "This workspace has no notes yet."
 }

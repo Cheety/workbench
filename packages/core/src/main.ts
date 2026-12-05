@@ -150,7 +150,7 @@ const cancellation = openStatementCancellation(
 	config.databaseUrl.reveal(),
 	OPERATION_STATEMENT_TIMEOUT_MS,
 );
-const { api, eventDelivery, jobQueue } = await composeInstance({
+const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
 	sql,
 	cancellation,
 	instance,
@@ -188,6 +188,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 				server,
 				eventDelivery,
 				jobQueue,
+				realtime,
 				plugins,
 				database: {
 					close: async () => {

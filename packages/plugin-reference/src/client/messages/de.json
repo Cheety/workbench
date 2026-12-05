@@ -11,5 +11,9 @@
 	"createNoteCommand": "Notiz anlegen",
 	"untitledNote": "Notiz ohne Titel",
 	"showSummaryCommand": "Zusammenfassung der Referenz zeigen",
-	"toolbarEntry": "Diesen Eintrag trägt das Referenz-Plugin zur Toolbar des Hauptbereichs bei."
+	"toolbarEntry": "Diesen Eintrag trägt das Referenz-Plugin zur Toolbar des Hauptbereichs bei.",
+	"notesTitle": "Notizen dieses Workspace",
+	"notesLoading": "Die Notizen werden geladen …",
+	"notesFailed": "Die Notizen ließen sich nicht laden.",
+	"notesEmpty": "Dieser Workspace hat noch keine Notizen."
 }

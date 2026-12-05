@@ -15,6 +15,7 @@ import {
 	createOperationPipeline,
 	type OperationPipeline,
 } from "../operation-pipeline.ts";
+import { createRealtimeHub } from "../realtime-hub.ts";
 import { roleName } from "../role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -194,6 +195,8 @@ async function startedApiInstance(
 		return `00000000-0000-4000-8000-${String(issuedIds).padStart(12, "0")}`;
 	};
 	let clock = NOW;
+	const realtime = createRealtimeHub({ sql: database.sql, logger });
+	cleanups.push(() => realtime.stop());
 	const instanceAdmins: Actor[] = [];
 	const isInstanceAdmin = isInstanceAdminOf(instanceAdmins);
 	let issuedTokens = 0;
@@ -245,6 +248,7 @@ async function startedApiInstance(
 		}),
 		operations: running.operations,
 		activePlugins: () => running.active,
+		realtime,
 	};
 	const server = startServer({
 		port: 0,

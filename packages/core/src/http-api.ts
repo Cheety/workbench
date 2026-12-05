@@ -22,6 +22,7 @@ import {
 	problemResponse,
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
+import type { RealtimeHub } from "./realtime-hub.ts";
 import { limitedText } from "./request-body.ts";
 import {
 	answerSessionRequest,
@@ -92,6 +93,7 @@ export type HttpApi = {
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
 	readonly activePlugins: () => readonly string[];
+	readonly realtime: RealtimeHub;
 };
 
 export type ApiRequest = {
@@ -138,7 +140,7 @@ type CallerAuthentication =
 	  }
 	| { readonly authenticated: false; readonly response: Response };
 
-async function authenticateCaller(
+export async function authenticateCaller(
 	api: Pick<HttpApi, "authenticate" | "sessions">,
 	incoming: Omit<ApiRequest, "path">,
 ): Promise<CallerAuthentication> {

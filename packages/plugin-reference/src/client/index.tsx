@@ -3,11 +3,48 @@ import {
 	defineClientPlugin,
 	shortcut,
 } from "@workbench/sdk/client";
-import { useLayout, useMessages } from "@workbench/ui";
+import { useLayout, useMessages, useShownWorkspace } from "@workbench/ui";
+import { useEffect, useState } from "react";
+import { type LiveNotes, watchNotes } from "./live-notes.ts";
 import de from "./messages/de.json";
 import en from "./messages/en.json";
 
 const MESSAGES = { en, de } satisfies Catalog<typeof en>;
+
+function useLiveNotes(): LiveNotes | null {
+	const workspace = useShownWorkspace();
+	const [notes, setNotes] = useState<LiveNotes | null>(null);
+	useEffect(() => {
+		if (workspace === null) {
+			setNotes(null);
+			return;
+		}
+		return watchNotes(workspace, setNotes);
+	}, [workspace]);
+	return notes;
+}
+
+function NoteList() {
+	const messages = useMessages(MESSAGES);
+	const notes = useLiveNotes();
+	if (notes === null) return null;
+	switch (notes.kind) {
+		case "loading":
+			return <p role="status">{messages.notesLoading}</p>;
+		case "failed":
+			return <p role="status">{messages.notesFailed}</p>;
+		case "listed":
+			if (notes.notes.length === 0)
+				return <p role="status">{messages.notesEmpty}</p>;
+			return (
+				<ul aria-label={messages.notesTitle} className="grid gap-1">
+					{notes.notes.map((note) => (
+						<li key={note.id}>{note.title}</li>
+					))}
+				</ul>
+			);
+	}
+}
 
 function ReferenceView() {
 	const messages = useMessages(MESSAGES);
@@ -17,6 +54,7 @@ function ReferenceView() {
 		<section className="grid gap-2">
 			<h2 className="font-semibold text-2xl">{messages.viewTitle}</h2>
 			<p>{messages.viewDescription}</p>
+			<NoteList />
 		</section>
 	);
 }
