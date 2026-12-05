@@ -1,0 +1,199 @@
+import { describe, expect, test } from "bun:test";
+import type { ChannelListener } from "@workbench/sdk/client";
+import { manualTimer } from "../testing/manual-timer.ts";
+import {
+	type ChannelSocket,
+	RealtimeChannels,
+	type SocketEvents,
+} from "./realtime-channels.ts";
+
+const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+
+const NOTES = "workbench/reference.notes";
+
+class FakeServer {
+	readonly sockets: {
+		events: SocketEvents;
+		sent: unknown[];
+		isClosed: boolean;
+	}[] = [];
+
+	open = (events: SocketEvents): ChannelSocket => {
+		const socket = { events, sent: [] as unknown[], isClosed: false };
+		this.sockets.push(socket);
+		return {
+			send: (text) => socket.sent.push(JSON.parse(text)),
+			close: () => {
+				socket.isClosed = true;
+			},
+		};
+	};
+
+	get latest() {
+		const socket = this.sockets.at(-1);
+		if (socket === undefined) throw new Error("no socket was opened");
+		return socket;
+	}
+
+	accept(): void {
+		this.latest.events.onOpen();
+	}
+
+	answer(frame: unknown): void {
+		this.latest.events.onMessage(JSON.stringify(frame));
+	}
+
+	drop(): void {
+		this.latest.events.onClose();
+	}
+}
+
+type Heard = { subscribed: number; messages: unknown[] };
+
+function listener(): ChannelListener & { readonly heard: Heard } {
+	const heard: Heard = { subscribed: 0, messages: [] };
+	return {
+		heard,
+		onSubscribed: () => {
+			heard.subscribed += 1;
+		},
+		onMessage: (payload) => heard.messages.push(payload),
+	};
+}
+
+const SUBSCRIBE = { type: "subscribe", workspace: WORKSPACE, channel: NOTES };
+
+const SUBSCRIBED = { type: "subscribed", workspace: WORKSPACE, channel: NOTES };
+
+function message(payload: unknown) {
+	return { type: "message", workspace: WORKSPACE, channel: NOTES, payload };
+}
+
+function channelsOf(server: FakeServer) {
+	const timer = manualTimer();
+	const channels = new RealtimeChannels(server.open, {
+		setTimer: timer.setTimer,
+		delayMs: 1_000,
+	});
+	return { channels, timer };
+}
+
+describe("the channels of the shell", () => {
+	test("subscribe once the socket is open and pass on its messages", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const view = listener();
+
+		channels.subscribe(WORKSPACE, NOTES, view);
+		server.accept();
+		server.answer(SUBSCRIBED);
+		server.answer(message({ noteId: "n1" }));
+
+		expect([server.latest.sent, view.heard]).toEqual([
+			[SUBSCRIBE],
+			{ subscribed: 1, messages: [{ noteId: "n1" }] },
+		]);
+	});
+
+	test("share one subscription between two views of the same channel", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const first = listener();
+		const second = listener();
+		channels.subscribe(WORKSPACE, NOTES, first);
+		server.accept();
+		server.answer(SUBSCRIBED);
+
+		channels.subscribe(WORKSPACE, NOTES, second);
+		server.answer(message({ noteId: "n1" }));
+
+		expect([server.latest.sent, first.heard, second.heard]).toEqual([
+			[SUBSCRIBE],
+			{ subscribed: 1, messages: [{ noteId: "n1" }] },
+			{ subscribed: 1, messages: [{ noteId: "n1" }] },
+		]);
+	});
+
+	test("unsubscribe once the last view of a channel leaves", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const view = listener();
+		const leave = channels.subscribe(WORKSPACE, NOTES, view);
+		server.accept();
+		server.answer(SUBSCRIBED);
+
+		leave();
+		server.answer(message({ noteId: "n1" }));
+
+		expect([server.latest.sent, view.heard.messages]).toEqual([
+			[SUBSCRIBE, { ...SUBSCRIBE, type: "unsubscribe" }],
+			[],
+		]);
+	});
+
+	test("subscribe again after the core ended a subscription as interrupted", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const view = listener();
+		channels.subscribe(WORKSPACE, NOTES, view);
+		server.accept();
+		server.answer(SUBSCRIBED);
+
+		server.answer({ ...SUBSCRIBED, type: "ended", reason: "interrupted" });
+		server.answer(SUBSCRIBED);
+
+		expect([server.latest.sent, view.heard.subscribed]).toEqual([
+			[SUBSCRIBE, SUBSCRIBE],
+			2,
+		]);
+	});
+
+	test("do not subscribe again after the core revoked the access", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		channels.subscribe(WORKSPACE, NOTES, listener());
+		server.accept();
+		server.answer(SUBSCRIBED);
+
+		server.answer({ ...SUBSCRIBED, type: "ended", reason: "access_revoked" });
+
+		expect(server.latest.sent).toEqual([SUBSCRIBE]);
+	});
+
+	test("reconnect after the delay once the socket closed and subscribe again", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const view = listener();
+		channels.subscribe(WORKSPACE, NOTES, view);
+		server.accept();
+		server.answer(SUBSCRIBED);
+		server.drop();
+
+		timer.expire();
+		server.accept();
+		server.answer(SUBSCRIBED);
+
+		expect([
+			server.sockets.length,
+			timer.delaysMs,
+			server.latest.sent,
+			view.heard.subscribed,
+		]).toEqual([2, [1_000], [SUBSCRIBE], 2]);
+	});
+
+	test("neither reconnect nor keep the socket once the shell closes them", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		channels.subscribe(WORKSPACE, NOTES, listener());
+		server.accept();
+
+		channels.close();
+		server.drop();
+
+		expect([
+			server.sockets.length,
+			server.latest.isClosed,
+			timer.isPending(),
+		]).toEqual([1, true, false]);
+	});
+});

@@ -15,6 +15,7 @@ export {
 } from "../shortcut.ts";
 export * from "./layout.ts";
 export * from "./locale.ts";
+export * from "./workspace.ts";
 
 export type ViewDefinition<M extends Messages> = {
 	readonly id: string;
