@@ -456,7 +456,7 @@ describe("the realtime path", () => {
 
 		client.send({ type: "publish", workspace: WORKSPACE, channel: "x" });
 
-		expect(client.next()).rejects.toThrow(
+		await expect(client.next()).rejects.toThrow(
 			"the realtime connection closed with code 1008",
 		);
 	});
