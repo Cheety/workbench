@@ -5,12 +5,15 @@ import {
 	defineOperation,
 	defineRight,
 	defineSetting,
+	type OperationContext,
 	workspaceDeleted,
 } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	MAX_NOTE_TITLE_LENGTH,
+	NOTES_CHANNEL,
 	type Note,
+	type NotesChanged,
 	noteCreated,
 	noteTemplate,
 	noteTemplates,
@@ -40,6 +43,13 @@ function noteOf(row: z.infer<typeof noteRow>): Note {
 		title: row.title,
 		createdAt: row.created_at.toISOString(),
 	};
+}
+
+function announceChange(
+	ctx: OperationContext,
+	change: NotesChanged,
+): Promise<void> {
+	return ctx.realtime.publish(NOTES_CHANNEL, change);
 }
 
 export const noteOrder = defineSetting({
@@ -81,6 +91,7 @@ export const createNote = defineOperation({
 			{ type: NOTE_OBJECT_TYPE, id: created.id, title: created.title },
 		]);
 		await ctx.publish(noteCreated, { noteId: created.id });
+		await announceChange(ctx, { noteId: created.id });
 		return created;
 	},
 });
@@ -166,6 +177,7 @@ export const renameNote = defineOperation({
 		await ctx.objects.register([
 			{ type: NOTE_OBJECT_TYPE, id: renamed.id, title: renamed.title },
 		]);
+		await announceChange(ctx, { noteId: renamed.id });
 		return renamed;
 	},
 });

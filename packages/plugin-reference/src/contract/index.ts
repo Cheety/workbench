@@ -15,6 +15,16 @@ export type Note = {
 	readonly createdAt: string;
 };
 
+/**
+ * The channel `workbench/reference.notes` of a workspace: after every
+ * mutation that creates or renames a note, it carries a `NotesChanged`.
+ */
+export const NOTES_CHANNEL = "notes";
+
+export type NotesChanged = {
+	readonly noteId: NoteId;
+};
+
 export const noteCreated = defineEvent({
 	plugin: "workbench/reference",
 	name: "NoteCreated",
