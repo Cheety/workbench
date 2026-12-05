@@ -55,7 +55,7 @@ type Channel = {
  * The channels the views of the shell subscribe to, over one WebSocket that
  * opens with the first subscription. A channel that several views hold is
  * subscribed once; a lost socket opens again after a backoff and subscribes
- * every channel anew.
+ * every channel anew that the core has neither refused nor revoked.
  */
 export class RealtimeChannels {
 	readonly #open: OpenSocket;
@@ -162,7 +162,8 @@ export class RealtimeChannels {
 		);
 		if (!parsed.success) return;
 		const frame = parsed.data;
-		const held = this.#channels.get(channelKeyOf(frame));
+		const key = channelKeyOf(frame);
+		const held = this.#channels.get(key);
 		if (held === undefined) return;
 		switch (frame.type) {
 			case "subscribed":
@@ -174,16 +175,19 @@ export class RealtimeChannels {
 					listener.onMessage(frame.payload);
 				return;
 			case "refused":
-				held.isSubscribed = false;
+				this.#channels.delete(key);
 				return;
 			case "ended":
+				if (!RESUBSCRIBES_AFTER[frame.reason]) {
+					this.#channels.delete(key);
+					return;
+				}
 				held.isSubscribed = false;
-				if (RESUBSCRIBES_AFTER[frame.reason])
-					this.#send({
-						type: "subscribe",
-						workspace: held.workspace,
-						channel: held.channel,
-					});
+				this.#send({
+					type: "subscribe",
+					workspace: held.workspace,
+					channel: held.channel,
+				});
 		}
 	}
 }

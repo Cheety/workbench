@@ -11,6 +11,8 @@ const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
 const NOTES = "workbench/reference.notes";
 
+const TASKS = "workbench/reference.tasks";
+
 class FakeServer {
 	readonly sockets: {
 		events: SocketEvents;
@@ -64,6 +66,14 @@ function listener(): ChannelListener & { readonly heard: Heard } {
 const SUBSCRIBE = { type: "subscribe", workspace: WORKSPACE, channel: NOTES };
 
 const SUBSCRIBED = { type: "subscribed", workspace: WORKSPACE, channel: NOTES };
+
+const REFUSED = {
+	...SUBSCRIBED,
+	type: "refused",
+	reason: "workspace_not_found",
+};
+
+const REVOKED = { ...SUBSCRIBED, type: "ended", reason: "access_revoked" };
 
 function message(payload: unknown) {
 	return { type: "message", workspace: WORKSPACE, channel: NOTES, payload };
@@ -161,6 +171,46 @@ describe("the channels of the shell", () => {
 
 		expect(server.latest.sent).toEqual([SUBSCRIBE]);
 	});
+
+	test.each([
+		["refused", REFUSED],
+		["ended with access_revoked", REVOKED],
+	])(
+		"do not subscribe again on reconnect a channel the core %s",
+		(_case, frame) => {
+			const server = new FakeServer();
+			const { channels, timer } = channelsOf(server);
+			channels.subscribe(WORKSPACE, NOTES, listener());
+			channels.subscribe(WORKSPACE, TASKS, listener());
+			server.accept();
+			server.answer(frame);
+			server.drop();
+
+			timer.expire();
+			server.accept();
+
+			expect(server.latest.sent).toEqual([{ ...SUBSCRIBE, channel: TASKS }]);
+		},
+	);
+
+	test.each([
+		["refused", REFUSED],
+		["ended with access_revoked", REVOKED],
+	])(
+		"subscribe anew a channel the core %s once a view asks for it again",
+		(_case, frame) => {
+			const server = new FakeServer();
+			const { channels } = channelsOf(server);
+			const leaveFirst = channels.subscribe(WORKSPACE, NOTES, listener());
+			server.accept();
+			server.answer(frame);
+			channels.subscribe(WORKSPACE, NOTES, listener());
+
+			leaveFirst();
+
+			expect(server.latest.sent).toEqual([SUBSCRIBE, SUBSCRIBE]);
+		},
+	);
 
 	test("reconnect after a random share of the delay once the socket closed and subscribe again", () => {
 		const server = new FakeServer();
