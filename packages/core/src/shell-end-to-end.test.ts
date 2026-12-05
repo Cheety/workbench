@@ -2758,3 +2758,43 @@ describe("the links in a browser", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 });
+
+describe("live updates in a browser", () => {
+	test(
+		"show a note one member creates in the reference view of another member without reloading",
+		async () => {
+			const workspace = await createWorkspace("Live", [
+				{ user: commanderId, role: "editor" },
+				{ user: colleagueId, role: "viewer" },
+			]);
+			const creating = await openShell(
+				"en-US",
+				inWorkspace(shellUrl, workspace),
+			);
+			await logInByKeyboard(creating, COMMANDER);
+			const watching = await openShell(
+				"en-US",
+				inWorkspace(shellUrl, workspace),
+			);
+			await logInByKeyboard(watching, COLLEAGUE);
+			const notes = watching
+				.getByRole("main")
+				.getByRole("list", { name: "Notes of this workspace" });
+			await watching
+				.getByRole("main")
+				.getByText("This workspace has no notes yet.")
+				.waitFor();
+
+			const palette = await openPalette(creating);
+			await untilOperationsKnown(palette);
+			await creating.keyboard.type("create");
+			await creating.keyboard.press("Enter");
+			await notes.getByText("Untitled note").waitFor();
+
+			expect(await notes.getByRole("listitem").allTextContents()).toEqual([
+				"Untitled note",
+			]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
