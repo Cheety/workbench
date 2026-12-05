@@ -10,7 +10,9 @@ import {
 
 const REALTIME_PATH = "/api/realtime";
 
-const RECONNECT_DELAY_MS = 2_000;
+const FIRST_RECONNECT_DELAY_MS = 1_000;
+
+const MAX_RECONNECT_DELAY_MS = 30_000;
 
 export type SocketEvents = {
 	readonly onOpen: () => void;
@@ -25,9 +27,16 @@ export type ChannelSocket = {
 
 export type OpenSocket = (events: SocketEvents) => ChannelSocket;
 
+/**
+ * When a lost socket opens again: after a random share (full jitter) of a
+ * delay that starts at `firstDelayMs` and doubles with each failed attempt
+ * up to `maxDelayMs`. `random` returns a number in [0, 1).
+ */
 export type Reconnection = {
 	readonly setTimer: SetTimer;
-	readonly delayMs: number;
+	readonly random: () => number;
+	readonly firstDelayMs: number;
+	readonly maxDelayMs: number;
 };
 
 const RESUBSCRIBES_AFTER: Record<SubscriptionEnd, boolean> = {
@@ -45,7 +54,7 @@ type Channel = {
 /**
  * The channels the views of the shell subscribe to, over one WebSocket that
  * opens with the first subscription. A channel that several views hold is
- * subscribed once; a lost socket opens again after a delay and subscribes
+ * subscribed once; a lost socket opens again after a backoff and subscribes
  * every channel anew.
  */
 export class RealtimeChannels {
@@ -56,6 +65,7 @@ export class RealtimeChannels {
 	#isOpen = false;
 	#isClosed = false;
 	#cancelReconnect: (() => void) | null = null;
+	#failedReconnects = 0;
 
 	constructor(open: OpenSocket, reconnection: Reconnection) {
 		this.#open = open;
@@ -111,6 +121,7 @@ export class RealtimeChannels {
 		this.#socket = this.#open({
 			onOpen: () => {
 				this.#isOpen = true;
+				this.#failedReconnects = 0;
 				for (const { workspace, channel } of this.#channels.values())
 					this.#send({ type: "subscribe", workspace, channel });
 			},
@@ -126,8 +137,18 @@ export class RealtimeChannels {
 		if (this.#isClosed || this.#channels.size === 0) return;
 		this.#cancelReconnect = this.#reconnection.setTimer(
 			() => this.#connect(),
-			this.#reconnection.delayMs,
+			this.#reconnectDelayMs(),
 		);
+		this.#failedReconnects += 1;
+	}
+
+	#reconnectDelayMs(): number {
+		const { random, firstDelayMs, maxDelayMs } = this.#reconnection;
+		const delayMs = Math.min(
+			maxDelayMs,
+			firstDelayMs * 2 ** this.#failedReconnects,
+		);
+		return Math.floor(random() * delayMs);
 	}
 
 	#send(frame: ClientFrame): void {
@@ -183,6 +204,8 @@ function openBrowserSocket(events: SocketEvents): ChannelSocket {
 export function browserChannels(): RealtimeChannels {
 	return new RealtimeChannels(openBrowserSocket, {
 		setTimer: setSystemTimer,
-		delayMs: RECONNECT_DELAY_MS,
+		random: Math.random,
+		firstDelayMs: FIRST_RECONNECT_DELAY_MS,
+		maxDelayMs: MAX_RECONNECT_DELAY_MS,
 	});
 }

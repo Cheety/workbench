@@ -73,7 +73,9 @@ function channelsOf(server: FakeServer) {
 	const timer = manualTimer();
 	const channels = new RealtimeChannels(server.open, {
 		setTimer: timer.setTimer,
-		delayMs: 1_000,
+		random: () => 0.5,
+		firstDelayMs: 1_000,
+		maxDelayMs: 4_000,
 	});
 	return { channels, timer };
 }
@@ -160,7 +162,7 @@ describe("the channels of the shell", () => {
 		expect(server.latest.sent).toEqual([SUBSCRIBE]);
 	});
 
-	test("reconnect after the delay once the socket closed and subscribe again", () => {
+	test("reconnect after a random share of the delay once the socket closed and subscribe again", () => {
 		const server = new FakeServer();
 		const { channels, timer } = channelsOf(server);
 		const view = listener();
@@ -178,7 +180,38 @@ describe("the channels of the shell", () => {
 			timer.delaysMs,
 			server.latest.sent,
 			view.heard.subscribed,
-		]).toEqual([2, [1_000], [SUBSCRIBE], 2]);
+		]).toEqual([2, [500], [SUBSCRIBE], 2]);
+	});
+
+	test("double the delay with each reconnect that fails, up to its maximum", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		channels.subscribe(WORKSPACE, NOTES, listener());
+		server.accept();
+		server.drop();
+
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			timer.expire();
+			server.drop();
+		}
+
+		expect(timer.delaysMs).toEqual([500, 1_000, 2_000, 2_000]);
+	});
+
+	test("start again from the first delay once a reconnect succeeded", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		channels.subscribe(WORKSPACE, NOTES, listener());
+		server.accept();
+		server.drop();
+		timer.expire();
+		server.drop();
+		timer.expire();
+		server.accept();
+
+		server.drop();
+
+		expect(timer.delaysMs).toEqual([500, 1_000, 500]);
 	});
 
 	test("ignore a frame that is no JSON and pass on the messages after it", () => {
