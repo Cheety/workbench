@@ -72,10 +72,6 @@ export const createWorkspaceOperation = defineInstanceOperation({
 
 const TRASH_PERIOD_MS = 30 * DAY_MS;
 
-/**
- * The latest deletion whose trash period has ended at `now`: a workspace
- * deleted at or before it can no longer be restored and is due for its purge.
- */
 export function lastElapsedDeletionAt(now: Date): Date {
 	return new Date(now.getTime() - TRASH_PERIOD_MS);
 }

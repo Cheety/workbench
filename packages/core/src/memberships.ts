@@ -59,11 +59,6 @@ export async function findMembership(
 		: { kind: "member", role: membership.role };
 }
 
-/**
- * With `share`, holds the row of the workspace until the transaction ends, so
- * that deleting it waits for the mutation, and a mutation that waited for a
- * delete sees the workspace in the trash.
- */
 async function isWorkspaceVisible(
 	sql: SQL,
 	workspace: string,

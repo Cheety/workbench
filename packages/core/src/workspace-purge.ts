@@ -18,13 +18,10 @@ import { CORE_OWNER_NAME } from "./owner.ts";
 import { lastElapsedDeletionAt } from "./workspaces.ts";
 
 export type PurgeLimits = {
-	/** The most workspaces one run purges. */
 	readonly workspacesPerRun: number;
-	/** The most rows of the core one run removes, over all its workspaces. */
 	readonly rowsPerRun: number;
 };
 
-/** Bounds a run so that it stays well within the time of a job attempt. */
 export const PURGE_LIMITS: PurgeLimits = {
 	workspacesPerRun: 10,
 	rowsPerRun: 10_000,
@@ -32,10 +29,6 @@ export const PURGE_LIMITS: PurgeLimits = {
 
 const PURGE_JOB_NAME = "purgeElapsedWorkspaces";
 
-/**
- * The actor of the audit entry of a purge. The core has no service account;
- * no service account can have this ID, since theirs are UUIDs.
- */
 const CORE_ACTOR: Actor = { kind: "service_account", id: CORE_OWNER_NAME };
 
 const elapsedWorkspaceRow = z.object({ id: z.string() });
@@ -46,14 +39,6 @@ export type WorkspacePurge = {
 	readonly logger: Logger;
 };
 
-/**
- * Purges every workspace whose trash period has ended: removes its rows from
- * the tables of the core, keeps its audit entries and publishes
- * `core.WorkspaceDeleted` in the same transaction, so a workspace is purged
- * and announced exactly once. A workspace with more rows than one run may
- * remove keeps the rest for the next run. A workspace whose purge fails is
- * logged and left for the next run; the others of the run are purged.
- */
 export function purgeElapsedWorkspaces({
 	events,
 	limits,
@@ -105,12 +90,6 @@ type PurgeOutcome =
 	| { readonly kind: "unfinished" }
 	| { readonly kind: "failed"; readonly error: unknown };
 
-/**
- * Purges one workspace within a savepoint of the attempt's transaction, so
- * that its failure rolls back only its own rows and the run goes on with the
- * next workspace. A failure after the deadline of the attempt also fails the
- * rollback and so the attempt.
- */
 async function purgeOnItsOwn(
 	ctx: JobContext,
 	events: EventRegistry,
@@ -169,14 +148,6 @@ const removedRows = z.tuple([
 	z.object({ removed: z.number(), found: z.number() }),
 ]);
 
-/**
- * Each statement removes at most `atMost` rows of the workspace from one
- * table. It finds one row more than it removes, so a table the limit empties
- * exactly counts as complete. It selects the rows by an index on
- * `workspace_id` and deletes them by `ctid`, which Postgres resolves with a
- * TID scan instead of a scan of the table. Links come before objects, so
- * removing an object cascades to no link any more.
- */
 const TABLES_OF_A_WORKSPACE: readonly RemoveFromTable[] = [
 	(sql, workspace, atMost) => sql`
 		WITH found AS MATERIALIZED (
