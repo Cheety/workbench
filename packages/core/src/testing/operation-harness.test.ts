@@ -437,3 +437,64 @@ describe("the operation harness", () => {
 		});
 	});
 });
+
+const BOB: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-000000000b0b",
+};
+
+const postEntry = defineOperation({
+	name: "postEntry",
+	kind: "mutation",
+	target: "workspace",
+	right: "acme/posting.entry.post",
+	input: z.object({ entry: z.string() }),
+	output: z.object({ posted: z.boolean() }),
+	execute: async ({ entry }, ctx) => {
+		await ctx.realtime.publish("entries", { entry });
+		return { posted: true };
+	},
+});
+
+const posting: PluginPackage = {
+	packageName: "@workbench/plugin-posting",
+	pluginId: "acme/posting",
+	version: "1.0.0",
+	loadDefinition: async () => ({
+		...definePlugin({ manifest: { name: "acme/posting" } }),
+		rights: [{ name: "acme/posting.entry.post", defaultRoles: ["owner"] }],
+		operations: [postEntry],
+	}),
+};
+
+describe("the clients of the operation harness", () => {
+	test("each receive the message a mutation publishes on a channel they subscribed to", async () => {
+		const harness = await startOperationHarness({ plugins: [posting] });
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+		await harness.createUser({ id: BOB.id, name: "bob" });
+		const workspace = await harness.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+			{ actor: BOB, role: "viewer" },
+		]);
+		const alice = harness.connectClient(ALICE);
+		const bob = harness.connectClient(BOB);
+		await alice.subscribe(workspace, "acme/posting.entries");
+		await bob.subscribe(workspace, "acme/posting.entries");
+
+		await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "acme/posting.postEntry",
+			input: { entry: "rent" },
+		});
+
+		const message = {
+			type: "message" as const,
+			workspace,
+			channel: "acme/posting.entries",
+			payload: { entry: "rent" },
+		};
+		expect([await alice.next(), await bob.next()]).toEqual([message, message]);
+	});
+});
