@@ -150,6 +150,14 @@ const revokedRow = z.object({
 	revoked_at: z.date(),
 });
 
+function invitationNotFound(): OperationError {
+	return new OperationError(
+		"not_found",
+		"invitation_not_found",
+		"no invitation has this id",
+	);
+}
+
 export const revokeInvitationOperation = defineInstanceOperation({
 	name: "revokeInvitation",
 	kind: "mutation",
@@ -162,6 +170,13 @@ export const revokeInvitationOperation = defineInstanceOperation({
 		revokedAt: z.iso.datetime(),
 	}),
 	execute: async ({ id }, ctx) => {
+		const visible = await ctx.sql`
+			SELECT invitations.id
+			FROM core.invitations
+			JOIN core.workspaces ON workspaces.id = invitations.workspace_id
+			WHERE invitations.id = ${id} AND workspaces.deleted_at IS NULL
+			FOR SHARE OF workspaces`;
+		if (visible.length === 0) throw invitationNotFound();
 		const rows = await ctx.sql`
 			UPDATE core.invitations
 			SET revoked_at = COALESCE(revoked_at, ${ctx.now()})
@@ -172,11 +187,7 @@ export const revokeInvitationOperation = defineInstanceOperation({
 			const existing = await ctx.sql`
 				SELECT 1 FROM core.invitations WHERE id = ${id}`;
 			throw existing.length === 0
-				? new OperationError(
-						"not_found",
-						"invitation_not_found",
-						"no invitation has this id",
-					)
+				? invitationNotFound()
 				: new OperationError(
 						"rejected",
 						"invitation_redeemed",
@@ -236,10 +247,13 @@ export const listInvitationsOperation = defineInstanceOperation({
 		const page = await pageOf(listedInvitations, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
-				SELECT id, workspace_id, role, created_at, expires_at, redeemed_at, revoked_at
+				SELECT invitations.id, invitations.workspace_id, invitations.role, invitations.created_at,
+					invitations.expires_at, invitations.redeemed_at, invitations.revoked_at
 				FROM core.invitations
-				WHERE (created_at, id) < (${at}, ${id})
-				ORDER BY created_at DESC, id DESC
+				JOIN core.workspaces ON workspaces.id = invitations.workspace_id
+				WHERE workspaces.deleted_at IS NULL
+					AND (invitations.created_at, invitations.id) < (${at}, ${id})
+				ORDER BY invitations.created_at DESC, invitations.id DESC
 				LIMIT ${upTo}`;
 		});
 		return {

@@ -118,6 +118,52 @@ function listWorkspacesOf(harness: OperationHarness, actor: Actor) {
 	});
 }
 
+const createdInvitation = z.object({ id: z.string() });
+
+async function inviteInto(
+	harness: OperationHarness,
+	workspace: string,
+): Promise<string> {
+	const invited = await harness.call({
+		actor: ADMIN,
+		workspace: null,
+		operation: "core.createInvitation",
+		input: { workspace, role: "viewer", validDays: 7 },
+	});
+	if (!invited.ok) throw new Error("the invitation was not created");
+	return createdInvitation.parse(invited.output).id;
+}
+
+function listInvitationsOf(harness: OperationHarness) {
+	return harness.call({
+		actor: ADMIN,
+		workspace: null,
+		operation: "core.listInvitations",
+		input: { limit: 100, cursor: null },
+	});
+}
+
+function revokeInvitation(harness: OperationHarness, invitation: string) {
+	return harness.call({
+		actor: ADMIN,
+		workspace: null,
+		operation: "core.revokeInvitation",
+		input: { id: invitation },
+	});
+}
+
+const revocationRow = z.array(z.object({ revoked_at: z.date().nullable() }));
+
+async function revocationOf(
+	harness: OperationHarness,
+	invitation: string,
+): Promise<z.infer<typeof revocationRow>> {
+	return revocationRow.parse(
+		await harness.sql`
+			SELECT revoked_at FROM core.invitations WHERE id = ${invitation}`,
+	);
+}
+
 function readEntriesIn(
 	harness: OperationHarness,
 	actor: Actor,
@@ -270,6 +316,41 @@ describe("deleting a workspace", () => {
 			failure: { code: "core.workspace_not_found", kind: "not_found" },
 		});
 	});
+	test("hides its invitations from the list of invitations, and lists those of other workspaces on", async () => {
+		const harness = await startLedger({ now: DELETED_AT });
+		const deleted = await harness.createWorkspace("Accounts", []);
+		const kept = await harness.createWorkspace("Payroll", []);
+		const keptInvitation = await inviteInto(harness, kept);
+		await inviteInto(harness, deleted);
+		await deleteWorkspace(harness, ADMIN, deleted);
+
+		const listed = await listInvitationsOf(harness);
+
+		expect(listed).toMatchObject({
+			ok: true,
+			output: {
+				invitations: [{ id: keptInvitation, workspace: kept }],
+				nextCursor: null,
+			},
+		});
+	});
+
+	test("lets none of its invitations be revoked, as if the invitation did not exist", async () => {
+		const harness = await startLedger({ now: DELETED_AT });
+		const workspace = await harness.createWorkspace("Accounts", []);
+		const invitation = await inviteInto(harness, workspace);
+		await deleteWorkspace(harness, ADMIN, workspace);
+
+		const revoked = await revokeInvitation(harness, invitation);
+
+		expect(revoked).toMatchObject({
+			ok: false,
+			failure: { code: "core.invitation_not_found", kind: "not_found" },
+		});
+		expect(await revocationOf(harness, invitation)).toEqual([
+			{ revoked_at: null },
+		]);
+	});
 });
 
 describe("restoring a deleted workspace", () => {
@@ -298,6 +379,32 @@ describe("restoring a deleted workspace", () => {
 		expect(await readEntriesIn(harness, ALICE, workspace)).toEqual({
 			ok: true,
 			output: { read: true },
+		});
+	});
+
+	test("lists its invitations again and lets them be revoked", async () => {
+		const harness = await startLedger({ now: DELETED_AT });
+		const workspace = await harness.createWorkspace("Accounts", []);
+		const invitation = await inviteInto(harness, workspace);
+		await deleteWorkspace(harness, ADMIN, workspace);
+		await revokeInvitation(harness, invitation);
+
+		await restoreWorkspace(harness, ADMIN, workspace);
+
+		expect(await listInvitationsOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				invitations: [{ id: invitation, workspace, revokedAt: null }],
+			},
+		});
+		expect(await revokeInvitation(harness, invitation)).toEqual({
+			ok: true,
+			output: {
+				id: invitation,
+				workspace,
+				role: "viewer",
+				revokedAt: DELETED_AT.toISOString(),
+			},
 		});
 	});
 
