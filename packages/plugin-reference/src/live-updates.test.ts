@@ -8,7 +8,7 @@ import {
 } from "@workbench/core/testing";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
-import { NOTES_CHANNEL } from "./contract/index.ts";
+import { NOTES_CHANNEL, REFERENCE_PLUGIN } from "./contract/index.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -27,7 +27,7 @@ const CAROL: Actor = {
 	id: "00000000-0000-4000-f000-0000000ca201",
 };
 
-const NOTES = `workbench/reference.${NOTES_CHANNEL}`;
+const NOTES = `${REFERENCE_PLUGIN}.${NOTES_CHANNEL}`;
 
 const createdNote = z.object({
 	ok: z.literal(true),

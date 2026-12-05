@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import {
+	LIST_NOTES,
+	NOTES_CHANNEL,
+	REFERENCE_PLUGIN,
+} from "@workbench/plugin-reference/contract";
 import type { ChannelListener, ShellWorkspace } from "@workbench/sdk/client";
 import { type LiveNotes, watchNotes } from "./live-notes.ts";
 
 const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+
+const NOTES = `${REFERENCE_PLUGIN}.${NOTES_CHANNEL}`;
 
 type Call = {
 	readonly operation: string;
@@ -42,7 +49,7 @@ class FakeWorkspace {
 	};
 
 	get notes(): ChannelListener {
-		const listener = this.listeners.get("workbench/reference.notes");
+		const listener = this.listeners.get(NOTES);
 		if (listener === undefined) throw new Error("no view holds the channel");
 		return listener;
 	}
@@ -79,7 +86,7 @@ describe("the notes the reference view shows", () => {
 		await fake.call(0).answer(noteList("Plan"));
 
 		expect([fake.calls[0]?.operation, fake.calls[0]?.input, seen]).toEqual([
-			"workbench/reference.listNotes",
+			`${REFERENCE_PLUGIN}.${LIST_NOTES}`,
 			{ limit: 20 },
 			[
 				{ kind: "loading" },

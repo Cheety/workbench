@@ -10,6 +10,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import {
+	LIST_NOTES,
 	MAX_NOTE_TITLE_LENGTH,
 	NOTES_CHANNEL,
 	type Note,
@@ -93,7 +94,7 @@ export const createNote = defineOperation({
 });
 
 export const listNotes = defineOperation({
-	name: "listNotes",
+	name: LIST_NOTES,
 	kind: "query",
 	target: "workspace",
 	right: noteRead.name,

@@ -1,11 +1,16 @@
-import { NOTES_CHANNEL, noteList } from "@workbench/plugin-reference/contract";
+import {
+	LIST_NOTES,
+	NOTES_CHANNEL,
+	noteList,
+	REFERENCE_PLUGIN,
+} from "@workbench/plugin-reference/contract";
 import type { ShellWorkspace } from "@workbench/sdk/client";
 
 const LISTED_NOTES = 20;
 
-const LIST_NOTES = "workbench/reference.listNotes";
+const LIST_NOTES_OPERATION = `${REFERENCE_PLUGIN}.${LIST_NOTES}`;
 
-const NOTES = `workbench/reference.${NOTES_CHANNEL}`;
+const NOTES = `${REFERENCE_PLUGIN}.${NOTES_CHANNEL}`;
 
 export type ListedNote = {
 	readonly id: string;
@@ -43,7 +48,7 @@ export function watchNotes(
 		latest += 1;
 		const listing = latest;
 		const isCurrent = () => isWatching && listing === latest;
-		workspace.call(LIST_NOTES, { limit: LISTED_NOTES }).then(
+		workspace.call(LIST_NOTES_OPERATION, { limit: LISTED_NOTES }).then(
 			(output) => {
 				if (isCurrent()) show(shownListing(output));
 			},
