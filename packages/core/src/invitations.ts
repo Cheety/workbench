@@ -41,7 +41,8 @@ export type InvitationRefusal =
 	| "unknown_invitation"
 	| "invitation_redeemed"
 	| "invitation_revoked"
-	| "invitation_expired";
+	| "invitation_expired"
+	| "workspace_not_found";
 
 export type RedeemableInvitation = {
 	readonly id: string;
@@ -68,6 +69,7 @@ const storedInvitationRow = z.object({
 	expires_at: z.date(),
 	revoked_at: z.date().nullable(),
 	redeemed_at: z.date().nullable(),
+	is_workspace_deleted: z.boolean(),
 });
 
 export function newInvitationToken(
@@ -105,7 +107,9 @@ export const createInvitationOperation = defineInstanceOperation({
 	}),
 	execute: async ({ workspace, role, validDays }, ctx) => {
 		const workspaces = await ctx.sql`
-			SELECT id FROM core.workspaces WHERE id = ${workspace} FOR SHARE`;
+			SELECT id FROM core.workspaces
+			WHERE id = ${workspace} AND deleted_at IS NULL
+			FOR SHARE`;
 		if (workspaces.length === 0)
 			throw new OperationError(
 				"not_found",
@@ -146,6 +150,14 @@ const revokedRow = z.object({
 	revoked_at: z.date(),
 });
 
+function invitationNotFound(): OperationError {
+	return new OperationError(
+		"not_found",
+		"invitation_not_found",
+		"no invitation has this id",
+	);
+}
+
 export const revokeInvitationOperation = defineInstanceOperation({
 	name: "revokeInvitation",
 	kind: "mutation",
@@ -158,6 +170,13 @@ export const revokeInvitationOperation = defineInstanceOperation({
 		revokedAt: z.iso.datetime(),
 	}),
 	execute: async ({ id }, ctx) => {
+		const visible = await ctx.sql`
+			SELECT invitations.id
+			FROM core.invitations
+			JOIN core.workspaces ON workspaces.id = invitations.workspace_id
+			WHERE invitations.id = ${id} AND workspaces.deleted_at IS NULL
+			FOR SHARE OF workspaces`;
+		if (visible.length === 0) throw invitationNotFound();
 		const rows = await ctx.sql`
 			UPDATE core.invitations
 			SET revoked_at = COALESCE(revoked_at, ${ctx.now()})
@@ -168,11 +187,7 @@ export const revokeInvitationOperation = defineInstanceOperation({
 			const existing = await ctx.sql`
 				SELECT 1 FROM core.invitations WHERE id = ${id}`;
 			throw existing.length === 0
-				? new OperationError(
-						"not_found",
-						"invitation_not_found",
-						"no invitation has this id",
-					)
+				? invitationNotFound()
 				: new OperationError(
 						"rejected",
 						"invitation_redeemed",
@@ -232,10 +247,13 @@ export const listInvitationsOperation = defineInstanceOperation({
 		const page = await pageOf(listedInvitations, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
-				SELECT id, workspace_id, role, created_at, expires_at, redeemed_at, revoked_at
+				SELECT invitations.id, invitations.workspace_id, invitations.role, invitations.created_at,
+					invitations.expires_at, invitations.redeemed_at, invitations.revoked_at
 				FROM core.invitations
-				WHERE (created_at, id) < (${at}, ${id})
-				ORDER BY created_at DESC, id DESC
+				JOIN core.workspaces ON workspaces.id = invitations.workspace_id
+				WHERE workspaces.deleted_at IS NULL
+					AND (invitations.created_at, invitations.id) < (${at}, ${id})
+				ORDER BY invitations.created_at DESC, invitations.id DESC
 				LIMIT ${upTo}`;
 		});
 		return {
@@ -259,9 +277,12 @@ async function findStoredInvitation(
 	lock: InvitationLock,
 ): Promise<z.infer<typeof storedInvitationRow> | undefined> {
 	const rows = await sql`
-		SELECT id, workspace_id, role, expires_at, revoked_at, redeemed_at
-		FROM core.invitations WHERE token_hash = ${tokenHash}
-		${lock === "update" ? sql`FOR UPDATE` : sql``}`;
+		SELECT invitations.id, invitations.workspace_id, invitations.role, invitations.expires_at, invitations.revoked_at, invitations.redeemed_at,
+			workspaces.deleted_at IS NOT NULL AS is_workspace_deleted
+		FROM core.invitations
+		JOIN core.workspaces ON workspaces.id = invitations.workspace_id
+		WHERE invitations.token_hash = ${tokenHash}
+		${lock === "update" ? sql`FOR UPDATE OF invitations FOR SHARE OF workspaces` : sql``}`;
 	const [row] = z.array(storedInvitationRow).max(1).parse(rows);
 	return row;
 }
@@ -285,6 +306,8 @@ export async function findRedeemableInvitation(
 		return { redeemable: false, reason: "invitation_revoked" };
 	if (row.expires_at <= now)
 		return { redeemable: false, reason: "invitation_expired" };
+	if (row.is_workspace_deleted)
+		return { redeemable: false, reason: "workspace_not_found" };
 	return {
 		redeemable: true,
 		invitation: { id: row.id, workspace: row.workspace_id, role: row.role },

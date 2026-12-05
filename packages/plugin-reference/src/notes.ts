@@ -1,9 +1,11 @@
 import {
 	ACTOR_KINDS,
 	type AccessedObject,
+	defineEventSubscription,
 	defineOperation,
 	defineRight,
 	defineSetting,
+	workspaceDeleted,
 } from "@workbench/sdk";
 import { z } from "zod";
 import {
@@ -165,5 +167,12 @@ export const renameNote = defineOperation({
 			{ type: NOTE_OBJECT_TYPE, id: renamed.id, title: renamed.title },
 		]);
 		return renamed;
+	},
+});
+
+export const removeNotesOfDeletedWorkspace = defineEventSubscription({
+	event: workspaceDeleted,
+	handle: async (event, ctx) => {
+		await ctx.sql`DELETE FROM notes WHERE workspace_id = ${event.payload.workspace}`;
 	},
 });

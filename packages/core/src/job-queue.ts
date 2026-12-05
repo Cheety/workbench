@@ -11,6 +11,7 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import { fullJitterBackoff } from "./database-wait.ts";
+import { DAY_MS } from "./day.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import {
@@ -120,8 +121,6 @@ const RETRY = { baseMs: 5_000, capMs: 3_600_000 } as const;
 const SHORTEST_RETRY_MS = 1;
 
 const MOST_CAUGHT_UP_DUE_TIMES = 10;
-
-const DAY_MS = 86_400_000;
 
 const RETENTIONS = [
 	{ state: "completed", ms: 7 * DAY_MS },
@@ -396,11 +395,15 @@ async function claimNext(
 		UPDATE core.jobs
 		SET attempts = attempts + 1, next_attempt_at = ${redeliverAt}
 		WHERE id = (
-			SELECT id FROM core.jobs
-			WHERE state = 'pending'
-				AND next_attempt_at <= ${dueBy}
-				AND name = ANY(${sql.array([...jobs.names()], "TEXT")}::text[])
-			ORDER BY next_attempt_at, id
+			SELECT job.id FROM core.jobs AS job
+			WHERE job.state = 'pending'
+				AND job.next_attempt_at <= ${dueBy}
+				AND job.name = ANY(${sql.array([...jobs.names()], "TEXT")}::text[])
+				AND NOT EXISTS (
+					SELECT FROM core.workspaces trashed
+					WHERE trashed.id = job.workspace_id AND trashed.deleted_at IS NOT NULL
+				)
+			ORDER BY job.next_attempt_at, job.id
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED
 		)

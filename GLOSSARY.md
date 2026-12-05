@@ -16,6 +16,18 @@ _Avoid_: Server, Deployment, Umgebung
 Ein fachlicher Container innerhalb einer Instanz, dem Objekte, Einstellungen und Layouts zugeordnet sind.
 _Avoid_: Projekt, Bereich, Space
 
+**Papierkorb**:
+Wo ein Workspace, den der Instanz-Admin gelöscht hat, bis zum Ablauf der Papierkorb-Frist liegt: für jeden Akteur unsichtbar wie ein Workspace, den es nicht gibt, mit allem, was ihm zugeordnet ist, und bis dahin vom Instanz-Admin wiederherstellbar. Im Code heißt das Hineinlegen `deleteWorkspace`, das Herausholen `restoreWorkspace`.
+_Avoid_: Archiv, Soft Delete, Dead-Letter (das ist die Ablage aufgegebener Jobs und Zustellungen)
+
+**Papierkorb-Frist**:
+Die Zeit ab dem Löschen eines Workspace, nach der er nicht mehr wiederherstellbar ist und der Core ihn bereinigt.
+_Avoid_: Aufbewahrungsfrist, Karenzzeit, TTL
+
+**Bereinigung**:
+Das endgültige Entfernen eines Workspace nach seiner Papierkorb-Frist: Der Core entfernt ihn mit allem, was der Core ihm zugeordnet hat, außer seinen Audit-Einträgen, und publiziert `core.WorkspaceDeleted`, damit jedes Plugin seine Daten des Workspace entfernt. Im Code `purge`.
+_Avoid_: Löschung (die eines Nutzers), Cleanup, Garbage Collection
+
 ## Erweiterung
 
 **Plugin**:
@@ -164,7 +176,7 @@ _Avoid_: Retry (das ist die Wiederholung, also jeder Versuch nach dem ersten), R
 
 **Dead-Letter**:
 Die Ablage der Jobs und Zustellungen, die der Core aufgegeben hat, nach ihrem letzten gescheiterten Versuch oder, bei einer Zustellung, nach ihrer Zustellfrist; der Core versucht sie nicht mehr, es sei denn, ein Betreiber reiht sie wieder ein, und löscht einen Job 30 Tage, eine Zustellung samt ihrem Event frühestens 7 Tage, nachdem sie dort gelandet sind.
-_Avoid_: Fehlerliste, Papierkorb, Failed Jobs
+_Avoid_: Fehlerliste, Papierkorb (der ist der gelöschter Workspaces), Failed Jobs
 
 **Wiederzustellungsfrist**:
 Die Zeit, nach der der Core einen begonnenen Versuch, der weder gelang noch scheiterte, verloren gibt und den Job erneut ausführt; sie ist länger als die Frist eines Versuchs.
@@ -354,8 +366,8 @@ Das endgültige Stilllegen eines Service-Accounts oder Nutzers durch den Instanz
 _Avoid_: Löschen, Sperren (das ist die Sperre eines Settings), Widerruf (das ist der eines einzelnen API-Tokens)
 
 **Löschung**:
-Das endgültige Entfernen eines deaktivierten Nutzers durch den Instanz-Admin: Seine Zeile, Sessions, Mitgliedschaften, OIDC-Identitäten und Secrets sind fort, das Audit nennt statt seiner ein Pseudonym, und seine Inhalte in den Plugins bleiben. Einen Service-Account löscht niemand.
-_Avoid_: Deaktivierung (die geht ihr voraus), Entfernen, Anonymisierung
+Das endgültige Entfernen eines deaktivierten Nutzers durch den Instanz-Admin: Seine Zeile, Sessions, Mitgliedschaften, OIDC-Identitäten und Secrets sind fort, das Audit nennt statt seiner ein Pseudonym, und seine Inhalte in den Plugins bleiben. Einen Service-Account löscht niemand; ein gelöschter Workspace kommt dagegen erst in den Papierkorb.
+_Avoid_: Deaktivierung (die geht ihr voraus), Entfernen, Anonymisierung, Bereinigung (die eines Workspace)
 
 **Pseudonym**:
 Die zufällige ID, die nach der Löschung eines Nutzers in allen seinen Audit-Einträgen an Stelle seiner ID steht; sie verbindet diese Einträge untereinander, aber mit keinem Menschen.

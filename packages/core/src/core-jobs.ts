@@ -1,11 +1,14 @@
 import { removeRevokedAndExpiredApiTokens } from "./api-token-removal.ts";
 import { removeElapsedLoginFailureAudits } from "./audit.ts";
+import type { EventRegistry } from "./event-registry.ts";
 import { removeExpiredIdempotencyKeys } from "./idempotency-keys.ts";
 import { removeRedeemedRevokedAndExpiredInvitations } from "./invitations.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
+import type { Logger } from "./logger.ts";
 import { removeElapsedLoginThrottles } from "./login-throttle.ts";
 import { CORE_OWNER } from "./owner.ts";
 import { removeExpiredSessions } from "./sessions.ts";
+import { PURGE_LIMITS, purgeElapsedWorkspaces } from "./workspace-purge.ts";
 
 export class InvalidCoreJobsError extends Error {
 	constructor(problems: readonly string[]) {
@@ -14,7 +17,10 @@ export class InvalidCoreJobsError extends Error {
 	}
 }
 
-function readCoreJobs(): readonly RegisteredJob[] {
+export function coreJobs(
+	events: EventRegistry,
+	logger: Logger,
+): readonly RegisteredJob[] {
 	const { value, problems } = readJobs(CORE_OWNER, {
 		jobs: undefined,
 		cronJobs: [
@@ -24,10 +30,9 @@ function readCoreJobs(): readonly RegisteredJob[] {
 			removeElapsedLoginThrottles,
 			removeElapsedLoginFailureAudits,
 			removeRedeemedRevokedAndExpiredInvitations,
+			purgeElapsedWorkspaces({ events, limits: PURGE_LIMITS, logger }),
 		],
 	});
 	if (problems.length > 0) throw new InvalidCoreJobsError(problems);
 	return value;
 }
-
-export const CORE_JOBS: readonly RegisteredJob[] = readCoreJobs();

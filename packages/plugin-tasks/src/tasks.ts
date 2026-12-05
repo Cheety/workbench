@@ -1,5 +1,10 @@
 import { noteTitles } from "@workbench/plugin-reference/contract";
-import { defineOperation, defineRight } from "@workbench/sdk";
+import {
+	defineEventSubscription,
+	defineOperation,
+	defineRight,
+	workspaceDeleted,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { TASK_OBJECT_TYPE, type Task } from "./contract/index.ts";
 
@@ -88,5 +93,12 @@ export const removeTask = defineOperation({
 		await ctx.sql`DELETE FROM tasks WHERE id = ${taskId}`;
 		await ctx.objects.unregister([{ type: TASK_OBJECT_TYPE, id: taskId }]);
 		return {};
+	},
+});
+
+export const removeTasksOfDeletedWorkspace = defineEventSubscription({
+	event: workspaceDeleted,
+	handle: async (event, ctx) => {
+		await ctx.sql`DELETE FROM tasks WHERE workspace_id = ${event.payload.workspace}`;
 	},
 });

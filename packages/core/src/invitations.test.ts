@@ -220,6 +220,31 @@ describe("redeeming an invitation that cannot be redeemed", () => {
 		);
 	});
 
+	test("rejects an invitation into a workspace in the trash", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token, "editor");
+		await api.post(
+			"/api/operations/core.deleteWorkspace",
+			JSON.stringify({ workspace: API_INSTANCE_WORKSPACE }),
+			{ Authorization: `Bearer ${admin.token}` },
+		);
+
+		const response = await redeem(api, invitation.token, "carol");
+
+		expect(response.status).toBe(401);
+		expect(await response.json()).toMatchObject({
+			code: "invalid_invitation",
+		});
+		expect(await userNames(api)).toEqual([]);
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				message: "login failed",
+				reason: "workspace_not_found",
+			}),
+		);
+	});
+
 	test("rejects a token that names no invitation", async () => {
 		const api = await startInstance();
 

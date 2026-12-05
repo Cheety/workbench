@@ -1,4 +1,4 @@
-import type { Actor } from "@workbench/sdk";
+import type { Actor, Sql } from "@workbench/sdk";
 import { SQL } from "bun";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
@@ -72,6 +72,7 @@ export type HarnessCall = {
 
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
+	readonly sql: Sql;
 	createWorkspace(
 		name: string,
 		members: readonly HarnessMember[],
@@ -79,6 +80,7 @@ export type OperationHarness = {
 	createUser(user: HarnessUser): Promise<Actor>;
 	call(call: HarnessCall): Promise<OperationResult>;
 	deliverEvents(): Promise<void>;
+	redeliverEvents(): Promise<void>;
 	runJobs(): Promise<void>;
 	stop(): Promise<void>;
 };
@@ -252,6 +254,7 @@ function harnessOf(
 		options.newCorrelationId ?? sequentialCorrelationIds();
 	return {
 		logEntries: entries,
+		sql: database.sql,
 		createWorkspace: async (name, members) => {
 			const id = newId();
 			const createdAt = now();
@@ -287,6 +290,13 @@ function harnessOf(
 				correlationId: newCorrelationId(),
 			}),
 		deliverEvents: () => delivery.deliverDue(NOT_STOPPED),
+		redeliverEvents: async () => {
+			await database.sql`
+				UPDATE core.event_deliveries
+				SET delivered_at = NULL, next_attempt_at = ${now()}
+				WHERE delivered_at IS NOT NULL`;
+			await delivery.deliverDue(NOT_STOPPED);
+		},
 		runJobs: () => jobQueue.runDue(NOT_STOPPED),
 		stop: async () => {
 			try {

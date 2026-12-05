@@ -51,16 +51,29 @@ export async function findMembership(
 	lock: MembershipLock,
 ): Promise<FoundMembership> {
 	if (!isWorkspaceId(workspace)) return { kind: "no_workspace" };
+	if (!(await isWorkspaceVisible(sql, workspace, lock)))
+		return { kind: "no_workspace" };
 	const membership = await membershipOf(sql, workspace, actor, lock);
-	if (membership !== undefined)
-		return { kind: "member", role: membership.role };
-	const [found] = z
+	return membership === undefined
+		? { kind: "not_member" }
+		: { kind: "member", role: membership.role };
+}
+
+async function isWorkspaceVisible(
+	sql: SQL,
+	workspace: string,
+	lock: MembershipLock,
+): Promise<boolean> {
+	const rows = z
 		.array(workspaceRow)
 		.max(1)
-		.parse(await sql`SELECT id FROM core.workspaces WHERE id = ${workspace}`);
-	return found === undefined
-		? { kind: "no_workspace" }
-		: { kind: "not_member" };
+		.parse(
+			await sql`
+				SELECT id FROM core.workspaces
+				WHERE id = ${workspace} AND deleted_at IS NULL
+				${lock === "share" ? sql`FOR SHARE` : sql``}`,
+		);
+	return rows.length === 1;
 }
 
 type MembershipRow = z.infer<typeof membershipRow>;
