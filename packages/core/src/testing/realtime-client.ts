@@ -1,3 +1,5 @@
+import { ReceivedFrames } from "./received-frames.ts";
+
 export class RealtimeClientClosedError extends Error {
 	constructor(code: number) {
 		super(`the realtime connection closed with code ${code}`);
@@ -5,34 +7,19 @@ export class RealtimeClientClosedError extends Error {
 	}
 }
 
-type Waiting = {
-	readonly resolve: (frame: unknown) => void;
-	readonly reject: (error: Error) => void;
-};
-
-/**
- * A client of the realtime endpoint for tests: it keeps every frame the
- * server sends, in order, and hands them out one at a time, waiting for the
- * next one if none has arrived yet.
- */
+/** A client of the WebSocket on `/api/realtime` for tests. */
 export class RealtimeClient {
 	readonly #socket: WebSocket;
-	readonly #received: unknown[] = [];
-	readonly #waiting: Waiting[] = [];
-	#closed: RealtimeClientClosedError | null = null;
+	readonly #frames = new ReceivedFrames<unknown>();
 
 	private constructor(socket: WebSocket) {
 		this.#socket = socket;
 		socket.addEventListener("message", (event) => {
 			const frame: unknown = JSON.parse(String(event.data));
-			const waiting = this.#waiting.shift();
-			if (waiting === undefined) this.#received.push(frame);
-			else waiting.resolve(frame);
+			this.#frames.receive(frame);
 		});
 		socket.addEventListener("close", (event) => {
-			this.#closed = new RealtimeClientClosedError(event.code);
-			for (const waiting of this.#waiting.splice(0))
-				waiting.reject(this.#closed);
+			this.#frames.close(new RealtimeClientClosedError(event.code));
 		});
 	}
 
@@ -65,12 +52,7 @@ export class RealtimeClient {
 	}
 
 	next(): Promise<unknown> {
-		if (this.#received.length > 0)
-			return Promise.resolve(this.#received.shift());
-		if (this.#closed !== null) return Promise.reject(this.#closed);
-		return new Promise((resolve, reject) =>
-			this.#waiting.push({ resolve, reject }),
-		);
+		return this.#frames.next();
 	}
 
 	close(): void {
