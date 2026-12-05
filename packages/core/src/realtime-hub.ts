@@ -172,8 +172,10 @@ export function createRealtimeHub({
 }: RealtimeHubOptions): RealtimeHub {
 	const subscribers = new Set<Subscriber>();
 	const channels = new Map<string, Set<Subscriber>>();
-	let revocations = 0;
-	let hasListened = false;
+	// Counts the revocations received and the resumptions of the connection
+	// that carries them, which may have lost some.
+	let revocationsReceived = 0;
+	let hasConnectedBefore = false;
 	let listening: Promise<Listening> | null = null;
 
 	const remove = (subscriber: Subscriber, subscription: Subscription) => {
@@ -226,7 +228,7 @@ export function createRealtimeHub({
 	};
 
 	const revoke = (notification: string) => {
-		revocations += 1;
+		revocationsReceived += 1;
 		const text = parseJsonText(notification);
 		const revocation = revocationSchema.safeParse(
 			text.parsed ? text.value : undefined,
@@ -245,13 +247,13 @@ export function createRealtimeHub({
 		);
 	};
 
-	const listened = () => {
-		if (hasListened) {
-			revocations += 1;
+	const notificationsConnected = () => {
+		if (hasConnectedBefore) {
+			revocationsReceived += 1;
 			logger.warn("realtime notifications resumed");
 			endAll(() => true, "interrupted");
 		}
-		hasListened = true;
+		hasConnectedBefore = true;
 	};
 
 	const startListening = async (): Promise<Listening> => {
@@ -259,7 +261,7 @@ export function createRealtimeHub({
 		const revoked = await sql.listen(
 			REVOCATION_NOTIFICATIONS,
 			revoke,
-			listened,
+			notificationsConnected,
 		);
 		return {
 			unlisten: async () => {
@@ -286,13 +288,13 @@ export function createRealtimeHub({
 		// after the check read the membership; then the check runs again, up
 		// to a bound, so a stream of revocations cannot hold it forever.
 		for (let checks = 0; checks < MAX_ACCESS_CHECKS; checks += 1) {
-			const revocationsSeen = revocations;
+			const revocationsBefore = revocationsReceived;
 			const isAllowed = await mayAccess(
 				sql,
 				subscriber.caller.actor,
 				workspace,
 			);
-			if (revocationsSeen === revocations)
+			if (revocationsBefore === revocationsReceived)
 				return isAllowed ? "allowed" : "denied";
 		}
 		return "overtaken";
