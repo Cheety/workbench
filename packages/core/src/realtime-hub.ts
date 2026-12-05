@@ -92,7 +92,12 @@ type Subscriber = {
 	readonly send: (frame: ServerFrame) => void;
 	readonly logger: Logger;
 	readonly subscriptions: Map<string, Subscription>;
-	isClosed: boolean;
+	/**
+	 * The subscriptions whose access check still runs, each with a token of
+	 * its own: an unsubscribe removes it, so the check that finds another
+	 * token or none has been overtaken and answers nothing.
+	 */
+	readonly checking: Map<string, object>;
 };
 
 function keyOf({ workspace, channel }: Subscription): string {
@@ -162,6 +167,7 @@ export function createRealtimeHub({
 
 	const remove = (subscriber: Subscriber, subscription: Subscription) => {
 		const key = keyOf(subscription);
+		subscriber.checking.delete(key);
 		subscriber.subscriptions.delete(key);
 		const listeners = channels.get(key);
 		listeners?.delete(subscriber);
@@ -260,6 +266,22 @@ export function createRealtimeHub({
 		return listening;
 	};
 
+	const checkAccess = async (
+		subscriber: Subscriber,
+		{ workspace }: Subscription,
+	): Promise<boolean> => {
+		await listen();
+		// A revocation that arrives while the check runs may have committed
+		// after the check read the membership; then the check runs again.
+		let isAllowed: boolean;
+		let revocationsSeen: number;
+		do {
+			revocationsSeen = revocations;
+			isAllowed = await mayAccess(sql, subscriber.caller.actor, workspace);
+		} while (revocationsSeen !== revocations);
+		return isAllowed;
+	};
+
 	const subscribe = async (
 		subscriber: Subscriber,
 		subscription: Subscription,
@@ -275,25 +297,26 @@ export function createRealtimeHub({
 		if (!isQualifiedChannelName(subscription.channel))
 			return refuse("invalid_channel");
 		const key = keyOf(subscription);
+		if (subscriber.checking.has(key)) return;
 		if (!subscriber.subscriptions.has(key)) {
-			if (subscriber.subscriptions.size >= MAX_SUBSCRIPTIONS_PER_CONNECTION)
+			if (
+				subscriber.subscriptions.size + subscriber.checking.size >=
+				MAX_SUBSCRIPTIONS_PER_CONNECTION
+			)
 				return refuse("too_many_subscriptions");
 			if (!subscriber.caller.workspaces.includes(subscription.workspace))
 				return refuse("workspace_outside_token_scope");
-			await listen();
-			// A revocation that arrives while the check runs may have committed
-			// after the check read the membership; then the check runs again.
-			let isAllowed: boolean;
-			let revocationsSeen: number;
-			do {
-				revocationsSeen = revocations;
-				isAllowed = await mayAccess(
-					sql,
-					subscriber.caller.actor,
-					subscription.workspace,
-				);
-			} while (revocationsSeen !== revocations);
-			if (subscriber.isClosed) return;
+			const check = {};
+			subscriber.checking.set(key, check);
+			let isAllowed = false;
+			let isOvertaken = true;
+			try {
+				isAllowed = await checkAccess(subscriber, subscription);
+			} finally {
+				isOvertaken = subscriber.checking.get(key) !== check;
+				if (!isOvertaken) subscriber.checking.delete(key);
+			}
+			if (isOvertaken) return;
 			if (!isAllowed) return refuse("workspace_not_found");
 			subscriber.subscriptions.set(key, subscription);
 			const listeners = channels.get(key) ?? new Set();
@@ -310,7 +333,7 @@ export function createRealtimeHub({
 				send,
 				logger: connectionLogger,
 				subscriptions: new Map(),
-				isClosed: false,
+				checking: new Map(),
 			};
 			subscribers.add(subscriber);
 			return {
@@ -319,7 +342,7 @@ export function createRealtimeHub({
 				unsubscribe: (workspace, channel) =>
 					remove(subscriber, { workspace, channel }),
 				close: () => {
-					subscriber.isClosed = true;
+					subscriber.checking.clear();
 					for (const subscription of [...subscriber.subscriptions.values()])
 						remove(subscriber, subscription);
 					subscribers.delete(subscriber);
