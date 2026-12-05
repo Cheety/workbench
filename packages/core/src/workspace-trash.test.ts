@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, defineOperation, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	defineEvent,
+	defineEventSubscription,
+	defineJob,
+	defineOperation,
+	definePlugin,
+	eventSubscriptionCapability,
+} from "@workbench/sdk";
 import { z } from "zod";
 import {
 	type OperationHarness,
@@ -364,6 +372,162 @@ describe("restoring a deleted workspace", () => {
 				],
 			},
 		});
+	});
+});
+
+const entryRecorded = defineEvent({
+	plugin: "acme/journal",
+	name: "EntryRecorded",
+	version: 1,
+	payload: z.object({ title: z.string() }),
+});
+
+type Journal = { posted: string[]; received: string[] };
+
+function journal(recorded: Journal): PluginPackage {
+	const postEntry = defineJob({
+		name: "postEntry",
+		payload: z.object({ title: z.string() }),
+		maxAttempts: 3,
+		run: async (job) => {
+			recorded.posted.push(job.payload.title);
+		},
+	});
+	return {
+		packageName: "@workbench/plugin-journal",
+		pluginId: "acme/journal",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: {
+					name: "acme/journal",
+					capabilities: [eventSubscriptionCapability(entryRecorded)],
+				},
+				rights: [
+					{
+						name: "acme/journal.entry.write",
+						defaultRoles: ["owner", "editor"],
+					},
+				],
+				operations: [
+					defineOperation({
+						name: "recordEntry",
+						kind: "mutation",
+						target: "workspace",
+						right: "acme/journal.entry.write",
+						input: z.object({ title: z.string() }),
+						output: z.object({}),
+						execute: async ({ title }, ctx) => {
+							await ctx.publish(entryRecorded, { title });
+							await ctx.enqueue(postEntry, { title });
+							return {};
+						},
+					}),
+				],
+				events: [entryRecorded],
+				jobs: [postEntry],
+				subscriptions: [
+					defineEventSubscription({
+						event: entryRecorded,
+						handle: async (event) => {
+							recorded.received.push(event.payload.title);
+						},
+					}),
+				],
+			}),
+	};
+}
+
+const RESTORED_AT = new Date("2026-11-27T08:00:00.000Z");
+
+async function startJournal(
+	clock: Clock,
+	recorded: Journal,
+): Promise<OperationHarness> {
+	const harness = await startOperationHarness({
+		plugins: [journal(recorded)],
+		instanceAdmins: [ADMIN],
+		now: () => clock.now,
+	});
+	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	return harness;
+}
+
+async function recordEntryIn(
+	harness: OperationHarness,
+	workspace: string,
+	title: string,
+): Promise<void> {
+	const recordedEntry = await harness.call({
+		actor: ALICE,
+		workspace,
+		operation: "acme/journal.recordEntry",
+		input: { title },
+	});
+	if (!recordedEntry.ok)
+		throw new Error(`recording failed: ${recordedEntry.failure.code}`);
+}
+
+const jobRows = z.array(z.object({ state: z.string(), attempts: z.number() }));
+
+const deliveryRows = z.array(
+	z.object({ attempts: z.number(), dead_lettered: z.boolean() }),
+);
+
+describe("the jobs and event deliveries of a deleted workspace", () => {
+	test("wait in the trash without an attempt, and a job runs once the workspace is restored", async () => {
+		const clock = { now: DELETED_AT };
+		const recorded: Journal = { posted: [], received: [] };
+		const harness = await startJournal(clock, recorded);
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+		]);
+		await recordEntryIn(harness, workspace, "rent");
+		await deleteWorkspace(harness, ADMIN, workspace);
+		clock.now = RESTORED_AT;
+		await harness.runJobs();
+		const waiting = jobRows.parse(
+			await harness.sql`SELECT state, attempts FROM core.jobs WHERE workspace_id = ${workspace}`,
+		);
+		await restoreWorkspace(harness, ADMIN, workspace);
+
+		await harness.runJobs();
+
+		expect(waiting).toEqual([{ state: "pending", attempts: 0 }]);
+		expect(recorded.posted).toEqual(["rent"]);
+	});
+
+	test("wait in the trash without an attempt, and an event is delivered once the workspace is restored", async () => {
+		const clock = { now: DELETED_AT };
+		const recorded: Journal = { posted: [], received: [] };
+		const harness = await startJournal(clock, recorded);
+		const workspace = await harness.createWorkspace("Accounts", [
+			{ actor: ALICE, role: "editor" },
+		]);
+		const other = await harness.createWorkspace("Payroll", [
+			{ actor: ALICE, role: "editor" },
+		]);
+		await recordEntryIn(harness, workspace, "rent");
+		await deleteWorkspace(harness, ADMIN, workspace);
+		await recordEntryIn(harness, other, "wages");
+		clock.now = RESTORED_AT;
+		await harness.deliverEvents();
+		const receivedInTheTrash = [...recorded.received];
+		const waiting = deliveryRows.parse(
+			await harness.sql`
+				SELECT d.attempts, d.dead_lettered_at IS NOT NULL AS dead_lettered
+				FROM core.event_deliveries d
+				JOIN core.events e ON e.id = d.event_id
+				WHERE e.workspace_id = ${workspace}`,
+		);
+		await restoreWorkspace(harness, ADMIN, workspace);
+
+		await harness.deliverEvents();
+
+		expect(receivedInTheTrash).toEqual(["wages"]);
+		expect(waiting).toEqual([{ attempts: 0, dead_lettered: false }]);
+		expect(recorded.received).toEqual(["wages", "rent"]);
 	});
 });
 

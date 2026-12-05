@@ -424,6 +424,10 @@ async function findNextDue(
 					SELECT FROM subscription s
 					WHERE s.subscriber = d.subscriber AND s.event = e.name
 				)
+				AND NOT EXISTS (
+					SELECT FROM core.workspaces trashed
+					WHERE trashed.id = e.workspace_id AND trashed.deleted_at IS NOT NULL
+				)
 			ORDER BY d.event_sequence
 			LIMIT 1
 		) due

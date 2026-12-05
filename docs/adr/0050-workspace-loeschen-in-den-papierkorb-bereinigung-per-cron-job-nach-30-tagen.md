@@ -13,7 +13,14 @@ Erwogen wurden:
 
 ## Frist: fest 30 Tage
 
-Die Papierkorb-Frist ist fest 30 Tage ab dem Löschen und rechnet mit der Uhr der Instanz, wie die anderen Fristen des Cores (Dead-Letter, Zustellfrist, Aufbewahrung von Tokens und Einladungen). Die Antwort von `core.deleteWorkspace` nennt `restorableUntil`. Ein Event, das vor dem Löschen publiziert wurde und dessen Zustellung wegen `workspace_not_found` scheitert, hat dieselbe Zustellfrist von 30 Tagen; wird der Workspace wiederhergestellt, gelingt sie beim nächsten Versuch.
+Die Papierkorb-Frist ist fest 30 Tage ab dem Löschen und rechnet mit der Uhr der Instanz, wie die anderen Fristen des Cores (Dead-Letter, Zustellfrist, Aufbewahrung von Tokens und Einladungen). Die Antwort von `core.deleteWorkspace` nennt `restorableUntil`. Die Jobs eines gelöschten Workspace und die Zustellungen seiner Events ruhen: Die Anweisungen, die den nächsten fälligen Job und die nächste fällige Zustellung wählen, überspringen jeden, dessen Workspace mit gesetztem `deleted_at` in `core.workspaces` steht. Der Core versucht sie nicht und zählt keinen Versuch; nach einer Wiederherstellung sind sie sofort fällig, nach der Bereinigung sind die Jobs fort, und die Zustellungen laufen weiter, weil die Zeile des Workspace dann fehlt; so erreicht `WorkspaceDeleted` seine Abonnenten. Die Zustellfrist eines Events von 30 Tagen ab seinem Zeitpunkt läuft im Papierkorb weiter (ADR-0015): Ein Event, das kurz vor dem Löschen publiziert wurde und dessen Workspace erst am Ende der Papierkorb-Frist wiederhergestellt wird, landet mit `delivery_expired` im Dead-Letter.
+
+Erwogen wurden:
+
+- die Versuche weiterlaufen zu lassen und `workspace_not_found` wie einen vorübergehenden Fehler zu wiederholen. Ein Handler, der nur in sein Schema schreibt, oder ein Job eines Plugin-Service-Accounts, der keine Operation aufruft, liefe im Papierkorb durch; die Zahl der Versuche (25 für eine Zustellung, im Abstand von höchstens 300 s) wäre zudem nach etwa einer Stunde verbraucht.
+- Jobs und Zustellungen beim Löschen zurückzustellen und bei der Wiederherstellung wieder fällig zu machen. Dann schrieben Löschen und Wiederherstellen in Tabellen, die der Core laufend abarbeitet, und eine Wiederherstellung wäre mehr als das Zurücksetzen der Spalte.
+
+Die beiden Anweisungen wählen weiter über ihre Indizes in der Reihenfolge der Fälligkeit (`jobs_pending_idx`) und der Sequenz je Abonnent (`event_deliveries_open_idx`) und prüfen je Kandidat den Workspace über den Primärschlüssel von `core.workspaces`. Fällige Jobs und Zustellungen im Papierkorb überspringen sie bei jedem Durchgang erneut; das kostet je übersprungener Zeile einen Zugriff auf den Index, solange der Workspace im Papierkorb liegt.
 
 Erwogen wurden:
 
