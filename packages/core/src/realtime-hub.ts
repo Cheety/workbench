@@ -230,11 +230,19 @@ export function createRealtimeHub({
 
 	const startListening = async (): Promise<Listening> => {
 		const messages = await sql.listen(MESSAGE_NOTIFICATIONS, deliver);
-		const revoked = await sql.listen(
-			REVOCATION_NOTIFICATIONS,
-			revoke,
-			notificationsConnected,
-		);
+		let revoked: SQL.ListenSubscription;
+		try {
+			revoked = await sql.listen(
+				REVOCATION_NOTIFICATIONS,
+				revoke,
+				notificationsConnected,
+			);
+		} catch (error) {
+			// The next subscription listens anew, which would deliver every
+			// message twice.
+			await messages.unlisten();
+			throw error;
+		}
 		return {
 			unlisten: async () => {
 				await messages.unlisten();

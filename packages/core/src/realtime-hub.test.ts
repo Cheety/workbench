@@ -57,7 +57,7 @@ type GatedHub = {
 	readonly database: FreshDatabase;
 };
 
-async function startGatedHub(): Promise<GatedHub> {
+async function migratedDatabase(): Promise<FreshDatabase> {
 	const { logger } = recordingLogger();
 	const database = await createFreshDatabase();
 	cleanups.push(() => database.drop());
@@ -73,6 +73,12 @@ async function startGatedHub(): Promise<GatedHub> {
 		CORE_MIGRATIONS_DIRECTORY,
 		new AbortController().signal,
 	);
+	return database;
+}
+
+async function startGatedHub(): Promise<GatedHub> {
+	const { logger } = recordingLogger();
+	const database = await migratedDatabase();
 	const gate = PostgresGate.create(database.url);
 	gate.forward();
 	const sql = new SQL(gate.url, { max: 2 });
@@ -112,6 +118,23 @@ async function memberOf(
 		});
 	}
 	return serviceAccountId;
+}
+
+function failingSecondListenOnce(sql: SQL): SQL {
+	let listens = 0;
+	return new Proxy(sql, {
+		get(target, property) {
+			if (property !== "listen") {
+				const value: unknown = Reflect.get(target, property, target);
+				return typeof value === "function" ? value.bind(target) : value;
+			}
+			return (...args: Parameters<SQL["listen"]>) => {
+				listens += 1;
+				if (listens === 2) return Promise.reject(new Error("listen failed"));
+				return target.listen(...args);
+			};
+		},
+	});
 }
 
 type HeldLock = {
@@ -253,6 +276,44 @@ describe("the realtime hub", () => {
 				reason: "too_many_subscriptions",
 			},
 			{ type: "subscribed", workspace: WORKSPACE, channel: OTHER_CHANNEL },
+		]);
+	});
+
+	test("delivers each message once after listening failed halfway", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const sql = new SQL(database.url, { max: 2 });
+		cleanups.push(() => sql.close());
+		const { logger } = recordingLogger();
+		const hub = createRealtimeHub({
+			sql: failingSecondListenOnce(sql),
+			logger,
+		});
+		cleanups.push(() => hub.stop());
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		await expect(connection.subscribe(WORKSPACE, CHANNEL)).rejects.toThrow(
+			"listen failed",
+		);
+		await connection.subscribe(WORKSPACE, CHANNEL);
+		await frames.next();
+
+		for (const payload of ["first", "second"])
+			await database.sql`SELECT pg_notify(${MESSAGE_NOTIFICATIONS}, ${JSON.stringify({ workspace: WORKSPACE, channel: CHANNEL, payload })})`;
+
+		expect([await frames.next(), await frames.next()]).toEqual([
+			{
+				type: "message",
+				workspace: WORKSPACE,
+				channel: CHANNEL,
+				payload: "first",
+			},
+			{
+				type: "message",
+				workspace: WORKSPACE,
+				channel: CHANNEL,
+				payload: "second",
+			},
 		]);
 	});
 
