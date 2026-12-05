@@ -181,6 +181,20 @@ describe("the channels of the shell", () => {
 		]).toEqual([2, [1_000], [SUBSCRIBE], 2]);
 	});
 
+	test("ignore a frame that is no JSON and pass on the messages after it", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const view = listener();
+		channels.subscribe(WORKSPACE, NOTES, view);
+		server.accept();
+		server.answer(SUBSCRIBED);
+
+		server.latest.events.onMessage("{not json");
+		server.answer(message({ noteId: "n1" }));
+
+		expect(view.heard).toEqual({ subscribed: 1, messages: [{ noteId: "n1" }] });
+	});
+
 	test("neither reconnect nor keep the socket once the shell closes them", () => {
 		const server = new FakeServer();
 		const { channels, timer } = channelsOf(server);

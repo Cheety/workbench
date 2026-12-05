@@ -1,5 +1,6 @@
 import type { ChannelListener } from "@workbench/sdk/client";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
+import { parseJsonText } from "../json-text.ts";
 import {
 	type ClientFrame,
 	channelKeyOf,
@@ -134,7 +135,10 @@ export class RealtimeChannels {
 	}
 
 	#receive(text: string): void {
-		const parsed = serverFrameSchema.safeParse(JSON.parse(text));
+		const json = parseJsonText(text);
+		const parsed = serverFrameSchema.safeParse(
+			json.parsed ? json.value : undefined,
+		);
 		if (!parsed.success) return;
 		const frame = parsed.data;
 		const held = this.#channels.get(channelKeyOf(frame));
