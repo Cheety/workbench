@@ -6,6 +6,7 @@ import type {
 } from "./extension-point.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
+import type { Realtime } from "./realtime.ts";
 import type { SecretScope, SecretValue } from "./secret.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
@@ -89,6 +90,7 @@ export type OperationContext = {
 		job: JobDefinition<Payload>,
 		payload: Payload,
 	): Promise<void>;
+	readonly realtime: Realtime;
 	/**
 	 * The value of a setting of the calling plugin that applies to the actor in
 	 * the workspace: the user's before the workspace's before the instance's

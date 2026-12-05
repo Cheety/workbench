@@ -9,6 +9,13 @@ import {
 	REQUEST_PROBLEMS,
 	type UnreadyStartupStatus,
 } from "./problem-details.ts";
+import {
+	answerRealtimeRequest,
+	REALTIME_PATH,
+	type RealtimeSocket,
+	realtimeSocketsOf,
+	type UpgradeToRealtime,
+} from "./realtime-api.ts";
 
 export const CORRELATION_ID_HEADER = "X-Correlation-ID";
 
@@ -17,6 +24,8 @@ const HEALTH_PATH_PREFIX = "/health/";
 const LIVENESS_PATH = "/health/live";
 const READINESS_PATH = "/health/ready";
 const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
+const SWITCHING_PROTOCOLS = 101;
 
 const HEALTH_STATUS = {
 	alive: "alive",
@@ -49,9 +58,13 @@ export type RunningServer = {
 };
 
 export function startServer(options: ServerOptions): RunningServer {
-	const server = Bun.serve({
+	const server = Bun.serve<RealtimeSocket>({
 		port: options.port,
-		fetch: (request) => handleRequest(request, options),
+		fetch: (request, server) =>
+			handleRequest(request, options, (upgraded, socket) =>
+				server.upgrade(upgraded, { data: socket }),
+			),
+		websocket: realtimeSocketsOf(options.api.realtime),
 	});
 	const port = server.port;
 	if (port === undefined)
@@ -62,7 +75,8 @@ export function startServer(options: ServerOptions): RunningServer {
 async function handleRequest(
 	request: Request,
 	options: ServerOptions,
-): Promise<Response> {
+	upgrade: UpgradeToRealtime,
+): Promise<Response | undefined> {
 	const correlationId =
 		acceptCorrelationId(request) ?? options.newCorrelationId();
 	const logger = options.logger.with({ correlationId });
@@ -70,12 +84,14 @@ async function handleRequest(
 	const response = await route(
 		{ request, path, correlationId, logger },
 		options,
+		upgrade,
 	).catch((error: unknown) => {
 		logger.error("request failed", { error: describeThrown(error) });
 		return problemResponse(REQUEST_PROBLEMS.internal_error, correlationId);
 	});
-	response.headers.set(CORRELATION_ID_HEADER, correlationId);
-	const entry = { method: request.method, path, status: response.status };
+	response?.headers.set(CORRELATION_ID_HEADER, correlationId);
+	const status = response?.status ?? SWITCHING_PROTOCOLS;
+	const entry = { method: request.method, path, status };
 	const level = path.startsWith(HEALTH_PATH_PREFIX) ? "debug" : "info";
 	logger[level]("request completed", entry);
 	return response;
@@ -91,7 +107,8 @@ function acceptCorrelationId(request: Request): string | undefined {
 async function route(
 	incoming: IncomingRequest,
 	options: ServerOptions,
-): Promise<Response> {
+	upgrade: UpgradeToRealtime,
+): Promise<Response | undefined> {
 	const { request, path, correlationId, logger } = incoming;
 	if (request.method === "GET" && path === LIVENESS_PATH)
 		return Response.json({ status: HEALTH_STATUS.alive });
@@ -105,6 +122,8 @@ async function route(
 				correlationId,
 			);
 		if (path === MCP_PATH) return answerMcpRequest(options.api, incoming);
+		if (path === REALTIME_PATH)
+			return answerRealtimeRequest(options.api, incoming, upgrade);
 		return answerApiRequest(options.api, incoming);
 	}
 	const shell =

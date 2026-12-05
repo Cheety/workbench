@@ -9,6 +9,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { defineInstanceAdminWorkspaceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
+import { revokeChannelAccess } from "./realtime.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
 import { holdActiveServiceAccount } from "./service-accounts.ts";
@@ -182,6 +183,11 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 				WHERE workspace_id = ${ctx.workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}
 				RETURNING role`,
 		);
+		await revokeChannelAccess(ctx.sql, {
+			kind: "membership",
+			workspace: ctx.workspace,
+			actor,
+		});
 		return revoked === undefined
 			? { revoked: false, role: null }
 			: { revoked: true, role: revoked.role };

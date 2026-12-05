@@ -13,6 +13,7 @@ import { newOidcLoginChecks } from "./oidc-api.ts";
 import { connectOidcProvider, type OidcFetch } from "./oidc-provider.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
+import { createRealtimeHub } from "./realtime-hub.ts";
 import { createSessions, newSessionToken } from "./sessions.ts";
 
 const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
@@ -142,6 +143,7 @@ export async function composeInstance(
 		pipeline,
 		operations: instance.operations,
 		activePlugins: instance.activePlugins,
+		realtime: createRealtimeHub({ sql, logger }),
 	};
 	return { api, eventDelivery, jobQueue };
 }

@@ -51,6 +51,7 @@ import type {
 } from "./operation-registry.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { quote } from "./quote.ts";
+import { realtimeOf } from "./realtime.ts";
 import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, customRoleRights, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
@@ -710,6 +711,12 @@ async function executeScoped(
 							workspace: scoped.workspace,
 							actor,
 						}),
+						realtime: realtimeOf(statementsIn(transaction), {
+							plugin: ownerName(scoped.operation.owner),
+							workspace: scoped.workspace,
+							operation: scoped.operation.name,
+							kind: scoped.operation.kind,
+						}),
 						readSetting: settingReaderOf(options.settings, {
 							sql: statementsIn(transaction),
 							plugin: ownerName(scoped.operation.owner),
@@ -1172,6 +1179,7 @@ function contextOf(
 		| "auth"
 		| "publish"
 		| "enqueue"
+		| "realtime"
 		| "readSetting"
 		| "objects"
 		| "contributionsTo"
@@ -1189,6 +1197,7 @@ function contextOf(
 		random: sources.random,
 		publish: effects.publish,
 		enqueue: effects.enqueue,
+		realtime: effects.realtime,
 		readSetting: effects.readSetting,
 		objects: effects.objects,
 		services: (contract) => sources.services.implementationsOf(contract),
