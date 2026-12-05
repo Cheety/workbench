@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
+import { z } from "zod";
 import { ScopeList } from "./api-tokens.ts";
 import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import { grantMembership } from "./memberships.ts";
-import { MESSAGE_NOTIFICATIONS } from "./realtime.ts";
+import { MESSAGE_NOTIFICATIONS, revokeChannelAccess } from "./realtime.ts";
 import {
 	createRealtimeHub,
 	type RealtimeConnection,
@@ -33,6 +34,14 @@ const CHANNEL = "acme/ledger.entries";
 const OTHER_CHANNEL = "acme/ledger.totals";
 
 const MAX_SUBSCRIPTIONS_PER_CONNECTION = 100;
+
+const MAX_ACCESS_CHECKS = 3;
+
+const REVOKED_WORKSPACES = [
+	"00000000-0000-4000-8000-00000000bbb1",
+	"00000000-0000-4000-8000-00000000bbb2",
+	"00000000-0000-4000-8000-00000000bbb3",
+];
 
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 
@@ -76,7 +85,10 @@ async function startGatedHub(): Promise<GatedHub> {
 	return { hub, gate, database };
 }
 
-async function memberOf(database: FreshDatabase): Promise<string> {
+async function memberOf(
+	database: FreshDatabase,
+	workspaces: readonly string[],
+): Promise<string> {
 	const { serviceAccountId } = await createServiceAccount(
 		database.sql,
 		{ name: "agent", validDays: 30 },
@@ -86,24 +98,79 @@ async function memberOf(database: FreshDatabase): Promise<string> {
 			newToken: () => new Secret("wbt_test-token"),
 		},
 	);
-	await createWorkspace(database.sql, {
-		id: WORKSPACE,
-		name: "Accounts",
-		createdAt: NOW,
-	});
-	await grantMembership(database.sql, {
-		workspace: WORKSPACE,
-		actor: { kind: "service_account", id: serviceAccountId },
-		role: roleName("viewer"),
-		createdAt: NOW,
-	});
+	for (const workspace of workspaces) {
+		await createWorkspace(database.sql, {
+			id: workspace,
+			name: "Accounts",
+			createdAt: NOW,
+		});
+		await grantMembership(database.sql, {
+			workspace,
+			actor: { kind: "service_account", id: serviceAccountId },
+			role: roleName("viewer"),
+			createdAt: NOW,
+		});
+	}
 	return serviceAccountId;
+}
+
+type HeldLock = {
+	readonly backend: number;
+	release(): Promise<void>;
+};
+
+const backendRow = z.tuple([z.object({ backend: z.number() })]);
+
+type LockedTable = "service_accounts" | "workspaces";
+
+const LOCK_TABLE: Record<LockedTable, (tx: SQL) => Promise<unknown>> = {
+	service_accounts: (tx) =>
+		tx`LOCK TABLE core.service_accounts IN ACCESS EXCLUSIVE MODE`,
+	workspaces: (tx) => tx`LOCK TABLE core.workspaces IN ACCESS EXCLUSIVE MODE`,
+};
+
+async function holdLock(sql: SQL, table: LockedTable): Promise<HeldLock> {
+	const held = Promise.withResolvers<number>();
+	const released = Promise.withResolvers<void>();
+	const transaction = sql.begin(async (tx) => {
+		await LOCK_TABLE[table](tx);
+		const [{ backend }] = backendRow.parse(
+			await tx`SELECT pg_backend_pid() AS backend`,
+		);
+		held.resolve(backend);
+		await released.promise;
+	});
+	transaction.catch((error: unknown) => held.reject(error));
+	return {
+		backend: await held.promise,
+		release: async () => {
+			released.resolve();
+			await transaction;
+		},
+	};
+}
+
+const blockedRow = z.tuple([z.object({ blocked: z.number() })]);
+
+async function untilBlockingAnotherBackend(
+	sql: SQL,
+	lock: HeldLock,
+	stop: AbortSignal,
+): Promise<void> {
+	while (!stop.aborted) {
+		const [{ blocked }] = blockedRow.parse(
+			await sql`
+				SELECT count(*)::integer AS blocked FROM pg_stat_activity
+				WHERE ${lock.backend}::integer = ANY(pg_blocking_pids(pid))`,
+		);
+		if (blocked > 0) return;
+	}
 }
 
 describe("the realtime hub", () => {
 	test("ends every subscription once its connection to Postgres is back after a break", async () => {
 		const { hub, gate, database } = await startGatedHub();
-		const member = await memberOf(database);
+		const member = await memberOf(database, [WORKSPACE]);
 		const frames: unknown[] = [];
 		let frameArrived = () => {};
 		const { logger } = recordingLogger();
@@ -140,7 +207,7 @@ describe("the realtime hub", () => {
 
 	test("refuses the subscriptions beyond the limit of a connection, also while their checks run", async () => {
 		const { hub, database } = await startGatedHub();
-		const member = await memberOf(database);
+		const member = await memberOf(database, [WORKSPACE]);
 		const frames = new ReceivedFrames<ServerFrame>();
 		const connection = connectAs(hub, member, frames);
 		const channels = Array.from(
@@ -165,7 +232,7 @@ describe("the realtime hub", () => {
 
 	test("lets an unsubscribe win over the subscription whose check still runs", async () => {
 		const { hub, database } = await startGatedHub();
-		const member = await memberOf(database);
+		const member = await memberOf(database, [WORKSPACE]);
 		const frames = new ReceivedFrames<ServerFrame>();
 		const connection = connectAs(hub, member, frames);
 		const subscribing = connection.subscribe(WORKSPACE, CHANNEL);
@@ -185,6 +252,61 @@ describe("the realtime hub", () => {
 				workspace: WORKSPACE,
 				channel: OTHER_CHANNEL,
 				payload: { channel: OTHER_CHANNEL },
+			},
+		]);
+	});
+
+	test("refuses a subscription whose access checks keep being overtaken by revocations", async () => {
+		const { hub, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE, ...REVOKED_WORKSPACES]);
+		const sql = new SQL(database.url, { max: 3 });
+		cleanups.push(() => sql.close());
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		for (const workspace of REVOKED_WORKSPACES) {
+			await connection.subscribe(workspace, CHANNEL);
+			await frames.next();
+		}
+		const never = new AbortController().signal;
+		// The check reads the service account, then the workspace; a lock on
+		// each table in turn holds it while a revocation arrives.
+		let accounts = await holdLock(sql, "service_accounts");
+		const subscribing = connection.subscribe(WORKSPACE, CHANNEL);
+		const ended: ServerFrame[] = [];
+		for (const workspace of REVOKED_WORKSPACES.slice(0, MAX_ACCESS_CHECKS)) {
+			await untilBlockingAnotherBackend(sql, accounts, never);
+			await revokeChannelAccess(sql, {
+				kind: "membership",
+				workspace,
+				actor: { kind: "service_account", id: member },
+			});
+			ended.push(await frames.next());
+			const workspaces = await holdLock(sql, "workspaces");
+			await accounts.release();
+			await untilBlockingAnotherBackend(sql, workspaces, never);
+			accounts = await holdLock(sql, "service_accounts");
+			await workspaces.release();
+		}
+		const stop = new AbortController();
+
+		const first = await Promise.race([
+			subscribing.then(() => "answered" as const),
+			untilBlockingAnotherBackend(sql, accounts, stop.signal).then(
+				() => "checked again" as const,
+			),
+		]);
+		stop.abort();
+		await accounts.release();
+		await subscribing;
+
+		expect([first, ended.length, await frames.next()]).toEqual([
+			"answered",
+			MAX_ACCESS_CHECKS,
+			{
+				type: "refused",
+				workspace: WORKSPACE,
+				channel: CHANNEL,
+				reason: "access_check_overtaken",
 			},
 		]);
 	});

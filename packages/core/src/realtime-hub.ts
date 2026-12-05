@@ -17,11 +17,14 @@ import { isDeactivatedOrMissingUser } from "./users.ts";
 
 const MAX_SUBSCRIPTIONS_PER_CONNECTION = 100;
 
+const MAX_ACCESS_CHECKS = 3;
+
 export type SubscriptionRefusal =
 	| "invalid_channel"
 	| "workspace_not_found"
 	| "workspace_outside_token_scope"
-	| "too_many_subscriptions";
+	| "too_many_subscriptions"
+	| "access_check_overtaken";
 
 export type SubscriptionEnd = "access_revoked" | "interrupted";
 
@@ -94,8 +97,8 @@ type Subscriber = {
 	readonly subscriptions: Map<string, Subscription>;
 	/**
 	 * The subscriptions whose access check still runs, each with a token of
-	 * its own: an unsubscribe removes it, so the check that finds another
-	 * token or none has been overtaken and answers nothing.
+	 * its own: an unsubscribe withdraws it, so the check that finds another
+	 * token or none answers nothing.
 	 */
 	readonly checking: Map<string, object>;
 };
@@ -143,6 +146,14 @@ async function mayAccess(
 	const membership = await findMembership(sql, workspace, actor, "none");
 	return membership.kind === "member";
 }
+
+type AccessCheck = "allowed" | "denied" | "overtaken";
+
+const REFUSAL_OF: Record<AccessCheck, SubscriptionRefusal | undefined> = {
+	allowed: undefined,
+	denied: "workspace_not_found",
+	overtaken: "access_check_overtaken",
+};
 
 type Listening = {
 	unlisten(): Promise<void>;
@@ -269,17 +280,22 @@ export function createRealtimeHub({
 	const checkAccess = async (
 		subscriber: Subscriber,
 		{ workspace }: Subscription,
-	): Promise<boolean> => {
+	): Promise<AccessCheck> => {
 		await listen();
 		// A revocation that arrives while the check runs may have committed
-		// after the check read the membership; then the check runs again.
-		let isAllowed: boolean;
-		let revocationsSeen: number;
-		do {
-			revocationsSeen = revocations;
-			isAllowed = await mayAccess(sql, subscriber.caller.actor, workspace);
-		} while (revocationsSeen !== revocations);
-		return isAllowed;
+		// after the check read the membership; then the check runs again, up
+		// to a bound, so a stream of revocations cannot hold it forever.
+		for (let checks = 0; checks < MAX_ACCESS_CHECKS; checks += 1) {
+			const revocationsSeen = revocations;
+			const isAllowed = await mayAccess(
+				sql,
+				subscriber.caller.actor,
+				workspace,
+			);
+			if (revocationsSeen === revocations)
+				return isAllowed ? "allowed" : "denied";
+		}
+		return "overtaken";
 	};
 
 	const subscribe = async (
@@ -308,16 +324,17 @@ export function createRealtimeHub({
 				return refuse("workspace_outside_token_scope");
 			const check = {};
 			subscriber.checking.set(key, check);
-			let isAllowed = false;
-			let isOvertaken = true;
+			let access: AccessCheck = "denied";
+			let isWithdrawn = true;
 			try {
-				isAllowed = await checkAccess(subscriber, subscription);
+				access = await checkAccess(subscriber, subscription);
 			} finally {
-				isOvertaken = subscriber.checking.get(key) !== check;
-				if (!isOvertaken) subscriber.checking.delete(key);
+				isWithdrawn = subscriber.checking.get(key) !== check;
+				if (!isWithdrawn) subscriber.checking.delete(key);
 			}
-			if (isOvertaken) return;
-			if (!isAllowed) return refuse("workspace_not_found");
+			if (isWithdrawn) return;
+			const refusal = REFUSAL_OF[access];
+			if (refusal !== undefined) return refuse(refusal);
 			subscriber.subscriptions.set(key, subscription);
 			const listeners = channels.get(key) ?? new Set();
 			listeners.add(subscriber);
