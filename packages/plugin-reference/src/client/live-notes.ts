@@ -1,4 +1,4 @@
-import { NOTES_CHANNEL } from "@workbench/plugin-reference/contract";
+import { NOTES_CHANNEL, noteList } from "@workbench/plugin-reference/contract";
 import type { ShellWorkspace } from "@workbench/sdk/client";
 
 const LISTED_NOTES = 20;
@@ -17,24 +17,14 @@ export type LiveNotes =
 	| { readonly kind: "listed"; readonly notes: readonly ListedNote[] }
 	| { readonly kind: "failed" };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
-
-function listedNoteOf(value: unknown): ListedNote | undefined {
-	if (!isRecord(value)) return undefined;
-	const { id, title } = value;
-	return typeof id === "string" && typeof title === "string"
-		? { id, title }
-		: undefined;
-}
-
-function listedNotesOf(output: unknown): readonly ListedNote[] {
-	if (!isRecord(output) || !Array.isArray(output.notes)) return [];
-	return output.notes.flatMap((value: unknown) => {
-		const note = listedNoteOf(value);
-		return note === undefined ? [] : [note];
-	});
+function shownListing(output: unknown): LiveNotes {
+	const listing = noteList.safeParse(output);
+	return listing.success
+		? {
+				kind: "listed",
+				notes: listing.data.notes.map(({ id, title }) => ({ id, title })),
+			}
+		: { kind: "failed" };
 }
 
 /**
@@ -55,7 +45,7 @@ export function watchNotes(
 		const isCurrent = () => isWatching && listing === latest;
 		workspace.call(LIST_NOTES, { limit: LISTED_NOTES }).then(
 			(output) => {
-				if (isCurrent()) show({ kind: "listed", notes: listedNotesOf(output) });
+				if (isCurrent()) show(shownListing(output));
 			},
 			() => {
 				if (isCurrent()) show({ kind: "failed" });

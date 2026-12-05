@@ -14,7 +14,9 @@ import {
 	NOTES_CHANNEL,
 	type Note,
 	type NotesChanged,
+	note,
 	noteCreated,
+	noteList,
 	noteTemplate,
 	noteTemplates,
 } from "./contract/index.ts";
@@ -24,12 +26,6 @@ const MAX_LISTED_NOTES = 100;
 const NOTE_OBJECT_TYPE = "note";
 
 const noteTitle = z.string().trim().min(1).max(MAX_NOTE_TITLE_LENGTH);
-
-const note = z.object({
-	id: z.string(),
-	title: z.string(),
-	createdAt: z.string(),
-}) satisfies z.ZodType<Note>;
 
 const noteRow = z.object({
 	id: z.string(),
@@ -102,7 +98,7 @@ export const listNotes = defineOperation({
 	target: "workspace",
 	right: noteRead.name,
 	input: z.object({ limit: z.number().int().min(1).max(MAX_LISTED_NOTES) }),
-	output: z.object({ notes: z.array(note) }),
+	output: noteList,
 	execute: async ({ limit }, ctx) => {
 		const rows =
 			(await ctx.readSetting(noteOrder)) === "oldestFirst"

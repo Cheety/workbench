@@ -15,6 +15,21 @@ export type Note = {
 	readonly createdAt: string;
 };
 
+export const note = z.object({
+	id: z.string(),
+	title: z.string(),
+	createdAt: z.string(),
+}) satisfies z.ZodType<Note>;
+
+/** The output of the operation `workbench/reference.listNotes`. */
+export type NoteList = {
+	readonly notes: readonly Note[];
+};
+
+export const noteList = z.object({
+	notes: z.array(note),
+}) satisfies z.ZodType<NoteList>;
+
 /**
  * The channel `workbench/reference.notes` of a workspace: after every
  * mutation that creates or renames a note, it carries a `NotesChanged`.

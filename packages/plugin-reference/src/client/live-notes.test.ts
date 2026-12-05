@@ -134,6 +134,22 @@ describe("the notes the reference view shows", () => {
 		expect(seen.at(-1)).toEqual({ kind: "failed" });
 	});
 
+	test.each([
+		["no list of notes", { notes: "Plan" }],
+		["a note without a title", { notes: [{ id: "note-0" }] }],
+	])(
+		"show that they failed to load when the listing answers with %s",
+		async (_case, output) => {
+			const fake = new FakeWorkspace();
+			const { seen } = watched(fake);
+			fake.notes.onSubscribed();
+
+			await fake.call(0).answer(output);
+
+			expect(seen.at(-1)).toEqual({ kind: "failed" });
+		},
+	);
+
 	test("leave the notes channel and ignore a pending listing once the view stops watching", async () => {
 		const fake = new FakeWorkspace();
 		const { seen, stop } = watched(fake);
