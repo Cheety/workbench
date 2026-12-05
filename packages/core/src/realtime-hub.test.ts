@@ -230,6 +230,32 @@ describe("the realtime hub", () => {
 		]);
 	});
 
+	test("counts the check of a withdrawn subscription against the limit of a connection until it finishes", async () => {
+		const { hub, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE]);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		const withdrawn: Promise<void>[] = [];
+		for (let index = 0; index < MAX_SUBSCRIPTIONS_PER_CONNECTION; index += 1) {
+			withdrawn.push(connection.subscribe(WORKSPACE, CHANNEL));
+			connection.unsubscribe(WORKSPACE, CHANNEL);
+		}
+		const beyondLimit = connection.subscribe(WORKSPACE, OTHER_CHANNEL);
+		await Promise.all([...withdrawn, beyondLimit]);
+
+		await connection.subscribe(WORKSPACE, OTHER_CHANNEL);
+
+		expect([await frames.next(), await frames.next()]).toEqual([
+			{
+				type: "refused",
+				workspace: WORKSPACE,
+				channel: OTHER_CHANNEL,
+				reason: "too_many_subscriptions",
+			},
+			{ type: "subscribed", workspace: WORKSPACE, channel: OTHER_CHANNEL },
+		]);
+	});
+
 	test("lets an unsubscribe win over the subscription whose check still runs", async () => {
 		const { hub, database } = await startGatedHub();
 		const member = await memberOf(database, [WORKSPACE]);

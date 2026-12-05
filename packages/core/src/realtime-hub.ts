@@ -70,6 +70,11 @@ type Subscriber = {
 	 * token or none answers nothing.
 	 */
 	readonly checking: Map<string, object>;
+	/**
+	 * The access checks still running, withdrawn ones included, since each
+	 * holds queries on the shared pool until it finishes.
+	 */
+	checksRunning: number;
 };
 
 function isSameActor(one: Actor, other: Actor): boolean {
@@ -285,7 +290,7 @@ export function createRealtimeHub({
 		if (subscriber.checking.has(key)) return;
 		if (!subscriber.subscriptions.has(key)) {
 			if (
-				subscriber.subscriptions.size + subscriber.checking.size >=
+				subscriber.subscriptions.size + subscriber.checksRunning >=
 				MAX_SUBSCRIPTIONS_PER_CONNECTION
 			)
 				return refuse("too_many_subscriptions");
@@ -293,11 +298,13 @@ export function createRealtimeHub({
 				return refuse("workspace_outside_token_scope");
 			const check = {};
 			subscriber.checking.set(key, check);
+			subscriber.checksRunning += 1;
 			let access: AccessCheck = "denied";
 			let isWithdrawn = true;
 			try {
 				access = await checkAccess(subscriber, subscription);
 			} finally {
+				subscriber.checksRunning -= 1;
 				isWithdrawn = subscriber.checking.get(key) !== check;
 				if (!isWithdrawn) subscriber.checking.delete(key);
 			}
@@ -320,6 +327,7 @@ export function createRealtimeHub({
 				logger: connectionLogger,
 				subscriptions: new Map(),
 				checking: new Map(),
+				checksRunning: 0,
 			};
 			subscribers.add(subscriber);
 			return {
