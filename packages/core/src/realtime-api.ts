@@ -1,5 +1,4 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
-import { z } from "zod";
 import { UNLIMITED_TOKEN_SCOPE } from "./api-tokens.ts";
 import { describeThrown } from "./failure-reason.ts";
 import {
@@ -14,6 +13,7 @@ import {
 	problemResponse,
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
+import { type ClientFrame, clientFrameSchema } from "./realtime-frames.ts";
 import type {
 	RealtimeCaller,
 	RealtimeConnection,
@@ -34,19 +34,6 @@ const REALTIME_METHOD_NOT_ALLOWED: Problem = {
 	...REQUEST_PROBLEMS.method_not_allowed,
 	detail: "the realtime path only accepts GET",
 };
-
-const clientFrameSchema = z.discriminatedUnion("type", [
-	z.object({
-		type: z.literal("subscribe"),
-		workspace: z.string(),
-		channel: z.string(),
-	}),
-	z.object({
-		type: z.literal("unsubscribe"),
-		workspace: z.string(),
-		channel: z.string(),
-	}),
-]);
 
 export type RealtimeSocket = {
 	readonly caller: RealtimeCaller;
@@ -107,9 +94,7 @@ function refuseFrame(socket: ServerWebSocket<RealtimeSocket>): void {
 	socket.close(POLICY_VIOLATION, "invalid_frame");
 }
 
-function clientFrameOf(
-	message: string | Buffer,
-): z.infer<typeof clientFrameSchema> | undefined {
+function clientFrameOf(message: string | Buffer): ClientFrame | undefined {
 	if (typeof message !== "string") return undefined;
 	const text = parseJsonText(message);
 	const frame = clientFrameSchema.safeParse(

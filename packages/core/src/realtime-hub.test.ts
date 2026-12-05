@@ -6,11 +6,11 @@ import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import { grantMembership } from "./memberships.ts";
 import { MESSAGE_NOTIFICATIONS, revokeChannelAccess } from "./realtime.ts";
+import type { ServerFrame } from "./realtime-frames.ts";
 import {
 	createRealtimeHub,
 	type RealtimeConnection,
 	type RealtimeHub,
-	type ServerFrame,
 } from "./realtime-hub.ts";
 import { roleName } from "./role-name.ts";
 import {

@@ -1,6 +1,11 @@
 import type { ChannelListener } from "@workbench/sdk/client";
-import { z } from "zod";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
+import {
+	type ClientFrame,
+	channelKeyOf,
+	type SubscriptionEnd,
+	serverFrameSchema,
+} from "../realtime-frames.ts";
 
 const REALTIME_PATH = "/api/realtime";
 
@@ -24,20 +29,10 @@ export type Reconnection = {
 	readonly delayMs: number;
 };
 
-const addressed = { workspace: z.string(), channel: z.string() };
-
-const serverFrameSchema = z.discriminatedUnion("type", [
-	z.object({ type: z.literal("subscribed"), ...addressed }),
-	z.object({ type: z.literal("refused"), ...addressed }),
-	z.object({ type: z.literal("message"), ...addressed, payload: z.json() }),
-	z.object({
-		type: z.literal("ended"),
-		...addressed,
-		reason: z.string(),
-	}),
-]);
-
-const INTERRUPTED = "interrupted";
+const RESUBSCRIBES_AFTER: Record<SubscriptionEnd, boolean> = {
+	interrupted: true,
+	access_revoked: false,
+};
 
 type Channel = {
 	readonly workspace: string;
@@ -45,10 +40,6 @@ type Channel = {
 	readonly listeners: Set<ChannelListener>;
 	isSubscribed: boolean;
 };
-
-function keyOf(workspace: string, channel: string): string {
-	return `${workspace} ${channel}`;
-}
 
 /**
  * The channels the views of the shell subscribe to, over one WebSocket that
@@ -75,7 +66,7 @@ export class RealtimeChannels {
 		channel: string,
 		listener: ChannelListener,
 	): () => void {
-		const key = keyOf(workspace, channel);
+		const key = channelKeyOf({ workspace, channel });
 		const held = this.#channels.get(key);
 		if (held === undefined) {
 			this.#channels.set(key, {
@@ -138,7 +129,7 @@ export class RealtimeChannels {
 		);
 	}
 
-	#send(frame: unknown): void {
+	#send(frame: ClientFrame): void {
 		if (this.#isOpen) this.#socket?.send(JSON.stringify(frame));
 	}
 
@@ -146,7 +137,7 @@ export class RealtimeChannels {
 		const parsed = serverFrameSchema.safeParse(JSON.parse(text));
 		if (!parsed.success) return;
 		const frame = parsed.data;
-		const held = this.#channels.get(keyOf(frame.workspace, frame.channel));
+		const held = this.#channels.get(channelKeyOf(frame));
 		if (held === undefined) return;
 		switch (frame.type) {
 			case "subscribed":
@@ -162,7 +153,7 @@ export class RealtimeChannels {
 				return;
 			case "ended":
 				held.isSubscribed = false;
-				if (frame.reason === INTERRUPTED)
+				if (RESUBSCRIBES_AFTER[frame.reason])
 					this.#send({
 						type: "subscribe",
 						workspace: held.workspace,

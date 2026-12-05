@@ -1,4 +1,4 @@
-import type { Actor, ActorKind, JsonValue } from "@workbench/sdk";
+import type { Actor, ActorKind } from "@workbench/sdk";
 import type { SQL } from "bun";
 import type { ScopeList } from "./api-tokens.ts";
 import { parseJsonText } from "./json-text.ts";
@@ -12,47 +12,19 @@ import {
 	type Revocation,
 	revocationSchema,
 } from "./realtime.ts";
+import {
+	type AddressedChannel,
+	channelKeyOf,
+	type ServerFrame,
+	type SubscriptionEnd,
+	type SubscriptionRefusal,
+} from "./realtime-frames.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 
 const MAX_SUBSCRIPTIONS_PER_CONNECTION = 100;
 
 const MAX_ACCESS_CHECKS = 3;
-
-export type SubscriptionRefusal =
-	| "invalid_channel"
-	| "workspace_not_found"
-	| "workspace_outside_token_scope"
-	| "too_many_subscriptions"
-	| "access_check_overtaken";
-
-export type SubscriptionEnd = "access_revoked" | "interrupted";
-
-/** What the core sends a connected client. */
-export type ServerFrame =
-	| {
-			readonly type: "subscribed";
-			readonly workspace: string;
-			readonly channel: string;
-	  }
-	| {
-			readonly type: "refused";
-			readonly workspace: string;
-			readonly channel: string;
-			readonly reason: SubscriptionRefusal;
-	  }
-	| {
-			readonly type: "message";
-			readonly workspace: string;
-			readonly channel: string;
-			readonly payload: JsonValue;
-	  }
-	| {
-			readonly type: "ended";
-			readonly workspace: string;
-			readonly channel: string;
-			readonly reason: SubscriptionEnd;
-	  };
 
 /** The authenticated actor of a connection and the workspaces its token reaches. */
 export type RealtimeCaller = {
@@ -85,10 +57,7 @@ export type RealtimeHubOptions = {
 	readonly logger: Logger;
 };
 
-type Subscription = {
-	readonly workspace: string;
-	readonly channel: string;
-};
+type Subscription = AddressedChannel;
 
 type Subscriber = {
 	readonly caller: RealtimeCaller;
@@ -102,10 +71,6 @@ type Subscriber = {
 	 */
 	readonly checking: Map<string, object>;
 };
-
-function keyOf({ workspace, channel }: Subscription): string {
-	return `${workspace} ${channel}`;
-}
 
 function isSameActor(one: Actor, other: Actor): boolean {
 	return one.kind === other.kind && one.id === other.id;
@@ -179,7 +144,7 @@ export function createRealtimeHub({
 	let listening: Promise<Listening> | null = null;
 
 	const remove = (subscriber: Subscriber, subscription: Subscription) => {
-		const key = keyOf(subscription);
+		const key = channelKeyOf(subscription);
 		subscriber.checking.delete(key);
 		subscriber.subscriptions.delete(key);
 		const listeners = channels.get(key);
@@ -223,7 +188,9 @@ export function createRealtimeHub({
 			return;
 		}
 		const { workspace, channel, payload } = message.data;
-		for (const subscriber of channels.get(keyOf({ workspace, channel })) ?? [])
+		for (const subscriber of channels.get(
+			channelKeyOf({ workspace, channel }),
+		) ?? [])
 			subscriber.send({ type: "message", workspace, channel, payload });
 	};
 
@@ -314,7 +281,7 @@ export function createRealtimeHub({
 		};
 		if (!isQualifiedChannelName(subscription.channel))
 			return refuse("invalid_channel");
-		const key = keyOf(subscription);
+		const key = channelKeyOf(subscription);
 		if (subscriber.checking.has(key)) return;
 		if (!subscriber.subscriptions.has(key)) {
 			if (

@@ -16,7 +16,8 @@ import {
 } from "../operation-pipeline.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
-import { createRealtimeHub, type ServerFrame } from "../realtime-hub.ts";
+import type { ServerFrame } from "../realtime-frames.ts";
+import { createRealtimeHub } from "../realtime-hub.ts";
 import { roleName } from "../role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -40,7 +41,7 @@ export type {
 
 import { testSecretsKey } from "./secrets-key.ts";
 
-export type { ServerFrame } from "../realtime-hub.ts";
+export type { ServerFrame } from "../realtime-frames.ts";
 export type { ValidationIssue } from "../schema-validation.ts";
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
