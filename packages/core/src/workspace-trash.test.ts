@@ -639,14 +639,14 @@ describe("the jobs and event deliveries of a deleted workspace", () => {
 });
 
 type Gate = {
-	readonly reached: Promise<void>;
-	reach(): void;
+	readonly reached: Promise<number>;
+	reach(backend: number): void;
 	readonly released: Promise<void>;
 	release(): void;
 };
 
 function gate(): Gate {
-	const reached = Promise.withResolvers<void>();
+	const reached = Promise.withResolvers<number>();
 	const released = Promise.withResolvers<void>();
 	return {
 		reached: reached.promise,
@@ -655,6 +655,8 @@ function gate(): Gate {
 		release: released.resolve,
 	};
 }
+
+const backendRow = z.tuple([z.object({ backend: z.number() })]);
 
 function gatedLedger(entered: Gate): PluginPackage {
 	return {
@@ -678,8 +680,11 @@ function gatedLedger(entered: Gate): PluginPackage {
 						right: "acme/ledger.entry.write",
 						input: z.object({}),
 						output: z.object({ booked: z.boolean() }),
-						execute: async () => {
-							entered.reach();
+						execute: async (_input, ctx) => {
+							const [{ backend }] = backendRow.parse(
+								await ctx.sql`SELECT pg_backend_pid() AS backend`,
+							);
+							entered.reach(backend);
 							await entered.released;
 							return { booked: true };
 						},
@@ -689,20 +694,26 @@ function gatedLedger(entered: Gate): PluginPackage {
 	};
 }
 
-const waitingStatements = z.array(z.object({ waiting: z.number() })).length(1);
+const blockedRow = z.tuple([z.object({ blocked: z.number() })]);
 
-async function untilAStatementWaitsForALock(
+async function untilBlockingAnotherBackend(
 	harness: OperationHarness,
+	backend: number,
 	stop: AbortSignal,
 ): Promise<void> {
 	while (!stop.aborted) {
-		const [row] = waitingStatements.parse(
+		const [{ blocked }] = blockedRow.parse(
 			await harness.sql`
-				SELECT count(*)::integer AS waiting FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+				SELECT count(*)::integer AS blocked FROM pg_stat_activity
+				WHERE ${backend}::integer = ANY(pg_blocking_pids(pid))`,
 		);
-		if (row !== undefined && row.waiting > 0) return;
+		if (blocked > 0) return;
 	}
+}
+
+function tickingClock(): () => Date {
+	let ticks = 0;
+	return () => new Date(DELETED_AT.getTime() + ticks++);
 }
 
 describe("deleting a workspace while a mutation in it is in flight", () => {
@@ -711,7 +722,7 @@ describe("deleting a workspace while a mutation in it is in flight", () => {
 		const harness = await startOperationHarness({
 			plugins: [gatedLedger(entered)],
 			instanceAdmins: [ADMIN],
-			now: () => DELETED_AT,
+			now: tickingClock(),
 			connections: 4,
 		});
 		harnesses.push(harness);
@@ -725,21 +736,30 @@ describe("deleting a workspace while a mutation in it is in flight", () => {
 			operation: "acme/ledger.bookEntry",
 			input: {},
 		});
-		await entered.reached;
+		const bookingBackend = await entered.reached;
 		const stop = new AbortController();
 
 		const deleting = deleteWorkspace(harness, ADMIN, workspace);
 		const first = await Promise.race([
 			deleting.then(() => "deleted" as const),
-			untilAStatementWaitsForALock(harness, stop.signal).then(
-				() => "waiting" as const,
+			untilBlockingAnotherBackend(harness, bookingBackend, stop.signal).then(
+				() => "blocked by the mutation" as const,
 			),
 		]);
 		stop.abort();
 		entered.release();
 
-		expect(first).toBe("waiting");
+		expect(first).toBe("blocked by the mutation");
 		expect(await booking).toEqual({ ok: true, output: { booked: true } });
 		expect(await deleting).toMatchObject({ ok: true });
+		expect(await instanceAuditOf(harness)).toMatchObject({
+			ok: true,
+			output: {
+				entries: [
+					{ operation: "core.deleteWorkspace", workspace },
+					{ operation: "acme/ledger.bookEntry", workspace },
+				],
+			},
+		});
 	});
 });
