@@ -1,7 +1,6 @@
 import type { JsonValue } from "@workbench/sdk";
 import { z } from "zod";
 
-/** Why the core refuses a subscription. */
 export const SUBSCRIPTION_REFUSALS = [
 	"invalid_channel",
 	"workspace_not_found",
@@ -12,23 +11,19 @@ export const SUBSCRIPTION_REFUSALS = [
 
 export type SubscriptionRefusal = (typeof SUBSCRIPTION_REFUSALS)[number];
 
-/** Why the core ends a subscription. */
 export const SUBSCRIPTION_ENDS = ["access_revoked", "interrupted"] as const;
 
 export type SubscriptionEnd = (typeof SUBSCRIPTION_ENDS)[number];
 
-/** A channel of a workspace, as a frame in either direction names it. */
 export type AddressedChannel = {
 	readonly workspace: string;
 	readonly channel: string;
 };
 
-/** What a client sends the core over its WebSocket. */
 export type ClientFrame =
 	| ({ readonly type: "subscribe" } & AddressedChannel)
 	| ({ readonly type: "unsubscribe" } & AddressedChannel);
 
-/** What the core sends a connected client. */
 export type ServerFrame =
 	| ({ readonly type: "subscribed" } & AddressedChannel)
 	| ({
@@ -66,7 +61,6 @@ export const serverFrameSchema = z.discriminatedUnion("type", [
 	}),
 ]) satisfies z.ZodType<ServerFrame>;
 
-/** Identifies a channel of a workspace among those of one connection. */
 export function channelKeyOf({ workspace, channel }: AddressedChannel): string {
 	return `${workspace} ${channel}`;
 }

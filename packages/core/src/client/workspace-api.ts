@@ -74,7 +74,6 @@ function workspaceOperationPath(workspace: string, operation: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
 }
 
-/** The shown workspace as the views of plugins reach it. */
 export function shellWorkspaceOf(
 	session: Session,
 	workspace: string,

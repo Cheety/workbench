@@ -3,11 +3,6 @@ type Waiting<Frame> = {
 	readonly reject: (error: Error) => void;
 };
 
-/**
- * The frames a test client received, in order: `next()` hands out the oldest
- * one not handed out yet, or waits for the next to arrive, so a test awaits a
- * frame it can see instead of a duration.
- */
 export class ReceivedFrames<Frame> {
 	readonly #received: Frame[] = [];
 	readonly #waiting: Waiting<Frame>[] = [];
@@ -19,7 +14,6 @@ export class ReceivedFrames<Frame> {
 		else waiting.resolve(frame);
 	}
 
-	/** Every later `next()` without a frame left rejects with `error`. */
 	close(error: Error): void {
 		this.#closed = error;
 		for (const waiting of this.#waiting.splice(0)) waiting.reject(error);

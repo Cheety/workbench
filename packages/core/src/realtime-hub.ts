@@ -26,18 +26,12 @@ const MAX_SUBSCRIPTIONS_PER_CONNECTION = 100;
 
 const MAX_ACCESS_CHECKS = 3;
 
-/** The authenticated actor of a connection and the workspaces its token reaches. */
 export type RealtimeCaller = {
 	readonly actor: Actor;
 	readonly workspaces: ScopeList;
 };
 
 export type RealtimeConnection = {
-	/**
-	 * Subscribes the connection to `channel` of `workspace` while its actor is
-	 * an active member of the workspace and the workspace is not in the trash;
-	 * answers with `subscribed` or `refused`.
-	 */
 	subscribe(workspace: string, channel: string): Promise<void>;
 	unsubscribe(workspace: string, channel: string): void;
 	close(): void;
@@ -64,16 +58,7 @@ type Subscriber = {
 	readonly send: (frame: ServerFrame) => void;
 	readonly logger: Logger;
 	readonly subscriptions: Map<string, Subscription>;
-	/**
-	 * The subscriptions whose access check still runs, each with a token of
-	 * its own: an unsubscribe withdraws it, so the check that finds another
-	 * token or none answers nothing.
-	 */
 	readonly checking: Map<string, object>;
-	/**
-	 * The access checks still running, withdrawn ones included, since each
-	 * holds queries on the shared pool until it finishes.
-	 */
 	checksRunning: number;
 };
 
@@ -129,21 +114,12 @@ type Listening = {
 	unlisten(): Promise<void>;
 };
 
-/**
- * Creates the hub that delivers the messages of committed mutations to the
- * subscribers of their channels and ends subscriptions whose access the core
- * revokes, both as Postgres notifications on one dedicated connection. It
- * listens from the first subscription on, so an instance starts without
- * Postgres.
- */
 export function createRealtimeHub({
 	sql,
 	logger,
 }: RealtimeHubOptions): RealtimeHub {
 	const subscribers = new Set<Subscriber>();
 	const channels = new Map<string, Set<Subscriber>>();
-	// Counts the revocations received and the resumptions of the connection
-	// that carries them, which may have lost some.
 	let revocationsReceived = 0;
 	let hasConnectedBefore = false;
 	let listening: Promise<Listening> | null = null;
@@ -238,8 +214,6 @@ export function createRealtimeHub({
 				notificationsConnected,
 			);
 		} catch (error) {
-			// The next subscription listens anew, which would deliver every
-			// message twice.
 			await messages.unlisten();
 			throw error;
 		}
@@ -264,9 +238,6 @@ export function createRealtimeHub({
 		{ workspace }: Subscription,
 	): Promise<AccessCheck> => {
 		await listen();
-		// A revocation that arrives while the check runs may have committed
-		// after the check read the membership; then the check runs again, up
-		// to a bound, so a stream of revocations cannot hold it forever.
 		for (let checks = 0; checks < MAX_ACCESS_CHECKS; checks += 1) {
 			const revocationsBefore = revocationsReceived;
 			const isAllowed = await mayAccess(

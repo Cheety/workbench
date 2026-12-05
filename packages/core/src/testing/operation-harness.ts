@@ -75,15 +75,8 @@ export type HarnessCall = {
 	readonly idempotencyKey?: string;
 };
 
-/**
- * A client of the channels of the instance, as the shell connects one over
- * its WebSocket, without the WebSocket: it receives the frames the core
- * sends in order.
- */
 export type HarnessClient = {
-	/** Subscribes to `channel` of `workspace` and resolves with the answer. */
 	subscribe(workspace: string, channel: string): Promise<ServerFrame>;
-	/** Resolves with the oldest frame not handed out yet, once it arrived. */
 	next(): Promise<ServerFrame>;
 	close(): void;
 };

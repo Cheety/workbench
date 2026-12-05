@@ -7,7 +7,6 @@ export class RealtimeClientClosedError extends Error {
 	}
 }
 
-/** A client of the WebSocket on `/api/realtime` for tests. */
 export class RealtimeClient {
 	readonly #socket: WebSocket;
 	readonly #frames = new ReceivedFrames<unknown>();

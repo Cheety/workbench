@@ -53,11 +53,6 @@ function isOwnOrigin(request: Request): boolean {
 	return new URL(origin).host === host;
 }
 
-/**
- * Upgrades a request of an authenticated caller on the realtime path to a
- * WebSocket; answers with a problem otherwise. A browser authenticates with
- * its session cookie and must open the WebSocket from the shell's own origin.
- */
 export async function answerRealtimeRequest(
 	api: Pick<HttpApi, "authenticate" | "sessions">,
 	incoming: Omit<ApiRequest, "path">,
@@ -128,7 +123,6 @@ function receive(
 	}
 }
 
-/** Connects every upgraded WebSocket to the hub for as long as it is open. */
 export function realtimeSocketsOf(
 	hub: RealtimeHub,
 ): WebSocketHandler<RealtimeSocket> {

@@ -32,12 +32,6 @@ function shownListing(output: unknown): LiveNotes {
 		: { kind: "failed" };
 }
 
-/**
- * Keeps `show` up to date with the newest notes of the workspace: lists them
- * once the subscription to the notes channel holds and again on each of its
- * messages, ignoring a listing that a later one overtook. Returns the
- * function that stops watching.
- */
 export function watchNotes(
 	workspace: ShellWorkspace,
 	show: (notes: LiveNotes) => void,

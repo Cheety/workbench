@@ -27,11 +27,6 @@ export type ChannelSocket = {
 
 export type OpenSocket = (events: SocketEvents) => ChannelSocket;
 
-/**
- * When a lost socket opens again: after a random share (full jitter) of a
- * delay that starts at `firstDelayMs` and doubles with each failed attempt
- * up to `maxDelayMs`. `random` returns a number in [0, 1).
- */
 export type Reconnection = {
 	readonly setTimer: SetTimer;
 	readonly random: () => number;
@@ -51,12 +46,6 @@ type Channel = {
 	isSubscribed: boolean;
 };
 
-/**
- * The channels the views of the shell subscribe to, over one WebSocket that
- * opens with the first subscription. A channel that several views hold is
- * subscribed once; a lost socket opens again after a backoff and subscribes
- * every channel anew that the core has neither refused nor revoked.
- */
 export class RealtimeChannels {
 	readonly #open: OpenSocket;
 	readonly #reconnection: Reconnection;
@@ -204,7 +193,6 @@ function openBrowserSocket(events: SocketEvents): ChannelSocket {
 	return { send: (text) => socket.send(text), close: () => socket.close() };
 }
 
-/** The channels of the shell in a browser, over its session cookie. */
 export function browserChannels(): RealtimeChannels {
 	return new RealtimeChannels(openBrowserSocket, {
 		setTimer: setSystemTimer,

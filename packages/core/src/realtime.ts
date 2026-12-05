@@ -10,10 +10,8 @@ import { z } from "zod";
 import { PLUGIN_ID_PATTERN } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 
-/** The Postgres channel that carries the messages of committed mutations. */
 export const MESSAGE_NOTIFICATIONS = "workbench_realtime_messages";
 
-/** The Postgres channel that names whose access to channels ended. */
 export const REVOCATION_NOTIFICATIONS = "workbench_realtime_revocations";
 
 const MAX_NOTIFICATION_BYTES = 7_999;
@@ -57,7 +55,6 @@ export class RealtimePublishedByQueryError extends Error {
 	}
 }
 
-/** Whether `channel` names a channel of a plugin: `<plugin>.<name>`. */
 export function isQualifiedChannelName(channel: string): boolean {
 	return (
 		channel.length <= MAX_QUALIFIED_CHANNEL_NAME_LENGTH &&
@@ -89,11 +86,6 @@ const CAN_PUBLISH: Record<OperationKind, boolean> = {
 	mutation: true,
 };
 
-/**
- * The channels of the plugin of a call. A message goes out as a Postgres
- * notification in the transaction of the mutation, so Postgres sends it on
- * commit and drops it on a rollback, also of a savepoint.
- */
 export function realtimeOf(sql: Sql, call: RealtimeCall): Realtime {
 	return {
 		publish: async (name, payload) => {
@@ -115,10 +107,6 @@ export function realtimeOf(sql: Sql, call: RealtimeCall): Realtime {
 	};
 }
 
-/**
- * Whose access to the channels ended: an actor's in a workspace, everyone's
- * in a workspace, or an actor's in every workspace.
- */
 export type Revocation =
 	| {
 			readonly kind: "membership";
@@ -140,11 +128,6 @@ export const revocationSchema = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("actor"), actor: actorSchema }),
 ]) satisfies z.ZodType<Revocation>;
 
-/**
- * Ends the subscriptions the revocation covers once the transaction of `sql`
- * commits. Every mutation of the core that takes away access to a workspace
- * calls it.
- */
 export async function revokeChannelAccess(
 	sql: Sql,
 	revocation: Revocation,

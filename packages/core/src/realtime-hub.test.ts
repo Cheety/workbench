@@ -355,8 +355,6 @@ describe("the realtime hub", () => {
 			await frames.next();
 		}
 		const never = new AbortController().signal;
-		// The check reads the service account, then the workspace; a lock on
-		// each table in turn holds it while a revocation arrives.
 		let accounts = await holdLock(sql, "service_accounts");
 		const subscribing = connection.subscribe(WORKSPACE, CHANNEL);
 		const ended: ServerFrame[] = [];

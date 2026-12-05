@@ -26,8 +26,6 @@ class FakeWorkspace {
 		id: WORKSPACE,
 		call: (operation, input) => {
 			const { promise, resolve, reject } = Promise.withResolvers<unknown>();
-			// The view's handlers are attached to `promise` before the test
-			// awaits it, so they have run once the awaited answer arrives.
 			this.calls.push({
 				operation,
 				input,
