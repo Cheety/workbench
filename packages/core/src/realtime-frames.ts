@@ -30,6 +30,8 @@ export const PRESENCE_REFUSALS = [
 
 export type PresenceRefusal = (typeof PRESENCE_REFUSALS)[number];
 
+export const MAX_PRESENCES_PER_CONNECTION = 100;
+
 export const REALTIME_ENDS = ["access_revoked", "interrupted"] as const;
 
 export type RealtimeEnd = (typeof REALTIME_ENDS)[number];

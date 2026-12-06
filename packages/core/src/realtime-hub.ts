@@ -24,6 +24,7 @@ import {
 	type AddressedChannel,
 	type AddressedObject,
 	channelKeyOf,
+	MAX_PRESENCES_PER_CONNECTION,
 	objectKeyOf,
 	type PresenceRefusal,
 	type RealtimeEnd,
@@ -34,8 +35,6 @@ import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 
 const MAX_SUBSCRIPTIONS_PER_CONNECTION = 100;
-
-const MAX_PRESENCES_PER_CONNECTION = 100;
 
 const MAX_ACCESS_CHECKS = 3;
 
