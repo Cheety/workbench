@@ -582,4 +582,31 @@ describe("the object presence of the shell", () => {
 
 		expect(server.latest.sent).toEqual([ENTER, LEAVE, ENTER, LEAVE]);
 	});
+
+	test("re-enters with the next cursor and selection after the core refused a state as too large", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const session = channels.enter(
+			WORKSPACE,
+			OBJECT,
+			INITIAL_PRESENCE,
+			() => {},
+		);
+		server.accept();
+		server.answer(presenceFrame([ALICE_PRESENCE]));
+		const largePresence = {
+			cursor: { label: "x".repeat(600) },
+			selection: null,
+		};
+		session.update(largePresence);
+		server.answer({ ...PRESENCE_REFUSED, reason: "state_too_large" });
+
+		session.update(UPDATED_PRESENCE);
+
+		expect(server.latest.sent).toEqual([
+			ENTER,
+			{ ...ENTER, ...largePresence },
+			ENTER_UPDATED,
+		]);
+	});
 });

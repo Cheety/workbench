@@ -11,6 +11,7 @@ import {
 	type ClientFrame,
 	channelKeyOf,
 	objectKeyOf,
+	type PresenceRefusal,
 	type RealtimeEnd,
 	type ServerFrame,
 	serverFrameSchema,
@@ -45,6 +46,17 @@ export type Reconnection = {
 const RESUBSCRIBES_AFTER: Record<RealtimeEnd, boolean> = {
 	interrupted: true,
 	access_revoked: false,
+};
+
+const HOLDS_OBJECT_AFTER: Record<PresenceRefusal, boolean> = {
+	invalid_object: false,
+	workspace_not_found: false,
+	workspace_outside_token_scope: false,
+	too_many_presences: false,
+	access_check_overtaken: false,
+	object_full: false,
+	state_too_large: true,
+	too_many_presences_of_actor: false,
 };
 
 type Channel = {
@@ -352,6 +364,10 @@ export class RealtimeChannels {
 				for (const entry of held.entries) entry.onPresence(frame.present);
 				return;
 			case "presence_refused":
+				if (HOLDS_OBJECT_AFTER[frame.reason]) {
+					forgetPresence(held);
+					return;
+				}
 				this.#drop(key, held);
 				return;
 			case "presence_ended":
