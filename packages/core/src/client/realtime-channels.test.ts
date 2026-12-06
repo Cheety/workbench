@@ -71,6 +71,11 @@ const PRESENCE_REVOKED = {
 	reason: "access_revoked",
 };
 
+const PRESENCE_INTERRUPTED = {
+	...PRESENCE_REVOKED,
+	reason: "interrupted",
+};
+
 function presenceFrame(
 	present: readonly ObjectPresence[],
 	object: ObjectRef = OBJECT,
@@ -449,6 +454,60 @@ describe("the object presence of the shell", () => {
 			[ENTER, ENTER_UPDATED, ENTER_UPDATED],
 			[ENTER_UPDATED],
 		]);
+	});
+
+	test.each([
+		["the socket closes", (server: FakeServer) => server.drop()],
+		[
+			"the core refused the object",
+			(server: FakeServer) => server.answer(PRESENCE_REFUSED),
+		],
+		[
+			"the core revoked the access",
+			(server: FakeServer) => server.answer(PRESENCE_REVOKED),
+		],
+		[
+			"the core interrupted the presence",
+			(server: FakeServer) => server.answer(PRESENCE_INTERRUPTED),
+		],
+	])("clears the presence of every view once %s", (_case, lose) => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const first: (readonly ObjectPresence[])[] = [];
+		const second: (readonly ObjectPresence[])[] = [];
+		channels.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE, (present) =>
+			first.push(present),
+		);
+		channels.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE, (present) =>
+			second.push(present),
+		);
+		server.accept();
+		server.answer(presenceFrame([ALICE_PRESENCE]));
+
+		lose(server);
+
+		expect([first, second]).toEqual([
+			[[ALICE_PRESENCE], []],
+			[[ALICE_PRESENCE], []],
+		]);
+	});
+
+	test("delivers the presence again once the object is re-entered after a reconnect", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const seen: (readonly ObjectPresence[])[] = [];
+		channels.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE, (present) =>
+			seen.push(present),
+		);
+		server.accept();
+		server.answer(presenceFrame([ALICE_PRESENCE]));
+		server.drop();
+		timer.expire();
+		server.accept();
+
+		server.answer(presenceFrame([ALICE_PRESENCE]));
+
+		expect(seen).toEqual([[ALICE_PRESENCE], [], [ALICE_PRESENCE]]);
 	});
 
 	test.each([

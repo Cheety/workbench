@@ -88,6 +88,12 @@ function samePresenceState(left: PresenceState, right: PresenceState): boolean {
 	);
 }
 
+function forgetPresence(held: HeldObject): void {
+	if (held.present === null) return;
+	held.present = null;
+	for (const entry of held.entries) entry.onPresence([]);
+}
+
 export class RealtimeChannels {
 	readonly #open: OpenSocket;
 	readonly #reconnection: Reconnection;
@@ -229,7 +235,7 @@ export class RealtimeChannels {
 		this.#socket = null;
 		this.#isOpen = false;
 		for (const held of this.#channels.values()) held.isSubscribed = false;
-		for (const held of this.#objects.values()) held.present = null;
+		for (const held of this.#objects.values()) forgetPresence(held);
 		if (
 			this.#isClosed ||
 			(this.#channels.size === 0 && this.#objects.size === 0)
@@ -330,19 +336,21 @@ export class RealtimeChannels {
 				return;
 			case "presence_refused":
 				this.#objects.delete(key);
+				forgetPresence(held);
 				return;
 			case "presence_ended":
 				if (!RESUBSCRIBES_AFTER[frame.reason]) {
 					this.#objects.delete(key);
+					forgetPresence(held);
 					return;
 				}
-				held.present = null;
 				this.#send({
 					type: "enter",
 					workspace: held.workspace,
 					object: held.object,
 					...held.state,
 				});
+				forgetPresence(held);
 		}
 	}
 }
