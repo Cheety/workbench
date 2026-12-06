@@ -1,3 +1,4 @@
+import type { Collab } from "./collab.ts";
 import type { EventDefinition } from "./event.ts";
 import type { ExecOptions, ExecResult } from "./exec.ts";
 import type {
@@ -91,6 +92,7 @@ export type OperationContext = {
 		payload: Payload,
 	): Promise<void>;
 	readonly realtime: Realtime;
+	readonly collab: Collab;
 	/**
 	 * The value of a setting of the calling plugin that applies to the actor in
 	 * the workspace: the user's before the workspace's before the instance's

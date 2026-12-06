@@ -1,6 +1,7 @@
 import type { Actor, ObjectRef, PresenceState, Sql } from "@workbench/sdk";
 import { SQL } from "bun";
 import { ScopeList } from "../api-tokens.ts";
+import { createCollabStore } from "../collab-documents.ts";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
@@ -129,6 +130,8 @@ const OPERATION_ID_GROUP = "8000";
 const AUDIT_ENTRY_ID_GROUP = "a000";
 
 const EVENT_ID_GROUP = "e000";
+
+const COLLAB_EVENT_ID_GROUP = "e100";
 
 const JOB_ID_GROUP = "b000";
 
@@ -275,6 +278,13 @@ function harnessOf(
 		sql: database.sql,
 		logger,
 		setTimer: setSystemTimer,
+		documents: createCollabStore({
+			sql: database.sql,
+			events: plugins.events,
+			now,
+			newId: sequentialIds(COLLAB_EVENT_ID_GROUP),
+			eventsCommitted: () => {},
+		}),
 	});
 	return {
 		logEntries: entries,

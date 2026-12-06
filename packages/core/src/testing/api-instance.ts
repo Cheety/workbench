@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Actor } from "@workbench/sdk";
 import { SQL } from "bun";
 import { authenticateToken } from "../api-tokens.ts";
+import { createCollabStore } from "../collab-documents.ts";
 import { loadConfig, Secret } from "../config.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
 import type { HttpApi } from "../http-api.ts";
@@ -199,6 +200,13 @@ async function startedApiInstance(
 		sql: database.sql,
 		logger,
 		setTimer: setSystemTimer,
+		documents: createCollabStore({
+			sql: database.sql,
+			events: running.events,
+			now: () => clock,
+			newId,
+			eventsCommitted: () => {},
+		}),
 	});
 	cleanups.push(() => realtime.stop());
 	const instanceAdmins: Actor[] = [];

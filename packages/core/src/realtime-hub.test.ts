@@ -1,13 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { PresenceState } from "@workbench/sdk";
 import { SQL } from "bun";
+import * as Y from "yjs";
 import { z } from "zod";
 import { ScopeList } from "./api-tokens.ts";
+import {
+	type CollabStore,
+	collabOf,
+	createCollabStore,
+} from "./collab-documents.ts";
 import { Secret } from "./config.ts";
+import { CORE_EVENTS } from "./core-events.ts";
+import { registerEvents } from "./event-registry.ts";
 import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { grantMembership } from "./memberships.ts";
+import { objectRegisterOf } from "./object-register.ts";
 import { MESSAGE_NOTIFICATIONS, revokeChannelAccess } from "./realtime.ts";
 import type { ServerFrame } from "./realtime-frames.ts";
+import { base64Of, bytesOfBase64 } from "./realtime-frames.ts";
 import {
 	createRealtimeHub,
 	type RealtimeConnection,
@@ -26,6 +36,7 @@ import {
 } from "./testing/postgres.ts";
 import { ReceivedFrames } from "./testing/received-frames.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { statementsIn } from "./transaction-statements.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
@@ -107,6 +118,16 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
+function collabStoreOf(sql: SQL): CollabStore {
+	return createCollabStore({
+		sql,
+		events: registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+		now: () => NOW,
+		newId: () => crypto.randomUUID(),
+		eventsCommitted: () => {},
+	});
+}
+
 type GatedHub = {
 	readonly hub: RealtimeHub;
 	readonly gate: PostgresGate;
@@ -142,7 +163,12 @@ async function startGatedHub(): Promise<GatedHub> {
 		await sql.close();
 		gate.close();
 	});
-	const hub = createRealtimeHub({ sql, logger, setTimer: setSystemTimer });
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: collabStoreOf(sql),
+	});
 	cleanups.push(() => hub.stop());
 	return { hub, gate, database };
 }
@@ -200,7 +226,12 @@ async function startTimedHub(): Promise<TimedHub> {
 	const sql = new SQL(database.url, { max: 2 });
 	cleanups.push(() => sql.close());
 	const timers = new ManualTimers();
-	const hub = createRealtimeHub({ sql, logger, setTimer: timers.setTimer });
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: timers.setTimer,
+		documents: collabStoreOf(sql),
+	});
 	cleanups.push(() => hub.stop());
 	return { hub, timers, member, database };
 }
@@ -425,6 +456,7 @@ describe("the realtime hub", () => {
 			sql: failingSecondListenOnce(sql),
 			logger,
 			setTimer: setSystemTimer,
+			documents: collabStoreOf(sql),
 		});
 		cleanups.push(() => hub.stop());
 		const frames = new ReceivedFrames<ServerFrame>();
@@ -1029,3 +1061,132 @@ function connectAs(
 		logger,
 	);
 }
+
+async function bindDocument(database: FreshDatabase): Promise<void> {
+	await database.sql.begin(async (transaction) => {
+		const call = {
+			plugin: OBJECT.plugin,
+			workspace: WORKSPACE,
+			operation: "draftEntry",
+			kind: "mutation",
+		} as const;
+		await objectRegisterOf({ ...call, transaction }).register([
+			{ type: OBJECT.type, id: OBJECT.id, title: "Draft" },
+		]);
+		await collabOf({
+			...call,
+			transaction: statementsIn(transaction),
+			now: () => NOW,
+		}).bind({ type: OBJECT.type, id: OBJECT.id });
+	});
+}
+
+type RunningHub = {
+	readonly hub: RealtimeHub;
+	stop(): Promise<void>;
+};
+
+function startHubOn(database: FreshDatabase): RunningHub {
+	const { logger } = recordingLogger();
+	const sql = new SQL(database.url, { max: 2 });
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: collabStoreOf(sql),
+	});
+	let isStopped = false;
+	const stop = async () => {
+		if (isStopped) return;
+		isStopped = true;
+		await hub.stop();
+		await sql.close();
+	};
+	cleanups.push(stop);
+	return { hub, stop };
+}
+
+const openedFrame = z.object({
+	type: z.literal("document_opened"),
+	update: z.string(),
+});
+
+async function openedState(
+	connection: RealtimeConnection,
+	frames: ReceivedFrames<ServerFrame>,
+	doc: Y.Doc,
+): Promise<void> {
+	await connection.openDocument(
+		WORKSPACE,
+		OBJECT,
+		base64Of(Y.encodeStateVector(doc)),
+	);
+	const opened = openedFrame.parse(await frames.next());
+	Y.applyUpdate(doc, bytesOfBase64(opened.update));
+}
+
+async function typeInto(
+	connection: RealtimeConnection,
+	doc: Y.Doc,
+	text: string,
+): Promise<void> {
+	const before = Y.encodeStateVector(doc);
+	doc.getText("body").insert(doc.getText("body").length, text);
+	await connection.editDocument(
+		WORKSPACE,
+		OBJECT,
+		base64Of(Y.encodeStateAsUpdate(doc, before)),
+	);
+}
+
+const storedUpdates = z.tuple([z.object({ count: z.number() })]);
+
+describe("collab documents in the realtime hub", () => {
+	test("restores a document from its stored updates once the instance has restarted", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const before = startHubOn(database);
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(before.hub, member, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+		await typeInto(editor, doc, "Kept ");
+		await typeInto(editor, doc, "after restart");
+		await before.stop();
+		const after = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const reader = connectAs(after.hub, member, frames);
+		const restored = new Y.Doc();
+
+		await openedState(reader, frames, restored);
+
+		expect(restored.getText("body").toString()).toBe("Kept after restart");
+	});
+
+	test("merges the stored updates of a document with many edits into one when it is opened, and keeps its state", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub } = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+		for (let edit = 0; edit < 101; edit += 1) await typeInto(editor, doc, "x");
+		const reader = connectAs(hub, member, frames);
+		const merged = new Y.Doc();
+
+		await openedState(reader, frames, merged);
+		const rereadDoc = new Y.Doc();
+		await openedState(connectAs(hub, member, frames), frames, rereadDoc);
+
+		expect(
+			storedUpdates.parse(
+				await database.sql`SELECT count(*)::integer AS count FROM core.collab_updates`,
+			),
+		).toEqual([{ count: 1 }]);
+		expect(merged.getText("body").toString()).toBe("x".repeat(101));
+		expect(rereadDoc.getText("body").toString()).toBe("x".repeat(101));
+	});
+});

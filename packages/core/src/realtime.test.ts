@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { defineOperation, definePlugin, OperationError } from "@workbench/sdk";
+import * as Y from "yjs";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
@@ -73,6 +74,20 @@ const readEntries = defineOperation({
 	},
 });
 
+const draftEntry = defineOperation({
+	name: "draftEntry",
+	kind: "mutation",
+	target: "workspace",
+	right: "acme/ledger.entry.add",
+	input: z.object({ id: z.string() }),
+	output: z.object({ drafted: z.boolean() }),
+	execute: async ({ id }, ctx) => {
+		await ctx.objects.register([{ type: "entry", id, title: "Draft" }]);
+		await ctx.collab.bind({ type: "entry", id });
+		return { drafted: true };
+	},
+});
+
 const ledger: PluginPackage = {
 	packageName: "@workbench/plugin-ledger",
 	pluginId: "acme/ledger",
@@ -83,7 +98,7 @@ const ledger: PluginPackage = {
 			rights: [
 				{ name: "acme/ledger.entry.add", defaultRoles: ["owner", "editor"] },
 			],
-			operations: [addEntry, rejectEntry, readEntries],
+			operations: [addEntry, rejectEntry, readEntries, draftEntry],
 		}),
 };
 
@@ -1121,5 +1136,234 @@ describe("presence in an object", () => {
 			],
 		});
 		expect(after).toEqual(before);
+	});
+});
+
+function base64Of(bytes: Uint8Array): string {
+	return Buffer.from(bytes).toString("base64");
+}
+
+function bytesOf(base64: string): Uint8Array {
+	return new Uint8Array(Buffer.from(base64, "base64"));
+}
+
+const openedDocument = z.object({
+	type: z.literal("document_opened"),
+	update: z.string(),
+	stateVector: z.string(),
+});
+
+const editedDocument = z.object({
+	type: z.literal("document_edited"),
+	update: z.string(),
+});
+
+async function draft(
+	api: ApiInstance,
+	token: string,
+	workspace: string,
+): Promise<void> {
+	const response = await api.post(
+		`/api/workspaces/${workspace}/operations/acme/ledger.draftEntry`,
+		JSON.stringify({ id: ENTRY_OBJECT.id }),
+		bearer(token),
+	);
+	expect(response.status).toBe(200);
+}
+
+function sendOpenDocument(
+	client: RealtimeClient,
+	doc: Y.Doc,
+	workspace: string,
+): Promise<unknown> {
+	client.send({
+		type: "open_document",
+		workspace,
+		object: ENTRY_OBJECT,
+		stateVector: base64Of(Y.encodeStateVector(doc)),
+	});
+	return client.next();
+}
+
+async function openDocument(
+	client: RealtimeClient,
+	doc: Y.Doc,
+	workspace: string,
+): Promise<void> {
+	const opened = openedDocument.parse(
+		await sendOpenDocument(client, doc, workspace),
+	);
+	Y.applyUpdate(doc, bytesOf(opened.update));
+}
+
+function editDocument(
+	client: RealtimeClient,
+	update: Uint8Array,
+	workspace: string,
+): void {
+	client.send({
+		type: "edit_document",
+		workspace,
+		object: ENTRY_OBJECT,
+		update: base64Of(update),
+	});
+}
+
+function typedIn(doc: Y.Doc, text: string): Uint8Array {
+	const before = Y.encodeStateVector(doc);
+	doc.getText("body").insert(0, text);
+	return Y.encodeStateAsUpdate(doc, before);
+}
+
+async function receiveEdit(client: RealtimeClient, doc: Y.Doc): Promise<void> {
+	const edited = editedDocument.parse(await client.next());
+	Y.applyUpdate(doc, bytesOf(edited.update));
+}
+
+describe("a collab document of an object", () => {
+	test("brings two clients that edit it at the same time to the same state", async () => {
+		const api = await startLedgerInstance();
+		const editor = await api.issueToken("editor");
+		const owner = await api.issueToken("owner");
+		await draft(api, editor, WORKSPACE);
+		const first = await connect(api, bearer(editor));
+		const second = await connect(api, bearer(owner));
+		const firstDoc = new Y.Doc();
+		const secondDoc = new Y.Doc();
+		await openDocument(first, firstDoc, WORKSPACE);
+		await openDocument(second, secondDoc, WORKSPACE);
+
+		editDocument(first, typedIn(firstDoc, "Hello"), WORKSPACE);
+		editDocument(second, typedIn(secondDoc, "World"), WORKSPACE);
+		await receiveEdit(first, firstDoc);
+		await receiveEdit(second, secondDoc);
+
+		const firstText = firstDoc.getText("body").toString();
+		expect([...firstText].sort().join("")).toBe(
+			[..."HelloWorld"].sort().join(""),
+		);
+		expect(secondDoc.getText("body").toString()).toBe(firstText);
+	});
+
+	test("gives a client that opens it later what the others edited", async () => {
+		const api = await startLedgerInstance();
+		const editor = await api.issueToken("editor");
+		const viewer = await api.issueToken("viewer");
+		await draft(api, editor, WORKSPACE);
+		const first = await connect(api, bearer(editor));
+		const second = await connect(api, bearer(viewer));
+		const firstDoc = new Y.Doc();
+		const watchingDoc = new Y.Doc();
+		await openDocument(first, firstDoc, WORKSPACE);
+		await openDocument(second, watchingDoc, WORKSPACE);
+		editDocument(first, typedIn(firstDoc, "Plan"), WORKSPACE);
+		await receiveEdit(second, watchingDoc);
+		const late = await connect(api, bearer(viewer));
+		const lateDoc = new Y.Doc();
+
+		await openDocument(late, lateDoc, WORKSPACE);
+
+		expect(lateDoc.getText("body").toString()).toBe("Plan");
+	});
+
+	test("refuses an actor who is no member of the workspace and sends it no edits", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		await createOtherWorkspace(api);
+		await grantMembership(api.database.sql, {
+			workspace: OTHER_WORKSPACE,
+			actor: { kind: "service_account", id: owner.serviceAccountId },
+			role: roleName("owner"),
+			createdAt: NOW,
+		});
+		await draft(api, owner.token, OTHER_WORKSPACE);
+		const member = await connect(api, bearer(owner.token));
+		const memberDoc = new Y.Doc();
+		await openDocument(member, memberDoc, OTHER_WORKSPACE);
+		const outsider = await connect(api, bearer(await api.issueToken("owner")));
+
+		const answer = await sendOpenDocument(
+			outsider,
+			new Y.Doc(),
+			OTHER_WORKSPACE,
+		);
+		editDocument(outsider, typedIn(new Y.Doc(), "Intrusion"), OTHER_WORKSPACE);
+		const refusedEdit = await outsider.next();
+		const witness = await connect(api, bearer(owner.token));
+		const witnessDoc = new Y.Doc();
+		await openDocument(witness, witnessDoc, OTHER_WORKSPACE);
+		editDocument(member, typedIn(memberDoc, "Secret"), OTHER_WORKSPACE);
+		await receiveEdit(witness, witnessDoc);
+		const nextToOutsider = await sendOpenDocument(
+			outsider,
+			new Y.Doc(),
+			OTHER_WORKSPACE,
+		);
+
+		const refusal = {
+			type: "document_refused",
+			workspace: OTHER_WORKSPACE,
+			object: ENTRY_OBJECT,
+		};
+		expect(answer).toEqual({ ...refusal, reason: "workspace_not_found" });
+		expect(refusedEdit).toEqual({ ...refusal, reason: "document_not_open" });
+		expect(witnessDoc.getText("body").toString()).toBe("Secret");
+		expect(nextToOutsider).toEqual({
+			...refusal,
+			reason: "workspace_not_found",
+		});
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "realtime document refused",
+				workspace: OTHER_WORKSPACE,
+				object: ENTRY_OBJECT,
+				reason: "workspace_not_found",
+			}),
+		);
+	});
+
+	test("refuses to open the document of an object no plugin bound one to", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueToken("owner");
+		const client = await connect(api, bearer(owner));
+
+		const answer = await sendOpenDocument(client, new Y.Doc(), WORKSPACE);
+
+		expect(answer).toEqual({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "document_not_found",
+		});
+	});
+
+	test("ends once the instance admin revokes the membership of the actor who opened it", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const editor = await api.issueIdentifiedToken("editor");
+		await draft(api, editor.token, WORKSPACE);
+		const client = await connect(api, bearer(editor.token));
+		const doc = new Y.Doc();
+		await openDocument(client, doc, WORKSPACE);
+
+		await call(api, admin.token, "core.revokeMembership", {
+			actor: { kind: "service_account", id: editor.serviceAccountId },
+		});
+		const ending = await client.next();
+		editDocument(client, typedIn(doc, "Late"), WORKSPACE);
+
+		expect(ending).toEqual({
+			type: "document_ended",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "access_revoked",
+		});
+		expect(await client.next()).toEqual({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "document_not_open",
+		});
 	});
 });

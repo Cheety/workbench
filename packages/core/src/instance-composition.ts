@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { authenticateToken, newApiToken } from "./api-tokens.ts";
+import { createCollabStore } from "./collab-documents.ts";
 import type { Config } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -123,7 +124,18 @@ export async function composeInstance(
 		setTimer,
 		logger,
 	});
-	const realtime = createRealtimeHub({ sql, logger, setTimer });
+	const realtime = createRealtimeHub({
+		sql,
+		logger,
+		setTimer,
+		documents: createCollabStore({
+			sql,
+			events: instance.events,
+			now,
+			newId,
+			eventsCommitted: () => eventDelivery.wake(),
+		}),
+	});
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, now()),
 		sessions: await createSessions({

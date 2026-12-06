@@ -456,8 +456,12 @@ Die flüchtige Anzeige, welcher Akteur gerade wo ist, z. B. Cursor oder Auswahl 
 _Avoid_: Awareness, Online-Status
 
 **Kollaborations-Dokument**:
-Der gemeinsam und gleichzeitig bearbeitbare Zustand eines Objekts, z. B. der Inhalt eines Whiteboards.
+Der gemeinsam und gleichzeitig bearbeitbare Zustand eines Objekts, z. B. der Inhalt eines Whiteboards. Eine Mutation des Plugins bindet es mit `ctx.collab` an ein Objekt; jedes Mitglied des Workspace öffnet und bearbeitet es über den WebSocket, und der Core speichert seine Yjs-Updates.
 _Avoid_: Shared Doc, Live-Dokument
+
+**Projektion**:
+Die fachlichen Daten, die ein Plugin aus dem Stand eines Kollaborations-Dokuments in sein eigenes Schema schreibt, etwa den Text einer Notiz, sobald es das Event `core.CollabDocumentChanged` erhält.
+_Avoid_: Read Model (das pflegt ein Plugin aus Events über fremde Daten), Kopie, Export
 
 **Kanal**:
 Ein benannter Weg, auf dem ein Plugin Clients in einem Workspace Nachrichten ohne Neuladen schickt, benannt mit der Plugin-ID und einem Namen, etwa `workbench/reference.notes`. Nur eine Mutation des Plugins publiziert darauf, über `ctx.realtime`, und erst nach ihrem Festschreiben; der Core speichert keine Nachricht.

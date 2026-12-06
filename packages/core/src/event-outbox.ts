@@ -7,6 +7,7 @@ import {
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
+import { type CollabReaderCall, collabReaderOf } from "./collab-documents.ts";
 import { fullJitterBackoff } from "./database-wait.ts";
 import { DAY_MS } from "./day.ts";
 import type {
@@ -84,10 +85,43 @@ export function recordEvent(
 	});
 }
 
-export async function recordEventInWorkspaces(
+export function recordEventInWorkspaces(
 	transaction: Sql,
 	events: EventRegistry,
 	publication: EventPublicationInWorkspaces,
+): Promise<void> {
+	return insertEvent(transaction, events, {
+		publication,
+		isDeliveredTo: () => true,
+	});
+}
+
+/**
+ * Records the event for a single subscriber: it is delivered to `subscriber`
+ * if that subscribes to it, and to no one else.
+ */
+export function recordEventFor(
+	transaction: Sql,
+	events: EventRegistry,
+	{ id, workspace, ...publication }: EventPublication,
+	subscriber: string,
+): Promise<void> {
+	return insertEvent(transaction, events, {
+		publication: { ...publication, occurrences: [{ id, workspace }] },
+		isDeliveredTo: (candidate) => candidate === subscriber,
+	});
+}
+
+async function insertEvent(
+	transaction: Sql,
+	events: EventRegistry,
+	{
+		publication,
+		isDeliveredTo,
+	}: {
+		readonly publication: EventPublicationInWorkspaces;
+		readonly isDeliveredTo: (subscriber: string) => boolean;
+	},
 ): Promise<void> {
 	const name = eventName(publication.definition);
 	const event = events.findEvent(name);
@@ -108,7 +142,9 @@ export async function recordEventInWorkspaces(
 		})),
 	);
 	const ids = JSON.stringify(publication.occurrences.map(({ id }) => id));
-	const subscribers = JSON.stringify([...events.subscribersOf(name)]);
+	const subscribers = JSON.stringify(
+		events.subscribersOf(name).filter(isDeliveredTo),
+	);
 	await transaction`
 		INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
 		SELECT occurrence.id, ${name}, ${event.version}, ${publication.occurredAt}, occurrence.workspace_id, ${payload.json}::text::jsonb
@@ -627,7 +663,11 @@ async function handle(
 				({ sql, expired }) =>
 					validateAndCallHandler(subscription, event, {
 						ctx: contextOf(
-							sql,
+							{
+								sql,
+								plugin: subscription.subscriber,
+								workspace: event.workspace,
+							},
 							invokerWithin(calls, {
 								transaction: savepoint,
 								actor: () =>
@@ -709,12 +749,13 @@ function publishedEventOf(
 }
 
 function contextOf(
-	sql: Sql,
+	reading: CollabReaderCall,
 	invoke: EventHandlerContext["invoke"],
 	sources: Pick<EventDeliveryOptions, "now" | "newId" | "random">,
 ): EventHandlerContext {
 	return {
-		sql,
+		sql: reading.sql,
+		collab: collabReaderOf(reading),
 		invoke,
 		now: sources.now,
 		newId: sources.newId,
