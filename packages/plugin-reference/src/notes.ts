@@ -190,12 +190,12 @@ export const removeNotesOfDeletedWorkspace = defineEventSubscription({
 
 export const projectNoteBody = defineEventSubscription({
 	event: collabDocumentChanged,
-	handle: async ({ payload }, ctx) => {
+	handle: async ({ payload, workspace }, ctx) => {
 		if (payload.type !== NOTE_OBJECT_TYPE) return;
 		const document = await ctx.collab.findDocument(payload);
 		if (document === null) return;
 		await ctx.sql`
 			UPDATE notes SET body = ${document.getText(NOTE_BODY_TEXT).toString()}
-			WHERE id = ${payload.id}`;
+			WHERE id = ${payload.id} AND workspace_id = ${workspace}`;
 	},
 });
