@@ -1,3 +1,4 @@
+import type { ObjectRef } from "./object.ts";
 import type { Actor } from "./operation.ts";
 
 export type JsonValue =
@@ -19,4 +20,12 @@ export type ObjectPresence = PresenceState & {
 
 export type Realtime = {
 	publish(channel: string, payload: JsonValue): Promise<void>;
+	/**
+	 * The clients present in the object of the operation's workspace right now,
+	 * each with its actor, cursor and selection, in the order they entered.
+	 * Empty while nobody is present. Reads only; presence is entered, updated
+	 * and left by clients. Rejects, failing the operation with `internal_error`,
+	 * if the object is not of the form clients may enter.
+	 */
+	presence(object: ObjectRef): Promise<readonly ObjectPresence[]>;
 };

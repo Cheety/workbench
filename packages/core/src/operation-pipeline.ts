@@ -51,7 +51,7 @@ import type {
 } from "./operation-registry.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { quote } from "./quote.ts";
-import { realtimeOf } from "./realtime.ts";
+import { type PresenceLookup, realtimeOf } from "./realtime.ts";
 import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, customRoleRights, isStartRole } from "./roles.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
@@ -108,6 +108,7 @@ export type OperationPipelineOptions = {
 	readonly secretsKey: SecretsKey;
 	readonly execTimer: SetTimer;
 	readonly isInstanceAdmin: (actor: Actor) => boolean;
+	readonly presenceIn: PresenceLookup;
 	readonly logger: Logger;
 };
 
@@ -711,12 +712,16 @@ async function executeScoped(
 							workspace: scoped.workspace,
 							actor,
 						}),
-						realtime: realtimeOf(statementsIn(transaction), {
-							plugin: ownerName(scoped.operation.owner),
-							workspace: scoped.workspace,
-							operation: scoped.operation.name,
-							kind: scoped.operation.kind,
-						}),
+						realtime: realtimeOf(
+							statementsIn(transaction),
+							{
+								plugin: ownerName(scoped.operation.owner),
+								workspace: scoped.workspace,
+								operation: scoped.operation.name,
+								kind: scoped.operation.kind,
+							},
+							options.presenceIn,
+						),
 						readSetting: settingReaderOf(options.settings, {
 							sql: statementsIn(transaction),
 							plugin: ownerName(scoped.operation.owner),

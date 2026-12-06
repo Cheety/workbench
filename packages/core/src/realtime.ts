@@ -2,6 +2,7 @@ import {
 	ACTOR_KINDS,
 	type Actor,
 	type JsonValue,
+	type ObjectPresence,
 	type ObjectRef,
 	type OperationKind,
 	type Realtime,
@@ -57,6 +58,15 @@ export class RealtimePublishedByQueryError extends Error {
 	}
 }
 
+export class InvalidPresenceObjectError extends Error {
+	constructor(object: ObjectRef) {
+		super(
+			`the object ${quote(JSON.stringify(object))} must name a plugin by its ID, a type in camelCase and an id`,
+		);
+		this.name = "InvalidPresenceObjectError";
+	}
+}
+
 export function isQualifiedChannelName(channel: string): boolean {
 	return (
 		channel.length <= MAX_QUALIFIED_CHANNEL_NAME_LENGTH &&
@@ -92,8 +102,22 @@ const CAN_PUBLISH: Record<OperationKind, boolean> = {
 	mutation: true,
 };
 
-export function realtimeOf(sql: Sql, call: RealtimeCall): Realtime {
+export type PresenceLookup = (
+	workspace: string,
+	object: ObjectRef,
+) => readonly ObjectPresence[];
+
+export function realtimeOf(
+	sql: Sql,
+	call: RealtimeCall,
+	presenceIn: PresenceLookup,
+): Realtime {
 	return {
+		presence: async (object) => {
+			if (!isValidObjectRef(object))
+				throw new InvalidPresenceObjectError(object);
+			return presenceIn(call.workspace, object);
+		},
 		publish: async (name, payload) => {
 			if (!CAN_PUBLISH[call.kind])
 				throw new RealtimePublishedByQueryError(call.operation);

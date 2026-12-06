@@ -48,6 +48,7 @@ export function pipelineWithoutOperations({
 		secretsKey: testSecretsKey(),
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
+		presenceIn: () => [],
 		logger,
 	});
 }

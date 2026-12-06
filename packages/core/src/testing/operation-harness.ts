@@ -220,6 +220,11 @@ function harnessOf(
 		options.connections === undefined
 			? database.sql
 			: new SQL(database.url, { max: options.connections });
+	const realtime = createRealtimeHub({
+		sql: database.sql,
+		logger,
+		setTimer: setSystemTimer,
+	});
 	const pipeline: OperationPipeline = createOperationPipeline({
 		sql: calls,
 		registry: plugins.operations,
@@ -242,6 +247,7 @@ function harnessOf(
 		secretsKey: testSecretsKey(),
 		execTimer: options.execTimer ?? setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf(options.instanceAdmins ?? []),
+		presenceIn: realtime.presenceIn,
 		logger,
 	});
 	const delivery = createEventDelivery({
@@ -271,11 +277,6 @@ function harnessOf(
 	});
 	const newCorrelationId =
 		options.newCorrelationId ?? sequentialCorrelationIds();
-	const realtime = createRealtimeHub({
-		sql: database.sql,
-		logger,
-		setTimer: setSystemTimer,
-	});
 	return {
 		logEntries: entries,
 		sql: database.sql,

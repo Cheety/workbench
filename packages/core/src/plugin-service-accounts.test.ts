@@ -1399,6 +1399,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 		secretsKey: testSecretsKey(),
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
+		presenceIn: () => [],
 	});
 	return createJobQueue({
 		...sources,

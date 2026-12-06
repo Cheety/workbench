@@ -101,6 +101,7 @@ async function startTestServer(
 			secretsKey: testSecretsKey(),
 			execTimer: setSystemTimer,
 			isInstanceAdmin: () => false,
+			presenceIn: () => [],
 			logger,
 		}),
 		operations,
