@@ -23,6 +23,7 @@ export const PRESENCE_REFUSALS = [
 	"workspace_outside_token_scope",
 	"too_many_presences",
 	"access_check_overtaken",
+	"object_full",
 ] as const;
 
 export type PresenceRefusal = (typeof PRESENCE_REFUSALS)[number];

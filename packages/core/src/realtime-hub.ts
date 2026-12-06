@@ -7,6 +7,7 @@ import type {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import type { ScopeList } from "./api-tokens.ts";
+import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership } from "./memberships.ts";
@@ -38,6 +39,10 @@ const MAX_PRESENCES_PER_CONNECTION = 100;
 
 const MAX_ACCESS_CHECKS = 3;
 
+const MAX_PRESENCES_PER_OBJECT = 100;
+
+const PRESENCE_INTERVAL_MS = 50;
+
 export type RealtimeCaller = {
 	readonly actor: Actor;
 	readonly workspaces: ScopeList;
@@ -67,6 +72,7 @@ export type RealtimeHub = {
 export type RealtimeHubOptions = {
 	readonly sql: SQL;
 	readonly logger: Logger;
+	readonly setTimer?: SetTimer;
 };
 
 type Subscription = AddressedChannel;
@@ -90,6 +96,8 @@ type Subscriber = {
 type PresentObject = {
 	readonly addressed: AddressedObject;
 	readonly members: Map<Subscriber, PresenceState>;
+	hasUnsentChange: boolean;
+	cancelPause: (() => void) | null;
 };
 
 function isSameActor(one: Actor, other: Actor): boolean {
@@ -153,6 +161,7 @@ type Listening = {
 export function createRealtimeHub({
 	sql,
 	logger,
+	setTimer = setSystemTimer,
 }: RealtimeHubOptions): RealtimeHub {
 	const subscribers = new Set<Subscriber>();
 	const channels = new Map<string, Set<Subscriber>>();
@@ -170,9 +179,7 @@ export function createRealtimeHub({
 		if (listeners?.size === 0) channels.delete(key);
 	};
 
-	const broadcastPresence = (key: string) => {
-		const entry = objects.get(key);
-		if (entry === undefined) return;
+	const broadcastPresence = (entry: PresentObject) => {
 		const present: ObjectPresence[] = Array.from(
 			entry.members,
 			([subscriber, state]) => ({
@@ -183,6 +190,27 @@ export function createRealtimeHub({
 		);
 		for (const subscriber of entry.members.keys())
 			subscriber.send({ type: "presence", ...entry.addressed, present });
+	};
+
+	const pausePresence = (entry: PresentObject) => {
+		entry.cancelPause = setTimer(() => {
+			entry.cancelPause = null;
+			if (!entry.hasUnsentChange) return;
+			entry.hasUnsentChange = false;
+			broadcastPresence(entry);
+			pausePresence(entry);
+		}, PRESENCE_INTERVAL_MS);
+	};
+
+	const presenceChanged = (key: string) => {
+		const entry = objects.get(key);
+		if (entry === undefined) return;
+		if (entry.cancelPause !== null) {
+			entry.hasUnsentChange = true;
+			return;
+		}
+		broadcastPresence(entry);
+		pausePresence(entry);
 	};
 
 	const detachPresence = (
@@ -196,6 +224,7 @@ export function createRealtimeHub({
 		if (entry === undefined) return undefined;
 		entry.members.delete(subscriber);
 		if (entry.members.size > 0) return key;
+		entry.cancelPause?.();
 		objects.delete(key);
 		return undefined;
 	};
@@ -205,7 +234,7 @@ export function createRealtimeHub({
 		addressed: AddressedObject,
 	) => {
 		const remainingKey = detachPresence(subscriber, addressed);
-		if (remainingKey !== undefined) broadcastPresence(remainingKey);
+		if (remainingKey !== undefined) presenceChanged(remainingKey);
 	};
 
 	const end = (
@@ -252,7 +281,7 @@ export function createRealtimeHub({
 					if (remainingKey !== undefined) affectedObjects.add(remainingKey);
 				}
 		}
-		for (const key of affectedObjects) broadcastPresence(key);
+		for (const key of affectedObjects) presenceChanged(key);
 	};
 
 	const deliver = (notification: string) => {
@@ -415,7 +444,7 @@ export function createRealtimeHub({
 			const entry = objects.get(key);
 			if (entry !== undefined) {
 				entry.members.set(subscriber, state);
-				broadcastPresence(key);
+				presenceChanged(key);
 			}
 			return;
 		}
@@ -446,14 +475,18 @@ export function createRealtimeHub({
 		if (isWithdrawn) return;
 		const refusal = PRESENCE_REFUSAL_OF[access];
 		if (refusal !== undefined) return refuse(refusal);
-		subscriber.presences.set(key, addressed);
 		const entry = objects.get(key) ?? {
 			addressed,
 			members: new Map<Subscriber, PresenceState>(),
+			hasUnsentChange: false,
+			cancelPause: null,
 		};
+		if (entry.members.size >= MAX_PRESENCES_PER_OBJECT)
+			return refuse("object_full");
+		subscriber.presences.set(key, addressed);
 		entry.members.set(subscriber, check.state);
 		objects.set(key, entry);
-		broadcastPresence(key);
+		presenceChanged(key);
 	};
 
 	return {
@@ -491,6 +524,7 @@ export function createRealtimeHub({
 			};
 		},
 		stop: async () => {
+			for (const entry of objects.values()) entry.cancelPause?.();
 			if (listening !== null) await (await listening).unlisten();
 		},
 	};

@@ -4,7 +4,7 @@ Stories 71, 74 und 75 (#44) verlangen, dass Nutzer in demselben Objekt einander 
 
 ## Protokoll über `enter`, `leave` und `presence`
 
-Ein Client betritt ein Objekt eines Workspace (`{ plugin, type, id }`) mit einem `enter`-Frame, der `workspace`, `object`, `cursor` und `selection` nennt, aktualisiert seinen Stand mit weiteren `enter`-Frames und verlässt das Objekt mit `leave` oder beim Schließen des WebSockets. Der Hub verteilt bei jeder Änderung die aktuelle Liste aller im Objekt anwesenden Verbindungen (`present`, je mit `actor`, `cursor` und `selection`) als `presence`-Frame an alle anderen und den eigenen Client im Objekt. Ein Client im Browser nutzt dafür `workspace.enter(object, initial, onPresence)` aus `@workbench/ui` und erhält `{ update, leave }`.
+Ein Client betritt ein Objekt eines Workspace (`{ plugin, type, id }`) mit einem `enter`-Frame, der `workspace`, `object`, `cursor` und `selection` nennt, aktualisiert seinen Stand mit weiteren `enter`-Frames und verlässt das Objekt mit `leave` oder beim Schließen des WebSockets. Der Hub verteilt bei jeder Änderung die aktuelle Liste aller im Objekt anwesenden Verbindungen (`present`, je mit `actor`, `cursor` und `selection`) als `presence`-Frame an alle anderen und den eigenen Client im Objekt. Damit ein Client, der in schneller Folge `enter` sendet, nicht jedem Anwesenden je Frame die ganze Liste schickt, sendet der Hub je Objekt höchstens alle 50 ms ein `presence` mit dem neuesten Stand und lässt höchstens 100 Verbindungen je Objekt zu (`presence_refused` mit `object_full`). Ein Client im Browser nutzt dafür `workspace.enter(object, initial, onPresence)` aus `@workbench/ui` und erhält `{ update, leave }`.
 
 Erwogen wurden:
 
