@@ -37,6 +37,9 @@ export const NOTES_CHANNEL = "notes";
 
 export const NOTE_OBJECT_TYPE = "note";
 
+/** The name of the Yjs text that holds the body in the collab document of a note. */
+export const NOTE_BODY_TEXT = "body";
+
 export type NotesChanged = {
 	readonly noteId: NoteId;
 };

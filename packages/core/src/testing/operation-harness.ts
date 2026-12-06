@@ -1,7 +1,14 @@
-import type { Actor, ObjectRef, PresenceState, Sql } from "@workbench/sdk";
+import type {
+	Actor,
+	CollabDoc,
+	ObjectRef,
+	PresenceState,
+	Sql,
+} from "@workbench/sdk";
 import { SQL } from "bun";
 import { ScopeList } from "../api-tokens.ts";
 import { createCollabStore } from "../collab-documents.ts";
+import { CollabDocumentSync, isDocumentFrame } from "../collab-sync.ts";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
@@ -17,7 +24,12 @@ import {
 } from "../operation-pipeline.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
-import type { ServerFrame } from "../realtime-frames.ts";
+import {
+	type ClientFrame,
+	objectKeyOf,
+	type ServerFrame,
+} from "../realtime-frames.ts";
+import type { RealtimeConnection } from "../realtime-hub.ts";
 import { createRealtimeHub } from "../realtime-hub.ts";
 import { roleName } from "../role-name.ts";
 import {
@@ -42,7 +54,12 @@ export type {
 
 import { testSecretsKey } from "./secrets-key.ts";
 
-export type { ObjectPresence, ObjectRef, PresenceState } from "@workbench/sdk";
+export type {
+	CollabDoc,
+	ObjectPresence,
+	ObjectRef,
+	PresenceState,
+} from "@workbench/sdk";
 export type { ServerFrame } from "../realtime-frames.ts";
 export type { ValidationIssue } from "../schema-validation.ts";
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
@@ -77,6 +94,14 @@ export type HarnessCall = {
 	readonly idempotencyKey?: string;
 };
 
+export type HarnessDocument = {
+	/** `document_opened`, or `document_refused` with the reason. */
+	readonly frame: ServerFrame;
+	/** Changes to it go to the instance as edits; edits of others arrive in it. */
+	readonly doc: CollabDoc;
+	close(): void;
+};
+
 export type HarnessClient = {
 	subscribe(workspace: string, channel: string): Promise<ServerFrame>;
 	enter(
@@ -85,6 +110,9 @@ export type HarnessClient = {
 		state: PresenceState,
 	): Promise<ServerFrame>;
 	leave(workspace: string, object: ObjectRef): void;
+	openDocument(workspace: string, object: ObjectRef): Promise<HarnessDocument>;
+	/** Waits until the instance has handled every frame the client sent. */
+	settled(): Promise<void>;
 	next(): Promise<ServerFrame>;
 	close(): void;
 };
@@ -325,11 +353,23 @@ function harnessOf(
 			}),
 		connectClient: (actor) => {
 			const frames = new ReceivedFrames<ServerFrame>();
+			const syncs = new Map<string, CollabDocumentSync>();
 			const connection = realtime.connect(
 				{ actor, workspaces: ScopeList.UNLIMITED },
-				(frame) => frames.receive(frame),
+				(frame) => {
+					if (isDocumentFrame(frame))
+						syncs.get(objectKeyOf(frame))?.receive(frame);
+					frames.receive(frame);
+				},
 				logger,
 			);
+			const handling = new Set<Promise<void>>();
+			const send = (frame: ClientFrame) => {
+				const handled = handle(connection, frame);
+				handling.add(handled);
+				const forget = () => handling.delete(handled);
+				handled.then(forget, forget);
+			};
 			return {
 				subscribe: async (workspace, channel) => {
 					await connection.subscribe(workspace, channel);
@@ -340,6 +380,23 @@ function harnessOf(
 					return frames.next();
 				},
 				leave: (workspace, object) => connection.leave(workspace, object),
+				openDocument: async (workspace, object) => {
+					const addressed = { workspace, object };
+					const sync = new CollabDocumentSync(addressed, send);
+					syncs.set(objectKeyOf(addressed), sync);
+					send(sync.openFrame());
+					await settle(handling);
+					return {
+						frame: await frames.next(),
+						doc: sync.doc,
+						close: () => {
+							sync.stop();
+							syncs.delete(objectKeyOf(addressed));
+							send(sync.closeFrame());
+						},
+					};
+				},
+				settled: () => settle(handling),
 				next: () => frames.next(),
 				close: () => connection.close(),
 			};
@@ -363,6 +420,43 @@ function harnessOf(
 			}
 		},
 	};
+}
+
+async function handle(
+	connection: RealtimeConnection,
+	frame: ClientFrame,
+): Promise<void> {
+	switch (frame.type) {
+		case "subscribe":
+			return connection.subscribe(frame.workspace, frame.channel);
+		case "unsubscribe":
+			return connection.unsubscribe(frame.workspace, frame.channel);
+		case "enter":
+			return connection.enter(frame.workspace, frame.object, {
+				cursor: frame.cursor,
+				selection: frame.selection,
+			});
+		case "leave":
+			return connection.leave(frame.workspace, frame.object);
+		case "open_document":
+			return connection.openDocument(
+				frame.workspace,
+				frame.object,
+				frame.stateVector,
+			);
+		case "edit_document":
+			return connection.editDocument(
+				frame.workspace,
+				frame.object,
+				frame.update,
+			);
+		case "close_document":
+			return connection.closeDocument(frame.workspace, frame.object);
+	}
+}
+
+async function settle(handling: ReadonlySet<Promise<void>>): Promise<void> {
+	while (handling.size > 0) await Promise.all([...handling]);
 }
 
 function sequentialIds(group: string): () => string {
