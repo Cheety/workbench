@@ -116,7 +116,7 @@ async function startGatedHub(): Promise<GatedHub> {
 		await sql.close();
 		gate.close();
 	});
-	const hub = createRealtimeHub({ sql, logger });
+	const hub = createRealtimeHub({ sql, logger, setTimer: setSystemTimer });
 	cleanups.push(() => hub.stop());
 	return { hub, gate, database };
 }
@@ -370,6 +370,7 @@ describe("the realtime hub", () => {
 		const hub = createRealtimeHub({
 			sql: failingSecondListenOnce(sql),
 			logger,
+			setTimer: setSystemTimer,
 		});
 		cleanups.push(() => hub.stop());
 		const frames = new ReceivedFrames<ServerFrame>();

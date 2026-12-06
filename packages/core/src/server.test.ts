@@ -70,7 +70,7 @@ async function startTestServer(
 	const { logger, entries } = recordingLogger();
 	let nextId = 1;
 	const operations = registerOperations([]);
-	realtime = createRealtimeHub({ sql, logger });
+	realtime = createRealtimeHub({ sql, logger, setTimer: setSystemTimer });
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, NOW),
 		sessions: await createSessions({

@@ -7,7 +7,7 @@ import type {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import type { ScopeList } from "./api-tokens.ts";
-import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
+import type { SetTimer } from "./hook-timeout.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership } from "./memberships.ts";
@@ -72,7 +72,7 @@ export type RealtimeHub = {
 export type RealtimeHubOptions = {
 	readonly sql: SQL;
 	readonly logger: Logger;
-	readonly setTimer?: SetTimer;
+	readonly setTimer: SetTimer;
 };
 
 type Subscription = AddressedChannel;
@@ -161,7 +161,7 @@ type Listening = {
 export function createRealtimeHub({
 	sql,
 	logger,
-	setTimer = setSystemTimer,
+	setTimer,
 }: RealtimeHubOptions): RealtimeHub {
 	const subscribers = new Set<Subscriber>();
 	const channels = new Map<string, Set<Subscriber>>();

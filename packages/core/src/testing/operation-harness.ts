@@ -271,7 +271,11 @@ function harnessOf(
 	});
 	const newCorrelationId =
 		options.newCorrelationId ?? sequentialCorrelationIds();
-	const realtime = createRealtimeHub({ sql: database.sql, logger });
+	const realtime = createRealtimeHub({
+		sql: database.sql,
+		logger,
+		setTimer: setSystemTimer,
+	});
 	return {
 		logEntries: entries,
 		sql: database.sql,
