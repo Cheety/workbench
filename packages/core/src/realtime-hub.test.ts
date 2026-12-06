@@ -272,6 +272,14 @@ async function joinedMemberOf(
 	database: FreshDatabase,
 	workspaces: readonly string[],
 ): Promise<string> {
+	return await joinedInRoleOf(database, workspaces, "viewer");
+}
+
+async function joinedInRoleOf(
+	database: FreshDatabase,
+	workspaces: readonly string[],
+	role: string,
+): Promise<string> {
 	const { serviceAccountId } = await createServiceAccount(
 		database.sql,
 		{ name: "agent", validDays: 30 },
@@ -285,7 +293,7 @@ async function joinedMemberOf(
 		await grantMembership(database.sql, {
 			workspace,
 			actor: { kind: "service_account", id: serviceAccountId },
-			role: roleName("viewer"),
+			role: roleName(role),
 			createdAt: NOW,
 		});
 	return serviceAccountId;
@@ -1128,8 +1136,70 @@ function startHubOn(database: FreshDatabase): RunningHub {
 	return { hub, stop };
 }
 
+type OpenHold = {
+	/** Settles once the held open has read the document from Postgres. */
+	readonly hasRead: Promise<void>;
+	release(): void;
+};
+
+type HoldingHub = RunningHub & {
+	/** Holds the next open after it read the document, until released. */
+	holdNextOpen(): OpenHold;
+};
+
+function startHoldingHubOn(database: FreshDatabase): HoldingHub {
+	const { logger } = recordingLogger();
+	const sql = new SQL(database.url, { max: 2 });
+	const stored = collabStoreOf(sql);
+	let nextHold: {
+		readonly read: PromiseWithResolvers<void>;
+		readonly released: PromiseWithResolvers<void>;
+	} | null = null;
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: {
+			open: async (document, actor, stateVector) => {
+				const hold = nextHold;
+				nextHold = null;
+				const opening = await stored.open(document, actor, stateVector);
+				hold?.read.resolve();
+				await hold?.released.promise;
+				return opening;
+			},
+			edit: (document, actor, update) => stored.edit(document, actor, update),
+		},
+	});
+	const stop = async () => {
+		await hub.stop();
+		await sql.close();
+	};
+	cleanups.push(stop);
+	return {
+		hub,
+		stop,
+		holdNextOpen: () => {
+			const hold = {
+				read: Promise.withResolvers<void>(),
+				released: Promise.withResolvers<void>(),
+			};
+			nextHold = hold;
+			return {
+				hasRead: hold.read.promise,
+				release: () => hold.released.resolve(),
+			};
+		},
+	};
+}
+
 const openedFrame = z.object({
 	type: z.literal("document_opened"),
+	update: z.string(),
+});
+
+const editedFrame = z.object({
+	type: z.literal("document_edited"),
 	update: z.string(),
 });
 
@@ -1179,6 +1249,68 @@ async function removeAllFrom(
 }
 
 describe("collab documents in the realtime hub", () => {
+	test("sends no edit to a member whose role lacks the read right, neither while its open runs nor once it is refused", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const outsider = await joinedInRoleOf(database, [WORKSPACE], "editor");
+		await bindDocument(database);
+		const { hub, holdNextOpen } = startHoldingHubOn(database);
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+		const frames: ServerFrame[] = [];
+		const reader = connectRecording(hub, outsider, frames);
+		const hold = holdNextOpen();
+		const opening = reader.openDocument(
+			WORKSPACE,
+			OBJECT,
+			Y.encodeStateVector(new Y.Doc()),
+		);
+		await hold.hasRead;
+
+		await typeInto(editor, doc, "while opening");
+		hold.release();
+		await opening;
+		await typeInto(editor, doc, " after refusal");
+
+		expect(frames).toEqual([
+			{
+				type: "document_refused",
+				workspace: WORKSPACE,
+				object: OBJECT,
+				reason: "missing_right",
+			},
+		]);
+	});
+
+	test("sends a reader the edits stored while its open runs, after the state it opened", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub, holdNextOpen } = startHoldingHubOn(database);
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+		await typeInto(editor, doc, "before ");
+		const frames = new ReceivedFrames<ServerFrame>();
+		const reader = connectAs(hub, other, frames);
+		const read = new Y.Doc();
+		const hold = holdNextOpen();
+		const opening = openedState(reader, frames, read);
+		await hold.hasRead;
+
+		await typeInto(editor, doc, "during open");
+		hold.release();
+		await opening;
+		const missed = editedFrame.parse(await frames.next());
+		Y.applyUpdate(read, bytesOfBase64(missed.update));
+
+		expect(read.getText("body").toString()).toBe("before during open");
+	});
+
 	test("restores a document from its stored updates once the instance has restarted", async () => {
 		const database = await migratedDatabase();
 		const member = await memberOf(database, [WORKSPACE]);
