@@ -836,6 +836,114 @@ describe("presence in an object", () => {
 		);
 	});
 
+	test("sends a refused non-member nothing of the members updating their presence in the object", async () => {
+		const api = await startLedgerInstance();
+		const member = await api.issueIdentifiedToken("viewer");
+		await createOtherWorkspace(api);
+		await grantMembership(api.database.sql, {
+			workspace: OTHER_WORKSPACE,
+			actor: { kind: "service_account", id: member.serviceAccountId },
+			role: roleName("viewer"),
+			createdAt: NOW,
+		});
+		const memberClient = await connect(api, bearer(member.token));
+		await memberClient.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		const outsider = await api.issueIdentifiedToken("viewer");
+		const outsiderClient = await connect(api, bearer(outsider.token));
+		const refusal = await outsiderClient.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		await memberClient.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 3,
+			selection: 3,
+		});
+
+		const nextFrame = await outsiderClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 4,
+			selection: 4,
+		});
+
+		expect(refusal).toEqual({
+			type: "presence_refused",
+			workspace: OTHER_WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "workspace_not_found",
+		});
+		expect(nextFrame).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: outsider.serviceAccountId },
+					cursor: 4,
+					selection: 4,
+				},
+			],
+		});
+	});
+
+	test("sends an actor whose membership the instance admin revoked nothing of the remaining members updating their presence", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const ownerClient = await connect(api, bearer(owner.token));
+		const viewerClient = await connect(api, bearer(viewer.token));
+		await ownerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		await viewerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		await ownerClient.next();
+		await call(api, admin.token, "core.revokeMembership", {
+			actor: { kind: "service_account", id: viewer.serviceAccountId },
+		});
+		const ended = await viewerClient.next();
+		const ownerAfterRevocation = await ownerClient.next();
+		await ownerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 3,
+			selection: 3,
+		});
+
+		const nextFrame = await viewerClient.enter(WORKSPACE, OTHER_ENTRY_OBJECT, {
+			cursor: 4,
+			selection: 4,
+		});
+
+		expect(ended).toEqual({
+			type: "presence_ended",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "access_revoked",
+		});
+		expect(ownerAfterRevocation).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 1,
+					selection: 1,
+				},
+			],
+		});
+		expect(nextFrame).toEqual({
+			type: "presence_refused",
+			workspace: WORKSPACE,
+			object: OTHER_ENTRY_OBJECT,
+			reason: "workspace_not_found",
+		});
+	});
+
 	test("ends every presence when the instance admin puts the workspace in the trash", async () => {
 		const api = await startLedgerInstance();
 		const admin = await api.issueInstanceAdminToken();
