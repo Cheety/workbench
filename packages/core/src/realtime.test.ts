@@ -74,6 +74,48 @@ const readEntries = defineOperation({
 	},
 });
 
+const objectRef = z.object({
+	plugin: z.string(),
+	type: z.string(),
+	id: z.string(),
+});
+
+const presenceOutput = z.object({
+	present: z
+		.array(
+			z.object({
+				actor: z.object({ kind: z.string(), id: z.string() }),
+				cursor: z.unknown(),
+				selection: z.unknown(),
+			}),
+		)
+		.readonly(),
+});
+
+const readPresence = defineOperation({
+	name: "readPresence",
+	kind: "query",
+	target: "workspace",
+	right: "acme/ledger.entry.add",
+	input: z.object({ object: objectRef }),
+	output: presenceOutput,
+	execute: async ({ object }, ctx) => ({
+		present: await ctx.realtime.presence(object),
+	}),
+});
+
+const notePresence = defineOperation({
+	name: "notePresence",
+	kind: "mutation",
+	target: "workspace",
+	right: "acme/ledger.entry.add",
+	input: z.object({ object: objectRef }),
+	output: presenceOutput,
+	execute: async ({ object }, ctx) => ({
+		present: await ctx.realtime.presence(object),
+	}),
+});
+
 const ENTRY_ADD = "acme/ledger.entry.add";
 
 const ENTRY_READ = "acme/ledger.entry.read";
@@ -120,6 +162,8 @@ const ledger: PluginPackage = {
 				rejectEntry,
 				readEntries,
 				countEntries,
+				readPresence,
+				notePresence,
 				drafting("draftEntry", ENTRY_READ),
 				drafting("draftPrivateEntry", ENTRY_ADD),
 				drafting("draftUnguardedEntry", "acme/ledger.entry.unused"),
@@ -1507,5 +1551,171 @@ describe("a collab document of an object", () => {
 			object: ENTRY_OBJECT,
 			reason: "document_not_open",
 		});
+	});
+});
+
+describe("the presence an operation reads through ctx.realtime", () => {
+	test.each([
+		["query", "acme/ledger.readPresence"],
+		["mutation", "acme/ledger.notePresence"],
+	])(
+		"lists every client in the object with cursor and selection to a %s",
+		async (_kind, operation) => {
+			const api = await startLedgerInstance();
+			const owner = await api.issueIdentifiedToken("owner");
+			const viewer = await api.issueIdentifiedToken("viewer");
+			const first = await connect(api, bearer(owner.token));
+			const second = await connect(api, bearer(viewer.token));
+			await first.enter(WORKSPACE, ENTRY_OBJECT, {
+				cursor: { line: 1, column: 2 },
+				selection: { start: 2, end: 2 },
+			});
+			await second.enter(WORKSPACE, ENTRY_OBJECT, {
+				cursor: { line: 4, column: 1 },
+				selection: { start: 10, end: 15 },
+			});
+
+			const response = await call(api, owner.token, operation, {
+				object: ENTRY_OBJECT,
+			});
+
+			expect(await response.json()).toEqual({
+				present: [
+					{
+						actor: { kind: "service_account", id: owner.serviceAccountId },
+						cursor: { line: 1, column: 2 },
+						selection: { start: 2, end: 2 },
+					},
+					{
+						actor: { kind: "service_account", id: viewer.serviceAccountId },
+						cursor: { line: 4, column: 1 },
+						selection: { start: 10, end: 15 },
+					},
+				],
+			});
+		},
+	);
+
+	test("lists nobody for the same object in another workspace", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		await createOtherWorkspace(api);
+		await grantMembership(api.database.sql, {
+			workspace: OTHER_WORKSPACE,
+			actor: { kind: "service_account", id: owner.serviceAccountId },
+			role: roleName("owner"),
+			createdAt: NOW,
+		});
+		const client = await connect(api, bearer(owner.token));
+		await client.enter(WORKSPACE, ENTRY_OBJECT, { cursor: 1, selection: 1 });
+
+		const response = await api.post(
+			`/api/workspaces/${OTHER_WORKSPACE}/operations/acme/ledger.readPresence`,
+			JSON.stringify({ object: ENTRY_OBJECT }),
+			bearer(owner.token),
+		);
+
+		expect(await response.json()).toEqual({ present: [] });
+	});
+
+	test.each([
+		[
+			"it leaves the object",
+			(client: RealtimeClient) => client.leave(WORKSPACE, ENTRY_OBJECT),
+		],
+		["it closes its socket", (client: RealtimeClient) => client.close()],
+	])("no longer lists a client after %s", async (_exit, exit) => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const observer = await connect(api, bearer(owner.token));
+		const exiting = await connect(api, bearer(viewer.token));
+		await observer.enter(WORKSPACE, ENTRY_OBJECT, { cursor: 0, selection: 0 });
+		await exiting.enter(WORKSPACE, ENTRY_OBJECT, { cursor: 1, selection: 1 });
+		await observer.next();
+		exit(exiting);
+		await observer.next();
+
+		const response = await call(api, owner.token, "acme/ledger.readPresence", {
+			object: ENTRY_OBJECT,
+		});
+
+		expect(await response.json()).toEqual({
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 0,
+					selection: 0,
+				},
+			],
+		});
+	});
+
+	test("no longer lists a client after the instance admin revokes its membership", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const observer = await connect(api, bearer(owner.token));
+		const revoked = await connect(api, bearer(viewer.token));
+		await observer.enter(WORKSPACE, ENTRY_OBJECT, { cursor: 0, selection: 0 });
+		await revoked.enter(WORKSPACE, ENTRY_OBJECT, { cursor: 1, selection: 1 });
+		await observer.next();
+		await call(api, admin.token, "core.revokeMembership", {
+			actor: { kind: "service_account", id: viewer.serviceAccountId },
+		});
+		await observer.next();
+
+		const response = await call(api, owner.token, "acme/ledger.readPresence", {
+			object: ENTRY_OBJECT,
+		});
+
+		expect(await response.json()).toEqual({
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 0,
+					selection: 0,
+				},
+			],
+		});
+	});
+
+	test("stores nothing of the presence a query reads in Postgres", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		const client = await connect(api, bearer(owner.token));
+		await client.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { offset: 3 },
+			selection: { start: 3, end: 7 },
+		});
+		const before = await contentsOfEveryTable(api);
+
+		const response = await call(api, owner.token, "acme/ledger.readPresence", {
+			object: ENTRY_OBJECT,
+		});
+
+		expect(response.status).toBe(200);
+		expect(await contentsOfEveryTable(api)).toEqual(before);
+	});
+
+	test("fails the operation for an object clients may not enter", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueToken("owner");
+
+		const response = await call(api, owner, "acme/ledger.readPresence", {
+			object: { plugin: "acme/ledger", type: "Entry", id: "" },
+		});
+
+		expect(await response.json()).toEqual(
+			expect.objectContaining({ status: 500, code: "internal_error" }),
+		);
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				error: expect.objectContaining({
+					name: "InvalidPresenceObjectError",
+				}),
+			}),
+		);
 	});
 });

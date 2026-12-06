@@ -252,6 +252,20 @@ function harnessOf(
 		options.connections === undefined
 			? database.sql
 			: new SQL(database.url, { max: options.connections });
+	const realtime = createRealtimeHub({
+		sql: database.sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: createCollabStore({
+			sql: database.sql,
+			events: plugins.events,
+			startRolesGranting: (right) =>
+				plugins.operations.startRolesGranting(right),
+			now,
+			newId: sequentialIds(COLLAB_EVENT_ID_GROUP),
+			eventsCommitted: () => {},
+		}),
+	});
 	const pipeline: OperationPipeline = createOperationPipeline({
 		sql: calls,
 		registry: plugins.operations,
@@ -274,6 +288,7 @@ function harnessOf(
 		secretsKey: testSecretsKey(),
 		execTimer: options.execTimer ?? setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf(options.instanceAdmins ?? []),
+		presenceIn: realtime.presenceIn,
 		logger,
 	});
 	const delivery = createEventDelivery({
@@ -304,20 +319,6 @@ function harnessOf(
 	});
 	const newCorrelationId =
 		options.newCorrelationId ?? sequentialCorrelationIds();
-	const realtime = createRealtimeHub({
-		sql: database.sql,
-		logger,
-		setTimer: setSystemTimer,
-		documents: createCollabStore({
-			sql: database.sql,
-			events: plugins.events,
-			startRolesGranting: (right) =>
-				plugins.operations.startRolesGranting(right),
-			now,
-			newId: sequentialIds(COLLAB_EVENT_ID_GROUP),
-			eventsCommitted: () => {},
-		}),
-	});
 	return {
 		logEntries: entries,
 		sql: database.sql,

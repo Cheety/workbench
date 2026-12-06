@@ -437,6 +437,7 @@ async function startInstanceOn(
 		secretsKey: testSecretsKey(),
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
+		presenceIn: () => [],
 	});
 	const delivery = createEventDelivery({
 		...sources,

@@ -62,6 +62,20 @@ export async function composeInstance(
 ): Promise<ComposedInstance> {
 	const { sql, cancellation, instance, config, now, newId, random } = options;
 	const { setTimer, logger } = options;
+	const realtime = createRealtimeHub({
+		sql,
+		logger,
+		setTimer,
+		documents: createCollabStore({
+			sql,
+			events: instance.events,
+			startRolesGranting: (right) =>
+				instance.operations.startRolesGranting(right),
+			now,
+			newId,
+			eventsCommitted: () => eventDelivery.wake(),
+		}),
+	});
 	const pipeline = createOperationPipeline({
 		sql,
 		registry: instance.operations,
@@ -83,6 +97,7 @@ export async function composeInstance(
 		secretsKey: config.secretsKey,
 		execTimer: setTimer,
 		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
+		presenceIn: realtime.presenceIn,
 		logger,
 	});
 	const dueDeliveries = createEventDelivery({
@@ -124,20 +139,6 @@ export async function composeInstance(
 		pollIntervalMs: JOB_QUEUE_POLL_INTERVAL_MS,
 		setTimer,
 		logger,
-	});
-	const realtime = createRealtimeHub({
-		sql,
-		logger,
-		setTimer,
-		documents: createCollabStore({
-			sql,
-			events: instance.events,
-			startRolesGranting: (right) =>
-				instance.operations.startRolesGranting(right),
-			now,
-			newId,
-			eventsCommitted: () => eventDelivery.wake(),
-		}),
 	});
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, now()),

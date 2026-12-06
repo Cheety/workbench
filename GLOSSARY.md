@@ -452,7 +452,7 @@ _Avoid_: Subjekt, Ziel (das ist der Workspace eines Eintrags), Mitglied (das ist
 ## Zusammenarbeit
 
 **Presence**:
-Die flüchtige Anzeige, welcher Akteur gerade wo ist, z. B. Cursor oder Auswahl in einer View.
+Die flüchtige Anzeige, welcher Akteur gerade wo ist, z. B. Cursor oder Auswahl in einer View. Clients betreten ein Objekt und setzen sie, eine Operation liest sie über `ctx.realtime` im Workspace des Aufrufs; der Core speichert sie nicht.
 _Avoid_: Awareness, Online-Status
 
 **Kollaborations-Dokument**:

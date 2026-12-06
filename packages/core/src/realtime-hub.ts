@@ -21,6 +21,7 @@ import {
 	isQualifiedChannelName,
 	isValidObjectRef,
 	MESSAGE_NOTIFICATIONS,
+	type PresenceLookup,
 	REVOCATION_NOTIFICATIONS,
 	type Revocation,
 	revocationSchema,
@@ -101,6 +102,7 @@ export type RealtimeHub = {
 		send: (frame: ServerFrame) => void,
 		logger: Logger,
 	): RealtimeConnection;
+	readonly presenceIn: PresenceLookup;
 	stop(): Promise<void>;
 };
 
@@ -190,6 +192,14 @@ type PresentObject = {
 	hasUnsentChange: boolean;
 	cancelPause: (() => void) | null;
 };
+
+function presenceOf(entry: PresentObject): ObjectPresence[] {
+	return Array.from(entry.members, ([subscriber, state]) => ({
+		actor: subscriber.caller.actor,
+		cursor: state.cursor,
+		selection: state.selection,
+	}));
+}
 
 function isSameActor(one: Actor, other: Actor): boolean {
 	return one.kind === other.kind && one.id === other.id;
@@ -286,14 +296,7 @@ export function createRealtimeHub({
 	};
 
 	const broadcastPresence = (entry: PresentObject) => {
-		const present: ObjectPresence[] = Array.from(
-			entry.members,
-			([subscriber, state]) => ({
-				actor: subscriber.caller.actor,
-				cursor: state.cursor,
-				selection: state.selection,
-			}),
-		);
+		const present = presenceOf(entry);
 		for (const subscriber of entry.members.keys())
 			subscriber.send({ type: "presence", ...entry.addressed, present });
 	};
@@ -751,6 +754,10 @@ export function createRealtimeHub({
 					subscribers.delete(subscriber);
 				},
 			};
+		},
+		presenceIn: (workspace, object) => {
+			const entry = objects.get(objectKeyOf({ workspace, object }));
+			return entry === undefined ? [] : presenceOf(entry);
 		},
 		stop: async () => {
 			for (const entry of objects.values()) entry.cancelPause?.();

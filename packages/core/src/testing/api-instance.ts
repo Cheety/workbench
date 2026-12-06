@@ -258,6 +258,7 @@ async function startedApiInstance(
 			secretsKey: options.secretsKey ?? testSecretsKey(),
 			execTimer: setSystemTimer,
 			isInstanceAdmin,
+			presenceIn: realtime.presenceIn,
 			logger,
 		}),
 		operations: running.operations,
