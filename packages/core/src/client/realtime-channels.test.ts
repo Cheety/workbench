@@ -800,6 +800,45 @@ describe("the collab documents of the shell", () => {
 		},
 	);
 
+	test("sends no edit on reopening a document with deleted text when nothing changed offline", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+		const stored = stateOf("Draft text");
+		stored.getText("body").delete(5, 5);
+		server.answer(documentOpened(stored, new Uint8Array([0])));
+		server.drop();
+		timer.expire();
+		server.accept();
+		const reopening = sentOpen.parse(server.latest.sent[0]);
+
+		server.answer(documentOpened(stored, bytesOfBase64(reopening.stateVector)));
+
+		expect(editsIn(server.latest.sent)).toEqual([]);
+	});
+
+	test("sends on reopening the text deleted offline", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const session = channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+		const stored = stateOf("Draft text");
+		stored.getText("body").delete(5, 5);
+		server.answer(documentOpened(stored, new Uint8Array([0])));
+		server.drop();
+		session.doc.getText("body").delete(0, 2);
+		timer.expire();
+		server.accept();
+		const reopening = sentOpen.parse(server.latest.sent[0]);
+
+		server.answer(documentOpened(stored, bytesOfBase64(reopening.stateVector)));
+		for (const edit of editsIn(server.latest.sent))
+			Y.applyUpdate(stored, bytesOfBase64(edit.update));
+
+		expect(stored.getText("body").toString()).toBe("aft");
+	});
+
 	test("closes the document as full instead of sending a local change too large for one frame, and keeps the socket", () => {
 		const server = new FakeServer();
 		const { channels, timer } = channelsOf(server);

@@ -40,9 +40,39 @@ export function isDocumentFrame(frame: ServerFrame): frame is DocumentFrame {
 /** Marks the updates the client receives, so that it does not send them back. */
 const RECEIVED = Symbol("received from the instance");
 
-function hasChanges(update: Uint8Array): boolean {
-	const { structs, ds } = Y.decodeUpdate(update);
-	return structs.length > 0 || ds.clients.size > 0;
+type DeletedRange = { readonly clock: number; readonly len: number };
+
+/** `known` is sorted by clock. */
+function isCovered(
+	range: DeletedRange,
+	known: readonly DeletedRange[],
+): boolean {
+	const end = range.clock + range.len;
+	let clock = range.clock;
+	for (const deleted of known) {
+		if (deleted.clock > clock) return false;
+		clock = Math.max(clock, deleted.clock + deleted.len);
+		if (clock >= end) return true;
+	}
+	return clock >= end;
+}
+
+/**
+ * Whether `missing` carries what the instance lacks. An update always
+ * carries the whole delete set of its document, so its deletions count only
+ * where the instance's update does not already carry them.
+ */
+function hasNewChanges(missing: Uint8Array, instance: Uint8Array): boolean {
+	const { structs, ds } = Y.decodeUpdate(missing);
+	if (structs.length > 0) return true;
+	const known = Y.decodeUpdate(instance).ds.clients;
+	for (const [client, ranges] of ds.clients) {
+		const knownRanges = (known.get(client) ?? []).toSorted(
+			(left, right) => left.clock - right.clock,
+		);
+		if (!ranges.every((range) => isCovered(range, knownRanges))) return true;
+	}
+	return false;
 }
 
 /**
@@ -90,14 +120,15 @@ export class CollabDocumentSync {
 	receive(frame: DocumentFrame): void {
 		switch (frame.type) {
 			case "document_opened": {
-				Y.applyUpdate(this.doc, bytesOfBase64(frame.update), RECEIVED);
+				const update = bytesOfBase64(frame.update);
+				Y.applyUpdate(this.doc, update, RECEIVED);
 				this.#sendsEdits = frame.editable;
 				if (!frame.editable) return;
 				const missing = Y.encodeStateAsUpdate(
 					this.doc,
 					bytesOfBase64(frame.stateVector),
 				);
-				if (hasChanges(missing)) this.#sendEdit(missing);
+				if (hasNewChanges(missing, update)) this.#sendEdit(missing);
 				return;
 			}
 			case "document_edited":
