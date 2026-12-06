@@ -1,5 +1,6 @@
 import type { Actor, Sql } from "@workbench/sdk";
 import { SQL } from "bun";
+import { ScopeList } from "../api-tokens.ts";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
@@ -15,6 +16,8 @@ import {
 } from "../operation-pipeline.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
+import type { ServerFrame } from "../realtime-frames.ts";
+import { createRealtimeHub } from "../realtime-hub.ts";
 import { roleName } from "../role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -25,6 +28,7 @@ import { isDeactivatedOrMissingUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
 import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
+import { ReceivedFrames } from "./received-frames.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
 
 export type { SetTimer } from "../hook-timeout.ts";
@@ -37,6 +41,7 @@ export type {
 
 import { testSecretsKey } from "./secrets-key.ts";
 
+export type { ServerFrame } from "../realtime-frames.ts";
 export type { ValidationIssue } from "../schema-validation.ts";
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
@@ -70,6 +75,12 @@ export type HarnessCall = {
 	readonly idempotencyKey?: string;
 };
 
+export type HarnessClient = {
+	subscribe(workspace: string, channel: string): Promise<ServerFrame>;
+	next(): Promise<ServerFrame>;
+	close(): void;
+};
+
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
 	readonly sql: Sql;
@@ -79,6 +90,7 @@ export type OperationHarness = {
 	): Promise<string>;
 	createUser(user: HarnessUser): Promise<Actor>;
 	call(call: HarnessCall): Promise<OperationResult>;
+	connectClient(actor: Actor): HarnessClient;
 	deliverEvents(): Promise<void>;
 	redeliverEvents(): Promise<void>;
 	runJobs(): Promise<void>;
@@ -252,6 +264,7 @@ function harnessOf(
 	});
 	const newCorrelationId =
 		options.newCorrelationId ?? sequentialCorrelationIds();
+	const realtime = createRealtimeHub({ sql: database.sql, logger });
 	return {
 		logEntries: entries,
 		sql: database.sql,
@@ -289,6 +302,22 @@ function harnessOf(
 				idempotencyKey: idempotencyKey ?? null,
 				correlationId: newCorrelationId(),
 			}),
+		connectClient: (actor) => {
+			const frames = new ReceivedFrames<ServerFrame>();
+			const connection = realtime.connect(
+				{ actor, workspaces: ScopeList.UNLIMITED },
+				(frame) => frames.receive(frame),
+				logger,
+			);
+			return {
+				subscribe: async (workspace, channel) => {
+					await connection.subscribe(workspace, channel);
+					return frames.next();
+				},
+				next: () => frames.next(),
+				close: () => connection.close(),
+			};
+		},
 		deliverEvents: () => delivery.deliverDue(NOT_STOPPED),
 		redeliverEvents: async () => {
 			await database.sql`
@@ -302,6 +331,7 @@ function harnessOf(
 			try {
 				await plugins.deactivate();
 			} finally {
+				await realtime.stop();
 				if (calls !== database.sql) await calls.close();
 				await database.drop();
 			}

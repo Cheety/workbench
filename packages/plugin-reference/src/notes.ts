@@ -5,13 +5,19 @@ import {
 	defineOperation,
 	defineRight,
 	defineSetting,
+	type OperationContext,
 	workspaceDeleted,
 } from "@workbench/sdk";
 import { z } from "zod";
 import {
+	LIST_NOTES,
 	MAX_NOTE_TITLE_LENGTH,
+	NOTES_CHANNEL,
 	type Note,
+	type NotesChanged,
+	note,
 	noteCreated,
+	noteList,
 	noteTemplate,
 	noteTemplates,
 } from "./contract/index.ts";
@@ -21,12 +27,6 @@ const MAX_LISTED_NOTES = 100;
 const NOTE_OBJECT_TYPE = "note";
 
 const noteTitle = z.string().trim().min(1).max(MAX_NOTE_TITLE_LENGTH);
-
-const note = z.object({
-	id: z.string(),
-	title: z.string(),
-	createdAt: z.string(),
-}) satisfies z.ZodType<Note>;
 
 const noteRow = z.object({
 	id: z.string(),
@@ -40,6 +40,13 @@ function noteOf(row: z.infer<typeof noteRow>): Note {
 		title: row.title,
 		createdAt: row.created_at.toISOString(),
 	};
+}
+
+function announceChange(
+	ctx: OperationContext,
+	change: NotesChanged,
+): Promise<void> {
+	return ctx.realtime.publish(NOTES_CHANNEL, change);
 }
 
 export const noteOrder = defineSetting({
@@ -81,17 +88,18 @@ export const createNote = defineOperation({
 			{ type: NOTE_OBJECT_TYPE, id: created.id, title: created.title },
 		]);
 		await ctx.publish(noteCreated, { noteId: created.id });
+		await announceChange(ctx, { noteId: created.id });
 		return created;
 	},
 });
 
 export const listNotes = defineOperation({
-	name: "listNotes",
+	name: LIST_NOTES,
 	kind: "query",
 	target: "workspace",
 	right: noteRead.name,
 	input: z.object({ limit: z.number().int().min(1).max(MAX_LISTED_NOTES) }),
-	output: z.object({ notes: z.array(note) }),
+	output: noteList,
 	execute: async ({ limit }, ctx) => {
 		const rows =
 			(await ctx.readSetting(noteOrder)) === "oldestFirst"
@@ -166,6 +174,7 @@ export const renameNote = defineOperation({
 		await ctx.objects.register([
 			{ type: NOTE_OBJECT_TYPE, id: renamed.id, title: renamed.title },
 		]);
+		await announceChange(ctx, { noteId: renamed.id });
 		return renamed;
 	},
 });

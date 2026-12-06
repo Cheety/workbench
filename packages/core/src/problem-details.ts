@@ -40,6 +40,8 @@ type RequestProblemCode =
 	| "unauthenticated"
 	| "invalid_credentials"
 	| "invalid_csrf_token"
+	| "foreign_origin"
+	| "websocket_required"
 	| "login_throttled"
 	| "too_many_password_checks"
 	| "invalid_oidc_response"
@@ -106,6 +108,16 @@ export const REQUEST_PROBLEMS = {
 		"invalid_csrf_token",
 		"forbidden",
 		"a request with a session cookie needs the CSRF token of its session in the X-CSRF-Token header",
+	),
+	foreign_origin: requestProblem(
+		"foreign_origin",
+		"forbidden",
+		"a WebSocket with a session cookie must come from a page of the instance itself",
+	),
+	websocket_required: requestProblem(
+		"websocket_required",
+		"invalid_input",
+		"the realtime path only accepts a WebSocket upgrade",
 	),
 	login_throttled: requestProblem(
 		"login_throttled",

@@ -19,6 +19,7 @@ import {
 	defineInstanceOperation,
 	type InstanceContext,
 } from "./operation-registry.ts";
+import { revokeChannelAccess } from "./realtime.ts";
 
 const MAX_USER_NAME_LENGTH = 200;
 
@@ -305,6 +306,7 @@ export const deactivateUserOperation = defineInstanceOperation({
 		);
 		if (deactivated === undefined)
 			return describeUser(await getUser(ctx.sql, user));
+		await revokeChannelAccess(ctx.sql, { kind: "actor", actor: member });
 		await ctx.publish(
 			userDeactivated,
 			{ user },

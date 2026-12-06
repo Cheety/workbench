@@ -1,4 +1,6 @@
+import type { ShellWorkspace } from "@workbench/sdk/client";
 import { z } from "zod";
+import type { RealtimeChannels } from "./realtime-channels.ts";
 import {
 	callOperation,
 	type Session,
@@ -70,6 +72,24 @@ export type WorkspaceLayoutPublication =
 
 function workspaceOperationPath(workspace: string, operation: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
+}
+
+export function shellWorkspaceOf(
+	session: Session,
+	workspace: string,
+	channels: RealtimeChannels,
+): ShellWorkspace {
+	return {
+		id: workspace,
+		call: (operation, input) =>
+			callOperation(
+				session,
+				workspaceOperationPath(workspace, operation),
+				input,
+			),
+		subscribe: (channel, listener) =>
+			channels.subscribe(workspace, channel, listener),
+	};
 }
 
 function isRefusedWith(error: unknown, status: number): boolean {

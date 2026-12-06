@@ -458,3 +458,11 @@ _Avoid_: Awareness, Online-Status
 **Kollaborations-Dokument**:
 Der gemeinsam und gleichzeitig bearbeitbare Zustand eines Objekts, z. B. der Inhalt eines Whiteboards.
 _Avoid_: Shared Doc, Live-Dokument
+
+**Kanal**:
+Ein benannter Weg, auf dem ein Plugin Clients in einem Workspace Nachrichten ohne Neuladen schickt, benannt mit der Plugin-ID und einem Namen, etwa `workbench/reference.notes`. Nur eine Mutation des Plugins publiziert darauf, über `ctx.realtime`, und erst nach ihrem Festschreiben; der Core speichert keine Nachricht.
+_Avoid_: Topic, Room, Stream, Event (das ist ein Fakt in der Outbox, zugestellt an Plugins)
+
+**Kanal-Abo**:
+Dass ein Client über seinen WebSocket die Nachrichten eines Kanals erhält. Der Core lässt es nur zu, solange der Akteur aktives Mitglied des Workspace ist, und beendet es, sobald ihm dieser Zugang entzogen wird.
+_Avoid_: Event-Abo (das hat ein Plugin), Subscription (außer als Bezeichner im Code), Listener

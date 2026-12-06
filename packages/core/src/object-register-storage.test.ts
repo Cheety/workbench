@@ -133,6 +133,7 @@ function searchContext(sql: Sql, workspace: string): OperationContext {
 		random: unused,
 		publish: unused,
 		enqueue: unused,
+		realtime: { publish: unused },
 		readSetting: unused,
 		objects: { register: unused, unregister: unused },
 		services: unused,

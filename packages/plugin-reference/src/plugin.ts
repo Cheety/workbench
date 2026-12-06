@@ -5,7 +5,12 @@ import {
 	implementService,
 	workspaceDeleted,
 } from "@workbench/sdk";
-import { noteCreated, noteTemplates, noteTitles } from "./contract/index.ts";
+import {
+	noteCreated,
+	noteTemplates,
+	noteTitles,
+	REFERENCE_PLUGIN,
+} from "./contract/index.ts";
 import { noteTitlesOfReference } from "./note-titles.ts";
 import {
 	createNote,
@@ -21,7 +26,7 @@ import {
 
 export default definePlugin({
 	manifest: {
-		name: "workbench/reference",
+		name: REFERENCE_PLUGIN,
 		capabilities: [
 			DATABASE_CAPABILITY,
 			eventSubscriptionCapability(workspaceDeleted),

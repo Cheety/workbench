@@ -12,3 +12,4 @@ export { Label } from "./components/label.tsx";
 export { SkipLink } from "./components/skip-link.tsx";
 export { useLayout, ViewOutsideLayoutError } from "./layout.tsx";
 export { LocaleProvider, useLocale, useMessages } from "./locale.tsx";
+export { useShownWorkspace, ViewOutsideShellError } from "./workspace.tsx";

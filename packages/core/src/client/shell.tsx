@@ -5,6 +5,7 @@ import type {
 	ShellView,
 } from "@workbench/sdk/client";
 import { LocaleProvider, useMessages } from "@workbench/ui";
+import { ShellWorkspaceProvider } from "@workbench/ui/shell";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
 	ClientPluginLoaders,
@@ -26,6 +27,7 @@ import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { listOverrides, loadShellPlugins } from "./overrides.ts";
+import { browserChannels, type RealtimeChannels } from "./realtime-channels.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
 	findSession,
@@ -57,6 +59,7 @@ import {
 	listWorkspaces,
 	publishLayout,
 	saveLayout,
+	shellWorkspaceOf,
 } from "./workspace-api.ts";
 import {
 	WorkspaceLayout,
@@ -286,6 +289,20 @@ function ReadyShell({
 	useEffect(() => {
 		if (isFailed) onFailed();
 	}, [isFailed, onFailed]);
+	const [channels, setChannels] = useState<RealtimeChannels | null>(null);
+	useEffect(() => {
+		const opened = browserChannels();
+		setChannels(opened);
+		return () => opened.close();
+	}, []);
+	const shownWorkspace = state.kind === "shown" ? state.workspace : null;
+	const workspace = useMemo(
+		() =>
+			shownWorkspace === null || channels === null
+				? null
+				: shellWorkspaceOf(session, shownWorkspace, channels),
+		[session, shownWorkspace, channels],
+	);
 	const arranged = useRef<LayoutApi | null>(null);
 	const shell = useMemo(
 		(): CommandContext => ({
@@ -316,19 +333,23 @@ function ReadyShell({
 			return (
 				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto_auto]">
 					<div className="min-h-0">
-						<RegionContributionsProvider contributions={plugins.contributions}>
-							<ArrangedLayout
-								key={state.arrangement}
-								layout={state.layout}
-								views={plugins.views}
-								saved={state.saved}
-								session={session}
-								arranged={arranged}
-								onChange={(regions) => workspaceLayout.save(regions)}
-								onLoggedOut={onLoggedOut}
-								onFailed={onFailed}
-							/>
-						</RegionContributionsProvider>
+						<ShellWorkspaceProvider value={workspace}>
+							<RegionContributionsProvider
+								contributions={plugins.contributions}
+							>
+								<ArrangedLayout
+									key={state.arrangement}
+									layout={state.layout}
+									views={plugins.views}
+									saved={state.saved}
+									session={session}
+									arranged={arranged}
+									onChange={(regions) => workspaceLayout.save(regions)}
+									onLoggedOut={onLoggedOut}
+									onFailed={onFailed}
+								/>
+							</RegionContributionsProvider>
+						</ShellWorkspaceProvider>
 					</div>
 					<LayoutBar
 						workspaces={state.workspaces}

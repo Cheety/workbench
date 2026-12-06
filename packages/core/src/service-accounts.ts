@@ -17,6 +17,7 @@ import {
 } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
+import { revokeChannelAccess } from "./realtime.ts";
 import { expiryAfter } from "./valid-days.ts";
 
 export type NewServiceAccount = {
@@ -293,6 +294,7 @@ export const deactivateServiceAccountOperation = defineInstanceOperation({
 				AND api_tokens.service_account_id = ${deactivated.id}
 				AND api_tokens.revoked_at IS NULL
 				AND api_tokens.expires_at > service_accounts.deactivated_at`;
+		await revokeChannelAccess(ctx.sql, { kind: "actor", actor: member });
 		return describeServiceAccount(deactivated);
 	},
 	auditSubject: affectedServiceAccount,
