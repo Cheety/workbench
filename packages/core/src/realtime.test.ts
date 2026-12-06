@@ -1323,6 +1323,30 @@ describe("a collab document of an object", () => {
 		);
 	});
 
+	test("refuses an update Yjs cannot read and gives a later client nothing of it", async () => {
+		const api = await startLedgerInstance();
+		const editor = await api.issueToken("editor");
+		await draft(api, editor, WORKSPACE);
+		const client = await connect(api, bearer(editor));
+		await openDocument(client, new Y.Doc(), WORKSPACE);
+
+		editDocument(client, new Uint8Array([0xff, 0xff, 0xff, 0xff]), WORKSPACE);
+		const answer = await client.next();
+		const late = await connect(api, bearer(editor));
+		const lateDoc = new Y.Doc();
+		await openDocument(late, lateDoc, WORKSPACE);
+
+		expect(answer).toEqual({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "invalid_update",
+		});
+		expect(Y.encodeStateAsUpdate(lateDoc)).toEqual(
+			Y.encodeStateAsUpdate(new Y.Doc()),
+		);
+	});
+
 	test("refuses to open the document of an object no plugin bound one to", async () => {
 		const api = await startLedgerInstance();
 		const owner = await api.issueToken("owner");

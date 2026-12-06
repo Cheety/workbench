@@ -168,22 +168,31 @@ export type CollabStoreOptions = {
 	readonly eventsCommitted: () => void;
 };
 
-export function isValidUpdate(update: Uint8Array): boolean {
+/**
+ * Whether Yjs can read the bytes as `decode` expects them. Yjs and lib0 throw
+ * a plain `Error` (or `RangeError`) of no particular class for bytes they
+ * cannot read, so any `Error` means unreadable; anything else is a bug and
+ * goes on.
+ */
+function isReadableBy(
+	decode: (bytes: Uint8Array) => unknown,
+	bytes: Uint8Array,
+): boolean {
 	try {
-		Y.decodeUpdate(update);
+		decode(bytes);
 		return true;
-	} catch {
-		return false;
+	} catch (error) {
+		if (error instanceof Error) return false;
+		throw error;
 	}
 }
 
+export function isValidUpdate(update: Uint8Array): boolean {
+	return isReadableBy(Y.decodeUpdate, update);
+}
+
 export function isValidStateVector(stateVector: Uint8Array): boolean {
-	try {
-		Y.decodeStateVector(stateVector);
-		return true;
-	} catch {
-		return false;
-	}
+	return isReadableBy(Y.decodeStateVector, stateVector);
 }
 
 const sequenceRow = z.object({ sequence: z.string() });
