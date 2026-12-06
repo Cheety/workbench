@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ObjectPresence, ObjectRef } from "@workbench/sdk";
 import type { ChannelListener } from "@workbench/sdk/client";
+import { isRecord } from "../is-record.ts";
+import { MAX_PRESENCES_PER_CONNECTION } from "../realtime-frames.ts";
 import { manualTimer } from "../testing/manual-timer.ts";
 import {
 	type ChannelSocket,
@@ -581,6 +583,32 @@ describe("the object presence of the shell", () => {
 		server.answer(presenceFrame([ALICE_PRESENCE]));
 
 		expect(server.latest.sent).toEqual([ENTER, LEAVE, ENTER, LEAVE]);
+	});
+
+	test("remembers only as many dropped objects as a connection may hold presences", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const objects = Array.from(
+			{ length: MAX_PRESENCES_PER_CONNECTION + 1 },
+			(_, index): ObjectRef => ({ ...OBJECT, id: `object-${index}` }),
+		);
+		channels.subscribe(WORKSPACE, NOTES, listener());
+		server.accept();
+		for (const object of objects) {
+			channels.enter(WORKSPACE, object, INITIAL_PRESENCE, () => {});
+			server.answer({ ...PRESENCE_REFUSED, object });
+		}
+		const [oldest] = objects;
+		const newest = objects.at(-1);
+
+		server.answer(presenceFrame([ALICE_PRESENCE], oldest));
+		server.answer(presenceFrame([ALICE_PRESENCE], newest));
+
+		expect(
+			server.latest.sent.filter(
+				(frame) => isRecord(frame) && frame.type === "leave",
+			),
+		).toEqual([{ ...LEAVE, object: newest }]);
 	});
 
 	test("re-enters with the next cursor and selection after the core refused a state as too large", () => {

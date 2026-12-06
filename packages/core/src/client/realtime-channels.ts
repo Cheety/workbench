@@ -10,6 +10,7 @@ import { parseJsonText } from "../json-text.ts";
 import {
 	type ClientFrame,
 	channelKeyOf,
+	MAX_PRESENCES_PER_CONNECTION,
 	objectKeyOf,
 	type PresenceRefusal,
 	type RealtimeEnd,
@@ -188,6 +189,12 @@ export class RealtimeChannels {
 	#drop(key: string, held: HeldObject): void {
 		this.#objects.delete(key);
 		this.#dropped.add(key);
+		const [oldest] = this.#dropped;
+		if (
+			oldest !== undefined &&
+			this.#dropped.size > MAX_PRESENCES_PER_CONNECTION
+		)
+			this.#dropped.delete(oldest);
 		forgetPresence(held);
 	}
 
