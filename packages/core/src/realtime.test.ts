@@ -717,8 +717,17 @@ describe("presence in an object", () => {
 		const api = await startLedgerInstance();
 		const owner = await api.issueIdentifiedToken("owner");
 		await createOtherWorkspace(api);
+		await grantMembership(api.database.sql, {
+			workspace: OTHER_WORKSPACE,
+			actor: { kind: "service_account", id: owner.serviceAccountId },
+			role: roleName("owner"),
+			createdAt: NOW,
+		});
 		const member = await connect(api, bearer(owner.token));
-		await member.enter(WORKSPACE, ENTRY_OBJECT, { cursor: 1, selection: 1 });
+		await member.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
 		const outsider = await api.issueToken("owner");
 		const outsiderClient = await connect(api, bearer(outsider));
 
