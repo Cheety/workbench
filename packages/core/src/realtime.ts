@@ -2,12 +2,14 @@ import {
 	ACTOR_KINDS,
 	type Actor,
 	type JsonValue,
+	type ObjectRef,
 	type OperationKind,
 	type Realtime,
 	type Sql,
 } from "@workbench/sdk";
 import { z } from "zod";
-import { PLUGIN_ID_PATTERN } from "./plugin-id.ts";
+import { objectKey } from "./object-register.ts";
+import { isPluginId, PLUGIN_ID_PATTERN } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 
 export const MESSAGE_NOTIFICATIONS = "workbench_realtime_messages";
@@ -60,6 +62,10 @@ export function isQualifiedChannelName(channel: string): boolean {
 		channel.length <= MAX_QUALIFIED_CHANNEL_NAME_LENGTH &&
 		QUALIFIED_CHANNEL_NAME.test(channel)
 	);
+}
+
+export function isValidObjectRef(object: ObjectRef): boolean {
+	return isPluginId(object.plugin) && objectKey.safeParse(object).success;
 }
 
 export const committedMessageSchema = z.object({

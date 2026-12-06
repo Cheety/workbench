@@ -35,6 +35,8 @@ export const noteList = z.object({
 
 export const NOTES_CHANNEL = "notes";
 
+export const NOTE_OBJECT_TYPE = "note";
+
 export type NotesChanged = {
 	readonly noteId: NoteId;
 };

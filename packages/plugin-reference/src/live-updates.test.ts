@@ -150,3 +150,154 @@ describe("the notes channel of a workspace", () => {
 		});
 	});
 });
+
+describe("the presence in a note of a workspace", () => {
+	test("shows two clients in the same note to each other with cursor and selection", async () => {
+		const { harness, workspace } = await startTeam();
+		const created = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/reference.createNote",
+			input: { title: "Plan" },
+		});
+		const note = {
+			plugin: REFERENCE_PLUGIN,
+			type: "note",
+			id: noteIdOf(created),
+		};
+		const alice = harness.connectClient(ALICE);
+		const bob = harness.connectClient(BOB);
+
+		await alice.enter(workspace, note, {
+			cursor: 1,
+			selection: { start: 1, end: 1 },
+		});
+		const bobEntered = await bob.enter(workspace, note, {
+			cursor: 4,
+			selection: { start: 2, end: 4 },
+		});
+		const aliceSawBob = await alice.next();
+
+		const bothPresent = {
+			type: "presence" as const,
+			workspace,
+			object: note,
+			present: [
+				{ actor: ALICE, cursor: 1, selection: { start: 1, end: 1 } },
+				{ actor: BOB, cursor: 4, selection: { start: 2, end: 4 } },
+			],
+		};
+		expect([bobEntered, aliceSawBob]).toEqual([bothPresent, bothPresent]);
+	});
+
+	test("removes a client's presence when it leaves the note", async () => {
+		const { harness, workspace } = await startTeam();
+		const created = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/reference.createNote",
+			input: { title: "Plan" },
+		});
+		const note = {
+			plugin: REFERENCE_PLUGIN,
+			type: "note",
+			id: noteIdOf(created),
+		};
+		const alice = harness.connectClient(ALICE);
+		const bob = harness.connectClient(BOB);
+		await alice.enter(workspace, note, {
+			cursor: 1,
+			selection: { start: 1, end: 1 },
+		});
+		await bob.enter(workspace, note, {
+			cursor: 2,
+			selection: { start: 2, end: 2 },
+		});
+		await alice.next();
+
+		bob.leave(workspace, note);
+
+		expect(await alice.next()).toEqual({
+			type: "presence",
+			workspace,
+			object: note,
+			present: [{ actor: ALICE, cursor: 1, selection: { start: 1, end: 1 } }],
+		});
+	});
+
+	test("refuses a client of a user who is no member of the workspace", async () => {
+		const { harness, workspace } = await startTeam();
+		const created = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/reference.createNote",
+			input: { title: "Plan" },
+		});
+		const note = {
+			plugin: REFERENCE_PLUGIN,
+			type: "note",
+			id: noteIdOf(created),
+		};
+		const carol = harness.connectClient(CAROL);
+
+		const answer = await carol.enter(workspace, note, {
+			cursor: 0,
+			selection: { start: 0, end: 0 },
+		});
+
+		expect(answer).toEqual({
+			type: "presence_refused",
+			workspace,
+			object: note,
+			reason: "workspace_not_found",
+		});
+	});
+
+	test("ends the presence of a member whose membership the instance admin revokes", async () => {
+		const { harness, workspace } = await startTeam();
+		const created = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "workbench/reference.createNote",
+			input: { title: "Plan" },
+		});
+		const note = {
+			plugin: REFERENCE_PLUGIN,
+			type: "note",
+			id: noteIdOf(created),
+		};
+		const alice = harness.connectClient(ALICE);
+		const bob = harness.connectClient(BOB);
+		await alice.enter(workspace, note, {
+			cursor: 1,
+			selection: { start: 1, end: 1 },
+		});
+		await bob.enter(workspace, note, {
+			cursor: 2,
+			selection: { start: 2, end: 2 },
+		});
+		await alice.next();
+
+		await harness.call({
+			actor: ADMIN,
+			workspace,
+			operation: "core.revokeMembership",
+			input: { actor: BOB },
+		});
+
+		expect([await bob.next(), await alice.next()]).toEqual([
+			{
+				type: "presence_ended",
+				workspace,
+				object: note,
+				reason: "access_revoked",
+			},
+			{
+				type: "presence",
+				workspace,
+				object: note,
+				present: [{ actor: ALICE, cursor: 1, selection: { start: 1, end: 1 } }],
+			},
+		]);
+	});
+});

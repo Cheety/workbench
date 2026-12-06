@@ -195,7 +195,11 @@ async function startedApiInstance(
 		return `00000000-0000-4000-8000-${String(issuedIds).padStart(12, "0")}`;
 	};
 	let clock = NOW;
-	const realtime = createRealtimeHub({ sql: database.sql, logger });
+	const realtime = createRealtimeHub({
+		sql: database.sql,
+		logger,
+		setTimer: setSystemTimer,
+	});
 	cleanups.push(() => realtime.stop());
 	const instanceAdmins: Actor[] = [];
 	const isInstanceAdmin = isInstanceAdminOf(instanceAdmins);

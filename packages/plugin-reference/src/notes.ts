@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
 	LIST_NOTES,
 	MAX_NOTE_TITLE_LENGTH,
+	NOTE_OBJECT_TYPE,
 	NOTES_CHANNEL,
 	type Note,
 	type NotesChanged,
@@ -23,8 +24,6 @@ import {
 } from "./contract/index.ts";
 
 const MAX_LISTED_NOTES = 100;
-
-const NOTE_OBJECT_TYPE = "note";
 
 const noteTitle = z.string().trim().min(1).max(MAX_NOTE_TITLE_LENGTH);
 

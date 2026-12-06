@@ -2797,4 +2797,67 @@ describe("live updates in a browser", () => {
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
+
+	test(
+		"show two members working in the same note with cursor and selection, and remove presence when one leaves",
+		async () => {
+			const workspace = await createWorkspace("Presence", [
+				{ user: commanderId, role: "editor" },
+				{ user: colleagueId, role: "viewer" },
+			]);
+			const first = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(first, COMMANDER);
+			const palette = await openPalette(first);
+			await untilOperationsKnown(palette);
+			await first.keyboard.type("create");
+			await first.keyboard.press("Enter");
+			const firstMain = first.getByRole("main");
+			const firstNoteButton = firstMain
+				.getByRole("list", { name: "Notes of this workspace" })
+				.getByRole("button", { name: "Untitled note" });
+			await firstNoteButton.waitFor();
+
+			const second = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(second, COLLEAGUE);
+			const secondMain = second.getByRole("main");
+			const secondNoteButton = secondMain
+				.getByRole("list", { name: "Notes of this workspace" })
+				.getByRole("button", { name: "Untitled note" });
+			await secondNoteButton.waitFor();
+
+			await firstNoteButton.click();
+			await secondNoteButton.click();
+
+			const firstPresence = firstMain.getByRole("list", {
+				name: "Present in this note",
+			});
+			const secondPresence = secondMain.getByRole("list", {
+				name: "Present in this note",
+			});
+			await firstPresence.getByText(colleagueId).waitFor();
+			await secondPresence.getByText(commanderId).waitFor();
+
+			const firstDraft = firstMain.getByLabel("Working copy of the note");
+			await firstDraft.click();
+			await first.keyboard.press("Home");
+			for (let step = 0; step < 4; step += 1)
+				await first.keyboard.press("Shift+ArrowRight");
+
+			await secondPresence
+				.getByText(`${commanderId}: cursor 4, selection {"start":0,"end":4}`)
+				.waitFor();
+			const violations = await wcagViolations(first);
+
+			await firstMain.getByRole("button", { name: "Leave note" }).click();
+			await secondPresence
+				.getByText(commanderId)
+				.waitFor({ state: "detached" });
+
+			expect(violations).toEqual([]);
+			expect(
+				await secondPresence.getByRole("listitem").allTextContents(),
+			).toEqual([`${colleagueId}: cursor 0, selection {"start":0,"end":0}`]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
 });

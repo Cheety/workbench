@@ -4,12 +4,38 @@ import {
 	NOTES_CHANNEL,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
-import type { ChannelListener, ShellWorkspace } from "@workbench/sdk/client";
-import { type LiveNotes, watchNotes } from "./live-notes.ts";
+import type {
+	ChannelListener,
+	ObjectPresence,
+	ObjectRef,
+	PresenceListener,
+	PresenceState,
+	ShellWorkspace,
+} from "@workbench/sdk/client";
+import {
+	type LiveNotes,
+	selectionStateOf,
+	watchNotePresence,
+	watchNotes,
+} from "./live-notes.ts";
 
 const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
 const NOTES = `${REFERENCE_PLUGIN}.${NOTES_CHANNEL}`;
+
+type PresenceFrame =
+	| ({ readonly type: "enter"; readonly object: ObjectRef } & PresenceState)
+	| { readonly type: "leave"; readonly object: ObjectRef };
+
+type HeldObject = {
+	state: PresenceState | null;
+	present: readonly ObjectPresence[] | null;
+	readonly views: Set<PresenceListener>;
+};
+
+function keyOf({ plugin, type, id }: ObjectRef): string {
+	return `${plugin}/${type}/${id}`;
+}
 
 type Call = {
 	readonly operation: string;
@@ -21,6 +47,8 @@ type Call = {
 class FakeWorkspace {
 	readonly calls: Call[] = [];
 	readonly listeners = new Map<string, ChannelListener>();
+	readonly sent: PresenceFrame[] = [];
+	readonly held = new Map<string, HeldObject>();
 
 	readonly workspace: ShellWorkspace = {
 		id: WORKSPACE,
@@ -44,7 +72,41 @@ class FakeWorkspace {
 			this.listeners.set(channel, listener);
 			return () => this.listeners.delete(channel);
 		},
+		enter: (object, initial, onPresence) => {
+			const key = keyOf(object);
+			const held = this.held.get(key) ?? {
+				state: null,
+				present: null,
+				views: new Set<PresenceListener>(),
+			};
+			this.held.set(key, held);
+			held.views.add(onPresence);
+			if (!Bun.deepEquals(held.state, initial)) {
+				held.state = initial;
+				this.sent.push({ type: "enter", object, ...initial });
+			}
+			if (held.present !== null) onPresence(held.present);
+			return {
+				update: (state) => {
+					if (!held.views.has(onPresence)) return;
+					held.state = state;
+					this.sent.push({ type: "enter", object, ...state });
+				},
+				leave: () => {
+					if (!held.views.delete(onPresence) || held.views.size > 0) return;
+					this.held.delete(key);
+					this.sent.push({ type: "leave", object });
+				},
+			};
+		},
 	};
+
+	showPresent(object: ObjectRef, present: readonly ObjectPresence[]): void {
+		const held = this.held.get(keyOf(object));
+		if (held === undefined) throw new Error("no view holds the object");
+		held.present = present;
+		for (const view of held.views) view(present);
+	}
 
 	get notes(): ChannelListener {
 		const listener = this.listeners.get(NOTES);
@@ -164,5 +226,100 @@ describe("the notes the reference view shows", () => {
 		await fake.call(0).answer(noteList("Plan"));
 
 		expect([fake.listeners.size, seen]).toEqual([0, [{ kind: "loading" }]]);
+	});
+});
+
+describe("the presence in a note", () => {
+	test.each([
+		[null, null, { cursor: 0, selection: { start: 0, end: 0 } }],
+		[4, 9, { cursor: 9, selection: { start: 4, end: 9 } }],
+		[5, 5, { cursor: 5, selection: { start: 5, end: 5 } }],
+	])(
+		"turns selection (%p, %p) into a cursor and selection state",
+		(start, end, expected) => {
+			expect(selectionStateOf(start, end)).toEqual(expected);
+		},
+	);
+
+	const NOTE: ObjectRef = {
+		plugin: REFERENCE_PLUGIN,
+		type: "note",
+		id: "note-1",
+	};
+
+	const ALICE_PRESENT: readonly ObjectPresence[] = [
+		{
+			actor: { kind: "user", id: "alice" },
+			cursor: 3,
+			selection: { start: 1, end: 3 },
+		},
+	];
+
+	function watchedPresence(fake: FakeWorkspace) {
+		const seen: (readonly ObjectPresence[])[] = [];
+		const session = watchNotePresence(
+			fake.workspace,
+			NOTE.id,
+			selectionStateOf(0, 0),
+			(present) => seen.push(present),
+		);
+		return { seen, session };
+	}
+
+	test("enters the note as a note object of the reference plugin with the initial selection", () => {
+		const fake = new FakeWorkspace();
+
+		watchedPresence(fake);
+
+		expect(fake.sent).toEqual([
+			{
+				type: "enter",
+				object: NOTE,
+				cursor: 0,
+				selection: { start: 0, end: 0 },
+			},
+		]);
+	});
+
+	test("shows the actors present in the note", () => {
+		const fake = new FakeWorkspace();
+		const { seen } = watchedPresence(fake);
+
+		fake.showPresent(NOTE, ALICE_PRESENT);
+
+		expect(seen).toEqual([ALICE_PRESENT]);
+	});
+
+	test("shows the actors present at once when another view already holds the note", () => {
+		const fake = new FakeWorkspace();
+		watchedPresence(fake);
+		fake.showPresent(NOTE, ALICE_PRESENT);
+
+		const { seen } = watchedPresence(fake);
+
+		expect(seen).toEqual([ALICE_PRESENT]);
+	});
+
+	test("reports a changed selection in the note", () => {
+		const fake = new FakeWorkspace();
+		const { session } = watchedPresence(fake);
+
+		session.update(selectionStateOf(2, 5));
+
+		expect(fake.sent.at(-1)).toEqual({
+			type: "enter",
+			object: NOTE,
+			cursor: 5,
+			selection: { start: 2, end: 5 },
+		});
+	});
+
+	test("leaves the note once the view stops watching", () => {
+		const fake = new FakeWorkspace();
+		const { session } = watchedPresence(fake);
+
+		session.leave();
+
+		expect(fake.sent.at(-1)).toEqual({ type: "leave", object: NOTE });
 	});
 });

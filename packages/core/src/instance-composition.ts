@@ -123,7 +123,7 @@ export async function composeInstance(
 		setTimer,
 		logger,
 	});
-	const realtime = createRealtimeHub({ sql, logger });
+	const realtime = createRealtimeHub({ sql, logger, setTimer });
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, now()),
 		sessions: await createSessions({

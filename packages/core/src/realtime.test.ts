@@ -18,6 +18,18 @@ const OTHER_WORKSPACE = "00000000-0000-4000-8000-00000000bbbb";
 
 const ENTRIES_CHANNEL = "acme/ledger.entries";
 
+const ENTRY_OBJECT = {
+	plugin: "acme/ledger",
+	type: "entry",
+	id: "00000000-0000-4000-8000-000000000001",
+} as const;
+
+const OTHER_ENTRY_OBJECT = {
+	plugin: "acme/ledger",
+	type: "entry",
+	id: "00000000-0000-4000-8000-000000000002",
+} as const;
+
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 
 const PASSWORD = "correct horse battery staple";
@@ -188,6 +200,27 @@ function entryMessage(entry: string) {
 		channel: ENTRIES_CHANNEL,
 		payload: { added: entry },
 	};
+}
+
+type TableContents = { readonly table: string; readonly digest: string };
+
+function contentsOfEveryTable(api: ApiInstance): Promise<TableContents[]> {
+	return api.database.sql`
+		SELECT
+			format('%I.%I', schemaname, tablename) AS "table",
+			md5(query_to_xml(
+				format(
+					'SELECT coalesce(string_agg(t::text, ''|'' ORDER BY t::text), '''') AS rows FROM %I.%I AS t',
+					schemaname,
+					tablename
+				),
+				false,
+				false,
+				''
+			)::text) AS digest
+		FROM pg_tables
+		WHERE schemaname <> 'information_schema' AND schemaname NOT LIKE 'pg\_%'
+		ORDER BY schemaname, tablename`;
 }
 
 describe("the channels of a workspace", () => {
@@ -499,5 +532,594 @@ describe("publishing on a channel", () => {
 				}),
 			}),
 		);
+	});
+});
+
+describe("presence in an object", () => {
+	test("shows two clients in the same object to each other with cursor and selection, and updates them", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const first = await connect(api, bearer(owner.token));
+		const second = await connect(api, bearer(viewer.token));
+
+		const firstInitial = await first.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { line: 1, column: 2 },
+			selection: { start: 2, end: 2 },
+		});
+		const secondJoined = await second.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { line: 4, column: 1 },
+			selection: { start: 10, end: 15 },
+		});
+		const firstSawSecond = await first.next();
+
+		const firstUpdated = await first.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { line: 2, column: 5 },
+			selection: { start: 5, end: 9 },
+		});
+		const secondSawUpdate = await second.next();
+
+		expect(firstInitial).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: { line: 1, column: 2 },
+					selection: { start: 2, end: 2 },
+				},
+			],
+		});
+		const bothPresent = {
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: { line: 1, column: 2 },
+					selection: { start: 2, end: 2 },
+				},
+				{
+					actor: { kind: "service_account", id: viewer.serviceAccountId },
+					cursor: { line: 4, column: 1 },
+					selection: { start: 10, end: 15 },
+				},
+			],
+		};
+		expect(secondJoined).toEqual(bothPresent);
+		expect(firstSawSecond).toEqual(bothPresent);
+		const bothAfterUpdate = {
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: { line: 2, column: 5 },
+					selection: { start: 5, end: 9 },
+				},
+				{
+					actor: { kind: "service_account", id: viewer.serviceAccountId },
+					cursor: { line: 4, column: 1 },
+					selection: { start: 10, end: 15 },
+				},
+			],
+		};
+		expect(firstUpdated).toEqual(bothAfterUpdate);
+		expect(secondSawUpdate).toEqual(bothAfterUpdate);
+	});
+
+	test("removes a client's presence when it leaves the object or closes its socket", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		const editor = await api.issueIdentifiedToken("editor");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const first = await connect(api, bearer(owner.token));
+		const second = await connect(api, bearer(editor.token));
+		const third = await connect(api, bearer(viewer.token));
+		await first.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: [1, 1],
+		});
+		await second.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: [2, 2],
+		});
+		await first.next();
+		await third.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 3,
+			selection: [3, 3],
+		});
+		await first.next();
+		await second.next();
+
+		second.leave(WORKSPACE, ENTRY_OBJECT);
+		const afterLeave = [await first.next(), await third.next()];
+		third.close();
+		const afterClose = await first.next();
+
+		const twoLeft = {
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 1,
+					selection: [1, 1],
+				},
+				{
+					actor: { kind: "service_account", id: viewer.serviceAccountId },
+					cursor: 3,
+					selection: [3, 3],
+				},
+			],
+		};
+		expect(afterLeave).toEqual([twoLeft, twoLeft]);
+		expect(afterClose).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 1,
+					selection: [1, 1],
+				},
+			],
+		});
+	});
+
+	test("isolates presence per workspace and object", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		await createOtherWorkspace(api);
+		await grantMembership(api.database.sql, {
+			workspace: OTHER_WORKSPACE,
+			actor: { kind: "service_account", id: owner.serviceAccountId },
+			role: roleName("owner"),
+			createdAt: NOW,
+		});
+		const client = await connect(api, bearer(owner.token));
+		await client.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		await client.enter(WORKSPACE, OTHER_ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const observer = await connect(api, bearer(viewer.token));
+
+		const entered = await observer.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 3,
+			selection: 3,
+		});
+
+		expect(entered).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: viewer.serviceAccountId },
+					cursor: 3,
+					selection: 3,
+				},
+			],
+		});
+	});
+
+	test("refuses an actor who is no member of the workspace and exposes no presence data", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		await createOtherWorkspace(api);
+		await grantMembership(api.database.sql, {
+			workspace: OTHER_WORKSPACE,
+			actor: { kind: "service_account", id: owner.serviceAccountId },
+			role: roleName("owner"),
+			createdAt: NOW,
+		});
+		const member = await connect(api, bearer(owner.token));
+		await member.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		const outsider = await api.issueToken("owner");
+		const outsiderClient = await connect(api, bearer(outsider));
+
+		const answer = await outsiderClient.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+
+		expect(answer).toEqual({
+			type: "presence_refused",
+			workspace: OTHER_WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "workspace_not_found",
+		});
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "realtime presence refused",
+				workspace: OTHER_WORKSPACE,
+				object: ENTRY_OBJECT,
+				reason: "workspace_not_found",
+			}),
+		);
+	});
+
+	test("refuses an enter for a workspace outside the scope of the token", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueToken("owner");
+		const created = await callOnInstance(api, owner, "core.createApiToken", {
+			operations: null,
+			workspaces: [OTHER_WORKSPACE],
+			validDays: 7,
+		});
+		const { token } = z
+			.object({ token: z.string() })
+			.parse(await created.json());
+		const client = await connect(api, bearer(token));
+
+		const answer = await client.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+
+		expect(answer).toEqual({
+			type: "presence_refused",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "workspace_outside_token_scope",
+		});
+	});
+
+	test.each([
+		["no publisher in plugin", { plugin: "ledger", type: "entry", id: "1" }],
+		[
+			"non-camelCase object type",
+			{ plugin: "acme/ledger", type: "Entry", id: "1" },
+		],
+		["empty object id", { plugin: "acme/ledger", type: "entry", id: "" }],
+	])("refuses an enter with %s", async (_case, object) => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueToken("owner");
+		const client = await connect(api, bearer(owner));
+
+		const answer = await client.enter(WORKSPACE, object, {
+			cursor: 1,
+			selection: 1,
+		});
+
+		expect(answer).toEqual({
+			type: "presence_refused",
+			workspace: WORKSPACE,
+			object,
+			reason: "invalid_object",
+		});
+	});
+
+	test("ends the presence of an actor when the instance admin revokes its membership and removes it for remaining members", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const ownerClient = await connect(api, bearer(owner.token));
+		const viewerClient = await connect(api, bearer(viewer.token));
+		await ownerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		await viewerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		await ownerClient.next();
+
+		await call(api, admin.token, "core.revokeMembership", {
+			actor: { kind: "service_account", id: viewer.serviceAccountId },
+		});
+
+		expect(await viewerClient.next()).toEqual({
+			type: "presence_ended",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "access_revoked",
+		});
+		expect(await ownerClient.next()).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 1,
+					selection: 1,
+				},
+			],
+		});
+		expect(
+			await viewerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+				cursor: 2,
+				selection: 2,
+			}),
+		).toEqual({
+			type: "presence_refused",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "workspace_not_found",
+		});
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "info",
+				message: "realtime presence ended",
+				actor: { kind: "service_account", id: viewer.serviceAccountId },
+				workspace: WORKSPACE,
+				object: ENTRY_OBJECT,
+				reason: "access_revoked",
+			}),
+		);
+	});
+
+	test("sends a refused non-member nothing of the members updating their presence in the object", async () => {
+		const api = await startLedgerInstance();
+		const member = await api.issueIdentifiedToken("viewer");
+		await createOtherWorkspace(api);
+		await grantMembership(api.database.sql, {
+			workspace: OTHER_WORKSPACE,
+			actor: { kind: "service_account", id: member.serviceAccountId },
+			role: roleName("viewer"),
+			createdAt: NOW,
+		});
+		const memberClient = await connect(api, bearer(member.token));
+		await memberClient.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		const outsider = await api.issueIdentifiedToken("viewer");
+		const outsiderClient = await connect(api, bearer(outsider.token));
+		const refusal = await outsiderClient.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		await memberClient.enter(OTHER_WORKSPACE, ENTRY_OBJECT, {
+			cursor: 3,
+			selection: 3,
+		});
+
+		const nextFrame = await outsiderClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 4,
+			selection: 4,
+		});
+
+		expect(refusal).toEqual({
+			type: "presence_refused",
+			workspace: OTHER_WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "workspace_not_found",
+		});
+		expect(nextFrame).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: outsider.serviceAccountId },
+					cursor: 4,
+					selection: 4,
+				},
+			],
+		});
+	});
+
+	test("sends an actor whose membership the instance admin revoked nothing of the remaining members updating their presence", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const ownerClient = await connect(api, bearer(owner.token));
+		const viewerClient = await connect(api, bearer(viewer.token));
+		await ownerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		await viewerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		await ownerClient.next();
+		await call(api, admin.token, "core.revokeMembership", {
+			actor: { kind: "service_account", id: viewer.serviceAccountId },
+		});
+		const ended = await viewerClient.next();
+		const ownerAfterRevocation = await ownerClient.next();
+		await ownerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 3,
+			selection: 3,
+		});
+
+		const nextFrame = await viewerClient.enter(WORKSPACE, OTHER_ENTRY_OBJECT, {
+			cursor: 4,
+			selection: 4,
+		});
+
+		expect(ended).toEqual({
+			type: "presence_ended",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "access_revoked",
+		});
+		expect(ownerAfterRevocation).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 1,
+					selection: 1,
+				},
+			],
+		});
+		expect(nextFrame).toEqual({
+			type: "presence_refused",
+			workspace: WORKSPACE,
+			object: OTHER_ENTRY_OBJECT,
+			reason: "workspace_not_found",
+		});
+	});
+
+	test("ends every presence when the instance admin puts the workspace in the trash", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueToken("owner");
+		const client = await connect(api, bearer(owner));
+		await client.enter(WORKSPACE, ENTRY_OBJECT, { cursor: 1, selection: 1 });
+
+		await callOnInstance(api, admin.token, "core.deleteWorkspace", {
+			workspace: WORKSPACE,
+		});
+
+		expect(await client.next()).toEqual({
+			type: "presence_ended",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "access_revoked",
+		});
+	});
+
+	test("ends the presence of a deactivated service account and removes it for remaining members", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const ownerClient = await connect(api, bearer(owner.token));
+		const viewerClient = await connect(api, bearer(viewer.token));
+		await ownerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		await viewerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		await ownerClient.next();
+
+		await callOnInstance(api, admin.token, "core.deactivateServiceAccount", {
+			serviceAccount: viewer.serviceAccountId,
+		});
+
+		expect(await viewerClient.next()).toEqual({
+			type: "presence_ended",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "access_revoked",
+		});
+		expect(await ownerClient.next()).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 1,
+					selection: 1,
+				},
+			],
+		});
+	});
+
+	test("ends the presence of a deactivated user and removes it for remaining members", async () => {
+		const api = await startLedgerInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const owner = await api.issueIdentifiedToken("owner");
+		const alice = await logInMember(api, "alice");
+		const ownerClient = await connect(api, bearer(owner.token));
+		const aliceClient = await connect(api, {
+			Cookie: alice.cookie,
+			Origin: api.url,
+		});
+		await ownerClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 1,
+			selection: 1,
+		});
+		await aliceClient.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: 2,
+			selection: 2,
+		});
+		await ownerClient.next();
+
+		await callOnInstance(api, admin.token, "core.deactivateUser", {
+			user: alice.id,
+		});
+
+		expect(await aliceClient.next()).toEqual({
+			type: "presence_ended",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "access_revoked",
+		});
+		expect(await ownerClient.next()).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: 1,
+					selection: 1,
+				},
+			],
+		});
+	});
+
+	test("stores nothing about presence permanently in Postgres", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const first = await connect(api, bearer(owner.token));
+		const second = await connect(api, bearer(viewer.token));
+		const before = await contentsOfEveryTable(api);
+
+		await first.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { offset: 3 },
+			selection: { start: 3, end: 7 },
+		});
+		await first.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { offset: 8 },
+			selection: { start: 4, end: 8 },
+		});
+		await second.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { offset: 1 },
+			selection: { start: 1, end: 2 },
+		});
+		await first.next();
+		first.leave(WORKSPACE, ENTRY_OBJECT);
+		await second.next();
+		second.close();
+		const firstAlone = await first.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { offset: 9 },
+			selection: { start: 9, end: 9 },
+		});
+		const after = await contentsOfEveryTable(api);
+
+		expect(firstAlone).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: { offset: 9 },
+					selection: { start: 9, end: 9 },
+				},
+			],
+		});
+		expect(after).toEqual(before);
 	});
 });

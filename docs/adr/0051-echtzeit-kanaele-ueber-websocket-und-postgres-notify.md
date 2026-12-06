@@ -41,5 +41,5 @@ Erwogen wurden:
 
 - Eine neue Mutation des Cores, die Zugang zu einem Workspace nimmt, muss `revokeChannelAccess` aufrufen; sonst bleiben Abos bis zum Schließen des WebSockets bestehen.
 - Abmelden, der Ablauf einer Session und der Widerruf eines API-Tokens beenden einen offenen WebSocket nicht; der Akteur bleibt Mitglied, und seine Nachrichten nennen nur IDs. Das lässt sich nachziehen, indem die Instanz die Anmeldung der Verbindung bei einem Entzug erneut prüft.
-- Presence (Story 74) fehlt noch. Das Test-Harness verbindet Clients mit dem echten Hub, ohne WebSocket (`harness.connectClient`).
+- Presence (Story 71, #44) ergänzt denselben WebSocket und Hub um flüchtige Anwesenheit je Objekt in ADR-0052. Das Test-Harness verbindet Clients mit dem echten Hub, ohne WebSocket (`harness.connectClient`).
 - Der WebSocket steht nicht in `docs/openapi.json`; sein Protokoll beschreibt die README.

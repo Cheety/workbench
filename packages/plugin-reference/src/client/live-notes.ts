@@ -1,10 +1,16 @@
 import {
 	LIST_NOTES,
+	NOTE_OBJECT_TYPE,
 	NOTES_CHANNEL,
 	noteList,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
-import type { ShellWorkspace } from "@workbench/sdk/client";
+import type {
+	ObjectPresence,
+	PresenceSession,
+	PresenceState,
+	ShellWorkspace,
+} from "@workbench/sdk/client";
 
 const LISTED_NOTES = 20;
 
@@ -59,5 +65,39 @@ export function watchNotes(
 	return () => {
 		isWatching = false;
 		leave();
+	};
+}
+
+export function selectionStateOf(
+	start: number | null,
+	end: number | null,
+): PresenceState {
+	const from = start ?? 0;
+	const to = end ?? from;
+	return { cursor: to, selection: { start: from, end: to } };
+}
+
+export function watchNotePresence(
+	workspace: ShellWorkspace,
+	noteId: string,
+	initial: PresenceState,
+	show: (present: readonly ObjectPresence[]) => void,
+): PresenceSession {
+	let isWatching = true;
+	const session = workspace.enter(
+		{ plugin: REFERENCE_PLUGIN, type: NOTE_OBJECT_TYPE, id: noteId },
+		initial,
+		(present) => {
+			if (isWatching) show(present);
+		},
+	);
+	return {
+		update: (state) => {
+			if (isWatching) session.update(state);
+		},
+		leave: () => {
+			isWatching = false;
+			session.leave();
+		},
 	};
 }

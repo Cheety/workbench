@@ -1,12 +1,20 @@
-import type { Actor, ActorKind } from "@workbench/sdk";
+import type {
+	Actor,
+	ActorKind,
+	ObjectPresence,
+	ObjectRef,
+	PresenceState,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import type { ScopeList } from "./api-tokens.ts";
+import type { SetTimer } from "./hook-timeout.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership } from "./memberships.ts";
 import {
 	committedMessageSchema,
 	isQualifiedChannelName,
+	isValidObjectRef,
 	MESSAGE_NOTIFICATIONS,
 	REVOCATION_NOTIFICATIONS,
 	type Revocation,
@@ -14,9 +22,13 @@ import {
 } from "./realtime.ts";
 import {
 	type AddressedChannel,
+	type AddressedObject,
 	channelKeyOf,
+	MAX_PRESENCES_PER_CONNECTION,
+	objectKeyOf,
+	type PresenceRefusal,
+	type RealtimeEnd,
 	type ServerFrame,
-	type SubscriptionEnd,
 	type SubscriptionRefusal,
 } from "./realtime-frames.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
@@ -26,6 +38,27 @@ const MAX_SUBSCRIPTIONS_PER_CONNECTION = 100;
 
 const MAX_ACCESS_CHECKS = 3;
 
+const MAX_PRESENCES_PER_OBJECT = 100;
+
+const MAX_PRESENCES_PER_ACTOR_IN_OBJECT = 5;
+
+const PRESENCE_INTERVAL_MS = 50;
+
+const MAX_PRESENCE_STATE_BYTES = 512;
+
+const presenceStateEncoder = new TextEncoder();
+
+function isWithinPresenceStateLimit({
+	cursor,
+	selection,
+}: PresenceState): boolean {
+	const serialized = JSON.stringify({ cursor, selection });
+	return (
+		presenceStateEncoder.encode(serialized).byteLength <=
+		MAX_PRESENCE_STATE_BYTES
+	);
+}
+
 export type RealtimeCaller = {
 	readonly actor: Actor;
 	readonly workspaces: ScopeList;
@@ -34,6 +67,12 @@ export type RealtimeCaller = {
 export type RealtimeConnection = {
 	subscribe(workspace: string, channel: string): Promise<void>;
 	unsubscribe(workspace: string, channel: string): void;
+	enter(
+		workspace: string,
+		object: ObjectRef,
+		state: PresenceState,
+	): Promise<void>;
+	leave(workspace: string, object: ObjectRef): void;
 	close(): void;
 };
 
@@ -49,9 +88,14 @@ export type RealtimeHub = {
 export type RealtimeHubOptions = {
 	readonly sql: SQL;
 	readonly logger: Logger;
+	readonly setTimer: SetTimer;
 };
 
 type Subscription = AddressedChannel;
+
+type PresenceCheck = {
+	state: PresenceState;
+};
 
 type Subscriber = {
 	readonly caller: RealtimeCaller;
@@ -60,16 +104,33 @@ type Subscriber = {
 	readonly subscriptions: Map<string, Subscription>;
 	readonly checking: Map<string, object>;
 	checksRunning: number;
+	readonly presences: Map<string, AddressedObject>;
+	readonly checkingPresence: Map<string, PresenceCheck>;
+	presenceChecksRunning: number;
+};
+
+type PresentObject = {
+	readonly addressed: AddressedObject;
+	readonly members: Map<Subscriber, PresenceState>;
+	hasUnsentChange: boolean;
+	cancelPause: (() => void) | null;
 };
 
 function isSameActor(one: Actor, other: Actor): boolean {
 	return one.kind === other.kind && one.id === other.id;
 }
 
+function presencesOf(actor: Actor, entry: PresentObject): number {
+	let count = 0;
+	for (const member of entry.members.keys())
+		if (isSameActor(member.caller.actor, actor)) count += 1;
+	return count;
+}
+
 function isCovered(
 	revocation: Revocation,
 	actor: Actor,
-	{ workspace }: Subscription,
+	workspace: string,
 ): boolean {
 	switch (revocation.kind) {
 		case "membership":
@@ -110,6 +171,12 @@ const REFUSAL_OF: Record<AccessCheck, SubscriptionRefusal | undefined> = {
 	overtaken: "access_check_overtaken",
 };
 
+const PRESENCE_REFUSAL_OF: Record<AccessCheck, PresenceRefusal | undefined> = {
+	allowed: undefined,
+	denied: "workspace_not_found",
+	overtaken: "access_check_overtaken",
+};
+
 type Listening = {
 	unlisten(): Promise<void>;
 };
@@ -117,9 +184,11 @@ type Listening = {
 export function createRealtimeHub({
 	sql,
 	logger,
+	setTimer,
 }: RealtimeHubOptions): RealtimeHub {
 	const subscribers = new Set<Subscriber>();
 	const channels = new Map<string, Set<Subscriber>>();
+	const objects = new Map<string, PresentObject>();
 	let revocationsReceived = 0;
 	let hasConnectedBefore = false;
 	let listening: Promise<Listening> | null = null;
@@ -133,10 +202,68 @@ export function createRealtimeHub({
 		if (listeners?.size === 0) channels.delete(key);
 	};
 
+	const broadcastPresence = (entry: PresentObject) => {
+		const present: ObjectPresence[] = Array.from(
+			entry.members,
+			([subscriber, state]) => ({
+				actor: subscriber.caller.actor,
+				cursor: state.cursor,
+				selection: state.selection,
+			}),
+		);
+		for (const subscriber of entry.members.keys())
+			subscriber.send({ type: "presence", ...entry.addressed, present });
+	};
+
+	const pausePresence = (entry: PresentObject) => {
+		entry.cancelPause = setTimer(() => {
+			entry.cancelPause = null;
+			if (!entry.hasUnsentChange) return;
+			entry.hasUnsentChange = false;
+			broadcastPresence(entry);
+			pausePresence(entry);
+		}, PRESENCE_INTERVAL_MS);
+	};
+
+	const presenceChanged = (key: string) => {
+		const entry = objects.get(key);
+		if (entry === undefined) return;
+		if (entry.cancelPause !== null) {
+			entry.hasUnsentChange = true;
+			return;
+		}
+		broadcastPresence(entry);
+		pausePresence(entry);
+	};
+
+	const detachPresence = (
+		subscriber: Subscriber,
+		addressed: AddressedObject,
+	): string | undefined => {
+		const key = objectKeyOf(addressed);
+		subscriber.checkingPresence.delete(key);
+		if (!subscriber.presences.delete(key)) return undefined;
+		const entry = objects.get(key);
+		if (entry === undefined) return undefined;
+		entry.members.delete(subscriber);
+		if (entry.members.size > 0) return key;
+		entry.cancelPause?.();
+		objects.delete(key);
+		return undefined;
+	};
+
+	const leavePresence = (
+		subscriber: Subscriber,
+		addressed: AddressedObject,
+	) => {
+		const remainingKey = detachPresence(subscriber, addressed);
+		if (remainingKey !== undefined) presenceChanged(remainingKey);
+	};
+
 	const end = (
 		subscriber: Subscriber,
 		subscription: Subscription,
-		reason: SubscriptionEnd,
+		reason: RealtimeEnd,
 	) => {
 		remove(subscriber, subscription);
 		subscriber.logger.info("realtime subscription ended", {
@@ -147,14 +274,37 @@ export function createRealtimeHub({
 		subscriber.send({ type: "ended", ...subscription, reason });
 	};
 
+	const endPresence = (
+		subscriber: Subscriber,
+		addressed: AddressedObject,
+		reason: RealtimeEnd,
+	): string | undefined => {
+		const remainingKey = detachPresence(subscriber, addressed);
+		subscriber.logger.info("realtime presence ended", {
+			actor: subscriber.caller.actor,
+			...addressed,
+			reason,
+		});
+		subscriber.send({ type: "presence_ended", ...addressed, reason });
+		return remainingKey;
+	};
+
 	const endAll = (
-		covers: (subscriber: Subscriber, subscription: Subscription) => boolean,
-		reason: SubscriptionEnd,
+		covers: (subscriber: Subscriber, workspace: string) => boolean,
+		reason: RealtimeEnd,
 	) => {
-		for (const subscriber of subscribers)
+		const affectedObjects = new Set<string>();
+		for (const subscriber of subscribers) {
 			for (const subscription of [...subscriber.subscriptions.values()])
-				if (covers(subscriber, subscription))
+				if (covers(subscriber, subscription.workspace))
 					end(subscriber, subscription, reason);
+			for (const addressed of [...subscriber.presences.values()])
+				if (covers(subscriber, addressed.workspace)) {
+					const remainingKey = endPresence(subscriber, addressed, reason);
+					if (remainingKey !== undefined) affectedObjects.add(remainingKey);
+				}
+		}
+		for (const key of affectedObjects) presenceChanged(key);
 	};
 
 	const deliver = (notification: string) => {
@@ -189,8 +339,8 @@ export function createRealtimeHub({
 			return;
 		}
 		endAll(
-			(subscriber, subscription) =>
-				isCovered(revocation.data, subscriber.caller.actor, subscription),
+			(subscriber, workspace) =>
+				isCovered(revocation.data, subscriber.caller.actor, workspace),
 			"access_revoked",
 		);
 	};
@@ -235,7 +385,7 @@ export function createRealtimeHub({
 
 	const checkAccess = async (
 		subscriber: Subscriber,
-		{ workspace }: Subscription,
+		workspace: string,
 	): Promise<AccessCheck> => {
 		await listen();
 		for (let checks = 0; checks < MAX_ACCESS_CHECKS; checks += 1) {
@@ -281,7 +431,7 @@ export function createRealtimeHub({
 			let access: AccessCheck = "denied";
 			let isWithdrawn = true;
 			try {
-				access = await checkAccess(subscriber, subscription);
+				access = await checkAccess(subscriber, subscription.workspace);
 			} finally {
 				subscriber.checksRunning -= 1;
 				isWithdrawn = subscriber.checking.get(key) !== check;
@@ -298,6 +448,79 @@ export function createRealtimeHub({
 		subscriber.send({ type: "subscribed", ...subscription });
 	};
 
+	const enter = async (
+		subscriber: Subscriber,
+		addressed: AddressedObject,
+		state: PresenceState,
+	): Promise<void> => {
+		const refuse = (reason: PresenceRefusal) => {
+			subscriber.logger.warn("realtime presence refused", {
+				actor: subscriber.caller.actor,
+				...addressed,
+				reason,
+			});
+			subscriber.send({ type: "presence_refused", ...addressed, reason });
+		};
+		if (!isValidObjectRef(addressed.object)) return refuse("invalid_object");
+		if (!isWithinPresenceStateLimit(state)) {
+			leavePresence(subscriber, addressed);
+			return refuse("state_too_large");
+		}
+		const key = objectKeyOf(addressed);
+		if (subscriber.presences.has(key)) {
+			const entry = objects.get(key);
+			if (entry !== undefined) {
+				entry.members.set(subscriber, state);
+				presenceChanged(key);
+			}
+			return;
+		}
+		const pending = subscriber.checkingPresence.get(key);
+		if (pending !== undefined) {
+			pending.state = state;
+			return;
+		}
+		if (
+			subscriber.presences.size + subscriber.presenceChecksRunning >=
+			MAX_PRESENCES_PER_CONNECTION
+		)
+			return refuse("too_many_presences");
+		if (!subscriber.caller.workspaces.includes(addressed.workspace))
+			return refuse("workspace_outside_token_scope");
+		const check: PresenceCheck = { state };
+		subscriber.checkingPresence.set(key, check);
+		subscriber.presenceChecksRunning += 1;
+		let access: AccessCheck = "denied";
+		let isWithdrawn = true;
+		try {
+			access = await checkAccess(subscriber, addressed.workspace);
+		} finally {
+			subscriber.presenceChecksRunning -= 1;
+			isWithdrawn = subscriber.checkingPresence.get(key) !== check;
+			if (!isWithdrawn) subscriber.checkingPresence.delete(key);
+		}
+		if (isWithdrawn) return;
+		const refusal = PRESENCE_REFUSAL_OF[access];
+		if (refusal !== undefined) return refuse(refusal);
+		const entry = objects.get(key) ?? {
+			addressed,
+			members: new Map<Subscriber, PresenceState>(),
+			hasUnsentChange: false,
+			cancelPause: null,
+		};
+		if (
+			presencesOf(subscriber.caller.actor, entry) >=
+			MAX_PRESENCES_PER_ACTOR_IN_OBJECT
+		)
+			return refuse("too_many_presences_of_actor");
+		if (entry.members.size >= MAX_PRESENCES_PER_OBJECT)
+			return refuse("object_full");
+		subscriber.presences.set(key, addressed);
+		entry.members.set(subscriber, check.state);
+		objects.set(key, entry);
+		presenceChanged(key);
+	};
+
 	return {
 		connect: (caller, send, connectionLogger) => {
 			const subscriber: Subscriber = {
@@ -307,6 +530,9 @@ export function createRealtimeHub({
 				subscriptions: new Map(),
 				checking: new Map(),
 				checksRunning: 0,
+				presences: new Map(),
+				checkingPresence: new Map(),
+				presenceChecksRunning: 0,
 			};
 			subscribers.add(subscriber);
 			return {
@@ -314,15 +540,24 @@ export function createRealtimeHub({
 					subscribe(subscriber, { workspace, channel }),
 				unsubscribe: (workspace, channel) =>
 					remove(subscriber, { workspace, channel }),
+				enter: (workspace, object, state) =>
+					enter(subscriber, { workspace, object }, state),
+				leave: (workspace, object) =>
+					leavePresence(subscriber, { workspace, object }),
 				close: () => {
 					subscriber.checking.clear();
+					subscriber.checkingPresence.clear();
 					for (const subscription of [...subscriber.subscriptions.values()])
 						remove(subscriber, subscription);
+					for (const addressed of [...subscriber.presences.values()])
+						leavePresence(subscriber, addressed);
 					subscribers.delete(subscriber);
 				},
 			};
 		},
 		stop: async () => {
+			for (const entry of objects.values()) entry.cancelPause?.();
+			objects.clear();
 			if (listening !== null) await (await listening).unlisten();
 		},
 	};

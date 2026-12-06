@@ -89,6 +89,8 @@ export function shellWorkspaceOf(
 			),
 		subscribe: (channel, listener) =>
 			channels.subscribe(workspace, channel, listener),
+		enter: (object, initial, onPresence) =>
+			channels.enter(workspace, object, initial, onPresence),
 	};
 }
 

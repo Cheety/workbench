@@ -15,5 +15,9 @@
 	"notesTitle": "Notes of this workspace",
 	"notesLoading": "Loading the notes…",
 	"notesFailed": "The notes could not be loaded.",
-	"notesEmpty": "This workspace has no notes yet."
+	"notesEmpty": "This workspace has no notes yet.",
+	"noteDraft": "Working copy of the note",
+	"notePresenceTitle": "Present in this note",
+	"notePresenceEntry": "{actor}: cursor {cursor}, selection {selection}",
+	"leaveNote": "Leave note"
 }

@@ -1,4 +1,4 @@
-import type { Actor, Sql } from "@workbench/sdk";
+import type { Actor, ObjectRef, PresenceState, Sql } from "@workbench/sdk";
 import { SQL } from "bun";
 import { ScopeList } from "../api-tokens.ts";
 import { Secret } from "../config.ts";
@@ -41,6 +41,7 @@ export type {
 
 import { testSecretsKey } from "./secrets-key.ts";
 
+export type { ObjectPresence, ObjectRef, PresenceState } from "@workbench/sdk";
 export type { ServerFrame } from "../realtime-frames.ts";
 export type { ValidationIssue } from "../schema-validation.ts";
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
@@ -77,6 +78,12 @@ export type HarnessCall = {
 
 export type HarnessClient = {
 	subscribe(workspace: string, channel: string): Promise<ServerFrame>;
+	enter(
+		workspace: string,
+		object: ObjectRef,
+		state: PresenceState,
+	): Promise<ServerFrame>;
+	leave(workspace: string, object: ObjectRef): void;
 	next(): Promise<ServerFrame>;
 	close(): void;
 };
@@ -264,7 +271,11 @@ function harnessOf(
 	});
 	const newCorrelationId =
 		options.newCorrelationId ?? sequentialCorrelationIds();
-	const realtime = createRealtimeHub({ sql: database.sql, logger });
+	const realtime = createRealtimeHub({
+		sql: database.sql,
+		logger,
+		setTimer: setSystemTimer,
+	});
 	return {
 		logEntries: entries,
 		sql: database.sql,
@@ -314,6 +325,11 @@ function harnessOf(
 					await connection.subscribe(workspace, channel);
 					return frames.next();
 				},
+				enter: async (workspace, object, state) => {
+					await connection.enter(workspace, object, state);
+					return frames.next();
+				},
+				leave: (workspace, object) => connection.leave(workspace, object),
 				next: () => frames.next(),
 				close: () => connection.close(),
 			};
