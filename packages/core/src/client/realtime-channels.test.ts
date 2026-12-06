@@ -425,15 +425,14 @@ describe("the object presence of the shell", () => {
 		]);
 	});
 
-	test("re-enters with the latest cursor and selection after interrupted or socket reconnect", () => {
+	test("re-enters with the latest cursor and selection after the core ended the presence as interrupted", () => {
 		const server = new FakeServer();
-		const { channels, timer } = channelsOf(server);
-		const seen: (readonly ObjectPresence[])[] = [];
+		const { channels } = channelsOf(server);
 		const session = channels.enter(
 			WORKSPACE,
 			OBJECT,
 			INITIAL_PRESENCE,
-			(present) => seen.push(present),
+			() => {},
 		);
 		server.accept();
 		server.answer(presenceFrame([ALICE_PRESENCE]));
@@ -445,15 +444,28 @@ describe("the object presence of the shell", () => {
 			object: OBJECT,
 			reason: "interrupted",
 		});
-		const sentAfterInterrupted = [...server.latest.sent];
+
+		expect(server.latest.sent).toEqual([ENTER, ENTER_UPDATED, ENTER_UPDATED]);
+	});
+
+	test("re-enters with the latest cursor and selection on the reconnected socket", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const session = channels.enter(
+			WORKSPACE,
+			OBJECT,
+			INITIAL_PRESENCE,
+			() => {},
+		);
+		server.accept();
+		server.answer(presenceFrame([ALICE_PRESENCE]));
+		session.update(UPDATED_PRESENCE);
 		server.drop();
 		timer.expire();
+
 		server.accept();
 
-		expect([sentAfterInterrupted, server.latest.sent]).toEqual([
-			[ENTER, ENTER_UPDATED, ENTER_UPDATED],
-			[ENTER_UPDATED],
-		]);
+		expect(server.latest.sent).toEqual([ENTER_UPDATED]);
 	});
 
 	test.each([
