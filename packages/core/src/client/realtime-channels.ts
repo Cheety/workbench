@@ -11,8 +11,8 @@ import {
 	type ClientFrame,
 	channelKeyOf,
 	objectKeyOf,
-	type ServerFrame,
 	type RealtimeEnd,
+	type ServerFrame,
 	serverFrameSchema,
 } from "../realtime-frames.ts";
 
