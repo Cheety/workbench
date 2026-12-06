@@ -29,7 +29,6 @@ import {
 	type AddressedChannel,
 	type AddressedObject,
 	base64Of,
-	bytesOfBase64,
 	channelKeyOf,
 	type DocumentRefusal,
 	MAX_DOCUMENTS_PER_CONNECTION,
@@ -82,16 +81,15 @@ export type RealtimeConnection = {
 		state: PresenceState,
 	): Promise<void>;
 	leave(workspace: string, object: ObjectRef): void;
-	/** `stateVector` and `update` are base64, as in the frames. */
 	openDocument(
 		workspace: string,
 		object: ObjectRef,
-		stateVector: string,
+		stateVector: Uint8Array,
 	): Promise<void>;
 	editDocument(
 		workspace: string,
 		object: ObjectRef,
-		update: string,
+		update: Uint8Array,
 	): Promise<void>;
 	closeDocument(workspace: string, object: ObjectRef): void;
 	close(): void;
@@ -599,12 +597,11 @@ export function createRealtimeHub({
 	const openDocument = async (
 		subscriber: Subscriber,
 		addressed: AddressedObject,
-		encodedStateVector: string,
+		stateVector: Uint8Array,
 	): Promise<void> => {
 		const refuse = (reason: DocumentRefusal) =>
 			refuseDocument(subscriber, addressed, reason);
 		if (!isValidObjectRef(addressed.object)) return refuse("invalid_object");
-		const stateVector = bytesOfBase64(encodedStateVector);
 		if (!isValidStateVector(stateVector)) return refuse("invalid_state_vector");
 		const key = objectKeyOf(addressed);
 		if (subscriber.checkingDocuments.has(key)) return;
@@ -654,13 +651,12 @@ export function createRealtimeHub({
 	const editDocument = async (
 		subscriber: Subscriber,
 		addressed: AddressedObject,
-		encodedUpdate: string,
+		update: Uint8Array,
 	): Promise<void> => {
 		const key = objectKeyOf(addressed);
 		const opened = subscriber.documents.get(key);
 		if (opened === undefined)
 			return refuseDocument(subscriber, addressed, "document_not_open");
-		const update = bytesOfBase64(encodedUpdate);
 		if (!isValidUpdate(update)) {
 			closeDocument(subscriber, opened);
 			return refuseDocument(subscriber, addressed, "invalid_update");
@@ -675,7 +671,7 @@ export function createRealtimeHub({
 				editor.send({
 					type: "document_edited",
 					...opened,
-					update: encodedUpdate,
+					update: base64Of(update),
 				});
 	};
 

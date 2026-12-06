@@ -13,7 +13,11 @@ import {
 	problemResponse,
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
-import { type ClientFrame, clientFrameSchema } from "./realtime-frames.ts";
+import {
+	bytesOfBase64,
+	type ClientFrame,
+	clientFrameSchema,
+} from "./realtime-frames.ts";
 import type {
 	RealtimeCaller,
 	RealtimeConnection,
@@ -151,12 +155,20 @@ function receive(
 			return;
 		case "open_document":
 			connection
-				.openDocument(frame.workspace, frame.object, frame.stateVector)
+				.openDocument(
+					frame.workspace,
+					frame.object,
+					bytesOfBase64(frame.stateVector),
+				)
 				.catch((error: unknown) => failDocument(socket, error));
 			return;
 		case "edit_document":
 			connection
-				.editDocument(frame.workspace, frame.object, frame.update)
+				.editDocument(
+					frame.workspace,
+					frame.object,
+					bytesOfBase64(frame.update),
+				)
 				.catch((error: unknown) => failDocument(socket, error));
 			return;
 		case "close_document":

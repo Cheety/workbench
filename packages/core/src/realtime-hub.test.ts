@@ -17,7 +17,7 @@ import { grantMembership } from "./memberships.ts";
 import { objectRegisterOf } from "./object-register.ts";
 import { MESSAGE_NOTIFICATIONS, revokeChannelAccess } from "./realtime.ts";
 import type { ServerFrame } from "./realtime-frames.ts";
-import { base64Of, bytesOfBase64 } from "./realtime-frames.ts";
+import { bytesOfBase64 } from "./realtime-frames.ts";
 import {
 	createRealtimeHub,
 	type RealtimeConnection,
@@ -1116,11 +1116,7 @@ async function openedState(
 	frames: ReceivedFrames<ServerFrame>,
 	doc: Y.Doc,
 ): Promise<void> {
-	await connection.openDocument(
-		WORKSPACE,
-		OBJECT,
-		base64Of(Y.encodeStateVector(doc)),
-	);
+	await connection.openDocument(WORKSPACE, OBJECT, Y.encodeStateVector(doc));
 	const opened = openedFrame.parse(await frames.next());
 	Y.applyUpdate(doc, bytesOfBase64(opened.update));
 }
@@ -1135,7 +1131,7 @@ async function typeInto(
 	await connection.editDocument(
 		WORKSPACE,
 		OBJECT,
-		base64Of(Y.encodeStateAsUpdate(doc, before)),
+		Y.encodeStateAsUpdate(doc, before),
 	);
 }
 

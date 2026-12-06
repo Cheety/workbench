@@ -25,6 +25,7 @@ import {
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
 import {
+	bytesOfBase64,
 	type ClientFrame,
 	objectKeyOf,
 	type ServerFrame,
@@ -443,13 +444,13 @@ async function handle(
 			return connection.openDocument(
 				frame.workspace,
 				frame.object,
-				frame.stateVector,
+				bytesOfBase64(frame.stateVector),
 			);
 		case "edit_document":
 			return connection.editDocument(
 				frame.workspace,
 				frame.object,
-				frame.update,
+				bytesOfBase64(frame.update),
 			);
 		case "close_document":
 			return connection.closeDocument(frame.workspace, frame.object);
