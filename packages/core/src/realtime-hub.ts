@@ -692,6 +692,13 @@ export function createRealtimeHub({
 			update: base64Of(update),
 		});
 
+	/**
+	 * Whether the session is still the connection's open one for its object; a
+	 * session closed and opened again meanwhile is a new one.
+	 */
+	const isStillOpen = (subscriber: Subscriber, opened: AddressedObject) =>
+		subscriber.documents.get(objectKeyOf(opened)) === opened;
+
 	const reopenDocument = async (
 		subscriber: Subscriber,
 		opened: AddressedObject,
@@ -702,7 +709,7 @@ export function createRealtimeHub({
 			subscriber.caller.actor,
 			stateVector,
 		);
-		if (!subscriber.documents.has(objectKeyOf(opened))) return;
+		if (!isStillOpen(subscriber, opened)) return;
 		if (opening.kind !== "opened") {
 			closeDocument(subscriber, opened);
 			return refuseDocument(subscriber, opened, opening.kind);
@@ -782,6 +789,7 @@ export function createRealtimeHub({
 		}
 		const edit = await documents.edit(opened, subscriber.caller.actor, update);
 		if (edit !== "stored") {
+			if (!isStillOpen(subscriber, opened)) return;
 			closeDocument(subscriber, opened);
 			return refuseDocument(subscriber, addressed, edit);
 		}

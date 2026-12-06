@@ -1136,39 +1136,61 @@ function startHubOn(database: FreshDatabase): RunningHub {
 	return { hub, stop };
 }
 
-type OpenHold = {
-	/** Settles once the held open has read the document from Postgres. */
-	readonly hasRead: Promise<void>;
+type StoreHold = {
+	/** Settles once the held call has its result from Postgres. */
+	readonly hasResult: Promise<void>;
 	release(): void;
 };
 
+/** Holds the next call to the collab store after its result, until released. */
+class NextStoreHold {
+	#next: {
+		readonly result: PromiseWithResolvers<void>;
+		readonly released: PromiseWithResolvers<void>;
+	} | null = null;
+
+	arm(): StoreHold {
+		const hold = {
+			result: Promise.withResolvers<void>(),
+			released: Promise.withResolvers<void>(),
+		};
+		this.#next = hold;
+		return {
+			hasResult: hold.result.promise,
+			release: () => hold.released.resolve(),
+		};
+	}
+
+	async pass<Result>(call: () => Promise<Result>): Promise<Result> {
+		const hold = this.#next;
+		this.#next = null;
+		const result = await call();
+		hold?.result.resolve();
+		await hold?.released.promise;
+		return result;
+	}
+}
+
 type HoldingHub = RunningHub & {
-	/** Holds the next open after it read the document, until released. */
-	holdNextOpen(): OpenHold;
+	holdNextOpen(): StoreHold;
+	holdNextEdit(): StoreHold;
 };
 
 function startHoldingHubOn(database: FreshDatabase): HoldingHub {
 	const { logger } = recordingLogger();
 	const sql = new SQL(database.url, { max: 2 });
 	const stored = collabStoreOf(sql);
-	let nextHold: {
-		readonly read: PromiseWithResolvers<void>;
-		readonly released: PromiseWithResolvers<void>;
-	} | null = null;
+	const nextOpen = new NextStoreHold();
+	const nextEdit = new NextStoreHold();
 	const hub = createRealtimeHub({
 		sql,
 		logger,
 		setTimer: setSystemTimer,
 		documents: {
-			open: async (document, actor, stateVector) => {
-				const hold = nextHold;
-				nextHold = null;
-				const opening = await stored.open(document, actor, stateVector);
-				hold?.read.resolve();
-				await hold?.released.promise;
-				return opening;
-			},
-			edit: (document, actor, update) => stored.edit(document, actor, update),
+			open: (document, actor, stateVector) =>
+				nextOpen.pass(() => stored.open(document, actor, stateVector)),
+			edit: (document, actor, update) =>
+				nextEdit.pass(() => stored.edit(document, actor, update)),
 		},
 	});
 	const stop = async () => {
@@ -1179,17 +1201,8 @@ function startHoldingHubOn(database: FreshDatabase): HoldingHub {
 	return {
 		hub,
 		stop,
-		holdNextOpen: () => {
-			const hold = {
-				read: Promise.withResolvers<void>(),
-				released: Promise.withResolvers<void>(),
-			};
-			nextHold = hold;
-			return {
-				hasRead: hold.read.promise,
-				release: () => hold.released.resolve(),
-			};
-		},
+		holdNextOpen: () => nextOpen.arm(),
+		holdNextEdit: () => nextEdit.arm(),
 	};
 }
 
@@ -1249,6 +1262,69 @@ async function removeAllFrom(
 }
 
 describe("collab documents in the realtime hub", () => {
+	test("keeps a document reopened on the same connection open when an edit of its closed session is refused", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub, holdNextEdit } = startHoldingHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+		const half = "y".repeat(MAX_DOCUMENT_BYTES / 2 + 1);
+		await typeInto(editor, doc, half);
+		const hold = holdNextEdit();
+		const editing = typeInto(editor, doc, half);
+		await hold.hasResult;
+		editor.closeDocument(WORKSPACE, OBJECT);
+		await openedState(editor, frames, new Y.Doc());
+		const otherFrames = new ReceivedFrames<ServerFrame>();
+		const otherEditor = connectAs(hub, other, otherFrames);
+		const otherDoc = new Y.Doc();
+		await openedState(otherEditor, otherFrames, otherDoc);
+
+		hold.release();
+		await editing;
+		await typeInto(otherEditor, otherDoc, "still open");
+
+		expect((await frames.next()).type).toBe("document_edited");
+	});
+
+	test("keeps a document reopened on the same connection open when a repeated open of its closed session is refused", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub, holdNextOpen } = startHoldingHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const reader = connectAs(hub, member, frames);
+		await openedState(reader, frames, new Y.Doc());
+		await database.sql`
+			UPDATE core.memberships SET role = 'editor' WHERE actor_id = ${member}`;
+		const hold = holdNextOpen();
+		const repeating = reader.openDocument(
+			WORKSPACE,
+			OBJECT,
+			Y.encodeStateVector(new Y.Doc()),
+		);
+		await hold.hasResult;
+		reader.closeDocument(WORKSPACE, OBJECT);
+		await database.sql`
+			UPDATE core.memberships SET role = 'viewer' WHERE actor_id = ${member}`;
+		await openedState(reader, frames, new Y.Doc());
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, other, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+
+		hold.release();
+		await repeating;
+		await typeInto(editor, doc, "still open");
+
+		expect((await frames.next()).type).toBe("document_edited");
+	});
+
 	test("sends no edit to a member whose role lacks the read right, neither while its open runs nor once it is refused", async () => {
 		const database = await migratedDatabase();
 		const member = await memberOf(database, [WORKSPACE]);
@@ -1267,7 +1343,7 @@ describe("collab documents in the realtime hub", () => {
 			OBJECT,
 			Y.encodeStateVector(new Y.Doc()),
 		);
-		await hold.hasRead;
+		await hold.hasResult;
 
 		await typeInto(editor, doc, "while opening");
 		hold.release();
@@ -1300,7 +1376,7 @@ describe("collab documents in the realtime hub", () => {
 		const read = new Y.Doc();
 		const hold = holdNextOpen();
 		const opening = openedState(reader, frames, read);
-		await hold.hasRead;
+		await hold.hasResult;
 
 		await typeInto(editor, doc, "during open");
 		hold.release();
