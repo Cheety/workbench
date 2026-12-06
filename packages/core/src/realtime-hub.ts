@@ -557,6 +557,7 @@ export function createRealtimeHub({
 		},
 		stop: async () => {
 			for (const entry of objects.values()) entry.cancelPause?.();
+			objects.clear();
 			if (listening !== null) await (await listening).unlisten();
 		},
 	};

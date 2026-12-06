@@ -821,6 +821,27 @@ describe("presence in the realtime hub", () => {
 		expect(timers.pendingCount).toBe(0);
 	});
 
+	test("neither sends presence nor keeps a timer when a member leaves after the hub stopped", async () => {
+		const { hub, timers, member, database } = await startTimedHub();
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		const stayer: ServerFrame[] = [];
+		const leaving = connectRecording(hub, member, []);
+		await leaving.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		await connectRecording(hub, other, stayer).enter(
+			WORKSPACE,
+			OBJECT,
+			UPDATED_PRESENCE,
+		);
+		timers.expireAll();
+		timers.expireAll();
+		await hub.stop();
+		stayer.length = 0;
+
+		leaving.close();
+
+		expect([stayer, timers.pendingCount]).toEqual([[], 0]);
+	});
+
 	test("refuses an enter beyond the limit of presences in one object", async () => {
 		const { hub, member, database } = await startTimedHub();
 		const actors = [member];
