@@ -25,6 +25,7 @@ export const PRESENCE_REFUSALS = [
 	"access_check_overtaken",
 	"object_full",
 	"state_too_large",
+	"too_many_presences_of_actor",
 ] as const;
 
 export type PresenceRefusal = (typeof PRESENCE_REFUSALS)[number];

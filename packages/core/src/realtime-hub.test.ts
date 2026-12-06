@@ -40,6 +40,8 @@ const MAX_ACCESS_CHECKS = 3;
 
 const MAX_PRESENCES_PER_OBJECT = 100;
 
+const MAX_PRESENCES_PER_ACTOR_IN_OBJECT = 5;
+
 const MAX_PRESENCE_STATE_BYTES = 512;
 
 const REVOKED_WORKSPACES = [
@@ -161,6 +163,7 @@ type TimedHub = {
 	readonly hub: RealtimeHub;
 	readonly timers: ManualTimers;
 	readonly member: string;
+	readonly database: FreshDatabase;
 };
 
 async function startTimedHub(): Promise<TimedHub> {
@@ -172,7 +175,7 @@ async function startTimedHub(): Promise<TimedHub> {
 	const timers = new ManualTimers();
 	const hub = createRealtimeHub({ sql, logger, setTimer: timers.setTimer });
 	cleanups.push(() => hub.stop());
-	return { hub, timers, member };
+	return { hub, timers, member, database };
 }
 
 function presenceOf(
@@ -194,28 +197,35 @@ async function memberOf(
 	database: FreshDatabase,
 	workspaces: readonly string[],
 ): Promise<string> {
+	for (const workspace of workspaces)
+		await createWorkspace(database.sql, {
+			id: workspace,
+			name: "Accounts",
+			createdAt: NOW,
+		});
+	return await joinedMemberOf(database, workspaces);
+}
+
+async function joinedMemberOf(
+	database: FreshDatabase,
+	workspaces: readonly string[],
+): Promise<string> {
 	const { serviceAccountId } = await createServiceAccount(
 		database.sql,
 		{ name: "agent", validDays: 30 },
 		{
 			now: () => NOW,
 			newId: () => crypto.randomUUID(),
-			newToken: () => new Secret("wbt_test-token"),
+			newToken: () => new Secret(`wbt_test-${crypto.randomUUID()}`),
 		},
 	);
-	for (const workspace of workspaces) {
-		await createWorkspace(database.sql, {
-			id: workspace,
-			name: "Accounts",
-			createdAt: NOW,
-		});
+	for (const workspace of workspaces)
 		await grantMembership(database.sql, {
 			workspace,
 			actor: { kind: "service_account", id: serviceAccountId },
 			role: roleName("viewer"),
 			createdAt: NOW,
 		});
-	}
 	return serviceAccountId;
 }
 
@@ -758,14 +768,23 @@ describe("presence in the realtime hub", () => {
 	});
 
 	test("refuses an enter beyond the limit of presences in one object", async () => {
-		const { hub, member } = await startTimedHub();
-		const connections = Array.from({ length: MAX_PRESENCES_PER_OBJECT }, () =>
-			connectRecording(hub, member, []),
-		);
-		for (const connection of connections)
-			await connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		const { hub, member, database } = await startTimedHub();
+		const actors = [member];
+		while (
+			actors.length * MAX_PRESENCES_PER_ACTOR_IN_OBJECT <
+			MAX_PRESENCES_PER_OBJECT
+		)
+			actors.push(await joinedMemberOf(database, [WORKSPACE]));
+		for (const actor of actors)
+			for (let i = 0; i < MAX_PRESENCES_PER_ACTOR_IN_OBJECT; i += 1)
+				await connectRecording(hub, actor, []).enter(
+					WORKSPACE,
+					OBJECT,
+					INITIAL_PRESENCE,
+				);
+		const latecomer = await joinedMemberOf(database, [WORKSPACE]);
 		const frames: ServerFrame[] = [];
-		const beyondLimit = connectRecording(hub, member, frames);
+		const beyondLimit = connectRecording(hub, latecomer, frames);
 
 		await beyondLimit.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
 
@@ -778,6 +797,62 @@ describe("presence in the realtime hub", () => {
 			},
 		]);
 	});
+	test("refuses an actor beyond its limit of presences in one object while another actor still enters", async () => {
+		const { hub, timers, member, database } = await startTimedHub();
+		for (let i = 0; i < MAX_PRESENCES_PER_ACTOR_IN_OBJECT; i += 1)
+			await connectRecording(hub, member, []).enter(
+				WORKSPACE,
+				OBJECT,
+				INITIAL_PRESENCE,
+			);
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		const refused: ServerFrame[] = [];
+		const entered: ServerFrame[] = [];
+		await connectRecording(hub, member, refused).enter(
+			WORKSPACE,
+			OBJECT,
+			INITIAL_PRESENCE,
+		);
+
+		await connectRecording(hub, other, entered).enter(
+			WORKSPACE,
+			OBJECT,
+			UPDATED_PRESENCE,
+		);
+		timers.expireAll();
+
+		expect([refused, entered]).toEqual([
+			[
+				{
+					type: "presence_refused",
+					workspace: WORKSPACE,
+					object: OBJECT,
+					reason: "too_many_presences_of_actor",
+				},
+			],
+			[
+				{
+					type: "presence",
+					workspace: WORKSPACE,
+					object: OBJECT,
+					present: [
+						...Array.from(
+							{ length: MAX_PRESENCES_PER_ACTOR_IN_OBJECT },
+							() => ({
+								actor: { kind: "service_account" as const, id: member },
+								...INITIAL_PRESENCE,
+							}),
+						),
+						{
+							actor: { kind: "service_account" as const, id: other },
+							...UPDATED_PRESENCE,
+						},
+					],
+				},
+			],
+		]);
+	});
+
 	test("accepts a presence state at the size limit", async () => {
 		const { hub, member } = await startTimedHub();
 		const frames: ServerFrame[] = [];

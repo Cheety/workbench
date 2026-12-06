@@ -41,6 +41,9 @@ const MAX_ACCESS_CHECKS = 3;
 
 const MAX_PRESENCES_PER_OBJECT = 100;
 
+// Lower than MAX_PRESENCES_PER_OBJECT so that one actor can never fill an object.
+const MAX_PRESENCES_PER_ACTOR_IN_OBJECT = 5;
+
 const PRESENCE_INTERVAL_MS = 50;
 
 // Every presence frame carries the state of all members of an object, so the
@@ -119,6 +122,13 @@ type PresentObject = {
 
 function isSameActor(one: Actor, other: Actor): boolean {
 	return one.kind === other.kind && one.id === other.id;
+}
+
+function presencesOf(actor: Actor, entry: PresentObject): number {
+	let count = 0;
+	for (const member of entry.members.keys())
+		if (isSameActor(member.caller.actor, actor)) count += 1;
+	return count;
 }
 
 function isCovered(
@@ -502,6 +512,11 @@ export function createRealtimeHub({
 			hasUnsentChange: false,
 			cancelPause: null,
 		};
+		if (
+			presencesOf(subscriber.caller.actor, entry) >=
+			MAX_PRESENCES_PER_ACTOR_IN_OBJECT
+		)
+			return refuse("too_many_presences_of_actor");
 		if (entry.members.size >= MAX_PRESENCES_PER_OBJECT)
 			return refuse("object_full");
 		subscriber.presences.set(key, addressed);
