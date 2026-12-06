@@ -113,23 +113,75 @@ export type RealtimeHubOptions = {
 
 type Subscription = AddressedChannel;
 
+type SubscriptionCheck = {
+	readonly subscription: Subscription;
+};
+
 type PresenceCheck = {
 	state: PresenceState;
 };
+
+type DocumentCheck = {
+	readonly addressed: AddressedObject;
+};
+
+type CheckOutcome = AccessCheck | "withdrawn";
+
+/**
+ * The access checks of one kind that still run for a connection, by key.
+ * Each counts against the connection's limit until it finishes, also after
+ * it was withdrawn; a check whose key is withdrawn or checked anew
+ * meanwhile ends as `withdrawn`.
+ */
+class PendingChecks<Check extends object> {
+	readonly #checks = new Map<string, Check>();
+	#running = 0;
+
+	get running(): number {
+		return this.#running;
+	}
+
+	find(key: string): Check | undefined {
+		return this.#checks.get(key);
+	}
+
+	withdraw(key: string): void {
+		this.#checks.delete(key);
+	}
+
+	clear(): void {
+		this.#checks.clear();
+	}
+
+	async run(
+		key: string,
+		check: Check,
+		access: () => Promise<AccessCheck>,
+	): Promise<CheckOutcome> {
+		this.#checks.set(key, check);
+		this.#running += 1;
+		let outcome: CheckOutcome = "withdrawn";
+		try {
+			outcome = await access();
+		} finally {
+			this.#running -= 1;
+			if (this.#checks.get(key) === check) this.#checks.delete(key);
+			else outcome = "withdrawn";
+		}
+		return outcome;
+	}
+}
 
 type Subscriber = {
 	readonly caller: RealtimeCaller;
 	readonly send: (frame: ServerFrame) => void;
 	readonly logger: Logger;
 	readonly subscriptions: Map<string, Subscription>;
-	readonly checking: Map<string, object>;
-	checksRunning: number;
+	readonly checkingSubscriptions: PendingChecks<SubscriptionCheck>;
 	readonly presences: Map<string, AddressedObject>;
-	readonly checkingPresence: Map<string, PresenceCheck>;
-	presenceChecksRunning: number;
+	readonly checkingPresences: PendingChecks<PresenceCheck>;
 	readonly documents: Map<string, AddressedObject>;
-	readonly checkingDocuments: Map<string, object>;
-	documentChecksRunning: number;
+	readonly checkingDocuments: PendingChecks<DocumentCheck>;
 };
 
 type PresentObject = {
@@ -226,7 +278,7 @@ export function createRealtimeHub({
 
 	const remove = (subscriber: Subscriber, subscription: Subscription) => {
 		const key = channelKeyOf(subscription);
-		subscriber.checking.delete(key);
+		subscriber.checkingSubscriptions.withdraw(key);
 		subscriber.subscriptions.delete(key);
 		const listeners = channels.get(key);
 		listeners?.delete(subscriber);
@@ -272,7 +324,7 @@ export function createRealtimeHub({
 		addressed: AddressedObject,
 	): string | undefined => {
 		const key = objectKeyOf(addressed);
-		subscriber.checkingPresence.delete(key);
+		subscriber.checkingPresences.withdraw(key);
 		if (!subscriber.presences.delete(key)) return undefined;
 		const entry = objects.get(key);
 		if (entry === undefined) return undefined;
@@ -325,7 +377,7 @@ export function createRealtimeHub({
 		addressed: AddressedObject,
 	) => {
 		const key = objectKeyOf(addressed);
-		subscriber.checkingDocuments.delete(key);
+		subscriber.checkingDocuments.withdraw(key);
 		subscriber.documents.delete(key);
 		const editors = openDocuments.get(key);
 		editors?.delete(subscriber);
@@ -489,28 +541,20 @@ export function createRealtimeHub({
 		if (!isQualifiedChannelName(subscription.channel))
 			return refuse("invalid_channel");
 		const key = channelKeyOf(subscription);
-		if (subscriber.checking.has(key)) return;
+		const checks = subscriber.checkingSubscriptions;
+		if (checks.find(key) !== undefined) return;
 		if (!subscriber.subscriptions.has(key)) {
 			if (
-				subscriber.subscriptions.size + subscriber.checksRunning >=
+				subscriber.subscriptions.size + checks.running >=
 				MAX_SUBSCRIPTIONS_PER_CONNECTION
 			)
 				return refuse("too_many_subscriptions");
 			if (!subscriber.caller.workspaces.includes(subscription.workspace))
 				return refuse("workspace_outside_token_scope");
-			const check = {};
-			subscriber.checking.set(key, check);
-			subscriber.checksRunning += 1;
-			let access: AccessCheck = "denied";
-			let isWithdrawn = true;
-			try {
-				access = await checkAccess(subscriber, subscription.workspace);
-			} finally {
-				subscriber.checksRunning -= 1;
-				isWithdrawn = subscriber.checking.get(key) !== check;
-				if (!isWithdrawn) subscriber.checking.delete(key);
-			}
-			if (isWithdrawn) return;
+			const access = await checks.run(key, { subscription }, () =>
+				checkAccess(subscriber, subscription.workspace),
+			);
+			if (access === "withdrawn") return;
 			const refusal = REFUSAL_OF[access];
 			if (refusal !== undefined) return refuse(refusal);
 			subscriber.subscriptions.set(key, subscription);
@@ -548,31 +592,24 @@ export function createRealtimeHub({
 			}
 			return;
 		}
-		const pending = subscriber.checkingPresence.get(key);
+		const checks = subscriber.checkingPresences;
+		const pending = checks.find(key);
 		if (pending !== undefined) {
 			pending.state = state;
 			return;
 		}
 		if (
-			subscriber.presences.size + subscriber.presenceChecksRunning >=
+			subscriber.presences.size + checks.running >=
 			MAX_PRESENCES_PER_CONNECTION
 		)
 			return refuse("too_many_presences");
 		if (!subscriber.caller.workspaces.includes(addressed.workspace))
 			return refuse("workspace_outside_token_scope");
 		const check: PresenceCheck = { state };
-		subscriber.checkingPresence.set(key, check);
-		subscriber.presenceChecksRunning += 1;
-		let access: AccessCheck = "denied";
-		let isWithdrawn = true;
-		try {
-			access = await checkAccess(subscriber, addressed.workspace);
-		} finally {
-			subscriber.presenceChecksRunning -= 1;
-			isWithdrawn = subscriber.checkingPresence.get(key) !== check;
-			if (!isWithdrawn) subscriber.checkingPresence.delete(key);
-		}
-		if (isWithdrawn) return;
+		const access = await checks.run(key, check, () =>
+			checkAccess(subscriber, addressed.workspace),
+		);
+		if (access === "withdrawn") return;
 		const refusal = PRESENCE_REFUSAL_OF[access];
 		if (refusal !== undefined) return refuse(refusal);
 		const entry = objects.get(key) ?? {
@@ -604,28 +641,20 @@ export function createRealtimeHub({
 		if (!isValidObjectRef(addressed.object)) return refuse("invalid_object");
 		if (!isValidStateVector(stateVector)) return refuse("invalid_state_vector");
 		const key = objectKeyOf(addressed);
-		if (subscriber.checkingDocuments.has(key)) return;
+		const checks = subscriber.checkingDocuments;
+		if (checks.find(key) !== undefined) return;
 		if (!subscriber.documents.has(key)) {
 			if (
-				subscriber.documents.size + subscriber.documentChecksRunning >=
+				subscriber.documents.size + checks.running >=
 				MAX_DOCUMENTS_PER_CONNECTION
 			)
 				return refuse("too_many_documents");
 			if (!subscriber.caller.workspaces.includes(addressed.workspace))
 				return refuse("workspace_outside_token_scope");
-			const check = {};
-			subscriber.checkingDocuments.set(key, check);
-			subscriber.documentChecksRunning += 1;
-			let access: AccessCheck = "denied";
-			let isWithdrawn = true;
-			try {
-				access = await checkAccess(subscriber, addressed.workspace);
-			} finally {
-				subscriber.documentChecksRunning -= 1;
-				isWithdrawn = subscriber.checkingDocuments.get(key) !== check;
-				if (!isWithdrawn) subscriber.checkingDocuments.delete(key);
-			}
-			if (isWithdrawn) return;
+			const access = await checks.run(key, { addressed }, () =>
+				checkAccess(subscriber, addressed.workspace),
+			);
+			if (access === "withdrawn") return;
 			const refusal = DOCUMENT_REFUSAL_OF[access];
 			if (refusal !== undefined) return refuse(refusal);
 			subscriber.documents.set(key, addressed);
@@ -682,14 +711,11 @@ export function createRealtimeHub({
 				send,
 				logger: connectionLogger,
 				subscriptions: new Map(),
-				checking: new Map(),
-				checksRunning: 0,
+				checkingSubscriptions: new PendingChecks(),
 				presences: new Map(),
-				checkingPresence: new Map(),
-				presenceChecksRunning: 0,
+				checkingPresences: new PendingChecks(),
 				documents: new Map(),
-				checkingDocuments: new Map(),
-				documentChecksRunning: 0,
+				checkingDocuments: new PendingChecks(),
 			};
 			subscribers.add(subscriber);
 			return {
@@ -708,8 +734,8 @@ export function createRealtimeHub({
 				closeDocument: (workspace, object) =>
 					closeDocument(subscriber, { workspace, object }),
 				close: () => {
-					subscriber.checking.clear();
-					subscriber.checkingPresence.clear();
+					subscriber.checkingSubscriptions.clear();
+					subscriber.checkingPresences.clear();
 					subscriber.checkingDocuments.clear();
 					for (const addressed of [...subscriber.documents.values()])
 						closeDocument(subscriber, addressed);
