@@ -96,9 +96,7 @@ export type HarnessCall = {
 };
 
 export type HarnessDocument = {
-	/** `document_opened`, or `document_refused` with the reason. */
 	readonly frame: ServerFrame;
-	/** Changes to it go to the instance as edits; edits of others arrive in it. */
 	readonly doc: CollabDoc;
 	close(): void;
 };
@@ -112,7 +110,6 @@ export type HarnessClient = {
 	): Promise<ServerFrame>;
 	leave(workspace: string, object: ObjectRef): void;
 	openDocument(workspace: string, object: ObjectRef): Promise<HarnessDocument>;
-	/** Waits until the instance has handled every frame the client sent. */
 	settled(): Promise<void>;
 	next(): Promise<ServerFrame>;
 	close(): void;

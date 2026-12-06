@@ -60,7 +60,6 @@ type OpenedDocument = {
 class FakeWorkspace {
 	readonly calls: Call[] = [];
 	readonly documents: OpenedDocument[] = [];
-	/** The body of a document another view already holds open, reported at once. */
 	heldOpenWith: string | null = null;
 	readonly listeners = new Map<string, ChannelListener>();
 	readonly sent: PresenceFrame[] = [];

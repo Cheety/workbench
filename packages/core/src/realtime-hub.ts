@@ -124,7 +124,6 @@ type PresenceCheck = {
 	state: PresenceState;
 };
 
-/** An open whose checks still run, with the edits stored meanwhile. */
 type DocumentCheck = {
 	readonly missedEdits: Uint8Array[];
 };
@@ -133,12 +132,6 @@ type DocumentAdmission =
 	| OpenedCollabDocument
 	| { readonly kind: "refused"; readonly reason: DocumentRefusal };
 
-/**
- * The access checks of one kind that still run for a connection, by key.
- * Each counts against the connection's limit until it finishes, also after
- * it was withdrawn; a check whose key is withdrawn or checked anew
- * meanwhile ends as `withdrawn`.
- */
 class PendingChecks<Check extends object> {
 	readonly #checks = new Map<string, Check>();
 	#running = 0;
@@ -545,10 +538,6 @@ export function createRealtimeHub({
 		return opening.kind === "opened" ? opening : refusedAs(opening.kind);
 	};
 
-	/**
-	 * Checks membership and the read right and reads the document, all again
-	 * if a revocation arrived meanwhile: the reader joins the edits right after.
-	 */
 	const admitToDocument = async (
 		subscriber: Subscriber,
 		addressed: AddressedObject,
@@ -692,10 +681,6 @@ export function createRealtimeHub({
 			update: base64Of(update),
 		});
 
-	/**
-	 * Whether the session is still the connection's open one for its object; a
-	 * session closed and opened again meanwhile is a new one.
-	 */
 	const isStillOpen = (subscriber: Subscriber, opened: AddressedObject) =>
 		subscriber.documents.get(objectKeyOf(opened)) === opened;
 
@@ -753,8 +738,6 @@ export function createRealtimeHub({
 			return refuse("too_many_documents");
 		if (!subscriber.caller.workspaces.includes(addressed.workspace))
 			return refuse("workspace_outside_token_scope");
-		// Collects the edits stored while the open runs, which the state it reads
-		// may lack; it stops collecting only in the step that joins the readers.
 		const check = startOpening(key);
 		try {
 			const admission = await checks.run(key, check, () =>

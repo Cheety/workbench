@@ -669,7 +669,6 @@ function documentOpened(stored: Y.Doc, clientStateVector: Uint8Array) {
 	};
 }
 
-/** As base64 in an `edit_document`, more than the 512 KiB a client frame may have. */
 const PASTE_TOO_LARGE_FOR_A_FRAME = "x".repeat(400_000);
 
 const sentFrame = z.object({ type: z.string() }).loose();

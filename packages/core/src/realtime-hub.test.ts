@@ -1137,12 +1137,10 @@ function startHubOn(database: FreshDatabase): RunningHub {
 }
 
 type StoreHold = {
-	/** Settles once the held call has its result from Postgres. */
 	readonly hasResult: Promise<void>;
 	release(): void;
 };
 
-/** Holds the next call to the collab store after its result, until released. */
 class NextStoreHold {
 	#next: {
 		readonly result: PromiseWithResolvers<void>;

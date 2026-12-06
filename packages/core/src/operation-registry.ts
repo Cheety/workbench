@@ -225,7 +225,6 @@ export type OperationRegistry = {
 	find(name: string): RegisteredOperation | undefined;
 	list(): readonly RegisteredOperation[];
 	grantableRights(): ReadonlySet<string>;
-	/** The start roles a grantable right is granted to; empty for any other right. */
 	startRolesGranting(right: string): ReadonlySet<StartRole>;
 	operationNames(): ReadonlySet<string>;
 };

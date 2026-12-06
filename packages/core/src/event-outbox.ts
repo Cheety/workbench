@@ -96,10 +96,6 @@ export function recordEventInWorkspaces(
 	});
 }
 
-/**
- * Records the event for a single subscriber: it is delivered to `subscriber`
- * if that subscribes to it, and to no one else.
- */
 export function recordEventFor(
 	transaction: Sql,
 	events: EventRegistry,
@@ -170,7 +166,6 @@ export type EventDeliveryOptions = {
 	readonly random: () => number;
 	readonly handlerTimeout: HookTimeout;
 	readonly pipeline: NestedPipeline;
-	/** What a handler reads collab documents with, for its plugin in the workspace of the event. */
 	readonly collabReader: (reading: CollabReading) => CollabReader;
 	readonly logger: Logger;
 };

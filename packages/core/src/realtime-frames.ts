@@ -50,11 +50,6 @@ export type DocumentRefusal = (typeof DOCUMENT_REFUSALS)[number];
 
 export const MAX_DOCUMENTS_PER_CONNECTION = 100;
 
-/**
- * The largest frame a client may send, in bytes of its JSON text as UTF-8;
- * on a larger one the instance closes the WebSocket. Large enough for an
- * edit of a collab document as base64.
- */
 export const MAX_CLIENT_FRAME_BYTES = 512 * 1024;
 
 export function fitsClientFrame(frame: ClientFrame): boolean {
@@ -121,7 +116,6 @@ export type ServerFrame =
 			readonly type: "document_opened";
 			readonly update: string;
 			readonly stateVector: string;
-			/** Whether the actor's role grants the edit right; edits are refused otherwise. */
 			readonly editable: boolean;
 	  } & AddressedObject)
 	| ({
@@ -241,7 +235,6 @@ export function objectKeyOf({
 	return JSON.stringify([workspace, plugin, type, id]);
 }
 
-/** Yjs updates and state vectors travel in frames as base64. */
 export function base64Of(bytes: Uint8Array): string {
 	let binary = "";
 	for (const byte of bytes) binary += String.fromCharCode(byte);

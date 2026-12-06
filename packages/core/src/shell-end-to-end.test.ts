@@ -2911,7 +2911,6 @@ describe("live updates in a browser", () => {
 	);
 });
 
-/** The part of the page's DOM that `untilBodyIs` reads; tests compile without the DOM library. */
 type PageWithTextAreas = {
 	readonly document: {
 		querySelectorAll(selector: string): Iterable<{ readonly value: string }>;
@@ -2919,7 +2918,6 @@ type PageWithTextAreas = {
 };
 
 async function untilBodyIs(page: Page, text: string): Promise<void> {
-	// A function, not a string: polling a string predicate needs eval, which the shell's CSP forbids.
 	await page.waitForFunction(
 		(expected) =>
 			Array.from(

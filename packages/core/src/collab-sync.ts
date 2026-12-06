@@ -37,12 +37,10 @@ export function isDocumentFrame(frame: ServerFrame): frame is DocumentFrame {
 	}
 }
 
-/** Marks the updates the client receives, so that it does not send them back. */
 const RECEIVED = Symbol("received from the instance");
 
 type DeletedRange = { readonly clock: number; readonly len: number };
 
-/** `known` is sorted by clock. */
 function isCovered(
 	range: DeletedRange,
 	known: readonly DeletedRange[],
@@ -57,11 +55,6 @@ function isCovered(
 	return clock >= end;
 }
 
-/**
- * Whether `missing` carries what the instance lacks. An update always
- * carries the whole delete set of its document, so its deletions count only
- * where the instance's update does not already carry them.
- */
 function hasNewChanges(missing: Uint8Array, instance: Uint8Array): boolean {
 	const { structs, ds } = Y.decodeUpdate(missing);
 	if (structs.length > 0) return true;
@@ -75,16 +68,6 @@ function hasNewChanges(missing: Uint8Array, instance: Uint8Array): boolean {
 	return false;
 }
 
-/**
- * The client's side of a collab document: a Yjs document that it keeps in
- * step with the stored one over the frames of the realtime WebSocket. Local
- * changes go out as `edit_document` once the document is opened for editing;
- * what the client changed before, it sends after `document_opened`. Opened
- * read-only, local changes stay local. A change too large for one frame it
- * does not send, since the instance would close the WebSocket and the client
- * would send it again after each reconnect; it stops sending and calls
- * `onEditTooLarge` instead.
- */
 export class CollabDocumentSync {
 	readonly doc = new Y.Doc();
 	readonly #addressed: AddressedObject;
@@ -103,7 +86,6 @@ export class CollabDocumentSync {
 		this.doc.on("update", this.#sendLocal);
 	}
 
-	/** The frame that opens the document, or opens it again after a break. */
 	openFrame(): ClientFrame {
 		this.#sendsEdits = false;
 		return {

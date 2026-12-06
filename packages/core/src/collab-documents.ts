@@ -22,10 +22,8 @@ import type { AddressedObject } from "./realtime-frames.ts";
 import { customRoleGrants, isStartRole } from "./roles.ts";
 import { statementsIn } from "./transaction-statements.ts";
 
-/** The most bytes the merged state of one collab document may have. */
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
-/** An edit that would store more updates for a document merges them into one. */
 const MAX_STORED_UPDATES = 50;
 
 export class CollabBoundByQueryError extends Error {
@@ -70,7 +68,6 @@ export type CollabCall = {
 	readonly workspace: string;
 	readonly operation: string;
 	readonly kind: OperationKind;
-	/** The rights a role can be granted; a collab document names only these. */
 	readonly grantableRights: ReadonlySet<string>;
 	readonly now: () => Date;
 };
@@ -123,7 +120,6 @@ const documentRow = z.object({
 	edit_right: z.string(),
 });
 
-/** The key of a bound document in `core.collab_documents`, as Postgres returns a bigint. */
 type DocumentId = string;
 
 type BoundDocument = {
@@ -159,7 +155,6 @@ type LockedDocument = BoundDocument & {
 	readonly storedUpdates: number;
 };
 
-/** Locks the row of a bound document until the transaction ends, so that its updates do not change meanwhile. */
 async function lockDocument(
 	transaction: SQL,
 	{ workspace, object }: AddressedObject,
@@ -182,11 +177,6 @@ async function lockDocument(
 			};
 }
 
-/**
- * The state of all updates as one update. Applying them to a document,
- * rather than `Y.mergeUpdates`, drops the content of deleted text, so the
- * state shrinks when an edit removes what earlier ones added.
- */
 function mergedStateOf(updates: readonly Uint8Array[]): Uint8Array {
 	const doc = new Y.Doc();
 	doc.transact(() => {
@@ -234,11 +224,8 @@ export function collabReaderOf({
 
 export type OpenedCollabDocument = {
 	readonly kind: "opened";
-	/** What a client with the given state vector misses, as one Yjs update. */
 	readonly update: Uint8Array;
-	/** The state vector of the stored document. */
 	readonly stateVector: Uint8Array;
-	/** Whether the role of the actor grants the edit right of the document. */
 	readonly isEditable: boolean;
 };
 
@@ -254,13 +241,11 @@ export type CollabEdit =
 	| "missing_right";
 
 export type CollabStore = {
-	/** Opens a bound document for an actor whose role grants its read right. */
 	open(
 		document: AddressedObject,
 		actor: Actor,
 		stateVector: Uint8Array,
 	): Promise<CollabOpening>;
-	/** Stores an update of an actor whose role grants the edit right of the document. */
 	edit(
 		document: AddressedObject,
 		actor: Actor,
@@ -268,7 +253,6 @@ export type CollabStore = {
 	): Promise<CollabEdit>;
 };
 
-/** The start roles a right is granted to, as the plugin declared it. */
 export type StartRolesGranting = (right: string) => ReadonlySet<StartRole>;
 
 export type CollabStoreOptions = {
@@ -280,12 +264,6 @@ export type CollabStoreOptions = {
 	readonly eventsCommitted: () => void;
 };
 
-/**
- * Whether Yjs can read the bytes as `decode` expects them. Yjs and lib0 throw
- * a plain `Error` (or `RangeError`) of no particular class for bytes they
- * cannot read, so any `Error` means unreadable; anything else is a bug and
- * goes on.
- */
 function isReadableBy(
 	decode: (bytes: Uint8Array) => unknown,
 	bytes: Uint8Array,
@@ -310,7 +288,6 @@ export function isValidStateVector(stateVector: Uint8Array): boolean {
 export function createCollabStore(options: CollabStoreOptions): CollabStore {
 	const { sql } = options;
 
-	/** Whether the actor's role in the workspace grants the right, as for an operation. */
 	const roleGrants = async (
 		transaction: SQL,
 		{ actor, workspace }: { readonly actor: Actor; readonly workspace: string },
@@ -359,7 +336,6 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 			WHERE document_id = ${document.id}::bigint`;
 	};
 
-	/** Stores the update, merging all updates into one once there would be too many or too large ones. */
 	const store = async (
 		transaction: SQL,
 		document: LockedDocument,
