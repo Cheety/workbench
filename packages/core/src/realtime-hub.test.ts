@@ -44,6 +44,8 @@ const MAX_PRESENCES_PER_ACTOR_IN_OBJECT = 5;
 
 const MAX_PRESENCE_STATE_BYTES = 512;
 
+const PRESENCE_INTERVAL_MS = 50;
+
 const REVOKED_WORKSPACES = [
 	"00000000-0000-4000-8000-00000000bbb1",
 	"00000000-0000-4000-8000-00000000bbb2",
@@ -140,12 +142,19 @@ async function startGatedHub(): Promise<GatedHub> {
 	return { hub, gate, database };
 }
 
-class ManualTimers {
-	readonly #pending = new Set<() => void>();
+type ManualTimer = {
+	readonly expire: () => void;
+	readonly deadlineMs: number;
+};
 
-	readonly setTimer: SetTimer = (expire) => {
-		this.#pending.add(expire);
-		return () => this.#pending.delete(expire);
+class ManualTimers {
+	readonly #pending = new Set<ManualTimer>();
+	#nowMs = 0;
+
+	readonly setTimer: SetTimer = (expire, delayMs) => {
+		const timer = { expire, deadlineMs: this.#nowMs + delayMs };
+		this.#pending.add(timer);
+		return () => this.#pending.delete(timer);
 	};
 
 	get pendingCount(): number {
@@ -155,7 +164,24 @@ class ManualTimers {
 	expireAll(): void {
 		const due = [...this.#pending];
 		this.#pending.clear();
-		for (const expire of due) expire();
+		for (const timer of due) {
+			this.#nowMs = Math.max(this.#nowMs, timer.deadlineMs);
+			timer.expire();
+		}
+	}
+
+	advanceBy(ms: number): void {
+		const untilMs = this.#nowMs + ms;
+		for (;;) {
+			const soonest = [...this.#pending]
+				.filter((timer) => timer.deadlineMs <= untilMs)
+				.sort((a, b) => a.deadlineMs - b.deadlineMs)[0];
+			if (soonest === undefined) break;
+			this.#pending.delete(soonest);
+			this.#nowMs = soonest.deadlineMs;
+			soonest.expire();
+		}
+		this.#nowMs = untilMs;
 	}
 }
 
@@ -728,8 +754,9 @@ describe("presence in the realtime hub", () => {
 
 		for (const state of [UPDATED_PRESENCE, INITIAL_PRESENCE, LATEST_PRESENCE])
 			await sending.enter(WORKSPACE, OBJECT, state);
+		timers.advanceBy(PRESENCE_INTERVAL_MS - 1);
 		const beforeInterval = [...watcher];
-		timers.expireAll();
+		timers.advanceBy(1);
 
 		expect([beforeInterval, watcher]).toEqual([
 			[presenceOf(member, [UPDATED_PRESENCE, INITIAL_PRESENCE])],
