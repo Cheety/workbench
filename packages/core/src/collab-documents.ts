@@ -9,7 +9,7 @@ import {
 import type { SQL } from "bun";
 import * as Y from "yjs";
 import { z } from "zod";
-import { recordEventFor } from "./event-outbox.ts";
+import { type CollabReading, recordEventFor } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { objectKey } from "./object-register.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
@@ -143,17 +143,11 @@ async function storedUpdatesOf(
 		.map(({ content }) => content);
 }
 
-export type CollabReaderCall = {
-	readonly sql: Sql;
-	readonly plugin: string;
-	readonly workspace: string;
-};
-
 export function collabReaderOf({
 	sql,
 	plugin,
 	workspace,
-}: CollabReaderCall): CollabReader {
+}: CollabReading): CollabReader {
 	return {
 		findDocument: async (object) => {
 			const { type, id } = validKey(plugin, object);

@@ -1,4 +1,5 @@
 import {
+	type CollabReader,
 	type EventDefinition,
 	type EventHandlerContext,
 	eventName,
@@ -7,7 +8,6 @@ import {
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
-import { type CollabReaderCall, collabReaderOf } from "./collab-documents.ts";
 import { fullJitterBackoff } from "./database-wait.ts";
 import { DAY_MS } from "./day.ts";
 import type {
@@ -170,7 +170,15 @@ export type EventDeliveryOptions = {
 	readonly random: () => number;
 	readonly handlerTimeout: HookTimeout;
 	readonly pipeline: NestedPipeline;
+	/** What a handler reads collab documents with, for its plugin in the workspace of the event. */
+	readonly collabReader: (reading: CollabReading) => CollabReader;
 	readonly logger: Logger;
+};
+
+export type CollabReading = {
+	readonly sql: Sql;
+	readonly plugin: string;
+	readonly workspace: string;
 };
 
 export type EventDelivery = {
@@ -749,13 +757,16 @@ function publishedEventOf(
 }
 
 function contextOf(
-	reading: CollabReaderCall,
+	reading: CollabReading,
 	invoke: EventHandlerContext["invoke"],
-	sources: Pick<EventDeliveryOptions, "now" | "newId" | "random">,
+	sources: Pick<
+		EventDeliveryOptions,
+		"now" | "newId" | "random" | "collabReader"
+	>,
 ): EventHandlerContext {
 	return {
 		sql: reading.sql,
-		collab: collabReaderOf(reading),
+		collab: sources.collabReader(reading),
 		invoke,
 		now: sources.now,
 		newId: sources.newId,

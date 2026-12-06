@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import { authenticateToken, newApiToken } from "./api-tokens.ts";
-import { createCollabStore } from "./collab-documents.ts";
+import { collabReaderOf, createCollabStore } from "./collab-documents.ts";
 import type { Config } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -95,6 +95,7 @@ export async function composeInstance(
 		random,
 		handlerTimeout: { ms: config.pluginHookTimeoutMs, setTimer },
 		pipeline,
+		collabReader: collabReaderOf,
 		logger,
 	});
 	const eventDelivery = startPollLoop({

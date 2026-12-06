@@ -7,7 +7,7 @@ import type {
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { ScopeList } from "../api-tokens.ts";
-import { createCollabStore } from "../collab-documents.ts";
+import { collabReaderOf, createCollabStore } from "../collab-documents.ts";
 import { CollabDocumentSync, isDocumentFrame } from "../collab-sync.ts";
 import { Secret } from "../config.ts";
 import { createEventDelivery } from "../event-outbox.ts";
@@ -285,6 +285,7 @@ function harnessOf(
 		random,
 		handlerTimeout: { ms: HOOK_TIMEOUT_MS, setTimer: setSystemTimer },
 		pipeline,
+		collabReader: collabReaderOf,
 		logger,
 	});
 	const jobQueue = createJobQueue({
