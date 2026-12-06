@@ -669,6 +669,9 @@ function documentOpened(stored: Y.Doc, clientStateVector: Uint8Array) {
 	};
 }
 
+/** As base64 in an `edit_document`, more than the 512 KiB a client frame may have. */
+const PASTE_TOO_LARGE_FOR_A_FRAME = "x".repeat(400_000);
+
 const sentFrame = z.object({ type: z.string() }).loose();
 
 const sentEdit = z.object({
@@ -796,6 +799,51 @@ describe("the collab documents of the shell", () => {
 			expect(editsIn(server.latest.sent)).toEqual([]);
 		},
 	);
+
+	test("closes the document as full instead of sending a local change too large for one frame, and keeps the socket", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+		server.answer(documentOpened(stateOf("Draft"), new Uint8Array([0])));
+
+		session.doc.getText("body").insert(0, PASTE_TOO_LARGE_FOR_A_FRAME);
+
+		expect(statuses).toEqual(["opened", "full"]);
+		expect(
+			server.latest.sent.map((frame) => sentFrame.parse(frame).type),
+		).toEqual(["open_document", "close_document"]);
+		expect([server.sockets.length, timer.isPending()]).toEqual([1, false]);
+	});
+
+	test("closes the document as full instead of sending offline changes that add up to more than one frame on reopening", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+		const stored = stateOf("Draft");
+		server.answer(documentOpened(stored, new Uint8Array([0])));
+		server.drop();
+		for (const _edit of [1, 2, 3, 4])
+			session.doc.getText("body").insert(0, "x".repeat(100_000));
+		timer.expire();
+		server.accept();
+		const reopening = sentOpen.parse(server.latest.sent[0]);
+
+		server.answer(documentOpened(stored, bytesOfBase64(reopening.stateVector)));
+
+		expect(statuses).toEqual(["opened", "full"]);
+		expect(
+			server.latest.sent.map((frame) => sentFrame.parse(frame).type),
+		).toEqual(["open_document", "close_document"]);
+		expect([server.sockets.length, timer.isPending()]).toEqual([2, false]);
+	});
 
 	test("opens the document again after the core ended it as interrupted", () => {
 		const server = new FakeServer();

@@ -387,19 +387,16 @@ function harnessOf(
 				leave: (workspace, object) => connection.leave(workspace, object),
 				openDocument: async (workspace, object) => {
 					const addressed = { workspace, object };
-					const sync = new CollabDocumentSync(addressed, send);
+					const close = () => {
+						sync.stop();
+						syncs.delete(objectKeyOf(addressed));
+						send(sync.closeFrame());
+					};
+					const sync = new CollabDocumentSync(addressed, send, close);
 					syncs.set(objectKeyOf(addressed), sync);
 					send(sync.openFrame());
 					await settle(handling);
-					return {
-						frame: await frames.next(),
-						doc: sync.doc,
-						close: () => {
-							sync.stop();
-							syncs.delete(objectKeyOf(addressed));
-							send(sync.closeFrame());
-						},
-					};
+					return { frame: await frames.next(), doc: sync.doc, close };
 				},
 				settled: () => settle(handling),
 				next: () => frames.next(),

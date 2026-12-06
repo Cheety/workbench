@@ -4,6 +4,7 @@ import {
 	base64Of,
 	bytesOfBase64,
 	type ClientFrame,
+	fitsClientFrame,
 	type ServerFrame,
 } from "./realtime-frames.ts";
 
@@ -49,17 +50,26 @@ function hasChanges(update: Uint8Array): boolean {
  * step with the stored one over the frames of the realtime WebSocket. Local
  * changes go out as `edit_document` once the document is opened for editing;
  * what the client changed before, it sends after `document_opened`. Opened
- * read-only, local changes stay local.
+ * read-only, local changes stay local. A change too large for one frame it
+ * does not send, since the instance would close the WebSocket and the client
+ * would send it again after each reconnect; it stops sending and calls
+ * `onEditTooLarge` instead.
  */
 export class CollabDocumentSync {
 	readonly doc = new Y.Doc();
 	readonly #addressed: AddressedObject;
 	readonly #send: (frame: ClientFrame) => void;
+	readonly #onEditTooLarge: () => void;
 	#sendsEdits = false;
 
-	constructor(addressed: AddressedObject, send: (frame: ClientFrame) => void) {
+	constructor(
+		addressed: AddressedObject,
+		send: (frame: ClientFrame) => void,
+		onEditTooLarge: () => void,
+	) {
 		this.#addressed = addressed;
 		this.#send = send;
+		this.#onEditTooLarge = onEditTooLarge;
 		this.doc.on("update", this.#sendLocal);
 	}
 
@@ -110,10 +120,16 @@ export class CollabDocumentSync {
 	};
 
 	#sendEdit(update: Uint8Array): void {
-		this.#send({
+		const edit: ClientFrame = {
 			type: "edit_document",
 			...this.#addressed,
 			update: base64Of(update),
-		});
+		};
+		if (fitsClientFrame(edit)) {
+			this.#send(edit);
+			return;
+		}
+		this.#sendsEdits = false;
+		this.#onEditTooLarge();
 	}
 }

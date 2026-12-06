@@ -11,6 +11,7 @@ import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
 import { isRecord } from "../is-record.ts";
 import { parseJsonText } from "../json-text.ts";
 import {
+	type AddressedObject,
 	type ClientFrame,
 	channelKeyOf,
 	type DocumentRefusal,
@@ -222,9 +223,7 @@ export class RealtimeChannels {
 		const entry: DocumentEntry = { onStatus };
 		const existing = this.#documents.get(key);
 		const held = existing ?? {
-			sync: new CollabDocumentSync({ workspace, object }, (frame) =>
-				this.#send(frame),
-			),
+			sync: this.#documentSync(key, { workspace, object }),
 			entries: new Set<DocumentEntry>(),
 			openedAs: null,
 		};
@@ -252,6 +251,20 @@ export class RealtimeChannels {
 		this.#cancelReconnect?.();
 		this.#socket?.close();
 		this.#socket = null;
+	}
+
+	#documentSync(key: string, addressed: AddressedObject): CollabDocumentSync {
+		const sync = new CollabDocumentSync(
+			addressed,
+			(frame) => this.#send(frame),
+			() => {
+				const held = this.#documents.get(key);
+				if (held?.sync !== sync) return;
+				this.#send(sync.closeFrame());
+				this.#endDocument(key, held, "full");
+			},
+		);
+		return sync;
 	}
 
 	#drop(key: string, held: HeldObject): void {
@@ -432,6 +445,7 @@ export class RealtimeChannels {
 		const held = this.#documents.get(key);
 		if (held === undefined) return;
 		held.sync.receive(frame);
+		if (this.#documents.get(key) !== held) return;
 		switch (frame.type) {
 			case "document_opened": {
 				const status = frame.editable ? "opened" : "read_only";

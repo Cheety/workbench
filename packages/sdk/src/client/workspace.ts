@@ -25,7 +25,8 @@ export type PresenceListener = (present: readonly ObjectPresence[]) => void;
  * local; `refused`, `ended`
  * or `full` once the document is closed for good, after which changes stay
  * local. `full` means the instance refused the latest change because the
- * document would grow beyond its size limit; that change is not stored.
+ * document would grow beyond its size limit, or the change was too large to
+ * send in one frame; that change is not stored.
  */
 export type DocumentStatus =
 	| "opened"

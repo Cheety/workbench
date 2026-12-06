@@ -17,6 +17,7 @@ import {
 	bytesOfBase64,
 	type ClientFrame,
 	clientFrameSchema,
+	MAX_CLIENT_FRAME_BYTES,
 } from "./realtime-frames.ts";
 import type {
 	RealtimeCaller,
@@ -27,9 +28,6 @@ import type {
 export const REALTIME_PATH = "/api/realtime";
 
 const REALTIME_METHOD = "GET";
-
-/** Large enough for an edit of a collab document as base64. */
-const MAX_CLIENT_FRAME_BYTES = 512 * 1024;
 
 const POLICY_VIOLATION = 1008;
 

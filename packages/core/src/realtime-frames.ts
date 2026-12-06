@@ -50,6 +50,18 @@ export type DocumentRefusal = (typeof DOCUMENT_REFUSALS)[number];
 
 export const MAX_DOCUMENTS_PER_CONNECTION = 100;
 
+/**
+ * The largest frame a client may send, in bytes of its JSON text as UTF-8;
+ * on a larger one the instance closes the WebSocket. Large enough for an
+ * edit of a collab document as base64.
+ */
+export const MAX_CLIENT_FRAME_BYTES = 512 * 1024;
+
+export function fitsClientFrame(frame: ClientFrame): boolean {
+	const bytes = new TextEncoder().encode(JSON.stringify(frame)).byteLength;
+	return bytes <= MAX_CLIENT_FRAME_BYTES;
+}
+
 export const REALTIME_ENDS = ["access_revoked", "interrupted"] as const;
 
 export type RealtimeEnd = (typeof REALTIME_ENDS)[number];
