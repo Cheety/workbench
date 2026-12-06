@@ -7,6 +7,7 @@ import {
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
 import type {
+	DocumentStatus,
 	ObjectPresence,
 	PresenceSession,
 	PresenceState,
@@ -146,28 +147,33 @@ export function editNoteBody(
 	show: (body: NoteBody) => void,
 ): NoteBodyEditor {
 	let isEditing = true;
-	let isOpened = false;
+	let status: DocumentStatus | null = null;
+	let readBody: (() => string) | null = null;
+	const showStatus = () => {
+		if (!isEditing || status === null || readBody === null) return;
+		switch (status) {
+			case "opened":
+				show({ kind: "editable", text: readBody() });
+				return;
+			case "refused":
+			case "ended":
+				show({ kind: "unavailable" });
+		}
+	};
 	show({ kind: "opening" });
+	// The shell may report a document another view holds open at once, before openDocument returns.
 	const session = workspace.openDocument(
 		{ plugin: REFERENCE_PLUGIN, type: NOTE_OBJECT_TYPE, id: noteId },
-		(status) => {
-			if (!isEditing) return;
-			switch (status) {
-				case "opened":
-					isOpened = true;
-					showText();
-					return;
-				case "refused":
-				case "ended":
-					isOpened = false;
-					show({ kind: "unavailable" });
-			}
+		(next) => {
+			status = next;
+			showStatus();
 		},
 	);
 	const body = session.doc.getText(NOTE_BODY_TEXT);
-	const showText = () => show({ kind: "editable", text: body.toString() });
+	readBody = () => body.toString();
+	showStatus();
 	const showChange = () => {
-		if (isEditing && isOpened) showText();
+		if (status === "opened") showStatus();
 	};
 	body.observe(showChange);
 	return {

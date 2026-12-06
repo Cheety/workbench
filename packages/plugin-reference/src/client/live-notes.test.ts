@@ -60,6 +60,8 @@ type OpenedDocument = {
 class FakeWorkspace {
 	readonly calls: Call[] = [];
 	readonly documents: OpenedDocument[] = [];
+	/** The body of a document another view already holds open, reported at once. */
+	heldOpenWith: string | null = null;
 	readonly listeners = new Map<string, ChannelListener>();
 	readonly sent: PresenceFrame[] = [];
 	readonly held = new Map<string, HeldObject>();
@@ -121,6 +123,10 @@ class FakeWorkspace {
 				isClosed: false,
 			};
 			this.documents.push(opened);
+			if (this.heldOpenWith !== null) {
+				opened.doc.getText(NOTE_BODY_TEXT).insert(0, this.heldOpenWith);
+				onStatus("opened");
+			}
 			return {
 				doc: opened.doc,
 				close: () => {
@@ -389,6 +395,18 @@ describe("the body of a note in the reference view", () => {
 		expect(seen).toEqual([
 			{ kind: "opening" },
 			{ kind: "editable", text: "Hello" },
+		]);
+	});
+
+	test("shows the body at once when another view already holds the document open", () => {
+		const fake = new FakeWorkspace();
+		fake.heldOpenWith = "Held";
+
+		const { seen } = editedBody(fake);
+
+		expect(seen).toEqual([
+			{ kind: "opening" },
+			{ kind: "editable", text: "Held" },
 		]);
 	});
 
