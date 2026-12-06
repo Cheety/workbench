@@ -202,6 +202,27 @@ function entryMessage(entry: string) {
 	};
 }
 
+type TableContents = { readonly table: string; readonly digest: string };
+
+function contentsOfEveryTable(api: ApiInstance): Promise<TableContents[]> {
+	return api.database.sql`
+		SELECT
+			format('%I.%I', schemaname, tablename) AS "table",
+			md5(query_to_xml(
+				format(
+					'SELECT coalesce(string_agg(t::text, ''|'' ORDER BY t::text), '''') AS rows FROM %I.%I AS t',
+					schemaname,
+					tablename
+				),
+				false,
+				false,
+				''
+			)::text) AS digest
+		FROM pg_tables
+		WHERE schemaname <> 'information_schema' AND schemaname NOT LIKE 'pg\_%'
+		ORDER BY schemaname, tablename`;
+}
+
 describe("the channels of a workspace", () => {
 	test("deliver the message of a committed mutation to every subscriber", async () => {
 		const api = await startLedgerInstance();
@@ -1050,25 +1071,46 @@ describe("presence in an object", () => {
 
 	test("stores nothing about presence permanently in Postgres", async () => {
 		const api = await startLedgerInstance();
-		const owner = await api.issueToken("owner");
-		const client = await connect(api, bearer(owner));
+		const owner = await api.issueIdentifiedToken("owner");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		const first = await connect(api, bearer(owner.token));
+		const second = await connect(api, bearer(viewer.token));
+		const before = await contentsOfEveryTable(api);
 
-		await client.enter(WORKSPACE, ENTRY_OBJECT, {
+		await first.enter(WORKSPACE, ENTRY_OBJECT, {
 			cursor: { offset: 3 },
 			selection: { start: 3, end: 7 },
 		});
-		await client.enter(WORKSPACE, ENTRY_OBJECT, {
+		await first.enter(WORKSPACE, ENTRY_OBJECT, {
 			cursor: { offset: 8 },
 			selection: { start: 4, end: 8 },
 		});
-		client.leave(WORKSPACE, ENTRY_OBJECT);
+		await second.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { offset: 1 },
+			selection: { start: 1, end: 2 },
+		});
+		await first.next();
+		first.leave(WORKSPACE, ENTRY_OBJECT);
+		await second.next();
+		second.close();
+		const firstAlone = await first.enter(WORKSPACE, ENTRY_OBJECT, {
+			cursor: { offset: 9 },
+			selection: { start: 9, end: 9 },
+		});
+		const after = await contentsOfEveryTable(api);
 
-		const presenceTables = await api.database.sql`
-			SELECT schemaname, tablename FROM pg_tables
-			WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
-				AND tablename ILIKE '%presence%'`;
-		const objects = await api.database.sql`SELECT * FROM core.objects`;
-		expect(presenceTables).toEqual([]);
-		expect(objects).toEqual([]);
+		expect(firstAlone).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: owner.serviceAccountId },
+					cursor: { offset: 9 },
+					selection: { start: 9, end: 9 },
+				},
+			],
+		});
+		expect(after).toEqual(before);
 	});
 });
