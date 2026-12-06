@@ -27,7 +27,7 @@ import {
 	objectKeyOf,
 	type PresenceRefusal,
 	type ServerFrame,
-	type SubscriptionEnd,
+	type RealtimeEnd,
 	type SubscriptionRefusal,
 } from "./realtime-frames.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
@@ -240,7 +240,7 @@ export function createRealtimeHub({
 	const end = (
 		subscriber: Subscriber,
 		subscription: Subscription,
-		reason: SubscriptionEnd,
+		reason: RealtimeEnd,
 	) => {
 		remove(subscriber, subscription);
 		subscriber.logger.info("realtime subscription ended", {
@@ -254,7 +254,7 @@ export function createRealtimeHub({
 	const endPresence = (
 		subscriber: Subscriber,
 		addressed: AddressedObject,
-		reason: SubscriptionEnd,
+		reason: RealtimeEnd,
 	): string | undefined => {
 		const remainingKey = detachPresence(subscriber, addressed);
 		subscriber.logger.info("realtime presence ended", {
@@ -268,7 +268,7 @@ export function createRealtimeHub({
 
 	const endAll = (
 		covers: (subscriber: Subscriber, workspace: string) => boolean,
-		reason: SubscriptionEnd,
+		reason: RealtimeEnd,
 	) => {
 		const affectedObjects = new Set<string>();
 		for (const subscriber of subscribers) {

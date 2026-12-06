@@ -28,9 +28,9 @@ export const PRESENCE_REFUSALS = [
 
 export type PresenceRefusal = (typeof PRESENCE_REFUSALS)[number];
 
-export const SUBSCRIPTION_ENDS = ["access_revoked", "interrupted"] as const;
+export const REALTIME_ENDS = ["access_revoked", "interrupted"] as const;
 
-export type SubscriptionEnd = (typeof SUBSCRIPTION_ENDS)[number];
+export type RealtimeEnd = (typeof REALTIME_ENDS)[number];
 
 export type AddressedChannel = {
 	readonly workspace: string;
@@ -60,7 +60,7 @@ export type ServerFrame =
 	  } & AddressedChannel)
 	| ({
 			readonly type: "ended";
-			readonly reason: SubscriptionEnd;
+			readonly reason: RealtimeEnd;
 	  } & AddressedChannel)
 	| ({
 			readonly type: "presence";
@@ -72,7 +72,7 @@ export type ServerFrame =
 	  } & AddressedObject)
 	| ({
 			readonly type: "presence_ended";
-			readonly reason: SubscriptionEnd;
+			readonly reason: RealtimeEnd;
 	  } & AddressedObject);
 
 const addressed = { workspace: z.string(), channel: z.string() };
@@ -116,7 +116,7 @@ export const serverFrameSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("ended"),
 		...addressed,
-		reason: z.enum(SUBSCRIPTION_ENDS),
+		reason: z.enum(REALTIME_ENDS),
 	}),
 	z.object({
 		type: z.literal("presence"),
@@ -131,7 +131,7 @@ export const serverFrameSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("presence_ended"),
 		...addressedObject,
-		reason: z.enum(SUBSCRIPTION_ENDS),
+		reason: z.enum(REALTIME_ENDS),
 	}),
 ]) satisfies z.ZodType<ServerFrame>;
 

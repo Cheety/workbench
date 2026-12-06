@@ -12,7 +12,7 @@ import {
 	channelKeyOf,
 	objectKeyOf,
 	type ServerFrame,
-	type SubscriptionEnd,
+	type RealtimeEnd,
 	serverFrameSchema,
 } from "../realtime-frames.ts";
 
@@ -42,7 +42,7 @@ export type Reconnection = {
 	readonly maxDelayMs: number;
 };
 
-const RESUBSCRIBES_AFTER: Record<SubscriptionEnd, boolean> = {
+const RESUBSCRIBES_AFTER: Record<RealtimeEnd, boolean> = {
 	interrupted: true,
 	access_revoked: false,
 };
