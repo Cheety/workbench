@@ -17,11 +17,11 @@ import { quote } from "./quote.ts";
 import type { AddressedObject } from "./realtime-frames.ts";
 import { statementsIn } from "./transaction-statements.ts";
 
-/** The most bytes of updates the core stores for one collab document. */
-export const MAX_COLLAB_DOCUMENT_BYTES = 8 * 1024 * 1024;
+/** The most bytes the merged state of one collab document may have. */
+const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
-/** Opening a document with more stored updates merges them into one. */
-const COMPACTED_AFTER_UPDATES = 100;
+/** An edit that would store more updates for a document merges them into one. */
+const MAX_STORED_UPDATES = 50;
 
 export class CollabBoundByQueryError extends Error {
 	constructor(operation: string) {
@@ -115,18 +115,51 @@ async function findDocumentId(
 	);
 }
 
+const lockedRow = z.object({
+	document_id: z.string(),
+	stored_bytes: z.number(),
+	stored_updates: z.number(),
+});
+
+type LockedDocument = {
+	readonly id: DocumentId;
+	readonly storedBytes: number;
+	readonly storedUpdates: number;
+};
+
 /** Locks the row of a bound document until the transaction ends, so that its updates do not change meanwhile. */
 async function lockDocument(
 	transaction: SQL,
 	{ workspace, object }: AddressedObject,
-): Promise<DocumentId | null> {
-	return documentIdOf(
+): Promise<LockedDocument | null> {
+	const [row] = z.array(lockedRow).parse(
 		await transaction`
-			SELECT document_id::text FROM core.collab_documents
+			SELECT document_id::text, stored_bytes, stored_updates
+			FROM core.collab_documents
 			WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
 				AND workspace_id = ${workspace}
 			FOR UPDATE`,
 	);
+	return row === undefined
+		? null
+		: {
+				id: row.document_id,
+				storedBytes: row.stored_bytes,
+				storedUpdates: row.stored_updates,
+			};
+}
+
+/**
+ * The state of all updates as one update. Applying them to a document,
+ * rather than `Y.mergeUpdates`, drops the content of deleted text, so the
+ * state shrinks when an edit removes what earlier ones added.
+ */
+function mergedStateOf(updates: readonly Uint8Array[]): Uint8Array {
+	const doc = new Y.Doc();
+	doc.transact(() => {
+		for (const update of updates) Y.applyUpdate(doc, update);
+	});
+	return Y.encodeStateAsUpdate(doc);
 }
 
 async function storedUpdatesOf(
@@ -216,64 +249,81 @@ export function isValidStateVector(stateVector: Uint8Array): boolean {
 	return isReadableBy(Y.decodeStateVector, stateVector);
 }
 
-const sequenceRow = z.object({ sequence: z.string() });
-
 export function createCollabStore(options: CollabStoreOptions): CollabStore {
 	const { sql } = options;
-	const compact = async (
+
+	const append = async (
 		transaction: SQL,
-		document: DocumentId,
-		merged: Uint8Array,
-	) => {
-		const [latest] = z.array(sequenceRow).parse(
-			await transaction`
-				SELECT max(sequence)::text AS sequence FROM core.collab_updates
-				WHERE document_id = ${document}::bigint`,
-		);
-		if (latest === undefined) return;
-		await transaction`
-			DELETE FROM core.collab_updates
-			WHERE document_id = ${document}::bigint AND sequence <= ${latest.sequence}::bigint`;
+		document: LockedDocument,
+		update: Uint8Array,
+	): Promise<void> => {
 		await transaction`
 			INSERT INTO core.collab_updates (document_id, content, stored_at)
-			VALUES (${document}::bigint, ${merged}, ${options.now()})`;
+			VALUES (${document.id}::bigint, ${update}, ${options.now()})`;
 		await transaction`
-			UPDATE core.collab_documents SET stored_bytes = ${merged.byteLength}
-			WHERE document_id = ${document}::bigint`;
+			UPDATE core.collab_documents
+			SET stored_bytes = stored_bytes + ${update.byteLength},
+				stored_updates = stored_updates + 1
+			WHERE document_id = ${document.id}::bigint`;
+	};
+
+	const replaceByMerged = async (
+		transaction: SQL,
+		document: LockedDocument,
+		merged: Uint8Array,
+	): Promise<void> => {
+		await transaction`
+			DELETE FROM core.collab_updates WHERE document_id = ${document.id}::bigint`;
+		await transaction`
+			INSERT INTO core.collab_updates (document_id, content, stored_at)
+			VALUES (${document.id}::bigint, ${merged}, ${options.now()})`;
+		await transaction`
+			UPDATE core.collab_documents
+			SET stored_bytes = ${merged.byteLength}, stored_updates = 1
+			WHERE document_id = ${document.id}::bigint`;
+	};
+
+	/** Stores the update, merging all updates into one once there would be too many or too large ones. */
+	const store = async (
+		transaction: SQL,
+		document: LockedDocument,
+		update: Uint8Array,
+	): Promise<"stored" | "document_full"> => {
+		if (
+			document.storedUpdates < MAX_STORED_UPDATES &&
+			document.storedBytes + update.byteLength <= MAX_DOCUMENT_BYTES
+		) {
+			await append(transaction, document, update);
+			return "stored";
+		}
+		const merged = mergedStateOf([
+			...(await storedUpdatesOf(statementsIn(transaction), document.id)),
+			update,
+		]);
+		if (merged.byteLength > MAX_DOCUMENT_BYTES) return "document_full";
+		await replaceByMerged(transaction, document, merged);
+		return "stored";
 	};
 
 	return {
-		open: (addressed, stateVector) =>
-			sql.begin(async (transaction) => {
-				const document = await lockDocument(transaction, addressed);
-				if (document === null) return null;
-				const updates = await storedUpdatesOf(
-					statementsIn(transaction),
-					document,
-				);
-				const merged = Y.mergeUpdates(updates);
-				if (updates.length > COMPACTED_AFTER_UPDATES)
-					await compact(transaction, document, merged);
-				return {
-					update: Y.diffUpdate(merged, stateVector),
-					stateVector: Y.encodeStateVectorFromUpdate(merged),
-				};
-			}),
+		open: async (addressed, stateVector) => {
+			const document = await findDocumentId(statementsIn(sql), addressed);
+			if (document === null) return null;
+			const merged = Y.mergeUpdates(
+				await storedUpdatesOf(statementsIn(sql), document),
+			);
+			return {
+				update: Y.diffUpdate(merged, stateVector),
+				stateVector: Y.encodeStateVectorFromUpdate(merged),
+			};
+		},
 		edit: async (addressed, update) => {
 			const { workspace, object } = addressed;
 			const outcome = await sql.begin(async (transaction) => {
 				const document = await lockDocument(transaction, addressed);
 				if (document === null) return "document_not_found";
-				const reserved = await transaction`
-					UPDATE core.collab_documents
-					SET stored_bytes = stored_bytes + ${update.byteLength}
-					WHERE document_id = ${document}::bigint
-						AND stored_bytes + ${update.byteLength} <= ${MAX_COLLAB_DOCUMENT_BYTES}
-					RETURNING 1`;
-				if (reserved.length === 0) return "document_full";
-				await transaction`
-					INSERT INTO core.collab_updates (document_id, content, stored_at)
-					VALUES (${document}::bigint, ${update}, ${options.now()})`;
+				const stored = await store(transaction, document, update);
+				if (stored === "document_full") return stored;
 				await recordEventFor(
 					statementsIn(transaction),
 					options.events,
@@ -287,7 +337,7 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 					},
 					object.plugin,
 				);
-				return "stored";
+				return stored;
 			});
 			if (outcome === "stored") options.eventsCommitted();
 			return outcome;

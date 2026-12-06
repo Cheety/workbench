@@ -107,7 +107,8 @@ export function watchNotePresence(
 export type NoteBody =
 	| { readonly kind: "opening" }
 	| { readonly kind: "editable"; readonly text: string }
-	| { readonly kind: "unavailable" };
+	| { readonly kind: "unavailable" }
+	| { readonly kind: "full" };
 
 export type NoteBodyEditor = {
 	/** Changes the body to `text`, touching only the part that differs. */
@@ -158,6 +159,9 @@ export function editNoteBody(
 			case "refused":
 			case "ended":
 				show({ kind: "unavailable" });
+				return;
+			case "full":
+				show({ kind: "full" });
 		}
 	};
 	show({ kind: "opening" });

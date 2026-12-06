@@ -22,5 +22,6 @@
 	"leaveNote": "Leave note",
 	"noteBody": "Body of the note",
 	"noteBodyOpening": "Opening the body of the note…",
-	"noteBodyUnavailable": "The body of this note cannot be edited."
+	"noteBodyUnavailable": "The body of this note cannot be edited.",
+	"noteBodyFull": "The body of this note is full, so your latest change was not saved."
 }

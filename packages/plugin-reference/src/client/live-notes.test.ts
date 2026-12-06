@@ -452,6 +452,16 @@ describe("the body of a note in the reference view", () => {
 		},
 	);
 
+	test("shows that the body is full once the shell reports the latest change was refused as too large", () => {
+		const fake = new FakeWorkspace();
+		const { seen } = editedBody(fake);
+		openedWith(fake, "Hello");
+
+		fake.document.onStatus("full");
+
+		expect(seen.at(-1)).toEqual({ kind: "full" });
+	});
+
 	test("closes the document and shows nothing more once the view stops editing", () => {
 		const fake = new FakeWorkspace();
 		const { seen, editor } = editedBody(fake);

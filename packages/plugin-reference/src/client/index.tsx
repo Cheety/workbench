@@ -74,6 +74,8 @@ function NoteBodyField({ noteId }: { readonly noteId: string }) {
 			return <p role="status">{messages.noteBodyOpening}</p>;
 		case "unavailable":
 			return <p role="status">{messages.noteBodyUnavailable}</p>;
+		case "full":
+			return <p role="status">{messages.noteBodyFull}</p>;
 		case "editable":
 			return (
 				<div className="grid gap-1">

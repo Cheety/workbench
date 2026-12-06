@@ -20,10 +20,12 @@ export type PresenceListener = (present: readonly ObjectPresence[]) => void;
 
 /**
  * What the shell tells a view about a collab document it opened: `opened`
- * each time the document is in step with the instance, `refused` or `ended`
- * once the document is closed for good, after which changes stay local.
+ * each time the document is in step with the instance; `refused`, `ended`
+ * or `full` once the document is closed for good, after which changes stay
+ * local. `full` means the instance refused the latest change because the
+ * document would grow beyond its size limit; that change is not stored.
  */
-export type DocumentStatus = "opened" | "refused" | "ended";
+export type DocumentStatus = "opened" | "refused" | "ended" | "full";
 
 export type DocumentSession = {
 	/** The document; local changes go to the instance, those of others arrive. */

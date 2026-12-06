@@ -13,6 +13,7 @@ import { parseJsonText } from "../json-text.ts";
 import {
 	type ClientFrame,
 	channelKeyOf,
+	type DocumentRefusal,
 	MAX_PRESENCES_PER_CONNECTION,
 	objectKeyOf,
 	type PresenceRefusal,
@@ -78,6 +79,19 @@ type HeldDocument = {
 	readonly sync: CollabDocumentSync;
 	readonly entries: Set<DocumentEntry>;
 	isOpened: boolean;
+};
+
+const STATUS_AFTER_REFUSAL: Record<DocumentRefusal, DocumentStatus> = {
+	invalid_object: "refused",
+	invalid_state_vector: "refused",
+	workspace_not_found: "refused",
+	workspace_outside_token_scope: "refused",
+	too_many_documents: "refused",
+	access_check_overtaken: "refused",
+	document_not_found: "refused",
+	document_not_open: "refused",
+	invalid_update: "refused",
+	document_full: "full",
 };
 
 const STATUS_AFTER_END: Record<RealtimeEnd, DocumentStatus | null> = {
@@ -425,7 +439,7 @@ export class RealtimeChannels {
 			case "document_edited":
 				return;
 			case "document_refused":
-				this.#endDocument(key, held, "refused");
+				this.#endDocument(key, held, STATUS_AFTER_REFUSAL[frame.reason]);
 				return;
 			case "document_ended": {
 				const status = STATUS_AFTER_END[frame.reason];

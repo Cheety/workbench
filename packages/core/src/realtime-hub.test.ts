@@ -1137,6 +1137,25 @@ async function typeInto(
 
 const storedUpdates = z.tuple([z.object({ count: z.number() })]);
 
+const MAX_STORED_UPDATES = 50;
+
+const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+
+const MEBIBYTE_OF_TEXT = "z".repeat(1024 * 1024);
+
+async function removeAllFrom(
+	connection: RealtimeConnection,
+	doc: Y.Doc,
+): Promise<void> {
+	const before = Y.encodeStateVector(doc);
+	doc.getText("body").delete(0, doc.getText("body").length);
+	await connection.editDocument(
+		WORKSPACE,
+		OBJECT,
+		Y.encodeStateAsUpdate(doc, before),
+	);
+}
+
 describe("collab documents in the realtime hub", () => {
 	test("restores a document from its stored updates once the instance has restarted", async () => {
 		const database = await migratedDatabase();
@@ -1160,7 +1179,7 @@ describe("collab documents in the realtime hub", () => {
 		expect(restored.getText("body").toString()).toBe("Kept after restart");
 	});
 
-	test("merges the stored updates of a document with many edits into one when it is opened, and keeps its state", async () => {
+	test("keeps at most 50 stored updates of a document while it is edited, and keeps its state", async () => {
 		const database = await migratedDatabase();
 		const member = await memberOf(database, [WORKSPACE]);
 		await bindDocument(database);
@@ -1169,20 +1188,62 @@ describe("collab documents in the realtime hub", () => {
 		const editor = connectAs(hub, member, frames);
 		const doc = new Y.Doc();
 		await openedState(editor, frames, doc);
-		for (let edit = 0; edit < 101; edit += 1) await typeInto(editor, doc, "x");
-		const reader = connectAs(hub, member, frames);
-		const merged = new Y.Doc();
 
-		await openedState(reader, frames, merged);
-		const rereadDoc = new Y.Doc();
-		await openedState(connectAs(hub, member, frames), frames, rereadDoc);
+		for (let edit = 0; edit < 120; edit += 1) await typeInto(editor, doc, "x");
+		const [{ count }] = storedUpdates.parse(
+			await database.sql`SELECT count(*)::integer AS count FROM core.collab_updates`,
+		);
+		const reread = new Y.Doc();
+		await openedState(connectAs(hub, member, frames), frames, reread);
 
-		expect(
-			storedUpdates.parse(
-				await database.sql`SELECT count(*)::integer AS count FROM core.collab_updates`,
-			),
-		).toEqual([{ count: 1 }]);
-		expect(merged.getText("body").toString()).toBe("x".repeat(101));
-		expect(rereadDoc.getText("body").toString()).toBe("x".repeat(101));
+		expect(count).toBeLessThanOrEqual(MAX_STORED_UPDATES);
+		expect(reread.getText("body").toString()).toBe("x".repeat(120));
+	});
+
+	test("accepts edits that together exceed the size limit as long as the state they leave fits", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub } = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+
+		for (let round = 0; round < 10; round += 1) {
+			await typeInto(editor, doc, MEBIBYTE_OF_TEXT);
+			await removeAllFrom(editor, doc);
+		}
+		await typeInto(editor, doc, "kept");
+		const reread = new Y.Doc();
+		await openedState(connectAs(hub, member, frames), frames, reread);
+
+		expect(reread.getText("body").toString()).toBe("kept");
+	});
+
+	test("refuses an edit whose state would exceed the size limit as document_full and stores nothing of it", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub } = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+		const half = "y".repeat(MAX_DOCUMENT_BYTES / 2 + 1);
+		await typeInto(editor, doc, half);
+
+		await typeInto(editor, doc, half);
+		const refusal = await frames.next();
+		const reread = new Y.Doc();
+		await openedState(connectAs(hub, member, frames), frames, reread);
+
+		expect(refusal).toEqual({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			reason: "document_full",
+		});
+		expect(reread.getText("body").toString()).toBe(half);
 	});
 });

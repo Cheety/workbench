@@ -4,7 +4,8 @@ CREATE TABLE collab_documents (
 	type text NOT NULL,
 	id text NOT NULL,
 	workspace_id uuid NOT NULL,
-	stored_bytes bigint NOT NULL DEFAULT 0 CHECK (stored_bytes >= 0),
+	stored_bytes integer NOT NULL DEFAULT 0 CHECK (stored_bytes >= 0),
+	stored_updates integer NOT NULL DEFAULT 0 CHECK (stored_updates >= 0),
 	bound_at timestamptz NOT NULL,
 	UNIQUE (plugin, type, id),
 	FOREIGN KEY (plugin, type, id, workspace_id)

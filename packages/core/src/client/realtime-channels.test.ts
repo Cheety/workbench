@@ -752,6 +752,11 @@ describe("the collab documents of the shell", () => {
 			{ type: "document_ended", reason: "access_revoked" },
 			"ended",
 		],
+		[
+			"refused an edit because the document is full",
+			{ type: "document_refused", reason: "document_full" },
+			"full",
+		],
 	])(
 		"tells the view and sends nothing more once the core %s it",
 		(_case, frame, status) => {
