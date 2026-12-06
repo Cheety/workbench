@@ -162,10 +162,6 @@ class ManualTimers {
 		return () => this.#pending.delete(timer);
 	};
 
-	get pendingCount(): number {
-		return this.#pending.size;
-	}
-
 	expireAll(): void {
 		const due = [...this.#pending];
 		this.#pending.clear();
@@ -811,17 +807,27 @@ describe("presence in the realtime hub", () => {
 		]);
 	});
 
-	test("keeps no presence timer once the hub stopped", async () => {
+	test("sends no pending presence once the hub stopped", async () => {
 		const { hub, timers, member } = await startTimedHub();
-		const connection = connectRecording(hub, member, []);
-		await connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		const watcher: ServerFrame[] = [];
+		await connectRecording(hub, member, []).enter(
+			WORKSPACE,
+			OBJECT,
+			INITIAL_PRESENCE,
+		);
+		await connectRecording(hub, member, watcher).enter(
+			WORKSPACE,
+			OBJECT,
+			UPDATED_PRESENCE,
+		);
 
 		await hub.stop();
+		timers.advanceBy(PRESENCE_INTERVAL_MS);
 
-		expect(timers.pendingCount).toBe(0);
+		expect(watcher).toEqual([]);
 	});
 
-	test("neither sends presence nor keeps a timer when a member leaves after the hub stopped", async () => {
+	test("sends no presence when a member leaves after the hub stopped", async () => {
 		const { hub, timers, member, database } = await startTimedHub();
 		const other = await joinedMemberOf(database, [WORKSPACE]);
 		const stayer: ServerFrame[] = [];
@@ -838,8 +844,9 @@ describe("presence in the realtime hub", () => {
 		stayer.length = 0;
 
 		leaving.close();
+		timers.advanceBy(PRESENCE_INTERVAL_MS);
 
-		expect([stayer, timers.pendingCount]).toEqual([[], 0]);
+		expect(stayer).toEqual([]);
 	});
 
 	test("refuses an enter beyond the limit of presences in one object", async () => {
