@@ -118,7 +118,7 @@ type PresentObject = {
 	cancelPause: (() => void) | null;
 };
 
-function presentIn(entry: PresentObject): ObjectPresence[] {
+function presenceOf(entry: PresentObject): ObjectPresence[] {
 	return Array.from(entry.members, ([subscriber, state]) => ({
 		actor: subscriber.caller.actor,
 		cursor: state.cursor,
@@ -213,7 +213,7 @@ export function createRealtimeHub({
 	};
 
 	const broadcastPresence = (entry: PresentObject) => {
-		const present = presentIn(entry);
+		const present = presenceOf(entry);
 		for (const subscriber of entry.members.keys())
 			subscriber.send({ type: "presence", ...entry.addressed, present });
 	};
@@ -560,7 +560,7 @@ export function createRealtimeHub({
 		},
 		presenceIn: (workspace, object) => {
 			const entry = objects.get(objectKeyOf({ workspace, object }));
-			return entry === undefined ? [] : presentIn(entry);
+			return entry === undefined ? [] : presenceOf(entry);
 		},
 		stop: async () => {
 			for (const entry of objects.values()) entry.cancelPause?.();

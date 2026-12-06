@@ -24,8 +24,8 @@ export type Realtime = {
 	 * The clients present in the object of the operation's workspace right now,
 	 * each with its actor, cursor and selection, in the order they entered.
 	 * Empty while nobody is present. Reads only; presence is entered, updated
-	 * and left by clients. Throws `InvalidPresenceObjectError` if the object is
-	 * not of the form clients may enter.
+	 * and left by clients. Rejects, failing the operation with `internal_error`,
+	 * if the object is not of the form clients may enter.
 	 */
 	presence(object: ObjectRef): Promise<readonly ObjectPresence[]>;
 };
