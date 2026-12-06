@@ -438,13 +438,31 @@ describe("the body of a note in the reference view", () => {
 		Y.applyUpdate(other, Y.encodeStateAsUpdate(fake.document.doc));
 		other.getText(NOTE_BODY_TEXT).insert(2, "X");
 
-		editor.replace("Hello!");
+		editor.change("Hello", "Hello!");
 		Y.applyUpdate(fake.document.doc, Y.encodeStateAsUpdate(other));
 
 		expect(fake.document.doc.getText(NOTE_BODY_TEXT).toString()).toBe(
 			"HeXllo!",
 		);
 	});
+
+	test.each([
+		["typed after it", "Hel", 3, "lo", "Hel w", "Hello w"],
+		["deleted before it", "abc", 3, "X", "ab", "abX"],
+		["typed before it", "abc", 0, "X", "abcd", "Xabcd"],
+	] as const)(
+		"keeps a change of another member that arrived after the view showed the body it was edited from (%s)",
+		(_case, shown, index, inserted, edited, expected) => {
+			const fake = new FakeWorkspace();
+			const { editor } = editedBody(fake);
+			const body = openedWith(fake, shown);
+			body.insert(index, inserted);
+
+			editor.change(shown, edited);
+
+			expect(body.toString()).toBe(expected);
+		},
+	);
 
 	test.each([
 		["refused", "refused"],

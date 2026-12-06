@@ -112,8 +112,12 @@ export type NoteBody =
 	| { readonly kind: "full" };
 
 export type NoteBodyEditor = {
-	/** Changes the body to `text`, touching only the part that differs. */
-	readonly replace: (text: string) => void;
+	/**
+	 * Applies the edit that turned the body as the view showed it (`shown`) into
+	 * `edited`, touching only the part that differs; changes of other members
+	 * that arrived since the view showed `shown` stay.
+	 */
+	readonly change: (shown: string, edited: string) => void;
 	readonly close: () => void;
 };
 
@@ -141,6 +145,45 @@ function commonSuffixLength(
 	)
 		length += 1;
 	return length;
+}
+
+/** The part `[start, end)` of one text that another text replaces with `inserted`. */
+type TextDifference = {
+	readonly start: number;
+	readonly end: number;
+	readonly inserted: string;
+};
+
+function differenceOf(before: string, after: string): TextDifference {
+	const prefix = commonPrefixLength(before, after);
+	const suffix = commonSuffixLength(before, after, prefix);
+	return {
+		start: prefix,
+		end: before.length - suffix,
+		inserted: after.slice(prefix, after.length - suffix),
+	};
+}
+
+/**
+ * Where an edit that starts at `index` of a text starts once `other` changed
+ * that text; text another member inserted at the same index stays before it.
+ */
+function startAfter(index: number, other: TextDifference): number {
+	if (index >= other.end)
+		return index + other.inserted.length - (other.end - other.start);
+	if (index <= other.start) return index;
+	return other.start + other.inserted.length;
+}
+
+/**
+ * Where an edit that ends at `index` of a text ends once `other` changed that
+ * text; text another member inserted at the same index stays after it.
+ */
+function endAfter(index: number, other: TextDifference): number {
+	if (index <= other.start) return index;
+	if (index >= other.end)
+		return index + other.inserted.length - (other.end - other.start);
+	return other.start + other.inserted.length;
 }
 
 export function editNoteBody(
@@ -185,14 +228,15 @@ export function editNoteBody(
 	};
 	body.observe(showChange);
 	return {
-		replace: (text) => {
-			const current = body.toString();
-			const prefix = commonPrefixLength(current, text);
-			const suffix = commonSuffixLength(current, text, prefix);
+		change: (shown, edited) => {
+			// The view may show an older body than the document holds: React renders a change of another member after the edit is typed.
+			const edit = differenceOf(shown, edited);
+			const other = differenceOf(shown, body.toString());
+			const start = startAfter(edit.start, other);
+			const end = Math.max(start, endAfter(edit.end, other));
 			session.doc.transact(() => {
-				body.delete(prefix, current.length - prefix - suffix);
-				const inserted = text.slice(prefix, text.length - suffix);
-				if (inserted !== "") body.insert(prefix, inserted);
+				body.delete(start, end - start);
+				if (edit.inserted !== "") body.insert(start, edit.inserted);
 			});
 		},
 		close: () => {

@@ -88,7 +88,7 @@ function NoteBodyField({ noteId }: { readonly noteId: string }) {
 						disabled={body.kind === "readable"}
 						className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
 						onChange={(event) =>
-							editorRef.current?.replace(event.currentTarget.value)
+							editorRef.current?.change(body.text, event.currentTarget.value)
 						}
 					/>
 				</div>
