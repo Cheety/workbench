@@ -93,30 +93,54 @@ export function collabOf(call: CollabCall): Collab {
 
 const storedUpdate = z.object({ content: z.instanceof(Uint8Array) });
 
-async function storedUpdatesOf(
+const documentRow = z.object({ document_id: z.string() });
+
+/** The key of a bound document in `core.collab_documents`, as Postgres returns a bigint. */
+type DocumentId = string;
+
+function documentIdOf(rows: readonly unknown[]): DocumentId | null {
+	const [row] = z.array(documentRow).parse(rows);
+	return row === undefined ? null : row.document_id;
+}
+
+async function findDocumentId(
 	sql: Sql,
 	{ workspace, object }: AddressedObject,
+): Promise<DocumentId | null> {
+	return documentIdOf(
+		await sql`
+			SELECT document_id::text FROM core.collab_documents
+			WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
+				AND workspace_id = ${workspace}`,
+	);
+}
+
+/** Locks the row of a bound document until the transaction ends, so that its updates do not change meanwhile. */
+async function lockDocument(
+	transaction: SQL,
+	{ workspace, object }: AddressedObject,
+): Promise<DocumentId | null> {
+	return documentIdOf(
+		await transaction`
+			SELECT document_id::text FROM core.collab_documents
+			WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
+				AND workspace_id = ${workspace}
+			FOR UPDATE`,
+	);
+}
+
+async function storedUpdatesOf(
+	sql: Sql,
+	document: DocumentId,
 ): Promise<Uint8Array[]> {
 	const rows = await sql`
 		SELECT content FROM core.collab_updates
-		WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
-			AND workspace_id = ${workspace}
+		WHERE document_id = ${document}::bigint
 		ORDER BY sequence`;
 	return z
 		.array(storedUpdate)
 		.parse(rows)
 		.map(({ content }) => content);
-}
-
-async function isBound(
-	sql: Sql,
-	{ workspace, object }: AddressedObject,
-): Promise<boolean> {
-	const rows = await sql`
-		SELECT 1 FROM core.collab_documents
-		WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
-			AND workspace_id = ${workspace}`;
-	return rows.length > 0;
 }
 
 export type CollabReaderCall = {
@@ -133,8 +157,11 @@ export function collabReaderOf({
 	return {
 		findDocument: async (object) => {
 			const { type, id } = validKey(plugin, object);
-			const document = { workspace, object: { plugin, type, id } };
-			if (!(await isBound(sql, document))) return null;
+			const document = await findDocumentId(sql, {
+				workspace,
+				object: { plugin, type, id },
+			});
+			if (document === null) return null;
 			const doc = new Y.Doc();
 			Y.applyUpdate(doc, Y.mergeUpdates(await storedUpdatesOf(sql, document)));
 			return doc;
@@ -201,38 +228,31 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 	const { sql } = options;
 	const compact = async (
 		transaction: SQL,
-		document: AddressedObject,
+		document: DocumentId,
 		merged: Uint8Array,
 	) => {
-		const { workspace, object } = document;
 		const [latest] = z.array(sequenceRow).parse(
 			await transaction`
 				SELECT max(sequence)::text AS sequence FROM core.collab_updates
-				WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}`,
+				WHERE document_id = ${document}::bigint`,
 		);
 		if (latest === undefined) return;
 		await transaction`
 			DELETE FROM core.collab_updates
-			WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
-				AND sequence <= ${latest.sequence}::bigint`;
+			WHERE document_id = ${document}::bigint AND sequence <= ${latest.sequence}::bigint`;
 		await transaction`
-			INSERT INTO core.collab_updates (plugin, type, id, workspace_id, content, stored_at)
-			VALUES (${object.plugin}, ${object.type}, ${object.id}, ${workspace}, ${merged}, ${options.now()})`;
+			INSERT INTO core.collab_updates (document_id, content, stored_at)
+			VALUES (${document}::bigint, ${merged}, ${options.now()})`;
 		await transaction`
 			UPDATE core.collab_documents SET stored_bytes = ${merged.byteLength}
-			WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}`;
+			WHERE document_id = ${document}::bigint`;
 	};
 
 	return {
-		open: (document, stateVector) =>
+		open: (addressed, stateVector) =>
 			sql.begin(async (transaction) => {
-				const { workspace, object } = document;
-				const locked = await transaction`
-					SELECT 1 FROM core.collab_documents
-					WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
-						AND workspace_id = ${workspace}
-					FOR UPDATE`;
-				if (locked.length === 0) return null;
+				const document = await lockDocument(transaction, addressed);
+				if (document === null) return null;
 				const updates = await storedUpdatesOf(
 					statementsIn(transaction),
 					document,
@@ -245,23 +265,21 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 					stateVector: Y.encodeStateVectorFromUpdate(merged),
 				};
 			}),
-		edit: async (document, update) => {
-			const { workspace, object } = document;
+		edit: async (addressed, update) => {
+			const { workspace, object } = addressed;
 			const outcome = await sql.begin(async (transaction) => {
+				const document = await lockDocument(transaction, addressed);
+				if (document === null) return "document_not_found";
 				const reserved = await transaction`
 					UPDATE core.collab_documents
 					SET stored_bytes = stored_bytes + ${update.byteLength}
-					WHERE plugin = ${object.plugin} AND type = ${object.type} AND id = ${object.id}
-						AND workspace_id = ${workspace}
+					WHERE document_id = ${document}::bigint
 						AND stored_bytes + ${update.byteLength} <= ${MAX_COLLAB_DOCUMENT_BYTES}
 					RETURNING 1`;
-				if (reserved.length === 0)
-					return (await isBound(statementsIn(transaction), document))
-						? "document_full"
-						: "document_not_found";
+				if (reserved.length === 0) return "document_full";
 				await transaction`
-					INSERT INTO core.collab_updates (plugin, type, id, workspace_id, content, stored_at)
-					VALUES (${object.plugin}, ${object.type}, ${object.id}, ${workspace}, ${update}, ${options.now()})`;
+					INSERT INTO core.collab_updates (document_id, content, stored_at)
+					VALUES (${document}::bigint, ${update}, ${options.now()})`;
 				await recordEventFor(
 					statementsIn(transaction),
 					options.events,
