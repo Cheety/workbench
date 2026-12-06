@@ -15,8 +15,11 @@ import {
 } from "@workbench/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import {
+	editNoteBody,
 	type ListedNote,
 	type LiveNotes,
+	type NoteBody,
+	type NoteBodyEditor,
 	selectionStateOf,
 	watchNotePresence,
 	watchNotes,
@@ -47,6 +50,46 @@ function keyedPresence(present: readonly ObjectPresence[]) {
 			entry,
 		};
 	});
+}
+
+function NoteBodyField({ noteId }: { readonly noteId: string }) {
+	const messages = useMessages(MESSAGES);
+	const workspace = useShownWorkspace();
+	const bodyId = useId();
+	const [body, setBody] = useState<NoteBody>({ kind: "opening" });
+	const editorRef = useRef<NoteBodyEditor | null>(null);
+
+	useEffect(() => {
+		if (workspace === null) return;
+		const editor = editNoteBody(workspace, noteId, setBody);
+		editorRef.current = editor;
+		return () => {
+			editorRef.current = null;
+			editor.close();
+		};
+	}, [workspace, noteId]);
+
+	switch (body.kind) {
+		case "opening":
+			return <p role="status">{messages.noteBodyOpening}</p>;
+		case "unavailable":
+			return <p role="status">{messages.noteBodyUnavailable}</p>;
+		case "editable":
+			return (
+				<div className="grid gap-1">
+					<Label htmlFor={bodyId}>{messages.noteBody}</Label>
+					<textarea
+						id={bodyId}
+						value={body.text}
+						rows={4}
+						className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs md:text-sm"
+						onChange={(event) =>
+							editorRef.current?.replace(event.currentTarget.value)
+						}
+					/>
+				</div>
+			);
+	}
 }
 
 function OpenedNote({
@@ -107,6 +150,7 @@ function OpenedNote({
 					}}
 				/>
 			</div>
+			<NoteBodyField noteId={note.id} />
 			<ul aria-label={messages.notePresenceTitle} className="grid gap-1">
 				{keyedPresence(present).map(({ key, entry }) => (
 					<li key={key}>{formatPresence(messages.notePresenceEntry, entry)}</li>

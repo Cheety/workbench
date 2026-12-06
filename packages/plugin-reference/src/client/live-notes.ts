@@ -1,5 +1,6 @@
 import {
 	LIST_NOTES,
+	NOTE_BODY_TEXT,
 	NOTE_OBJECT_TYPE,
 	NOTES_CHANNEL,
 	noteList,
@@ -98,6 +99,92 @@ export function watchNotePresence(
 		leave: () => {
 			isWatching = false;
 			session.leave();
+		},
+	};
+}
+
+export type NoteBody =
+	| { readonly kind: "opening" }
+	| { readonly kind: "editable"; readonly text: string }
+	| { readonly kind: "unavailable" };
+
+export type NoteBodyEditor = {
+	/** Changes the body to `text`, touching only the part that differs. */
+	readonly replace: (text: string) => void;
+	readonly close: () => void;
+};
+
+function commonPrefixLength(left: string, right: string): number {
+	let length = 0;
+	while (
+		length < left.length &&
+		length < right.length &&
+		left[length] === right[length]
+	)
+		length += 1;
+	return length;
+}
+
+function commonSuffixLength(
+	left: string,
+	right: string,
+	prefix: number,
+): number {
+	let length = 0;
+	while (
+		length < left.length - prefix &&
+		length < right.length - prefix &&
+		left[left.length - 1 - length] === right[right.length - 1 - length]
+	)
+		length += 1;
+	return length;
+}
+
+export function editNoteBody(
+	workspace: ShellWorkspace,
+	noteId: string,
+	show: (body: NoteBody) => void,
+): NoteBodyEditor {
+	let isEditing = true;
+	let isOpened = false;
+	show({ kind: "opening" });
+	const session = workspace.openDocument(
+		{ plugin: REFERENCE_PLUGIN, type: NOTE_OBJECT_TYPE, id: noteId },
+		(status) => {
+			if (!isEditing) return;
+			switch (status) {
+				case "opened":
+					isOpened = true;
+					showText();
+					return;
+				case "refused":
+				case "ended":
+					isOpened = false;
+					show({ kind: "unavailable" });
+			}
+		},
+	);
+	const body = session.doc.getText(NOTE_BODY_TEXT);
+	const showText = () => show({ kind: "editable", text: body.toString() });
+	const showChange = () => {
+		if (isEditing && isOpened) showText();
+	};
+	body.observe(showChange);
+	return {
+		replace: (text) => {
+			const current = body.toString();
+			const prefix = commonPrefixLength(current, text);
+			const suffix = commonSuffixLength(current, text, prefix);
+			session.doc.transact(() => {
+				body.delete(prefix, current.length - prefix - suffix);
+				const inserted = text.slice(prefix, text.length - suffix);
+				if (inserted !== "") body.insert(prefix, inserted);
+			});
+		},
+		close: () => {
+			isEditing = false;
+			body.unobserve(showChange);
+			session.close();
 		},
 	};
 }

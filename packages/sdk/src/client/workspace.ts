@@ -1,6 +1,8 @@
+import type { CollabDoc } from "../collab.ts";
 import type { ObjectRef } from "../object.ts";
 import type { ObjectPresence, PresenceState } from "../realtime.ts";
 
+export type { CollabDoc } from "../collab.ts";
 export type { ObjectRef } from "../object.ts";
 export type { ObjectPresence, PresenceState } from "../realtime.ts";
 
@@ -16,6 +18,19 @@ export type PresenceSession = {
 
 export type PresenceListener = (present: readonly ObjectPresence[]) => void;
 
+/**
+ * What the shell tells a view about a collab document it opened: `opened`
+ * each time the document is in step with the instance, `refused` or `ended`
+ * once the document is closed for good, after which changes stay local.
+ */
+export type DocumentStatus = "opened" | "refused" | "ended";
+
+export type DocumentSession = {
+	/** The document; local changes go to the instance, those of others arrive. */
+	readonly doc: CollabDoc;
+	readonly close: () => void;
+};
+
 export type ShellWorkspace = {
 	readonly id: string;
 	readonly call: (operation: string, input: unknown) => Promise<unknown>;
@@ -28,4 +43,8 @@ export type ShellWorkspace = {
 		initial: PresenceState,
 		onPresence: PresenceListener,
 	) => PresenceSession;
+	readonly openDocument: (
+		object: ObjectRef,
+		onStatus: (status: DocumentStatus) => void,
+	) => DocumentSession;
 };
