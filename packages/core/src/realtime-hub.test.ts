@@ -94,6 +94,11 @@ const OVERSIZED_PRESENCE = {
 	selection: null,
 } as const;
 
+const MULTIBYTE_OVERSIZED_PRESENCE = {
+	cursor: "ä".repeat(300),
+	selection: null,
+} as const;
+
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -912,12 +917,18 @@ describe("presence in the realtime hub", () => {
 		expect(frames).toEqual([presenceOf(member, [LARGEST_PRESENCE])]);
 	});
 
-	test("refuses an enter whose presence state is larger than the limit", async () => {
+	test.each([
+		["one byte longer than the limit", OVERSIZED_PRESENCE],
+		[
+			"within the limit in characters but over it in UTF-8 bytes",
+			MULTIBYTE_OVERSIZED_PRESENCE,
+		],
+	])("refuses an enter whose presence state is %s", async (_case, state) => {
 		const { hub, member } = await startTimedHub();
 		const frames: ServerFrame[] = [];
 		const connection = connectRecording(hub, member, frames);
 
-		await connection.enter(WORKSPACE, OBJECT, OVERSIZED_PRESENCE);
+		await connection.enter(WORKSPACE, OBJECT, state);
 
 		expect(frames).toEqual([
 			{
