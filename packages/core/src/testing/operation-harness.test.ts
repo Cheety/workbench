@@ -456,6 +456,12 @@ const postEntry = defineOperation({
 	},
 });
 
+const ENTRY_OBJECT = {
+	plugin: "acme/posting",
+	type: "entry",
+	id: "rent",
+} as const;
+
 const readPresence = defineOperation({
 	name: "readPresence",
 	kind: "query",
@@ -477,12 +483,6 @@ const readPresence = defineOperation({
 		present: await ctx.realtime.presence(ENTRY_OBJECT),
 	}),
 });
-
-const ENTRY_OBJECT = {
-	plugin: "acme/posting",
-	type: "entry",
-	id: "rent",
-} as const;
 
 const posting: PluginPackage = {
 	packageName: "@workbench/plugin-posting",

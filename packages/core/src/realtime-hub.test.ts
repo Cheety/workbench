@@ -741,6 +741,22 @@ describe("presence in the realtime hub", () => {
 		]);
 	});
 
+	test("lists the latest state of every member to a reader before the interval sends it", async () => {
+		const { hub, member } = await startTimedHub();
+		const sending = connectRecording(hub, member, []);
+		const watching = connectRecording(hub, member, []);
+		await sending.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		await watching.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		await sending.enter(WORKSPACE, OBJECT, UPDATED_PRESENCE);
+
+		const present = hub.presenceIn(WORKSPACE, OBJECT);
+
+		expect(present).toEqual([
+			{ actor: { kind: "service_account", id: member }, ...UPDATED_PRESENCE },
+			{ actor: { kind: "service_account", id: member }, ...INITIAL_PRESENCE },
+		]);
+	});
+
 	test("sends each member at most one presence per interval, with the latest state of every member", async () => {
 		const { hub, timers, member } = await startTimedHub();
 		const sender: ServerFrame[] = [];
