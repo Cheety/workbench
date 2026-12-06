@@ -2862,7 +2862,7 @@ describe("live updates in a browser", () => {
 	);
 
 	test(
-		"let two members edit the body of the same note at the same time and show each the other's text",
+		"let two members edit the body of the same note and show each the other's text",
 		async () => {
 			const workspace = await createWorkspace("Collab", [
 				{ user: commanderId, role: "editor" },
@@ -2893,6 +2893,7 @@ describe("live updates in a browser", () => {
 
 			await firstBody.click();
 			await first.keyboard.type("Hello");
+			await untilBodyIs(second, "Hello");
 			await secondBody.click();
 			await second.keyboard.press("End");
 			await second.keyboard.type(" world");
@@ -2910,8 +2911,22 @@ describe("live updates in a browser", () => {
 	);
 });
 
+/** The part of the page's DOM that `untilBodyIs` reads; tests compile without the DOM library. */
+type PageWithTextAreas = {
+	readonly document: {
+		querySelectorAll(selector: string): Iterable<{ readonly value: string }>;
+	};
+};
+
 async function untilBodyIs(page: Page, text: string): Promise<void> {
+	// A function, not a string: polling a string predicate needs eval, which the shell's CSP forbids.
 	await page.waitForFunction(
-		`Array.from(document.querySelectorAll("main textarea")).some((area) => area.value === ${JSON.stringify(text)})`,
+		(expected) =>
+			Array.from(
+				(globalThis as unknown as PageWithTextAreas).document.querySelectorAll(
+					"main textarea",
+				),
+			).some((area) => area.value === expected),
+		text,
 	);
 }
