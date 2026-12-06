@@ -40,6 +40,8 @@ const MAX_ACCESS_CHECKS = 3;
 
 const MAX_PRESENCES_PER_OBJECT = 100;
 
+const MAX_PRESENCE_STATE_BYTES = 512;
+
 const REVOKED_WORKSPACES = [
 	"00000000-0000-4000-8000-00000000bbb1",
 	"00000000-0000-4000-8000-00000000bbb2",
@@ -71,6 +73,21 @@ const UPDATED_PRESENCE = {
 const LATEST_PRESENCE = {
 	cursor: { offset: 9 },
 	selection: { start: 7, end: 9 },
+} as const;
+
+const EMPTY_PRESENCE_BYTES = JSON.stringify({
+	cursor: "",
+	selection: null,
+}).length;
+
+const LARGEST_PRESENCE = {
+	cursor: "x".repeat(MAX_PRESENCE_STATE_BYTES - EMPTY_PRESENCE_BYTES),
+	selection: null,
+} as const;
+
+const OVERSIZED_PRESENCE = {
+	cursor: "x".repeat(MAX_PRESENCE_STATE_BYTES - EMPTY_PRESENCE_BYTES + 1),
+	selection: null,
 } as const;
 
 const NOW = new Date("2026-11-26T08:00:00.000Z");
@@ -759,6 +776,61 @@ describe("presence in the realtime hub", () => {
 				object: OBJECT,
 				reason: "object_full",
 			},
+		]);
+	});
+	test("accepts a presence state at the size limit", async () => {
+		const { hub, member } = await startTimedHub();
+		const frames: ServerFrame[] = [];
+		const connection = connectRecording(hub, member, frames);
+
+		await connection.enter(WORKSPACE, OBJECT, LARGEST_PRESENCE);
+
+		expect(frames).toEqual([presenceOf(member, [LARGEST_PRESENCE])]);
+	});
+
+	test("refuses an enter whose presence state is larger than the limit", async () => {
+		const { hub, member } = await startTimedHub();
+		const frames: ServerFrame[] = [];
+		const connection = connectRecording(hub, member, frames);
+
+		await connection.enter(WORKSPACE, OBJECT, OVERSIZED_PRESENCE);
+
+		expect(frames).toEqual([
+			{
+				type: "presence_refused",
+				workspace: WORKSPACE,
+				object: OBJECT,
+				reason: "state_too_large",
+			},
+		]);
+	});
+
+	test("ends the presence of a member whose update is larger than the limit and removes it for the others", async () => {
+		const { hub, timers, member } = await startTimedHub();
+		const sender: ServerFrame[] = [];
+		const watcher: ServerFrame[] = [];
+		const sending = connectRecording(hub, member, sender);
+		const watching = connectRecording(hub, member, watcher);
+		await sending.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		await watching.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		timers.expireAll();
+		timers.expireAll();
+		sender.length = 0;
+		watcher.length = 0;
+
+		await sending.enter(WORKSPACE, OBJECT, OVERSIZED_PRESENCE);
+		timers.expireAll();
+
+		expect([sender, watcher]).toEqual([
+			[
+				{
+					type: "presence_refused",
+					workspace: WORKSPACE,
+					object: OBJECT,
+					reason: "state_too_large",
+				},
+			],
+			[presenceOf(member, [INITIAL_PRESENCE])],
 		]);
 	});
 });

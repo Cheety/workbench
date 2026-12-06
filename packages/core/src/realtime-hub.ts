@@ -43,6 +43,23 @@ const MAX_PRESENCES_PER_OBJECT = 100;
 
 const PRESENCE_INTERVAL_MS = 50;
 
+// Every presence frame carries the state of all members of an object, so the
+// size of one state multiplies by members and recipients on every interval.
+const MAX_PRESENCE_STATE_BYTES = 512;
+
+const presenceStateEncoder = new TextEncoder();
+
+function isWithinPresenceStateLimit({
+	cursor,
+	selection,
+}: PresenceState): boolean {
+	const serialized = JSON.stringify({ cursor, selection });
+	return (
+		presenceStateEncoder.encode(serialized).byteLength <=
+		MAX_PRESENCE_STATE_BYTES
+	);
+}
+
 export type RealtimeCaller = {
 	readonly actor: Actor;
 	readonly workspaces: ScopeList;
@@ -439,6 +456,10 @@ export function createRealtimeHub({
 			subscriber.send({ type: "presence_refused", ...addressed, reason });
 		};
 		if (!isValidObjectRef(addressed.object)) return refuse("invalid_object");
+		if (!isWithinPresenceStateLimit(state)) {
+			leavePresence(subscriber, addressed);
+			return refuse("state_too_large");
+		}
 		const key = objectKeyOf(addressed);
 		if (subscriber.presences.has(key)) {
 			const entry = objects.get(key);
