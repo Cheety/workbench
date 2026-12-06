@@ -43,6 +43,28 @@ const REVOKED_WORKSPACES = [
 	"00000000-0000-4000-8000-00000000bbb3",
 ];
 
+const OBJECT = {
+	plugin: "acme/ledger",
+	type: "entry",
+	id: "00000000-0000-4000-8000-000000000001",
+} as const;
+
+const OTHER_OBJECT = {
+	plugin: "acme/ledger",
+	type: "entry",
+	id: "00000000-0000-4000-8000-000000000002",
+} as const;
+
+const INITIAL_PRESENCE = {
+	cursor: { offset: 1 },
+	selection: { start: 1, end: 1 },
+} as const;
+
+const UPDATED_PRESENCE = {
+	cursor: { offset: 4 },
+	selection: { start: 2, end: 5 },
+} as const;
+
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -391,6 +413,214 @@ describe("the realtime hub", () => {
 				type: "refused",
 				workspace: WORKSPACE,
 				channel: CHANNEL,
+				reason: "access_check_overtaken",
+			},
+		]);
+	});
+});
+
+describe("presence in the realtime hub", () => {
+	test("ends every presence once its connection to Postgres is back after a break", async () => {
+		const { hub, gate, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE]);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		await connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		expect(await frames.next()).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: member },
+					...INITIAL_PRESENCE,
+				},
+			],
+		});
+
+		gate.refuse();
+		gate.forward();
+
+		expect(await frames.next()).toEqual({
+			type: "presence_ended",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			reason: "interrupted",
+		});
+	});
+
+	test("refuses presences beyond the limit of a connection, also while their checks run", async () => {
+		const { hub, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE]);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		const objects = Array.from(
+			{ length: MAX_SUBSCRIPTIONS_PER_CONNECTION + 1 },
+			(_, index) => ({
+				plugin: "acme/ledger",
+				type: "entry",
+				id: `entry-${index}`,
+			}),
+		);
+
+		await Promise.all(
+			objects.map((object) =>
+				connection.enter(WORKSPACE, object, INITIAL_PRESENCE),
+			),
+		);
+
+		const answers = await Promise.all(objects.map(() => frames.next()));
+		expect(
+			answers.filter((frame) => frame.type === "presence_refused"),
+		).toEqual([
+			{
+				type: "presence_refused",
+				workspace: WORKSPACE,
+				object: {
+					plugin: "acme/ledger",
+					type: "entry",
+					id: `entry-${MAX_SUBSCRIPTIONS_PER_CONNECTION}`,
+				},
+				reason: "too_many_presences",
+			},
+		]);
+	});
+
+	test("counts the check of a withdrawn presence against the limit of a connection until it finishes", async () => {
+		const { hub, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE]);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		const withdrawn: Promise<void>[] = [];
+		for (let index = 0; index < MAX_SUBSCRIPTIONS_PER_CONNECTION; index += 1) {
+			withdrawn.push(connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE));
+			connection.leave(WORKSPACE, OBJECT);
+		}
+		const beyondLimit = connection.enter(
+			WORKSPACE,
+			OTHER_OBJECT,
+			INITIAL_PRESENCE,
+		);
+		await Promise.all([...withdrawn, beyondLimit]);
+
+		await connection.enter(WORKSPACE, OTHER_OBJECT, INITIAL_PRESENCE);
+
+		expect([await frames.next(), await frames.next()]).toEqual([
+			{
+				type: "presence_refused",
+				workspace: WORKSPACE,
+				object: OTHER_OBJECT,
+				reason: "too_many_presences",
+			},
+			{
+				type: "presence",
+				workspace: WORKSPACE,
+				object: OTHER_OBJECT,
+				present: [
+					{
+						actor: { kind: "service_account", id: member },
+						...INITIAL_PRESENCE,
+					},
+				],
+			},
+		]);
+	});
+
+	test("lets a leave win over the enter whose check still runs", async () => {
+		const { hub, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE]);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		const entering = connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		connection.leave(WORKSPACE, OBJECT);
+		await entering;
+
+		await connection.enter(WORKSPACE, OTHER_OBJECT, INITIAL_PRESENCE);
+
+		expect(await frames.next()).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: OTHER_OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: member },
+					...INITIAL_PRESENCE,
+				},
+			],
+		});
+	});
+
+	test("publishes the latest cursor and selection updated while the enter check runs", async () => {
+		const { hub, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE]);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+
+		const entering = connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		const updating = connection.enter(WORKSPACE, OBJECT, UPDATED_PRESENCE);
+		await Promise.all([entering, updating]);
+
+		expect(await frames.next()).toEqual({
+			type: "presence",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			present: [
+				{
+					actor: { kind: "service_account", id: member },
+					...UPDATED_PRESENCE,
+				},
+			],
+		});
+	});
+
+	test("refuses a presence whose access checks keep being overtaken by revocations", async () => {
+		const { hub, database } = await startGatedHub();
+		const member = await memberOf(database, [WORKSPACE, ...REVOKED_WORKSPACES]);
+		const sql = new SQL(database.url, { max: 3 });
+		cleanups.push(() => sql.close());
+		const frames = new ReceivedFrames<ServerFrame>();
+		const connection = connectAs(hub, member, frames);
+		for (const workspace of REVOKED_WORKSPACES) {
+			await connection.enter(workspace, OBJECT, INITIAL_PRESENCE);
+			await frames.next();
+		}
+		const never = new AbortController().signal;
+		let accounts = await holdLock(sql, "service_accounts");
+		const entering = connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		const ended: ServerFrame[] = [];
+		for (const workspace of REVOKED_WORKSPACES.slice(0, MAX_ACCESS_CHECKS)) {
+			await untilBlockingAnotherBackend(sql, accounts, never);
+			await revokeChannelAccess(sql, {
+				kind: "membership",
+				workspace,
+				actor: { kind: "service_account", id: member },
+			});
+			ended.push(await frames.next());
+			const workspaces = await holdLock(sql, "workspaces");
+			await accounts.release();
+			await untilBlockingAnotherBackend(sql, workspaces, never);
+			accounts = await holdLock(sql, "service_accounts");
+			await workspaces.release();
+		}
+		const stop = new AbortController();
+
+		const first = await Promise.race([
+			entering.then(() => "answered" as const),
+			untilBlockingAnotherBackend(sql, accounts, stop.signal).then(
+				() => "checked again" as const,
+			),
+		]);
+		stop.abort();
+		await accounts.release();
+		await entering;
+
+		expect([first, ended.length, await frames.next()]).toEqual([
+			"answered",
+			MAX_ACCESS_CHECKS,
+			{
+				type: "presence_refused",
+				workspace: WORKSPACE,
+				object: OBJECT,
 				reason: "access_check_overtaken",
 			},
 		]);

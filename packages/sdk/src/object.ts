@@ -9,6 +9,10 @@ export type ObjectKey = {
 	readonly id: string;
 };
 
+export type ObjectRef = ObjectKey & {
+	readonly plugin: string;
+};
+
 export type ObjectRegister = {
 	register(objects: readonly ObjectRegistration[]): Promise<void>;
 	unregister(objects: readonly ObjectKey[]): Promise<void>;

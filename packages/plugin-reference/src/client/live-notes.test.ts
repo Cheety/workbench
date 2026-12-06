@@ -4,8 +4,20 @@ import {
 	NOTES_CHANNEL,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
-import type { ChannelListener, ShellWorkspace } from "@workbench/sdk/client";
-import { type LiveNotes, watchNotes } from "./live-notes.ts";
+import type {
+	ChannelListener,
+	ObjectPresence,
+	ObjectRef,
+	PresenceListener,
+	PresenceState,
+	ShellWorkspace,
+} from "@workbench/sdk/client";
+import {
+	type LiveNotes,
+	selectionStateOf,
+	watchNotePresence,
+	watchNotes,
+} from "./live-notes.ts";
 
 const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
@@ -21,6 +33,12 @@ type Call = {
 class FakeWorkspace {
 	readonly calls: Call[] = [];
 	readonly listeners = new Map<string, ChannelListener>();
+	readonly entered: {
+		readonly object: ObjectRef;
+		readonly states: PresenceState[];
+		left: boolean;
+		readonly emit: PresenceListener;
+	}[] = [];
 
 	readonly workspace: ShellWorkspace = {
 		id: WORKSPACE,
@@ -43,6 +61,23 @@ class FakeWorkspace {
 		subscribe: (channel, listener) => {
 			this.listeners.set(channel, listener);
 			return () => this.listeners.delete(channel);
+		},
+		enter: (object, initial, onPresence) => {
+			const record = {
+				object,
+				states: [initial],
+				left: false,
+				emit: onPresence,
+			};
+			this.entered.push(record);
+			return {
+				update: (state) => {
+					record.states.push(state);
+				},
+				leave: () => {
+					record.left = true;
+				},
+			};
 		},
 	};
 
@@ -164,5 +199,47 @@ describe("the notes the reference view shows", () => {
 		await fake.call(0).answer(noteList("Plan"));
 
 		expect([fake.listeners.size, seen]).toEqual([0, [{ kind: "loading" }]]);
+	});
+});
+
+describe("the presence in a note", () => {
+	test.each([
+		[null, null, { cursor: 0, selection: { start: 0, end: 0 } }],
+		[4, 9, { cursor: 9, selection: { start: 4, end: 9 } }],
+		[5, 5, { cursor: 5, selection: { start: 5, end: 5 } }],
+	])(
+		"turns selection (%p, %p) into a cursor and selection state",
+		(start, end, expected) => {
+			expect(selectionStateOf(start, end)).toEqual(expected);
+		},
+	);
+
+	test("enters the note object, forwards present actors and updates, and leaves on cleanup", () => {
+		const fake = new FakeWorkspace();
+		const seen: (readonly ObjectPresence[])[] = [];
+		const initial = selectionStateOf(0, 0);
+		const session = watchNotePresence(fake.workspace, "note-1", initial, (p) =>
+			seen.push(p),
+		);
+		const entry = fake.entered[0];
+		if (entry === undefined) throw new Error("no note object was entered");
+
+		const present: readonly ObjectPresence[] = [
+			{
+				actor: { kind: "user", id: "alice" },
+				cursor: 3,
+				selection: { start: 1, end: 3 },
+			},
+		];
+		entry.emit(present);
+		session.update(selectionStateOf(2, 5));
+		session.leave();
+
+		expect([entry.object, entry.states, entry.left, seen]).toEqual([
+			{ plugin: REFERENCE_PLUGIN, type: "note", id: "note-1" },
+			[initial, { cursor: 5, selection: { start: 2, end: 5 } }],
+			true,
+			[present],
+		]);
 	});
 });

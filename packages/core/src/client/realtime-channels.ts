@@ -1,9 +1,17 @@
-import type { ChannelListener } from "@workbench/sdk/client";
+import type { ObjectPresence, ObjectRef, PresenceState } from "@workbench/sdk";
+import type {
+	ChannelListener,
+	PresenceListener,
+	PresenceSession,
+} from "@workbench/sdk/client";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
+import { isRecord } from "../is-record.ts";
 import { parseJsonText } from "../json-text.ts";
 import {
 	type ClientFrame,
 	channelKeyOf,
+	objectKeyOf,
+	type ServerFrame,
 	type SubscriptionEnd,
 	serverFrameSchema,
 } from "../realtime-frames.ts";
@@ -46,10 +54,45 @@ type Channel = {
 	isSubscribed: boolean;
 };
 
+type PresenceEntry = {
+	readonly onPresence: PresenceListener;
+};
+
+type HeldObject = {
+	readonly workspace: string;
+	readonly object: ObjectRef;
+	state: PresenceState;
+	present: readonly ObjectPresence[] | null;
+	readonly entries: Set<PresenceEntry>;
+};
+
+function sameJsonValue(left: unknown, right: unknown): boolean {
+	if (left === right) return true;
+	if (Array.isArray(left) && Array.isArray(right))
+		return (
+			left.length === right.length &&
+			left.every((item: unknown, index) => sameJsonValue(item, right[index]))
+		);
+	if (!isRecord(left) || !isRecord(right)) return false;
+	const leftKeys = Object.keys(left);
+	if (leftKeys.length !== Object.keys(right).length) return false;
+	return leftKeys.every(
+		(key) => Object.hasOwn(right, key) && sameJsonValue(left[key], right[key]),
+	);
+}
+
+function samePresenceState(left: PresenceState, right: PresenceState): boolean {
+	return (
+		sameJsonValue(left.cursor, right.cursor) &&
+		sameJsonValue(left.selection, right.selection)
+	);
+}
+
 export class RealtimeChannels {
 	readonly #open: OpenSocket;
 	readonly #reconnection: Reconnection;
 	readonly #channels = new Map<string, Channel>();
+	readonly #objects = new Map<string, HeldObject>();
 	#socket: ChannelSocket | null = null;
 	#isOpen = false;
 	#isClosed = false;
@@ -84,11 +127,72 @@ export class RealtimeChannels {
 		return () => this.#leave(key, listener);
 	}
 
+	enter(
+		workspace: string,
+		object: ObjectRef,
+		initial: PresenceState,
+		onPresence: PresenceListener,
+	): PresenceSession {
+		const key = objectKeyOf({ workspace, object });
+		const entry: PresenceEntry = { onPresence };
+		const held = this.#objects.get(key);
+		if (held === undefined) {
+			const created: HeldObject = {
+				workspace,
+				object,
+				state: initial,
+				present: null,
+				entries: new Set([entry]),
+			};
+			this.#objects.set(key, created);
+			this.#send({ type: "enter", workspace, object, ...initial });
+			this.#connect();
+			return this.#presenceSession(key, created, entry);
+		}
+		held.entries.add(entry);
+		if (!samePresenceState(held.state, initial)) {
+			held.state = initial;
+			this.#send({ type: "enter", workspace, object, ...initial });
+		}
+		if (held.present !== null) onPresence(held.present);
+		return this.#presenceSession(key, held, entry);
+	}
+
 	close(): void {
 		this.#isClosed = true;
 		this.#cancelReconnect?.();
 		this.#socket?.close();
 		this.#socket = null;
+	}
+
+	#presenceSession(
+		key: string,
+		held: HeldObject,
+		entry: PresenceEntry,
+	): PresenceSession {
+		return {
+			update: (state) => {
+				if (this.#objects.get(key) !== held || !held.entries.has(entry)) return;
+				held.state = state;
+				this.#send({
+					type: "enter",
+					workspace: held.workspace,
+					object: held.object,
+					...state,
+				});
+			},
+			leave: () => {
+				if (this.#objects.get(key) !== held) return;
+				held.entries.delete(entry);
+				if (held.entries.size > 0) return;
+				this.#objects.delete(key);
+				this.#send({
+					type: "leave",
+					workspace: held.workspace,
+					object: held.object,
+				});
+			},
+		};
 	}
 
 	#leave(key: string, listener: ChannelListener): void {
@@ -113,6 +217,8 @@ export class RealtimeChannels {
 				this.#failedReconnects = 0;
 				for (const { workspace, channel } of this.#channels.values())
 					this.#send({ type: "subscribe", workspace, channel });
+				for (const { workspace, object, state } of this.#objects.values())
+					this.#send({ type: "enter", workspace, object, ...state });
 			},
 			onMessage: (text) => this.#receive(text),
 			onClose: () => this.#lost(),
@@ -123,7 +229,12 @@ export class RealtimeChannels {
 		this.#socket = null;
 		this.#isOpen = false;
 		for (const held of this.#channels.values()) held.isSubscribed = false;
-		if (this.#isClosed || this.#channels.size === 0) return;
+		for (const held of this.#objects.values()) held.present = null;
+		if (
+			this.#isClosed ||
+			(this.#channels.size === 0 && this.#objects.size === 0)
+		)
+			return;
 		this.#cancelReconnect = this.#reconnection.setTimer(
 			() => this.#connect(),
 			this.#reconnectDelayMs(),
@@ -150,7 +261,30 @@ export class RealtimeChannels {
 			json.parsed ? json.value : undefined,
 		);
 		if (!parsed.success) return;
-		const frame = parsed.data;
+		this.#dispatch(parsed.data);
+	}
+
+	#dispatch(frame: ServerFrame): void {
+		switch (frame.type) {
+			case "subscribed":
+			case "refused":
+			case "message":
+			case "ended":
+				this.#receiveChannel(frame);
+				return;
+			case "presence":
+			case "presence_refused":
+			case "presence_ended":
+				this.#receivePresence(frame);
+		}
+	}
+
+	#receiveChannel(
+		frame: Extract<
+			ServerFrame,
+			{ readonly type: "subscribed" | "refused" | "message" | "ended" }
+		>,
+	): void {
 		const key = channelKeyOf(frame);
 		const held = this.#channels.get(key);
 		if (held === undefined) return;
@@ -176,6 +310,38 @@ export class RealtimeChannels {
 					type: "subscribe",
 					workspace: held.workspace,
 					channel: held.channel,
+				});
+		}
+	}
+
+	#receivePresence(
+		frame: Extract<
+			ServerFrame,
+			{ readonly type: "presence" | "presence_refused" | "presence_ended" }
+		>,
+	): void {
+		const key = objectKeyOf(frame);
+		const held = this.#objects.get(key);
+		if (held === undefined) return;
+		switch (frame.type) {
+			case "presence":
+				held.present = frame.present;
+				for (const entry of held.entries) entry.onPresence(frame.present);
+				return;
+			case "presence_refused":
+				this.#objects.delete(key);
+				return;
+			case "presence_ended":
+				if (!RESUBSCRIBES_AFTER[frame.reason]) {
+					this.#objects.delete(key);
+					return;
+				}
+				held.present = null;
+				this.#send({
+					type: "enter",
+					workspace: held.workspace,
+					object: held.object,
+					...held.state,
 				});
 		}
 	}

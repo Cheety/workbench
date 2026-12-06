@@ -108,18 +108,35 @@ function receive(
 		refuseFrame(socket);
 		return;
 	}
-	const { type, workspace, channel } = frame;
-	switch (type) {
+	switch (frame.type) {
 		case "subscribe":
-			connection.subscribe(workspace, channel).catch((error: unknown) => {
-				socket.data.logger.error("realtime subscription failed", {
-					error: describeThrown(error),
+			connection
+				.subscribe(frame.workspace, frame.channel)
+				.catch((error: unknown) => {
+					socket.data.logger.error("realtime subscription failed", {
+						error: describeThrown(error),
+					});
+					socket.close(INTERNAL_ERROR, "internal_error");
 				});
-				socket.close(INTERNAL_ERROR, "internal_error");
-			});
 			return;
 		case "unsubscribe":
-			connection.unsubscribe(workspace, channel);
+			connection.unsubscribe(frame.workspace, frame.channel);
+			return;
+		case "enter":
+			connection
+				.enter(frame.workspace, frame.object, {
+					cursor: frame.cursor,
+					selection: frame.selection,
+				})
+				.catch((error: unknown) => {
+					socket.data.logger.error("realtime presence failed", {
+						error: describeThrown(error),
+					});
+					socket.close(INTERNAL_ERROR, "internal_error");
+				});
+			return;
+		case "leave":
+			connection.leave(frame.workspace, frame.object);
 	}
 }
 

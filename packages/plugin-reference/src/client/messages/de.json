@@ -15,5 +15,9 @@
 	"notesTitle": "Notizen dieses Workspace",
 	"notesLoading": "Die Notizen werden geladen …",
 	"notesFailed": "Die Notizen ließen sich nicht laden.",
-	"notesEmpty": "Dieser Workspace hat noch keine Notizen."
+	"notesEmpty": "Dieser Workspace hat noch keine Notizen.",
+	"noteDraft": "Arbeitsstand der Notiz",
+	"notePresenceTitle": "Anwesend in dieser Notiz",
+	"notePresenceEntry": "{actor}: Cursor {cursor}, Auswahl {selection}",
+	"leaveNote": "Notiz verlassen"
 }
