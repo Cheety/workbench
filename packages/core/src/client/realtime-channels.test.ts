@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ObjectPresence, ObjectRef } from "@workbench/sdk";
-import type { ChannelListener } from "@workbench/sdk/client";
+import type { ChannelListener, PresenceSession } from "@workbench/sdk/client";
 import { isRecord } from "../is-record.ts";
 import { MAX_PRESENCES_PER_CONNECTION } from "../realtime-frames.ts";
 import { manualTimer } from "../testing/manual-timer.ts";
@@ -37,6 +37,11 @@ const UPDATED_PRESENCE = {
 	cursor: { offset: 5 },
 	selection: { start: 2, end: 5 },
 } as const;
+
+const TOO_LARGE_PRESENCE = {
+	cursor: { label: "x".repeat(600) },
+	selection: null,
+};
 
 const ALICE_PRESENCE: ObjectPresence = {
 	actor: { kind: "user", id: "alice" },
@@ -473,8 +478,11 @@ describe("the object presence of the shell", () => {
 	test.each([
 		["the socket closes", (server: FakeServer) => server.drop()],
 		[
-			"the core refused the object",
-			(server: FakeServer) => server.answer(PRESENCE_REFUSED),
+			"the core refused a cursor and selection as too large",
+			(server: FakeServer, session: PresenceSession) => {
+				session.update(TOO_LARGE_PRESENCE);
+				server.answer({ ...PRESENCE_REFUSED, reason: "state_too_large" });
+			},
 		],
 		[
 			"the core revoked the access",
@@ -489,8 +497,11 @@ describe("the object presence of the shell", () => {
 		const { channels } = channelsOf(server);
 		const first: (readonly ObjectPresence[])[] = [];
 		const second: (readonly ObjectPresence[])[] = [];
-		channels.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE, (present) =>
-			first.push(present),
+		const session = channels.enter(
+			WORKSPACE,
+			OBJECT,
+			INITIAL_PRESENCE,
+			(present) => first.push(present),
 		);
 		channels.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE, (present) =>
 			second.push(present),
@@ -498,7 +509,7 @@ describe("the object presence of the shell", () => {
 		server.accept();
 		server.answer(presenceFrame([ALICE_PRESENCE]));
 
-		lose(server);
+		lose(server, session);
 
 		expect([first, second]).toEqual([
 			[[ALICE_PRESENCE], []],
@@ -622,18 +633,14 @@ describe("the object presence of the shell", () => {
 		);
 		server.accept();
 		server.answer(presenceFrame([ALICE_PRESENCE]));
-		const largePresence = {
-			cursor: { label: "x".repeat(600) },
-			selection: null,
-		};
-		session.update(largePresence);
+		session.update(TOO_LARGE_PRESENCE);
 		server.answer({ ...PRESENCE_REFUSED, reason: "state_too_large" });
 
 		session.update(UPDATED_PRESENCE);
 
 		expect(server.latest.sent).toEqual([
 			ENTER,
-			{ ...ENTER, ...largePresence },
+			{ ...ENTER, ...TOO_LARGE_PRESENCE },
 			ENTER_UPDATED,
 		]);
 	});
