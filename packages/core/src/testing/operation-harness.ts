@@ -25,6 +25,7 @@ import {
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
 import {
+	base64Of,
 	bytesOfBase64,
 	type ClientFrame,
 	objectKeyOf,
@@ -98,6 +99,7 @@ export type HarnessCall = {
 export type HarnessDocument = {
 	readonly frame: ServerFrame;
 	readonly doc: CollabDoc;
+	sendEdit(update: Uint8Array): void;
 	close(): void;
 };
 
@@ -393,7 +395,13 @@ function harnessOf(
 					syncs.set(objectKeyOf(addressed), sync);
 					send(sync.openFrame());
 					await settle(handling);
-					return { frame: await frames.next(), doc: sync.doc, close };
+					const sendEdit = (update: Uint8Array) =>
+						send({
+							type: "edit_document",
+							...addressed,
+							update: base64Of(update),
+						});
+					return { frame: await frames.next(), doc: sync.doc, sendEdit, close };
 				},
 				settled: () => settle(handling),
 				next: () => frames.next(),

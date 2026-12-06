@@ -6,6 +6,7 @@ import {
 	startOperationHarness,
 } from "@workbench/core/testing";
 import type { Actor } from "@workbench/sdk";
+import * as Y from "yjs";
 import { z } from "zod";
 import {
 	NOTE_BODY_TEXT,
@@ -121,7 +122,7 @@ describe("the body of a note", () => {
 		expect(await bodyOf(harness, noteId)).toEqual(["Buy milk and bread"]);
 	});
 
-	test("is opened read-only for a viewer, whose role grants note.read but not note.edit, and keeps none of its changes", async () => {
+	test("is opened read-only for a viewer, whose role grants note.read but not note.edit, and refuses an edit the viewer sends anyway", async () => {
 		const { harness, workspace, noteId } = await startTeamWithNote();
 		const aliceClient = harness.connectClient(ALICE);
 		const alice = await aliceClient.openDocument(workspace, noteObject(noteId));
@@ -129,10 +130,10 @@ describe("the body of a note", () => {
 		const dave = await daveClient.openDocument(workspace, noteObject(noteId));
 		alice.doc.getText(NOTE_BODY_TEXT).insert(0, "Agenda");
 		await daveClient.next();
-
 		dave.doc.getText(NOTE_BODY_TEXT).insert(0, "Hijacked ");
+
+		dave.sendEdit(Y.encodeStateAsUpdate(dave.doc));
 		await daveClient.settled();
-		await aliceClient.settled();
 		await harness.deliverEvents();
 
 		expect(dave.frame).toMatchObject({
@@ -140,6 +141,12 @@ describe("the body of a note", () => {
 			editable: false,
 		});
 		expect(await bodyOf(harness, noteId)).toEqual(["Agenda"]);
+		expect(await daveClient.next()).toEqual({
+			type: "document_refused",
+			workspace,
+			object: noteObject(noteId),
+			reason: "missing_right",
+		});
 	});
 
 	test("is refused to a user who is no member of the workspace", async () => {
