@@ -61,6 +61,7 @@ export async function composeInstance(
 ): Promise<ComposedInstance> {
 	const { sql, cancellation, instance, config, now, newId, random } = options;
 	const { setTimer, logger } = options;
+	const realtime = createRealtimeHub({ sql, logger, setTimer });
 	const pipeline = createOperationPipeline({
 		sql,
 		registry: instance.operations,
@@ -82,6 +83,7 @@ export async function composeInstance(
 		secretsKey: config.secretsKey,
 		execTimer: setTimer,
 		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
+		presenceIn: realtime.presenceIn,
 		logger,
 	});
 	const dueDeliveries = createEventDelivery({
@@ -123,7 +125,6 @@ export async function composeInstance(
 		setTimer,
 		logger,
 	});
-	const realtime = createRealtimeHub({ sql, logger, setTimer });
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, now()),
 		sessions: await createSessions({

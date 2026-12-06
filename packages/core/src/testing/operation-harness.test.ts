@@ -456,6 +456,34 @@ const postEntry = defineOperation({
 	},
 });
 
+const readPresence = defineOperation({
+	name: "readPresence",
+	kind: "query",
+	target: "workspace",
+	right: "acme/posting.entry.post",
+	input: z.object({}),
+	output: z.object({
+		present: z
+			.array(
+				z.object({
+					actor: z.object({ kind: z.string(), id: z.string() }),
+					cursor: z.unknown(),
+					selection: z.unknown(),
+				}),
+			)
+			.readonly(),
+	}),
+	execute: async (_input, ctx) => ({
+		present: await ctx.realtime.presence(ENTRY_OBJECT),
+	}),
+});
+
+const ENTRY_OBJECT = {
+	plugin: "acme/posting",
+	type: "entry",
+	id: "rent",
+} as const;
+
 const posting: PluginPackage = {
 	packageName: "@workbench/plugin-posting",
 	pluginId: "acme/posting",
@@ -463,7 +491,7 @@ const posting: PluginPackage = {
 	loadDefinition: async () => ({
 		...definePlugin({ manifest: { name: "acme/posting" } }),
 		rights: [{ name: "acme/posting.entry.post", defaultRoles: ["owner"] }],
-		operations: [postEntry],
+		operations: [postEntry, readPresence],
 	}),
 };
 
@@ -496,5 +524,31 @@ describe("the clients of the operation harness", () => {
 			payload: { entry: "rent" },
 		};
 		expect([await alice.next(), await bob.next()]).toEqual([message, message]);
+	});
+
+	test("show their presence in an object to an operation through ctx.realtime", async () => {
+		const harness = await startOperationHarness({ plugins: [posting] });
+		harnesses.push(harness);
+		await harness.createUser({ id: ALICE.id, name: "alice" });
+		const workspace = await harness.createWorkspace("Alpha", [
+			{ actor: ALICE, role: "owner" },
+		]);
+		const alice = harness.connectClient(ALICE);
+		await alice.enter(workspace, ENTRY_OBJECT, {
+			cursor: 7,
+			selection: [7, 9],
+		});
+
+		const result = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "acme/posting.readPresence",
+			input: {},
+		});
+
+		expect(result).toEqual({
+			ok: true,
+			output: { present: [{ actor: ALICE, cursor: 7, selection: [7, 9] }] },
+		});
 	});
 });

@@ -515,6 +515,7 @@ async function startLedgerPipeline(
 		secretsKey: testSecretsKey(),
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
+		presenceIn: () => [],
 		random: () => 0.5,
 		logger,
 	});

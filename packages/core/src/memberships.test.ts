@@ -149,6 +149,7 @@ async function startBellPipeline(
 		secretsKey: testSecretsKey(),
 		execTimer: setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf([ADMIN]),
+		presenceIn: () => [],
 		logger,
 	});
 }
