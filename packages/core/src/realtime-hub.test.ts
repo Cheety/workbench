@@ -767,20 +767,42 @@ describe("presence in the realtime hub", () => {
 		]);
 	});
 
-	test("sends nothing for an object and keeps no timer once its last member left", async () => {
-		const { hub, timers, member } = await startTimedHub();
-		const frames: ServerFrame[] = [];
-		const connection = connectRecording(hub, member, frames);
-		await connection.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
-		await connection.enter(WORKSPACE, OBJECT, LATEST_PRESENCE);
+	test("sends a pending presence only to the members still present, without the state of a member who left", async () => {
+		const { hub, timers, member, database } = await startTimedHub();
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		const leaver: ServerFrame[] = [];
+		const stayer: ServerFrame[] = [];
+		const leaving = connectRecording(hub, member, leaver);
+		await leaving.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE);
+		await connectRecording(hub, other, stayer).enter(
+			WORKSPACE,
+			OBJECT,
+			UPDATED_PRESENCE,
+		);
+		timers.expireAll();
+		await leaving.enter(WORKSPACE, OBJECT, LATEST_PRESENCE);
+		leaver.length = 0;
+		stayer.length = 0;
 
-		connection.leave(WORKSPACE, OBJECT);
-		const pendingAfterLeave = timers.pendingCount;
+		leaving.leave(WORKSPACE, OBJECT);
+		timers.expireAll();
 		timers.expireAll();
 
-		expect([pendingAfterLeave, frames]).toEqual([
-			0,
-			[presenceOf(member, [INITIAL_PRESENCE])],
+		expect([leaver, stayer]).toEqual([
+			[],
+			[
+				{
+					type: "presence",
+					workspace: WORKSPACE,
+					object: OBJECT,
+					present: [
+						{
+							actor: { kind: "service_account", id: other },
+							...UPDATED_PRESENCE,
+						},
+					],
+				},
+			],
 		]);
 	});
 
