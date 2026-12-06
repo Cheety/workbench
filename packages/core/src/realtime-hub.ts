@@ -662,18 +662,23 @@ export function createRealtimeHub({
 			editors.add(subscriber);
 			openDocuments.set(key, editors);
 		}
-		const opened = await documents.open(addressed, stateVector);
+		const opening = await documents.open(
+			addressed,
+			subscriber.caller.actor,
+			stateVector,
+		);
 		const current = subscriber.documents.get(key);
 		if (current === undefined) return;
-		if (opened === null) {
+		if (opening.kind !== "opened") {
 			closeDocument(subscriber, current);
-			return refuse("document_not_found");
+			return refuse(opening.kind);
 		}
 		subscriber.send({
 			type: "document_opened",
 			...addressed,
-			update: base64Of(opened.update),
-			stateVector: base64Of(opened.stateVector),
+			update: base64Of(opening.update),
+			stateVector: base64Of(opening.stateVector),
+			editable: opening.isEditable,
 		});
 	};
 
@@ -690,7 +695,7 @@ export function createRealtimeHub({
 			closeDocument(subscriber, opened);
 			return refuseDocument(subscriber, addressed, "invalid_update");
 		}
-		const edit = await documents.edit(opened, update);
+		const edit = await documents.edit(opened, subscriber.caller.actor, update);
 		if (edit !== "stored") {
 			closeDocument(subscriber, opened);
 			return refuseDocument(subscriber, addressed, edit);

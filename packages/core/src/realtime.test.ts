@@ -74,18 +74,34 @@ const readEntries = defineOperation({
 	},
 });
 
-const draftEntry = defineOperation({
-	name: "draftEntry",
-	kind: "mutation",
+const ENTRY_ADD = "acme/ledger.entry.add";
+
+const ENTRY_READ = "acme/ledger.entry.read";
+
+function drafting(name: string, read: string) {
+	return defineOperation({
+		name,
+		kind: "mutation",
+		target: "workspace",
+		right: ENTRY_ADD,
+		input: z.object({ id: z.string() }),
+		output: z.object({ drafted: z.boolean() }),
+		execute: async ({ id }, ctx) => {
+			await ctx.objects.register([{ type: "entry", id, title: "Draft" }]);
+			await ctx.collab.bind({ type: "entry", id }, { read, edit: ENTRY_ADD });
+			return { drafted: true };
+		},
+	});
+}
+
+const countEntries = defineOperation({
+	name: "countEntries",
+	kind: "query",
 	target: "workspace",
-	right: "acme/ledger.entry.add",
-	input: z.object({ id: z.string() }),
-	output: z.object({ drafted: z.boolean() }),
-	execute: async ({ id }, ctx) => {
-		await ctx.objects.register([{ type: "entry", id, title: "Draft" }]);
-		await ctx.collab.bind({ type: "entry", id });
-		return { drafted: true };
-	},
+	right: ENTRY_READ,
+	input: z.object({}),
+	output: z.object({ count: z.number() }),
+	execute: async () => ({ count: 0 }),
 });
 
 const ledger: PluginPackage = {
@@ -96,9 +112,18 @@ const ledger: PluginPackage = {
 		definePlugin({
 			manifest: { name: "acme/ledger" },
 			rights: [
-				{ name: "acme/ledger.entry.add", defaultRoles: ["owner", "editor"] },
+				{ name: ENTRY_ADD, defaultRoles: ["owner", "editor"] },
+				{ name: ENTRY_READ, defaultRoles: ["owner", "editor", "viewer"] },
 			],
-			operations: [addEntry, rejectEntry, readEntries, draftEntry],
+			operations: [
+				addEntry,
+				rejectEntry,
+				readEntries,
+				countEntries,
+				drafting("draftEntry", ENTRY_READ),
+				drafting("draftPrivateEntry", ENTRY_ADD),
+				drafting("draftUnguardedEntry", "acme/ledger.entry.unused"),
+			],
 		}),
 };
 
@@ -1151,6 +1176,7 @@ const openedDocument = z.object({
 	type: z.literal("document_opened"),
 	update: z.string(),
 	stateVector: z.string(),
+	editable: z.boolean(),
 });
 
 const editedDocument = z.object({
@@ -1162,9 +1188,10 @@ async function draft(
 	api: ApiInstance,
 	token: string,
 	workspace: string,
+	operation: string,
 ): Promise<void> {
 	const response = await api.post(
-		`/api/workspaces/${workspace}/operations/acme/ledger.draftEntry`,
+		`/api/workspaces/${workspace}/operations/acme/ledger.${operation}`,
 		JSON.stringify({ id: ENTRY_OBJECT.id }),
 		bearer(token),
 	);
@@ -1189,11 +1216,12 @@ async function openDocument(
 	client: RealtimeClient,
 	doc: Y.Doc,
 	workspace: string,
-): Promise<void> {
+): Promise<{ readonly editable: boolean }> {
 	const opened = openedDocument.parse(
 		await sendOpenDocument(client, doc, workspace),
 	);
 	Y.applyUpdate(doc, bytesOf(opened.update));
+	return { editable: opened.editable };
 }
 
 function editDocument(
@@ -1225,7 +1253,7 @@ describe("a collab document of an object", () => {
 		const api = await startLedgerInstance();
 		const editor = await api.issueToken("editor");
 		const owner = await api.issueToken("owner");
-		await draft(api, editor, WORKSPACE);
+		await draft(api, editor, WORKSPACE, "draftEntry");
 		const first = await connect(api, bearer(editor));
 		const second = await connect(api, bearer(owner));
 		const firstDoc = new Y.Doc();
@@ -1249,7 +1277,7 @@ describe("a collab document of an object", () => {
 		const api = await startLedgerInstance();
 		const editor = await api.issueToken("editor");
 		const viewer = await api.issueToken("viewer");
-		await draft(api, editor, WORKSPACE);
+		await draft(api, editor, WORKSPACE, "draftEntry");
 		const first = await connect(api, bearer(editor));
 		const second = await connect(api, bearer(viewer));
 		const firstDoc = new Y.Doc();
@@ -1276,7 +1304,7 @@ describe("a collab document of an object", () => {
 			role: roleName("owner"),
 			createdAt: NOW,
 		});
-		await draft(api, owner.token, OTHER_WORKSPACE);
+		await draft(api, owner.token, OTHER_WORKSPACE, "draftEntry");
 		const member = await connect(api, bearer(owner.token));
 		const memberDoc = new Y.Doc();
 		await openDocument(member, memberDoc, OTHER_WORKSPACE);
@@ -1326,7 +1354,7 @@ describe("a collab document of an object", () => {
 	test("refuses an update Yjs cannot read and gives a later client nothing of it", async () => {
 		const api = await startLedgerInstance();
 		const editor = await api.issueToken("editor");
-		await draft(api, editor, WORKSPACE);
+		await draft(api, editor, WORKSPACE, "draftEntry");
 		const client = await connect(api, bearer(editor));
 		await openDocument(client, new Y.Doc(), WORKSPACE);
 
@@ -1344,6 +1372,96 @@ describe("a collab document of an object", () => {
 		});
 		expect(Y.encodeStateAsUpdate(lateDoc)).toEqual(
 			Y.encodeStateAsUpdate(new Y.Doc()),
+		);
+	});
+
+	test("lets a viewer read it read-only and receive the edits of an editor", async () => {
+		const api = await startLedgerInstance();
+		const editor = await api.issueToken("editor");
+		const viewer = await api.issueToken("viewer");
+		await draft(api, editor, WORKSPACE, "draftEntry");
+		const editing = await connect(api, bearer(editor));
+		const reading = await connect(api, bearer(viewer));
+		const editorDoc = new Y.Doc();
+		const viewerDoc = new Y.Doc();
+		const editorOpened = await openDocument(editing, editorDoc, WORKSPACE);
+
+		const viewerOpened = await openDocument(reading, viewerDoc, WORKSPACE);
+		editDocument(editing, typedIn(editorDoc, "Visible"), WORKSPACE);
+		await receiveEdit(reading, viewerDoc);
+
+		expect([editorOpened, viewerOpened]).toEqual([
+			{ editable: true },
+			{ editable: false },
+		]);
+		expect(viewerDoc.getText("body").toString()).toBe("Visible");
+	});
+
+	test("refuses an edit of a viewer, whose role lacks the edit right, as missing_right and stores nothing of it", async () => {
+		const api = await startLedgerInstance();
+		const editor = await api.issueToken("editor");
+		const viewer = await api.issueIdentifiedToken("viewer");
+		await draft(api, editor, WORKSPACE, "draftEntry");
+		const reading = await connect(api, bearer(viewer.token));
+		const viewerDoc = new Y.Doc();
+		await openDocument(reading, viewerDoc, WORKSPACE);
+
+		editDocument(reading, typedIn(viewerDoc, "Forbidden"), WORKSPACE);
+		const answer = await reading.next();
+		const later = await connect(api, bearer(editor));
+		const laterDoc = new Y.Doc();
+		await openDocument(later, laterDoc, WORKSPACE);
+
+		expect(answer).toEqual({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "missing_right",
+		});
+		expect(laterDoc.getText("body").toString()).toBe("");
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "realtime document refused",
+				actor: { kind: "service_account", id: viewer.serviceAccountId },
+				reason: "missing_right",
+			}),
+		);
+	});
+
+	test("refuses to open it for a member whose role lacks its read right, as missing_right", async () => {
+		const api = await startLedgerInstance();
+		const editor = await api.issueToken("editor");
+		const viewer = await api.issueToken("viewer");
+		await draft(api, editor, WORKSPACE, "draftPrivateEntry");
+		const reading = await connect(api, bearer(viewer));
+
+		const answer = await sendOpenDocument(reading, new Y.Doc(), WORKSPACE);
+
+		expect(answer).toEqual({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: ENTRY_OBJECT,
+			reason: "missing_right",
+		});
+	});
+
+	test("is not bound with a right that no operation of the plugin requires, and the mutation fails with 500", async () => {
+		const api = await startLedgerInstance();
+		const editor = await api.issueToken("editor");
+
+		const response = await api.post(
+			`/api/workspaces/${WORKSPACE}/operations/acme/ledger.draftUnguardedEntry`,
+			JSON.stringify({ id: ENTRY_OBJECT.id }),
+			bearer(editor),
+		);
+
+		expect(response.status).toBe(500);
+		expect(api.logEntries).toContainEqual(
+			expect.objectContaining({
+				reason: "execute_threw",
+				error: expect.objectContaining({ name: "UnknownCollabRightError" }),
+			}),
 		);
 	});
 
@@ -1366,7 +1484,7 @@ describe("a collab document of an object", () => {
 		const api = await startLedgerInstance();
 		const admin = await api.issueInstanceAdminToken();
 		const editor = await api.issueIdentifiedToken("editor");
-		await draft(api, editor.token, WORKSPACE);
+		await draft(api, editor.token, WORKSPACE, "draftEntry");
 		const client = await connect(api, bearer(editor.token));
 		const doc = new Y.Doc();
 		await openDocument(client, doc, WORKSPACE);

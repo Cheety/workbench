@@ -748,6 +748,7 @@ async function executeScoped(
 							workspace: scoped.workspace,
 							operation: scoped.operation.name,
 							kind: scoped.operation.kind,
+							grantableRights: options.registry.grantableRights(),
 							now: options.now,
 						}),
 						objects: objectRegisterOf({

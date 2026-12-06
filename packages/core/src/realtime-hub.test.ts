@@ -43,6 +43,8 @@ const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
 const CHANNEL = "acme/ledger.entries";
 
+const ENTRY_RIGHT = "acme/ledger.entry.edit";
+
 const OTHER_CHANNEL = "acme/ledger.totals";
 
 const MAX_SUBSCRIPTIONS_PER_CONNECTION = 100;
@@ -122,6 +124,8 @@ function collabStoreOf(sql: SQL): CollabStore {
 	return createCollabStore({
 		sql,
 		events: registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+		startRolesGranting: (right) =>
+			right === ENTRY_RIGHT ? new Set(["viewer"]) : new Set(),
 		now: () => NOW,
 		newId: () => crypto.randomUUID(),
 		eventsCommitted: () => {},
@@ -1070,14 +1074,16 @@ async function bindDocument(database: FreshDatabase): Promise<void> {
 			operation: "draftEntry",
 			kind: "mutation",
 		} as const;
+		const rights = { read: ENTRY_RIGHT, edit: ENTRY_RIGHT };
 		await objectRegisterOf({ ...call, transaction }).register([
 			{ type: OBJECT.type, id: OBJECT.id, title: "Draft" },
 		]);
 		await collabOf({
 			...call,
 			transaction: statementsIn(transaction),
+			grantableRights: new Set([ENTRY_RIGHT]),
 			now: () => NOW,
-		}).bind({ type: OBJECT.type, id: OBJECT.id });
+		}).bind({ type: OBJECT.type, id: OBJECT.id }, rights);
 	});
 }
 

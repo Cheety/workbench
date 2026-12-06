@@ -665,6 +665,7 @@ function documentOpened(stored: Y.Doc, clientStateVector: Uint8Array) {
 		object: OBJECT,
 		update: base64Of(Y.encodeStateAsUpdate(stored, clientStateVector)),
 		stateVector: base64Of(Y.encodeStateVector(stored)),
+		editable: true,
 	};
 }
 
@@ -719,6 +720,26 @@ describe("the collab documents of the shell", () => {
 		expect(moreEdits).toEqual([]);
 		expect(session.doc.getText("body").toString()).toBe(">Shared!");
 		expect(other.getText("body").toString()).toBe(">Shared!");
+	});
+
+	test("reports a document opened without the edit right as read-only and sends none of the local changes", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+
+		server.answer({
+			...documentOpened(stateOf("Read"), new Uint8Array([0])),
+			editable: false,
+		});
+		session.doc.getText("body").insert(0, "local ");
+
+		expect(statuses).toEqual(["read_only"]);
+		expect(editsIn(server.latest.sent)).toEqual([]);
+		expect(session.doc.getText("body").toString()).toBe("local Read");
 	});
 
 	test("opens the document again on the reconnected socket and sends what the instance misses of the changes made offline", () => {

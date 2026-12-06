@@ -456,7 +456,7 @@ Die flüchtige Anzeige, welcher Akteur gerade wo ist, z. B. Cursor oder Auswahl 
 _Avoid_: Awareness, Online-Status
 
 **Kollaborations-Dokument**:
-Der gemeinsam und gleichzeitig bearbeitbare Zustand eines Objekts, z. B. der Inhalt eines Whiteboards. Eine Mutation des Plugins bindet es mit `ctx.collab` an ein Objekt; jedes Mitglied des Workspace öffnet und bearbeitet es über den WebSocket, und der Core speichert seine Yjs-Updates.
+Der gemeinsam und gleichzeitig bearbeitbare Zustand eines Objekts, z. B. der Inhalt eines Whiteboards. Eine Mutation des Plugins bindet es mit `ctx.collab` an ein Objekt, mit einem Recht zum Lesen und einem zum Bearbeiten; ein Mitglied, dessen Rolle sie gewährt, öffnet und bearbeitet es über den WebSocket, und der Core speichert seine Yjs-Updates.
 _Avoid_: Shared Doc, Live-Dokument
 
 **Projektion**:

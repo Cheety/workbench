@@ -410,6 +410,16 @@ describe("the body of a note in the reference view", () => {
 		]);
 	});
 
+	test("shows the body read-only when the shell opened the document without the edit right", () => {
+		const fake = new FakeWorkspace();
+		const { seen } = editedBody(fake);
+		fake.document.doc.getText(NOTE_BODY_TEXT).insert(0, "Hello");
+
+		fake.document.onStatus("read_only");
+
+		expect(seen.at(-1)).toEqual({ kind: "readable", text: "Hello" });
+	});
+
 	test("shows the body another member changes", () => {
 		const fake = new FakeWorkspace();
 		const { seen } = editedBody(fake);

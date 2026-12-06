@@ -4,7 +4,7 @@ Stories 72, 73 und 75 (#45) verlangen, dass zwei Nutzer gleichzeitig dasselbe Ko
 
 ## Binden in einer Mutation, nur für registrierte Objekte
 
-Eine Mutation bindet mit `ctx.collab.bind({ type, id })` ein Dokument an ein Objekt, das das Plugin im Workspace des Aufrufs im Objekt-Register angemeldet hat (ADR-0042); `core.collab_documents` verweist per Fremdschlüssel auf `core.objects`, und das Abmelden des Objekts löscht Dokument und Updates mit. Ein Client öffnet nur ein gebundenes Dokument (`document_not_found` sonst). So legt kein Client für beliebige Objekt-Schlüssel Speicher an, und welches Objekt ein Dokument hat, entscheidet das Plugin in einer Operation mit seinem Recht.
+Eine Mutation bindet mit `ctx.collab.bind({ type, id }, { read, edit })` ein Dokument an ein Objekt, das das Plugin im Workspace des Aufrufs im Objekt-Register angemeldet hat (ADR-0042); `core.collab_documents` verweist per Fremdschlüssel auf `core.objects`, und das Abmelden des Objekts löscht Dokument und Updates mit. Ein Client öffnet nur ein gebundenes Dokument (`document_not_found` sonst). So legt kein Client für beliebige Objekt-Schlüssel Speicher an, und welches Objekt ein Dokument hat, entscheidet das Plugin in einer Operation mit seinem Recht.
 
 Erwogen wurde, dass ein Client ein Dokument zu jedem Objekt-Schlüssel öffnet und der Core es beim ersten Update anlegt. Dann könnte jedes Mitglied für erfundene Objekte unbegrenzt Daten speichern, und kein Plugin wüsste von diesen Dokumenten.
 
@@ -37,13 +37,22 @@ Erwogen wurden:
 - das Update selbst in der Payload. Ein Handler müsste dann alle Updates in Reihenfolge anwenden und hätte nicht den Stand, aus dem eine Projektion entsteht; die Payload wäre zudem beliebig groß.
 - das Event an jedes Plugin zuzustellen, das es abonniert. Ein Plugin erführe dann von den Dokumenten anderer Plugins, ohne sie lesen zu dürfen.
 
-## Autorisierung wie Kanäle und Presence
+## Autorisierung über die Rechte des Plugins, wie bei Operationen
 
 Beim Öffnen prüft der Hub wie bei einem Kanal-Abo die aktive Mitgliedschaft im Workspace, den Workspace-Scope eines Tokens und den Papierkorb (`mayAccess`, `workbench_realtime_revocations`); ein Entzug beendet jedes geöffnete Dokument mit `document_ended` (`access_revoked`), ein Abriss der Verbindung zu Postgres mit `interrupted`. Ein Update ohne geöffnetes Dokument lehnt der Hub mit `document_not_open` ab.
 
+„Erbt dessen Workspace-Rechte“ heißt: Wer das Dokument lesen und bearbeiten darf, entscheidet die Rolle im Workspace wie bei einer Operation. `bind` nennt dafür ein Recht zum Lesen und eines zum Bearbeiten, beide Rechte des Plugins, die eine seiner Operationen verlangt; `core.collab_documents` hält sie fest. Beim Öffnen prüft der Core das Recht zum Lesen (`missing_right` sonst) und sagt dem Client in `document_opened`, ob er bearbeiten darf (`editable`); das Recht zum Bearbeiten prüft er bei jedem Update in dessen Transaktion, sodass eine geänderte Rolle sofort gilt, und speichert ein abgelehntes Update nicht. Für eine Standardrolle gilt, was das Plugin für das Recht deklariert, für eine eigene Rolle `core.role_rights`, wie in der Pipeline.
+
+Erwogen wurden:
+
+- nur die Mitgliedschaft zu prüfen, wie bei Kanälen und Presence. Dann bearbeitete ein Betrachter, was ihm die Operationen des Plugins verwehren.
+- die Rechte je Objekttyp in der Plugin-Definition zu deklarieren statt bei `bind`. Das prüfte der Kernel schon beim Laden, bräuchte aber eine weitere Registrierung samt Ladefehlern; `bind` prüft die Rechte beim ersten Aufruf und erlaubt einem Plugin, verschiedene Objekte desselben Typs verschieden zu schützen. Die Deklaration lässt sich additiv ergänzen.
+- das Recht zum Bearbeiten nur beim Öffnen zu prüfen. Das spart eine Abfrage je Update, aber eine herabgestufte Rolle bearbeitete weiter, bis der Client das Dokument neu öffnet; eine Rollenänderung schickt keinen Entzug.
+
 ## Consequences
 
-- Jedes Mitglied des Workspace darf ein gebundenes Dokument lesen und bearbeiten, gleich in welcher Rolle; ein Recht des Plugins (etwa `note.edit`) prüft der Hub nicht, ebenso wenig den Besitzer eines Objekts (`ctx.auth`). Rechte je Rolle ließen sich nachziehen, indem `bind` ein Recht zum Bearbeiten nennt und der Hub es beim Öffnen wie die Pipeline prüft.
+- Den Besitzer eines Objekts (`ctx.auth`) und den Scope eines API-Tokens auf Operationen prüft der Core bei Dokumenten nicht; ein Token mit Workspace-Scope liest und bearbeitet jedes Dokument, das seine Rolle erlaubt.
+- Eine Rolle, die das Lesen verliert, liest ein offenes Dokument weiter, bis der Client es neu öffnet; nur Entzüge der Mitgliedschaft beenden es sofort.
 - Jedes Update erzeugt ein Event und eine Zustellung; ein schnell tippender Nutzer füllt die Outbox entsprechend, bis die Aufbewahrungsfrist sie leert (ADR-0015).
 - Der Hub prüft ein Update nur darauf, dass Yjs es lesen kann; ein Mitglied kann den Inhalt beliebig ändern.
 - Das SDK hängt für die Typen von `ctx.collab` und `workspace.openDocument` an `yjs`; Plugins importieren `yjs` nicht selbst, sondern erhalten `Y.Doc`-Instanzen vom Core, damit es im Bundle der Shell nur eine Yjs-Instanz gibt.

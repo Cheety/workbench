@@ -107,6 +107,7 @@ export function watchNotePresence(
 export type NoteBody =
 	| { readonly kind: "opening" }
 	| { readonly kind: "editable"; readonly text: string }
+	| { readonly kind: "readable"; readonly text: string }
 	| { readonly kind: "unavailable" }
 	| { readonly kind: "full" };
 
@@ -156,6 +157,9 @@ export function editNoteBody(
 			case "opened":
 				show({ kind: "editable", text: readBody() });
 				return;
+			case "read_only":
+				show({ kind: "readable", text: readBody() });
+				return;
 			case "refused":
 			case "ended":
 				show({ kind: "unavailable" });
@@ -177,7 +181,7 @@ export function editNoteBody(
 	readBody = () => body.toString();
 	showStatus();
 	const showChange = () => {
-		if (status === "opened") showStatus();
+		if (status === "opened" || status === "read_only") showStatus();
 	};
 	body.observe(showChange);
 	return {

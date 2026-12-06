@@ -132,6 +132,8 @@ export async function composeInstance(
 		documents: createCollabStore({
 			sql,
 			events: instance.events,
+			startRolesGranting: (right) =>
+				instance.operations.startRolesGranting(right),
 			now,
 			newId,
 			eventsCommitted: () => eventDelivery.wake(),

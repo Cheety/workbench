@@ -79,6 +79,7 @@ async function startTestServer(
 		documents: createCollabStore({
 			sql,
 			events: registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+			startRolesGranting: () => new Set(),
 			now: () => NOW,
 			newId: () => crypto.randomUUID(),
 			eventsCommitted: () => {},

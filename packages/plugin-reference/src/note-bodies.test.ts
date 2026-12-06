@@ -28,6 +28,11 @@ const CAROL: Actor = {
 	id: "00000000-0000-4000-f000-0000000ca201",
 };
 
+const DAVE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000da5e",
+};
+
 const createdNote = z.object({
 	ok: z.literal(true),
 	output: z.object({ id: z.string() }),
@@ -55,9 +60,11 @@ async function startTeamWithNote(): Promise<Team> {
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
 	await harness.createUser({ id: CAROL.id, name: "carol" });
+	await harness.createUser({ id: DAVE.id, name: "dave" });
 	const workspace = await harness.createWorkspace("Team", [
 		{ actor: ALICE, role: "editor" },
 		{ actor: BOB, role: "editor" },
+		{ actor: DAVE, role: "viewer" },
 	]);
 	const created = await harness.call({
 		actor: ALICE,
@@ -112,6 +119,27 @@ describe("the body of a note", () => {
 		await harness.deliverEvents();
 
 		expect(await bodyOf(harness, noteId)).toEqual(["Buy milk and bread"]);
+	});
+
+	test("is opened read-only for a viewer, whose role grants note.read but not note.edit, and keeps none of its changes", async () => {
+		const { harness, workspace, noteId } = await startTeamWithNote();
+		const aliceClient = harness.connectClient(ALICE);
+		const alice = await aliceClient.openDocument(workspace, noteObject(noteId));
+		const daveClient = harness.connectClient(DAVE);
+		const dave = await daveClient.openDocument(workspace, noteObject(noteId));
+		alice.doc.getText(NOTE_BODY_TEXT).insert(0, "Agenda");
+		await daveClient.next();
+
+		dave.doc.getText(NOTE_BODY_TEXT).insert(0, "Hijacked ");
+		await daveClient.settled();
+		await aliceClient.settled();
+		await harness.deliverEvents();
+
+		expect(dave.frame).toMatchObject({
+			type: "document_opened",
+			editable: false,
+		});
+		expect(await bodyOf(harness, noteId)).toEqual(["Agenda"]);
 	});
 
 	test("is refused to a user who is no member of the workspace", async () => {

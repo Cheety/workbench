@@ -43,6 +43,7 @@ export const DOCUMENT_REFUSALS = [
 	"document_not_open",
 	"invalid_update",
 	"document_full",
+	"missing_right",
 ] as const;
 
 export type DocumentRefusal = (typeof DOCUMENT_REFUSALS)[number];
@@ -108,6 +109,8 @@ export type ServerFrame =
 			readonly type: "document_opened";
 			readonly update: string;
 			readonly stateVector: string;
+			/** Whether the actor's role grants the edit right; edits are refused otherwise. */
+			readonly editable: boolean;
 	  } & AddressedObject)
 	| ({
 			readonly type: "document_edited";
@@ -196,6 +199,7 @@ export const serverFrameSchema = z.discriminatedUnion("type", [
 		...addressedObject,
 		update: z.base64(),
 		stateVector: z.base64(),
+		editable: z.boolean(),
 	}),
 	z.object({
 		type: z.literal("document_edited"),

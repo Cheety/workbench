@@ -47,14 +47,15 @@ function hasChanges(update: Uint8Array): boolean {
 /**
  * The client's side of a collab document: a Yjs document that it keeps in
  * step with the stored one over the frames of the realtime WebSocket. Local
- * changes go out as `edit_document` once the document is opened; what the
- * client changed before, it sends after `document_opened`.
+ * changes go out as `edit_document` once the document is opened for editing;
+ * what the client changed before, it sends after `document_opened`. Opened
+ * read-only, local changes stay local.
  */
 export class CollabDocumentSync {
 	readonly doc = new Y.Doc();
 	readonly #addressed: AddressedObject;
 	readonly #send: (frame: ClientFrame) => void;
-	#isOpen = false;
+	#sendsEdits = false;
 
 	constructor(addressed: AddressedObject, send: (frame: ClientFrame) => void) {
 		this.#addressed = addressed;
@@ -64,7 +65,7 @@ export class CollabDocumentSync {
 
 	/** The frame that opens the document, or opens it again after a break. */
 	openFrame(): ClientFrame {
-		this.#isOpen = false;
+		this.#sendsEdits = false;
 		return {
 			type: "open_document",
 			...this.#addressed,
@@ -80,7 +81,8 @@ export class CollabDocumentSync {
 		switch (frame.type) {
 			case "document_opened": {
 				Y.applyUpdate(this.doc, bytesOfBase64(frame.update), RECEIVED);
-				this.#isOpen = true;
+				this.#sendsEdits = frame.editable;
+				if (!frame.editable) return;
 				const missing = Y.encodeStateAsUpdate(
 					this.doc,
 					bytesOfBase64(frame.stateVector),
@@ -93,17 +95,17 @@ export class CollabDocumentSync {
 				return;
 			case "document_refused":
 			case "document_ended":
-				this.#isOpen = false;
+				this.#sendsEdits = false;
 		}
 	}
 
 	stop(): void {
-		this.#isOpen = false;
+		this.#sendsEdits = false;
 		this.doc.off("update", this.#sendLocal);
 	}
 
 	readonly #sendLocal = (update: Uint8Array, origin: unknown): void => {
-		if (origin === RECEIVED || !this.#isOpen) return;
+		if (origin === RECEIVED || !this.#sendsEdits) return;
 		this.#sendEdit(update);
 	};
 

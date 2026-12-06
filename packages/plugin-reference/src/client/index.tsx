@@ -77,6 +77,7 @@ function NoteBodyField({ noteId }: { readonly noteId: string }) {
 		case "full":
 			return <p role="status">{messages.noteBodyFull}</p>;
 		case "editable":
+		case "readable":
 			return (
 				<div className="grid gap-1">
 					<Label htmlFor={bodyId}>{messages.noteBody}</Label>
@@ -84,7 +85,8 @@ function NoteBodyField({ noteId }: { readonly noteId: string }) {
 						id={bodyId}
 						value={body.text}
 						rows={4}
-						className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs md:text-sm"
+						disabled={body.kind === "readable"}
+						className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
 						onChange={(event) =>
 							editorRef.current?.replace(event.currentTarget.value)
 						}

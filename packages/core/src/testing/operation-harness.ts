@@ -311,6 +311,8 @@ function harnessOf(
 		documents: createCollabStore({
 			sql: database.sql,
 			events: plugins.events,
+			startRolesGranting: (right) =>
+				plugins.operations.startRolesGranting(right),
 			now,
 			newId: sequentialIds(COLLAB_EVENT_ID_GROUP),
 			eventsCommitted: () => {},

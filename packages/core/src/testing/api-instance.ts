@@ -203,6 +203,8 @@ async function startedApiInstance(
 		documents: createCollabStore({
 			sql: database.sql,
 			events: running.events,
+			startRolesGranting: (right) =>
+				running.operations.startRolesGranting(right),
 			now: () => clock,
 			newId,
 			eventsCommitted: () => {},

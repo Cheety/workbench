@@ -78,7 +78,7 @@ type DocumentEntry = {
 type HeldDocument = {
 	readonly sync: CollabDocumentSync;
 	readonly entries: Set<DocumentEntry>;
-	isOpened: boolean;
+	openedAs: DocumentStatus | null;
 };
 
 const STATUS_AFTER_REFUSAL: Record<DocumentRefusal, DocumentStatus> = {
@@ -92,6 +92,7 @@ const STATUS_AFTER_REFUSAL: Record<DocumentRefusal, DocumentStatus> = {
 	document_not_open: "refused",
 	invalid_update: "refused",
 	document_full: "full",
+	missing_right: "refused",
 };
 
 const STATUS_AFTER_END: Record<RealtimeEnd, DocumentStatus | null> = {
@@ -225,14 +226,14 @@ export class RealtimeChannels {
 				this.#send(frame),
 			),
 			entries: new Set<DocumentEntry>(),
-			isOpened: false,
+			openedAs: null,
 		};
 		held.entries.add(entry);
 		if (existing === undefined) {
 			this.#documents.set(key, held);
 			this.#send(held.sync.openFrame());
 			this.#connect();
-		} else if (held.isOpened) onStatus("opened");
+		} else if (held.openedAs !== null) onStatus(held.openedAs);
 		return {
 			doc: held.sync.doc,
 			close: () => {
@@ -333,7 +334,7 @@ export class RealtimeChannels {
 		this.#dropped.clear();
 		for (const held of this.#channels.values()) held.isSubscribed = false;
 		for (const held of this.#objects.values()) forgetPresence(held);
-		for (const held of this.#documents.values()) held.isOpened = false;
+		for (const held of this.#documents.values()) held.openedAs = null;
 		if (
 			this.#isClosed ||
 			(this.#channels.size === 0 &&
@@ -432,10 +433,12 @@ export class RealtimeChannels {
 		if (held === undefined) return;
 		held.sync.receive(frame);
 		switch (frame.type) {
-			case "document_opened":
-				held.isOpened = true;
-				for (const entry of held.entries) entry.onStatus("opened");
+			case "document_opened": {
+				const status = frame.editable ? "opened" : "read_only";
+				held.openedAs = status;
+				for (const entry of held.entries) entry.onStatus(status);
 				return;
+			}
 			case "document_edited":
 				return;
 			case "document_refused":
@@ -447,7 +450,7 @@ export class RealtimeChannels {
 					this.#endDocument(key, held, status);
 					return;
 				}
-				held.isOpened = false;
+				held.openedAs = null;
 				this.#send(held.sync.openFrame());
 			}
 		}

@@ -88,7 +88,10 @@ export const createNote = defineOperation({
 		await ctx.objects.register([
 			{ type: NOTE_OBJECT_TYPE, id: created.id, title: created.title },
 		]);
-		await ctx.collab.bind({ type: NOTE_OBJECT_TYPE, id: created.id });
+		await ctx.collab.bind(
+			{ type: NOTE_OBJECT_TYPE, id: created.id },
+			{ read: noteRead.name, edit: noteEdit.name },
+		);
 		await ctx.publish(noteCreated, { noteId: created.id });
 		await announceChange(ctx, { noteId: created.id });
 		return created;

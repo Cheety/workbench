@@ -172,6 +172,7 @@ export function createInstanceStart(
 			find: (name) => operations.find(name),
 			list: () => operations.list(),
 			grantableRights: () => operations.grantableRights(),
+			startRolesGranting: (right) => operations.startRolesGranting(right),
 			operationNames: () => operations.operationNames(),
 		},
 		settings: { get: (name) => settings.get(name) },
