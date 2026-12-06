@@ -41,13 +41,10 @@ const MAX_ACCESS_CHECKS = 3;
 
 const MAX_PRESENCES_PER_OBJECT = 100;
 
-// Lower than MAX_PRESENCES_PER_OBJECT so that one actor can never fill an object.
 const MAX_PRESENCES_PER_ACTOR_IN_OBJECT = 5;
 
 const PRESENCE_INTERVAL_MS = 50;
 
-// Every presence frame carries the state of all members of an object, so the
-// size of one state multiplies by members and recipients on every interval.
 const MAX_PRESENCE_STATE_BYTES = 512;
 
 const presenceStateEncoder = new TextEncoder();
