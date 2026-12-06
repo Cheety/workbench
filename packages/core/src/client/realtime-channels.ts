@@ -99,6 +99,7 @@ export class RealtimeChannels {
 	readonly #reconnection: Reconnection;
 	readonly #channels = new Map<string, Channel>();
 	readonly #objects = new Map<string, HeldObject>();
+	readonly #dropped = new Set<string>();
 	#socket: ChannelSocket | null = null;
 	#isOpen = false;
 	#isClosed = false;
@@ -151,6 +152,7 @@ export class RealtimeChannels {
 				entries: new Set([entry]),
 			};
 			this.#objects.set(key, created);
+			this.#dropped.delete(key);
 			this.#send({ type: "enter", workspace, object, ...initial });
 			this.#connect();
 			return this.#presenceSession(key, created, entry);
@@ -169,6 +171,12 @@ export class RealtimeChannels {
 		this.#cancelReconnect?.();
 		this.#socket?.close();
 		this.#socket = null;
+	}
+
+	#drop(key: string, held: HeldObject): void {
+		this.#objects.delete(key);
+		this.#dropped.add(key);
+		forgetPresence(held);
 	}
 
 	#presenceSession(
@@ -234,6 +242,7 @@ export class RealtimeChannels {
 	#lost(): void {
 		this.#socket = null;
 		this.#isOpen = false;
+		this.#dropped.clear();
 		for (const held of this.#channels.values()) held.isSubscribed = false;
 		for (const held of this.#objects.values()) forgetPresence(held);
 		if (
@@ -328,20 +337,26 @@ export class RealtimeChannels {
 	): void {
 		const key = objectKeyOf(frame);
 		const held = this.#objects.get(key);
-		if (held === undefined) return;
+		if (held === undefined) {
+			if (frame.type === "presence" && this.#dropped.delete(key))
+				this.#send({
+					type: "leave",
+					workspace: frame.workspace,
+					object: frame.object,
+				});
+			return;
+		}
 		switch (frame.type) {
 			case "presence":
 				held.present = frame.present;
 				for (const entry of held.entries) entry.onPresence(frame.present);
 				return;
 			case "presence_refused":
-				this.#objects.delete(key);
-				forgetPresence(held);
+				this.#drop(key, held);
 				return;
 			case "presence_ended":
 				if (!RESUBSCRIBES_AFTER[frame.reason]) {
-					this.#objects.delete(key);
-					forgetPresence(held);
+					this.#drop(key, held);
 					return;
 				}
 				this.#send({

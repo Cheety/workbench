@@ -563,4 +563,23 @@ describe("the object presence of the shell", () => {
 			expect(server.latest.sent).toEqual([ENTER, ENTER]);
 		},
 	);
+
+	test("leaves an object the core reports it present in after a late refusal dropped it", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const firstSession = channels.enter(
+			WORKSPACE,
+			OBJECT,
+			INITIAL_PRESENCE,
+			() => {},
+		);
+		server.accept();
+		firstSession.leave();
+		channels.enter(WORKSPACE, OBJECT, INITIAL_PRESENCE, () => {});
+		server.answer({ ...PRESENCE_REFUSED, reason: "too_many_presences" });
+
+		server.answer(presenceFrame([ALICE_PRESENCE]));
+
+		expect(server.latest.sent).toEqual([ENTER, LEAVE, ENTER, LEAVE]);
+	});
 });
