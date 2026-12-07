@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { authenticateToken, newApiToken } from "./api-tokens.ts";
+import type { PluginClient } from "./client/client-catalog.ts";
 import { collabReaderOf, createCollabStore } from "./collab-documents.ts";
 import type { Config } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
@@ -42,6 +43,7 @@ export type InstanceCompositionOptions = {
 		"pluginHookTimeoutMs" | "instanceAdmins" | "oidc" | "secretsKey"
 	>;
 	readonly oidcFetch: OidcFetch;
+	readonly pluginClients: ReadonlyMap<string, PluginClient>;
 	readonly now: () => Date;
 	readonly newId: () => string;
 	readonly random: () => number;
@@ -161,6 +163,7 @@ export async function composeInstance(
 		pipeline,
 		operations: instance.operations,
 		activePlugins: instance.activePlugins,
+		pluginClients: options.pluginClients,
 		realtime,
 	};
 	return { api, eventDelivery, jobQueue, realtime };

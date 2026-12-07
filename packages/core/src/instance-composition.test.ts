@@ -113,6 +113,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		random: () => 0.5,
 		randomBytes: countingRandomBytes(),
 		oidcFetch: composition.oidcFetch,
+		pluginClients: new Map(),
 		setTimer: composition.setTimer,
 		logger,
 	});

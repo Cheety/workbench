@@ -1,6 +1,11 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { BunFile } from "bun";
+import { z } from "zod";
+import {
+	type PluginClient,
+	pluginClientSchema,
+} from "./client/client-catalog.ts";
 import { POPOUT_PATH } from "./client/docking/popout.ts";
 import {
 	SERVICE_WORKER_PATH,
@@ -43,11 +48,18 @@ const MISSING_DIRECTORY_REASONS: ReadonlySet<string> = new Set([
 	"ENOTDIR",
 ]);
 
+const catalogsSchema = z.record(z.string(), pluginClientSchema);
+
+/**
+ * The built client as the server reads it at start. `catalogs` holds, by
+ * plugin ID, the catalog and chunk of each client part in the build.
+ */
 export type ClientAssets = {
 	readonly index: BunFile;
 	readonly webAppManifest: BunFile;
 	readonly serviceWorker: BunFile;
 	readonly assets: ReadonlyMap<string, BunFile>;
+	readonly catalogs: ReadonlyMap<string, PluginClient>;
 };
 
 export async function loadClientAssets(
@@ -60,6 +72,8 @@ export async function loadClientAssets(
 	const serviceWorker = Bun.file(join(directory, CLIENT_SERVICE_WORKER_FILE));
 	for (const file of [index, webAppManifest, serviceWorker])
 		if (!(await file.exists())) return null;
+	const catalogs = await catalogsIn(join(directory, CLIENT_CATALOGS_FILE));
+	if (catalogs === null) return null;
 	const assetsDirectory = join(directory, CLIENT_ASSETS_DIRECTORY);
 	const names = await entriesOf(assetsDirectory);
 	if (names === null) return null;
@@ -75,7 +89,27 @@ export async function loadClientAssets(
 					Bun.file(join(assetsDirectory, entry.name)),
 				]),
 		),
+		catalogs,
 	};
+}
+
+async function catalogsIn(
+	path: string,
+): Promise<ReadonlyMap<string, PluginClient> | null> {
+	const file = Bun.file(path);
+	if (!(await file.exists())) return null;
+	const parsed = catalogsSchema.safeParse(jsonOf(await file.text()));
+	if (!parsed.success) return null;
+	return new Map(Object.entries(parsed.data));
+}
+
+function jsonOf(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch (error) {
+		if (error instanceof SyntaxError) return undefined;
+		throw error;
+	}
 }
 
 async function entriesOf(directory: string) {
