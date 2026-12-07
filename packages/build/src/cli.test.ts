@@ -21,6 +21,7 @@ const BASE_URL = "https://example.org/acme/plugins/releases/download/v1.2.0/";
 const CLIENT_EXTERNALS = [
 	"react",
 	"react/jsx-runtime",
+	"react-dom",
 	"@workbench/ui",
 	"@workbench/sdk/client",
 ];
@@ -86,6 +87,12 @@ async function linkInstalledPackages(root: string): Promise<void> {
 		react: dirname(
 			Bun.resolveSync("react/package.json", join(packages, "ui", "src")),
 		),
+		"react-dom": dirname(
+			Bun.resolveSync(
+				"react-dom/package.json",
+				join(packages, "core", "src", "client"),
+			),
+		),
 	};
 	for (const [name, target] of Object.entries(installed)) {
 		const link = join(root, "node_modules", name);
@@ -136,6 +143,7 @@ function notesPlugin(options: { readonly catalog: string }): PluginFiles {
 		"migrations/0001_create_notes.sql": NOTES_MIGRATION,
 		"src/plugin.ts": `import { DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
 
+// The server part never renders "bg-accent", so the stylesheet must not carry it.
 export default definePlugin({
 	manifest: { name: "acme/notes", capabilities: [DATABASE_CAPABILITY] },
 });
@@ -144,14 +152,20 @@ export default definePlugin({
 		"src/client/index.tsx": `import { defineClientPlugin } from "@workbench/sdk/client";
 import { Button } from "@workbench/ui";
 import { useState } from "react";
+import { createPortal } from "react-dom";
+import { Panel } from "../components/panel.tsx";
 import catalog from "./catalog.ts";
 
 function Notes() {
 	const [count, setCount] = useState(0);
-	return <section className="bg-primary p-4"><Button onClick={() => setCount(count + 1)}>{count}</Button></section>;
+	return <section className="bg-primary p-4"><Button onClick={() => setCount(count + 1)}>{count}</Button>{createPortal(<Panel />, document.body)}</section>;
 }
 
 export default defineClientPlugin(catalog, { views: { notes: Notes } });
+`,
+		"src/components/panel.tsx": `export function Panel() {
+	return <aside className="bg-secondary" />;
+}
 `,
 	};
 }
@@ -167,12 +181,17 @@ export default defineClientCatalog({
 });
 `;
 
-function tasksPlugin(options: { readonly manifestName: string }): PluginFiles {
+function tasksPlugin(options: {
+	readonly manifestName: string;
+	readonly pluginId?: string;
+	readonly packageName?: string;
+}): PluginFiles {
 	return {
-		"package.json": packageJson("@acme/plugin-tasks", "0.3.1", {
-			name: "acme/tasks",
-			entry: "./src/plugin.ts",
-		}),
+		"package.json": packageJson(
+			options.packageName ?? "@acme/plugin-tasks",
+			"0.3.1",
+			{ name: options.pluginId ?? "acme/tasks", entry: "./src/plugin.ts" },
+		),
 		"src/plugin.ts": `import { definePlugin } from "@workbench/sdk";
 
 export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)} } });
@@ -186,20 +205,15 @@ type CliRun = {
 	readonly stderr: string;
 };
 
-async function runCli(root: string, output: string): Promise<CliRun> {
-	const cli = Bun.spawn(
-		[
-			process.execPath,
-			CLI,
-			"--repository",
-			root,
-			"--output",
-			output,
-			"--base-url",
-			BASE_URL,
-		],
-		{ stdout: "pipe", stderr: "pipe" },
-	);
+function buildArguments(root: string, output: string): readonly string[] {
+	return ["--repository", root, "--output", output, "--base-url", BASE_URL];
+}
+
+async function runCli(args: readonly string[]): Promise<CliRun> {
+	const cli = Bun.spawn([process.execPath, CLI, ...args], {
+		stdout: "pipe",
+		stderr: "pipe",
+	});
 	const [exitCode, stdout, stderr] = await Promise.all([
 		cli.exited,
 		new Response(cli.stdout).text(),
@@ -254,7 +268,7 @@ describe("building the plugins of a monorepo", () => {
 			"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
 		});
 		output = await temporaryDirectory("workbench-artifacts-");
-		run = await runCli(root, output);
+		run = await runCli(buildArguments(root, output));
 		expect(run).toMatchObject({ exitCode: 0 });
 		notes = await readArtifact(root, output, "acme-notes-1.2.0.tar.gz");
 		tasks = await readArtifact(root, output, "acme-tasks-0.3.1.tar.gz");
@@ -322,7 +336,16 @@ describe("building the plugins of a monorepo", () => {
 		expect(stylesheet).not.toContain(".h-9{");
 	});
 
-	test("imports React, @workbench/ui and @workbench/sdk/client in the client chunks instead of bundling them", () => {
+	test("puts the classes of every module the client part imports into the stylesheet, and none of the server part", () => {
+		const stylesheet =
+			notes.files.get(notes.description.client?.stylesheet ?? "") ?? "";
+		expect(stylesheet).toContain(
+			".bg-secondary{background-color:var(--secondary)}",
+		);
+		expect(stylesheet).not.toContain(".bg-accent{");
+	});
+
+	test("imports React, React DOM, @workbench/ui and @workbench/sdk/client in the client chunks instead of bundling them", () => {
 		const chunks = [...notes.files]
 			.filter(([path]) => path.endsWith(".js") && path.startsWith("client/"))
 			.map(([, code]) => code);
@@ -379,7 +402,7 @@ describe("a plugin package the build rejects", () => {
 			});
 			const output = await temporaryDirectory("workbench-artifacts-");
 
-			const run = await runCli(root, output);
+			const run = await runCli(buildArguments(root, output));
 
 			expect(run.exitCode).toBe(1);
 			expect(run.stderr).toContain(
@@ -401,7 +424,7 @@ describe("a plugin package the build rejects", () => {
 			});
 			const output = await temporaryDirectory("workbench-artifacts-");
 
-			const run = await runCli(root, output);
+			const run = await runCli(buildArguments(root, output));
 
 			expect(run.exitCode).toBe(1);
 			expect(run.stderr).toContain('the catalog of the plugin "acme/notes"');
@@ -410,4 +433,83 @@ describe("a plugin package the build rejects", () => {
 		},
 		BUILD_TIMEOUT_MS,
 	);
+
+	test(
+		"stops the build when two plugin packages declare the same plugin",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": tasksPlugin({
+					manifestName: "acme/tasks",
+					packageName: "@acme/plugin-chores",
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				'several plugin packages declare the plugin "acme/tasks": "@acme/plugin-chores", "@acme/plugin-tasks"',
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build when the plugins have different publishers",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": tasksPlugin({
+					manifestName: "globex/chores",
+					pluginId: "globex/chores",
+					packageName: "@globex/plugin-chores",
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				'the plugins of one source must share a publisher, but they name "acme", "globex"',
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build when the monorepo has no plugin package",
+		async () => {
+			const root = await writeMonorepo({});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(`no plugin package found in ${root}`);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+});
+
+describe("a call the build tool does not understand", () => {
+	test.each([
+		{ problem: "--base-url is missing", args: ["--output", "artifacts"] },
+		{
+			problem: '--base-url "ftp://example.org/" must be an http or https URL',
+			args: ["--output", "artifacts", "--base-url", "ftp://example.org/"],
+		},
+		{ problem: "--output is missing", args: ["--base-url", BASE_URL] },
+	])("exits with 2 and the usage when $problem", async ({ problem, args }) => {
+		const run = await runCli(args);
+
+		expect(run.exitCode).toBe(2);
+		expect(run.stderr).toContain(problem);
+		expect(run.stderr).toContain("usage: workbench-build");
+	});
 });

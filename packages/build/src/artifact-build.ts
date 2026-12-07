@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import {
 	type CheckedPluginPackage,
 	checkPluginPackage,
@@ -18,10 +18,13 @@ export const SOURCE_FILE = "workbench-source.json";
 /** What the instance provides to every server part; the server part imports it instead of bundling it. */
 const SERVER_EXTERNALS = ["@workbench/sdk"];
 
-/** What the shell provides to every client chunk, so all plugins share one React and one design system. */
+/**
+ * What the shell provides to every client chunk, so all plugins share one React and one design
+ * system. Bun keeps the subpaths of a named package external too (`react/jsx-runtime`).
+ */
 const CLIENT_EXTERNALS = [
 	"react",
-	"react/jsx-runtime",
+	"react-dom",
 	"@workbench/ui",
 	"@workbench/sdk/client",
 ];
@@ -215,19 +218,13 @@ function workspacePatternsOf(packageJson: unknown): readonly string[] {
 }
 
 function publisherOf(plugins: readonly CheckedPluginPackage[]): string {
-	const publishers = [
-		...new Set(plugins.map(({ pluginId }) => publisherOfId(pluginId))),
-	];
+	const publishers = [...new Set(plugins.map(({ publisher }) => publisher))];
 	const [publisher, ...others] = publishers;
 	if (publisher === undefined || others.length > 0)
 		throw new ArtifactBuildError([
 			`the plugins of one source must share a publisher, but they name ${publishers.map((name) => JSON.stringify(name)).join(", ")}`,
 		]);
 	return publisher;
-}
-
-function publisherOfId(pluginId: string): string {
-	return pluginId.slice(0, pluginId.indexOf("/"));
 }
 
 function artifactFileName({ pluginId, version }: CheckedPluginPackage): string {
@@ -265,7 +262,7 @@ async function bundleServer(
 	plugin: CheckedPluginPackage,
 	directory: string,
 ): Promise<string> {
-	return bundle(plugin, directory, {
+	const { entry } = await bundle(plugin, directory, {
 		entrypoints: [plugin.entry],
 		outdir: join(directory, SERVER_DIRECTORY),
 		target: "bun",
@@ -275,6 +272,7 @@ async function bundleServer(
 		naming: { entry: "[name].[ext]", chunk: ASSET_NAME, asset: ASSET_NAME },
 		throw: false,
 	});
+	return entry;
 }
 
 async function writeMigrations(
@@ -295,7 +293,7 @@ async function buildClient(
 	directory: string,
 ): Promise<ArtifactDescription["client"]> {
 	if (plugin.client === undefined) return null;
-	const entry = await bundle(plugin, directory, {
+	const { entry, sources } = await bundle(plugin, directory, {
 		entrypoints: [plugin.client.entry],
 		outdir: join(directory, CLIENT_DIRECTORY),
 		target: "browser",
@@ -307,7 +305,7 @@ async function buildClient(
 		define: { "process.env.NODE_ENV": JSON.stringify("production") },
 		throw: false,
 	});
-	const stylesheet = await buildStylesheet(plugin, directory);
+	const stylesheet = await buildStylesheet(plugin.pluginId, sources, directory);
 	await Bun.write(
 		join(directory, CATALOG_FILE),
 		JSON.stringify(plugin.client.catalog),
@@ -315,37 +313,66 @@ async function buildClient(
 	return { entry, stylesheet, catalog: CATALOG_FILE };
 }
 
-/** Bundles one entry point and returns the path of its output relative to the artifact's root. */
+type Bundle = {
+	/** Path of the output of the entry point, relative to the artifact's root. */
+	readonly entry: string;
+	/** Absolute paths of the bundled modules of the plugin package itself, without its dependencies. */
+	readonly sources: readonly string[];
+};
+
 async function bundle(
 	plugin: CheckedPluginPackage,
 	directory: string,
 	config: Bun.BuildConfig & { readonly outdir: string },
-): Promise<string> {
-	const build = await Bun.build(config);
+): Promise<Bundle> {
+	const build = await Bun.build({ ...config, metafile: true });
 	if (!build.success)
 		throw new ArtifactBuildError(
-			build.logs.map(
-				(log) => `plugin ${JSON.stringify(plugin.pluginId)}: ${String(log)}`,
-			),
+			build.logs.map((log) => problemOf(plugin.pluginId, String(log))),
 		);
 	const entry = build.outputs.find(({ kind }) => kind === "entry-point");
 	if (entry === undefined)
 		throw new ArtifactBuildError([
-			`plugin ${JSON.stringify(plugin.pluginId)}: the bundle of ${config.entrypoints.join(", ")} has no entry point`,
+			problemOf(
+				plugin.pluginId,
+				`the bundle of ${config.entrypoints.join(", ")} has no entry point`,
+			),
 		]);
-	return artifactPath(directory, entry.path);
+	return {
+		entry: artifactPath(directory, entry.path),
+		sources: await sourcesOf(plugin.root, build.metafile?.inputs ?? {}),
+	};
+}
+
+/** Bun names the inputs relative to the working directory, packages linked into the workspace by their real path. */
+async function sourcesOf(
+	packageRoot: string,
+	inputs: Readonly<Record<string, unknown>>,
+): Promise<readonly string[]> {
+	const root = `${await realpath(packageRoot)}${sep}`;
+	return Object.keys(inputs)
+		.map((input) => resolve(input))
+		.filter(
+			(input) =>
+				input.startsWith(root) &&
+				!relative(root, input).split(sep).includes("node_modules"),
+		);
+}
+
+function problemOf(pluginId: string, problem: string): string {
+	return `plugin ${JSON.stringify(pluginId)}: ${problem}`;
 }
 
 /**
- * Generates the utilities of the classes in the client part only. The tokens and the theme of
- * `@workbench/ui` are imported as reference: the shell's stylesheet defines them once for all plugins.
+ * Generates the utilities of the classes in the modules the client part bundles, never those of the
+ * server part or of `@workbench/ui`. The tokens and the theme of `@workbench/ui` are imported as
+ * reference: the shell's stylesheet defines them once for all plugins.
  */
 async function buildStylesheet(
-	plugin: CheckedPluginPackage,
+	pluginId: string,
+	sources: readonly string[],
 	directory: string,
 ): Promise<string> {
-	if (plugin.client === undefined)
-		throw new Error("a stylesheet needs a client part");
 	const input = join(directory, `${STYLESHEET_NAME}.input.css`);
 	const output = join(directory, `${STYLESHEET_NAME}.css`);
 	await Bun.write(
@@ -356,7 +383,7 @@ async function buildStylesheet(
 			"@layer utilities {",
 			"\t@tailwind utilities source(none);",
 			"}",
-			`@source ${JSON.stringify(dirname(plugin.client.entry))};`,
+			...sources.map((source) => `@source ${JSON.stringify(source)};`),
 			"",
 		].join("\n"),
 	);
@@ -378,7 +405,7 @@ async function buildStylesheet(
 	]);
 	if (exitCode !== 0)
 		throw new ArtifactBuildError([
-			`plugin ${JSON.stringify(plugin.pluginId)}: tailwindcss exited with ${exitCode}: ${stderr}`,
+			problemOf(pluginId, `tailwindcss exited with ${exitCode}: ${stderr}`),
 		]);
 	const content = await Bun.file(output).bytes();
 	await rm(input);
