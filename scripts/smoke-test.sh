@@ -246,5 +246,9 @@ restored_note="$(create_note "$restored" "$restored_port" "${tokens[${projects[0
 [ "$restored_note" = 200 ] || fail "$restored answers the restored token of ${projects[0]} with $restored_note: $(cat "$work/$restored.note")"
 tls="$(https_status "${https_ports[1]}" "$work/caddy-root.crt")"
 [ "$tls" = 200 ] || fail "$restored answers https://$domain/health/ready with $tls under the restored Caddy CA"
+secrets_key_in() {
+	compose "$1" exec -T workbench cat /run/secrets/secrets_key
+}
+[ "$(secrets_key_in "$restored")" = "$(secrets_key_in "${projects[0]}")" ] || fail "$restored runs with a different secrets_key than ${projects[0]}, its stored Secrets would not decrypt"
 
 echo "smoke test passed"
