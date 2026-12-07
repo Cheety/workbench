@@ -420,6 +420,11 @@ export function loadConfigFromEnvironment(): Config {
 	});
 }
 
+const CLIENT_BUILD_VARIABLES = [
+	"CLIENT_DIRECTORY",
+	"BUILT_IN_SOURCES_DIRECTORY",
+] as const satisfies readonly Variable[];
+
 export function loadClientBuildConfig(
 	source: Pick<ConfigSource, "env">,
 ): ClientBuildConfig {
@@ -435,15 +440,14 @@ export function loadClientBuildConfig(
 				"BUILT_IN_SOURCES_DIRECTORY",
 			),
 		});
-	if (!parsed.success)
+	if (!parsed.success) {
+		const invalid = new Set(parsed.error.issues.map(({ path }) => path[0]));
 		throw new InvalidConfigError(
-			[
-				...new Set(parsed.error.issues.map((issue) => String(issue.path[0]))),
-			].map((variable) => ({
-				variable,
-				problem: ABSOLUTE_PATH_EXPECTATION,
-			})),
+			CLIENT_BUILD_VARIABLES.filter((variable) => invalid.has(variable)).map(
+				(variable) => ({ variable, problem: EXPECTATIONS[variable] }),
+			),
 		);
+	}
 	return {
 		clientDirectory: parsed.data.CLIENT_DIRECTORY,
 		builtInSourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
