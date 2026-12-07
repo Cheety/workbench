@@ -26,8 +26,8 @@ const chunks = new PluginChunks(async (chunk) => {
 });
 
 const View = lazyPart(chunks, CHUNK, {
-	id: "notes",
-	of: (code) => code.views.notes,
+	id: "overview",
+	of: (code) => code.views.overview,
 });
 
 function Page() {
