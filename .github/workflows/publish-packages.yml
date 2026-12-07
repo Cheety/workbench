@@ -39,9 +39,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Pack the package under its published name
         id: pack
-        run: |
-          tarball="$(bun packages/build/src/release/pack.ts --tag "$GITHUB_REF_NAME" --output "$RUNNER_TEMP/packages")"
-          echo "tarball=$tarball" >>"$GITHUB_OUTPUT"
+        run: bun packages/build/src/release/pack.ts --tag "$GITHUB_REF_NAME" --output "$RUNNER_TEMP/packages" >>"$GITHUB_OUTPUT"
       - name: Check that GitHub Packages offers the Workbench packages it depends on
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -56,4 +54,5 @@ jobs:
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARBALL: ${{ steps.pack.outputs.tarball }}
-        run: bun publish "$TARBALL" --registry https://npm.pkg.github.com
+          DIST_TAG: ${{ steps.pack.outputs.dist-tag }}
+        run: bun publish "$TARBALL" --registry https://npm.pkg.github.com --tag "$DIST_TAG"

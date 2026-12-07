@@ -77,9 +77,13 @@ export type PackedPackage = {
 	readonly manifest: PublishedManifest;
 };
 
+/** The dist-tag a version is published under; a plain install takes `latest`. */
+export type DistTag = "latest" | "next";
+
 export type PackageRelease = {
 	readonly name: PublishedPackageName;
 	readonly version: string;
+	readonly distTag: DistTag;
 };
 
 /** Where published packages are looked up; `timeoutMs` bounds each request. */
@@ -126,7 +130,15 @@ export async function releaseOfTag(tag: string): Promise<PackageRelease> {
 		throw new PackError(
 			`the tag ${JSON.stringify(tag)} names version ${version}, but packages/${name}/package.json carries ${manifest.version}`,
 		);
-	return { name, version };
+	return { name, version, distTag: distTagOf(version) };
+}
+
+/**
+ * Publishes a pre-release (`1.2.3-rc.1`) under `next`, so a plain install
+ * keeps taking the latest release, and a release under `latest`.
+ */
+export function distTagOf(version: string): DistTag {
+	return version.includes("-") ? "next" : "latest";
 }
 
 /**

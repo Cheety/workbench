@@ -30,7 +30,7 @@ async function main(args: readonly string[]): Promise<number> {
 	try {
 		const release = await releaseOfTag(values.tag);
 		const { file } = await packPublishedPackage(release.name, values.output);
-		process.stdout.write(`${file}\n`);
+		process.stdout.write(`tarball=${file}\ndist-tag=${release.distTag}\n`);
 		return 0;
 	} catch (error) {
 		if (!(error instanceof PackError)) throw error;

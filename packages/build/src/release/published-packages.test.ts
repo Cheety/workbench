@@ -11,6 +11,7 @@ import {
 import { type LocalRegistry, startLocalRegistry } from "./local-registry.ts";
 import {
 	checkDependenciesPublished,
+	distTagOf,
 	PackError,
 	packPublishedPackage,
 	releaseOfTag,
@@ -121,8 +122,20 @@ describe("the tag of a package release", () => {
 		expect(await releaseOfTag(`ui-v${version}`)).toEqual({
 			name: "ui",
 			version,
+			distTag: distTagOf(version),
 		});
 	});
+
+	test.each([
+		["1.2.3", "latest"],
+		["1.2.3-rc.1", "next"],
+		["0.2.0-beta", "next"],
+	] as const)(
+		"publishes version %s under the dist-tag %s",
+		(version, distTag) => {
+			expect(distTagOf(version)).toBe(distTag);
+		},
+	);
 
 	test.each([
 		["names a version its package.json does not carry", "sdk-v99.0.0"],
@@ -139,12 +152,34 @@ describe("the pack command", () => {
 			[process.execPath, join(import.meta.dir, "pack.ts"), ...args],
 			{ stdout: "pipe", stderr: "pipe" },
 		);
-		const [exitCode, stderr] = await Promise.all([
+		const [exitCode, stdout, stderr] = await Promise.all([
 			child.exited,
+			new Response(child.stdout).text(),
 			new Response(child.stderr).text(),
 		]);
-		return { exitCode, stderr };
+		return { exitCode, stdout, stderr };
 	}
+
+	test("prints the tarball and the dist-tag as outputs of a step", async () => {
+		const output = await mkdtemp(join(tmpdir(), "workbench-pack-command-"));
+		try {
+			const version = await workspaceVersionOf("sdk");
+
+			const { exitCode, stdout } = await pack([
+				"--tag",
+				`sdk-v${version}`,
+				"--output",
+				output,
+			]);
+
+			expect({ exitCode, stdout }).toEqual({
+				exitCode: 0,
+				stdout: `tarball=${join(output, `cheety-workbench-sdk-${version}.tgz`)}\ndist-tag=${distTagOf(version)}\n`,
+			});
+		} finally {
+			await rm(output, { recursive: true, force: true });
+		}
+	});
 
 	test.each([
 		["--output is missing", ["--tag", "sdk-v0.1.0"]],
