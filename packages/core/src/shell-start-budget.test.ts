@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "bun";
 import { type Browser, chromium, type Request } from "playwright";
-import { clientResponse, loadClientAssets } from "./client-assets.ts";
+import {
+	type ClientAssets,
+	clientResponse,
+	loadClientAssets,
+} from "./client-assets.ts";
 import { buildClient } from "./client-build.ts";
 
 /** About as many plugins as an instance with a rich plugin landscape activates. */
@@ -70,14 +74,22 @@ function measuredViewTitle(index: number): string {
 function measuredClientPart(index: number): ClientPartTemplate {
 	const title = measuredViewTitle(index);
 	return {
-		declaration: { client: "./src/client/index.tsx" },
+		declaration: CLIENT_PART_DECLARATION,
 		files: {
-			"src/client/index.tsx": `import { defineClientPlugin } from "@workbench/sdk/client";
+			"src/client/catalog.ts": `import { defineClientCatalog } from "@workbench/sdk/client";
 
-const MESSAGES = {
-	en: { viewTitle: ${JSON.stringify(title)}, commandTitle: ${JSON.stringify(`Open ${title}`)} },
-	de: { viewTitle: ${JSON.stringify(title)}, commandTitle: ${JSON.stringify(`${title} öffnen`)} },
-};
+export default defineClientCatalog({
+	messages: {
+		en: { viewTitle: ${JSON.stringify(title)}, commandTitle: ${JSON.stringify(`Open ${title}`)} },
+		de: { viewTitle: ${JSON.stringify(title)}, commandTitle: ${JSON.stringify(`${title} öffnen`)} },
+	},
+	views: [{ id: "overview", title: "viewTitle", regions: ["sidebar"] }],
+	commands: [{ kind: "client", id: "openOverview", title: "commandTitle" }],
+	contributions: [{ id: "badge", region: "sidebar", place: "header" }],
+});
+`,
+			"src/client/index.tsx": `import { defineClientPlugin } from "@workbench/sdk/client";
+import catalog from "./catalog.ts";
 
 function MeasuredView() {
 	return <p>{${JSON.stringify(`${title} content`)}}</p>;
@@ -87,11 +99,10 @@ function MeasuredBadge() {
 	return <span>{${JSON.stringify(`${title} badge`)}}</span>;
 }
 
-export default defineClientPlugin({
-	messages: MESSAGES,
-	views: [{ id: "overview", title: "viewTitle", component: MeasuredView, regions: ["sidebar"] }],
-	commands: [{ kind: "client", id: "openOverview", title: "commandTitle", run: ({ openView }) => openView("overview") }],
-	contributions: [{ id: "badge", region: "sidebar", place: "header", component: MeasuredBadge }],
+export default defineClientPlugin(catalog, {
+	views: { overview: MeasuredView },
+	commands: { openOverview: { run: ({ openView }) => openView("overview") } },
+	contributions: { badge: MeasuredBadge },
 });
 `,
 		},
@@ -101,9 +112,14 @@ export default defineClientPlugin({
 /** The client part of the layout plugin: the navigation lists every view, and only the region `main` is shown. */
 function layoutClientPart(): ClientPartTemplate {
 	return {
-		declaration: { client: "./src/client/index.tsx" },
+		declaration: CLIENT_PART_DECLARATION,
 		files: {
+			"src/client/catalog.ts": `import { defineClientCatalog } from "@workbench/sdk/client";
+
+export default defineClientCatalog({ messages: { en: {}, de: {} }, layout: true });
+`,
 			"src/client/index.tsx": `import { defineClientPlugin, type LayoutProps } from "@workbench/sdk/client";
+import catalog from "./catalog.ts";
 
 function MeasuredLayout({ views, layout }: LayoutProps) {
 	const { Region } = layout;
@@ -125,11 +141,16 @@ function MeasuredLayout({ views, layout }: LayoutProps) {
 	);
 }
 
-export default defineClientPlugin({ messages: { en: {}, de: {} }, layout: MeasuredLayout });
+export default defineClientPlugin(catalog, { layout: MeasuredLayout });
 `,
 		},
 	};
 }
+
+const CLIENT_PART_DECLARATION = {
+	client: "./src/client/index.tsx",
+	catalog: "./src/client/catalog.ts",
+};
 
 async function writePluginPackage(
 	packagesDirectory: string,
@@ -159,16 +180,22 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 
 /**
  * The answers of the instance the shell asks for at start, for a user without
- * a workspace and with every generated plugin active. Any other API call
+ * a workspace and with every generated plugin active and its client part as the build lists it. Any other API call
  * answers 404, which the shell shows as a failure.
  */
 function instanceAnswer(
 	path: string,
 	activePlugins: readonly string[],
+	pluginClients: ClientAssets["catalogs"],
 ): Response {
 	const answers: Readonly<Record<string, unknown>> = {
 		"/api/session": { user: { name: "alice" }, csrfToken: "budget" },
-		"/api/plugins": { plugins: activePlugins.map((name) => ({ name })) },
+		"/api/plugins": {
+			plugins: activePlugins.map((name) => ({
+				name,
+				client: pluginClients.get(name),
+			})),
+		},
 		"/api/operations/core.listOverrides": { overrides: [] },
 		"/api/operations/core.listWorkspaces": { workspaces: [], nextCursor: null },
 		"/api/operations/core.listPersonalSettings": {
@@ -215,7 +242,7 @@ async function serveBuiltClient(
 			const { pathname } = new URL(request.url);
 			return (
 				clientResponse(client, pathname) ??
-				instanceAnswer(pathname, activePlugins)
+				instanceAnswer(pathname, activePlugins, client.catalogs)
 			);
 		},
 	});

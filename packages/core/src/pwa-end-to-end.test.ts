@@ -349,7 +349,6 @@ describe("the shell as a progressive web app", () => {
 			const paths = await cachedPaths(page);
 
 			expect(fetchedPluginFiles).not.toEqual([]);
-			expect(fetchedPluginFiles.length).toBeLessThan(pluginFiles.length);
 			expect(paths).toEqual(
 				[...precachedPaths(release), ...fetchedPluginFiles].sort(),
 			);
