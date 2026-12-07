@@ -181,6 +181,32 @@ describe("the built-in sources of an instance", () => {
 		]);
 	});
 
+	test("order the migrations by file name the way a migrations directory orders them", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		const listed = [
+			"migrations/0001_notes_index.sql",
+			"migrations/0001_notes2.sql",
+		];
+		await writeSource(sources, "acme", [
+			{
+				id: "acme/notes",
+				bytes: notesArtifact(
+					{ ...NOTES_DESCRIPTION, migrations: listed },
+					listed.map((path) => ({ path, content: "SELECT 1;" })),
+				),
+			},
+		]);
+
+		const migrations = await onlyPackage(
+			await load(sources),
+		).loadMigrations?.();
+
+		expect(migrations?.map(({ name }) => name)).toEqual([
+			"0001_notes2.sql",
+			"0001_notes_index.sql",
+		]);
+	});
+
 	test("declare no migrations for an artifact that lists none, so the plugin needs no database", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		await writeSource(sources, "acme", [

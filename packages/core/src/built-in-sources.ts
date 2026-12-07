@@ -19,10 +19,7 @@ import {
 import { type PluginClient, shellCatalogOf } from "./client/client-catalog.ts";
 import { PLUGIN_FILES_PATH_PREFIX } from "./client/shell-release.ts";
 import type { LoadFailure } from "./load-failures.ts";
-import {
-	InvalidMigrationFileNameError,
-	MIGRATION_FILE_NAME_PATTERN,
-} from "./migration-files.ts";
+import { migrationsInOrder } from "./migration-files.ts";
 import type {
 	PluginDiscovery,
 	PluginPackage,
@@ -50,8 +47,6 @@ const SERVED_DIGEST_LENGTH = 16;
 const NODE_MODULES = "node_modules";
 
 const EXTRACTING_PREFIX = ".extracting-";
-
-const MIGRATION_FILE_NAME = new RegExp(MIGRATION_FILE_NAME_PATTERN);
 
 const SDK_PACKAGE = "@workbench/sdk";
 
@@ -460,17 +455,12 @@ function migrationsOf(
 	archive: ReadonlyMap<string, Uint8Array>,
 	description: Description,
 ): readonly Migration[] {
-	return description.migrations
-		.map((path) => ({
+	return migrationsInOrder(
+		description.migrations.map((path) => ({
 			name: basename(path),
 			sql: decoder.decode(archive.get(path)),
-		}))
-		.map((migration) => {
-			if (!MIGRATION_FILE_NAME.test(migration.name))
-				throw new InvalidMigrationFileNameError(migration.name);
-			return migration;
-		})
-		.sort((left, right) => left.name.localeCompare(right.name));
+		})),
+	);
 }
 
 /** A directory named by its digest holds exactly that artifact, so an existing one is reused as is. */

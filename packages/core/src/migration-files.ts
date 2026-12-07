@@ -21,15 +21,31 @@ export class InvalidMigrationFileNameError extends Error {
 export async function readMigrations(
 	directory: string,
 ): Promise<readonly Migration[]> {
-	const names = (await readdir(directory))
-		.filter((name) => name.endsWith(SQL_FILE))
-		.sort();
-	const misnamed = names.find((name) => !MIGRATION_FILE_NAME.test(name));
-	if (misnamed !== undefined) throw new InvalidMigrationFileNameError(misnamed);
-	return Promise.all(
-		names.map(async (name) => ({
-			name,
-			sql: await Bun.file(join(directory, name)).text(),
-		})),
+	const names = (await readdir(directory)).filter((name) =>
+		name.endsWith(SQL_FILE),
 	);
+	return migrationsInOrder(
+		await Promise.all(
+			names.map(async (name) => ({
+				name,
+				sql: await Bun.file(join(directory, name)).text(),
+			})),
+		),
+	);
+}
+
+/**
+ * Orders migrations by file name, compared by UTF-16 code units, the order in
+ * which they apply. Throws `InvalidMigrationFileNameError` for a misnamed one.
+ */
+export function migrationsInOrder(
+	migrations: readonly Migration[],
+): readonly Migration[] {
+	const ordered = migrations.toSorted((left, right) =>
+		left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+	);
+	const misnamed = ordered.find(({ name }) => !MIGRATION_FILE_NAME.test(name));
+	if (misnamed !== undefined)
+		throw new InvalidMigrationFileNameError(misnamed.name);
+	return ordered;
 }
