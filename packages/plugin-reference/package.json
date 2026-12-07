@@ -11,7 +11,8 @@
 			"name": "workbench/reference",
 			"entry": "./src/plugin.ts",
 			"migrations": "./migrations",
-			"client": "./src/client/index.tsx"
+			"client": "./src/client/index.tsx",
+			"catalog": "./src/client/catalog.ts"
 		}
 	},
 	"dependencies": {

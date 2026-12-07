@@ -1,9 +1,7 @@
 import {
-	type Catalog,
 	defineClientPlugin,
 	type ObjectPresence,
 	type PresenceSession,
-	shortcut,
 } from "@workbench/sdk/client";
 import {
 	Button,
@@ -14,6 +12,7 @@ import {
 	useShownWorkspace,
 } from "@workbench/ui";
 import { useEffect, useId, useRef, useState } from "react";
+import catalog from "./catalog.ts";
 import {
 	editNoteBody,
 	type ListedNote,
@@ -24,10 +23,6 @@ import {
 	watchNotePresence,
 	watchNotes,
 } from "./live-notes.ts";
-import de from "./messages/de.json";
-import en from "./messages/en.json";
-
-const MESSAGES = { en, de } satisfies Catalog<typeof en>;
 
 function formatPresence(
 	template: string,
@@ -53,7 +48,7 @@ function keyedPresence(present: readonly ObjectPresence[]) {
 }
 
 function NoteBodyField({ noteId }: { readonly noteId: string }) {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	const workspace = useShownWorkspace();
 	const bodyId = useId();
 	const [body, setBody] = useState<NoteBody>({ kind: "opening" });
@@ -103,7 +98,7 @@ function OpenedNote({
 	readonly note: ListedNote;
 	readonly onLeave: () => void;
 }) {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	const workspace = useShownWorkspace();
 	const draftId = useId();
 	const [draft, setDraft] = useState(note.title);
@@ -183,7 +178,7 @@ function useLiveNotes(): LiveNotes | null {
 }
 
 function NoteList() {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	const workspace = useShownWorkspace();
 	const notes = useLiveNotes();
 	const [opened, setOpened] = useState<{
@@ -235,7 +230,7 @@ function NoteList() {
 }
 
 function ReferenceView() {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	const { isCompact } = useLayout();
 	if (isCompact) return <p className="text-sm">{messages.viewCompact}</p>;
 	return (
@@ -248,7 +243,7 @@ function ReferenceView() {
 }
 
 function SummaryView() {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	const { isCompact } = useLayout();
 	if (isCompact) return <p className="text-sm">{messages.summaryCompact}</p>;
 	return (
@@ -260,58 +255,15 @@ function SummaryView() {
 }
 
 function ToolbarEntry() {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	return <p className="text-sm">{messages.toolbarEntry}</p>;
 }
 
-export default defineClientPlugin({
-	messages: MESSAGES,
-	views: [
-		{
-			id: "overview",
-			title: "viewTitle",
-			component: ReferenceView,
-			regions: ["main", "topbar", "navigation", "sidebar", "statusBar"],
-		},
-		{
-			id: "summary",
-			title: "summaryTitle",
-			component: SummaryView,
-			regions: ["sidebar", "navigation", "main"],
-		},
-	],
-	commands: [
-		{
-			kind: "operation",
-			id: "createNote",
-			title: "createNoteCommand",
-			shortcut: shortcut("Alt+Shift+N"),
-			operation: "createNote",
-			input: (messages) => ({ title: messages.untitledNote }),
-		},
-		{
-			kind: "client",
-			id: "showSummary",
-			title: "showSummaryCommand",
-			run: ({ openView }) => openView("summary"),
-		},
-	],
-	contributions: [
-		{
-			id: "toolbarEntry",
-			region: "main",
-			place: "toolbar",
-			component: ToolbarEntry,
-		},
-	],
-	settings: [
-		{
-			key: "noteOrder",
-			label: "noteOrder",
-			choices: [
-				{ value: "newestFirst", label: "noteOrderNewestFirst" },
-				{ value: "oldestFirst", label: "noteOrderOldestFirst" },
-			],
-		},
-	],
+export default defineClientPlugin(catalog, {
+	views: { overview: ReferenceView, summary: SummaryView },
+	commands: {
+		createNote: { input: (messages) => ({ title: messages.untitledNote }) },
+		showSummary: { run: ({ openView }) => openView("summary") },
+	},
+	contributions: { toolbarEntry: ToolbarEntry },
 });
