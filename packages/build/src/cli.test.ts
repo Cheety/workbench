@@ -1,0 +1,413 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	realpath,
+	rm,
+	symlink,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { z } from "zod";
+
+const BUILD_TIMEOUT_MS = 120_000;
+
+const CLI = join(import.meta.dir, "cli.ts");
+
+const BASE_URL = "https://example.org/acme/plugins/releases/download/v1.2.0/";
+
+const CLIENT_EXTERNALS = [
+	"react",
+	"react/jsx-runtime",
+	"@workbench/ui",
+	"@workbench/sdk/client",
+];
+
+/** A string only the bundled code of React itself contains. */
+const REACT_INTERNALS = "react.transitional.element";
+
+/** A class string only the source of the button of `@workbench/ui` contains. */
+const DESIGN_SYSTEM_INTERNALS = "inline-flex shrink-0 items-center";
+
+const NOTES_MIGRATION = "create table notes (id text primary key);\n";
+
+const artifactDescriptionSchema = z.object({
+	format: z.literal(1),
+	plugin: z.string(),
+	version: z.string(),
+	server: z.string(),
+	migrations: z.array(z.string()),
+	client: z
+		.object({
+			entry: z.string(),
+			stylesheet: z.string(),
+			catalog: z.string(),
+		})
+		.nullable(),
+});
+
+const sourceSchema = z.object({
+	format: z.literal(1),
+	publisher: z.string(),
+	plugins: z.array(
+		z.object({
+			id: z.string(),
+			version: z.string(),
+			artifact: z.object({ url: z.string(), sha256: z.string() }),
+		}),
+	),
+	signature: z.null(),
+});
+
+const temporaryDirectories: string[] = [];
+
+afterAll(async () => {
+	await Promise.all(
+		temporaryDirectories.map((directory) =>
+			rm(directory, { recursive: true, force: true }),
+		),
+	);
+});
+
+async function temporaryDirectory(prefix: string): Promise<string> {
+	const directory = await mkdtemp(join(tmpdir(), prefix));
+	temporaryDirectories.push(directory);
+	return directory;
+}
+
+/** Packages a publisher installs from the Workbench, linked as an install would. */
+async function linkInstalledPackages(root: string): Promise<void> {
+	const packages = join(import.meta.dir, "..", "..");
+	const installed: Readonly<Record<string, string>> = {
+		"@workbench/sdk": join(packages, "sdk"),
+		"@workbench/ui": join(packages, "ui"),
+		react: dirname(
+			Bun.resolveSync("react/package.json", join(packages, "ui", "src")),
+		),
+	};
+	for (const [name, target] of Object.entries(installed)) {
+		const link = join(root, "node_modules", name);
+		await mkdir(dirname(link), { recursive: true });
+		await symlink(await realpath(target), link, "dir");
+	}
+}
+
+type PluginFiles = Readonly<Record<string, string>>;
+
+async function writeMonorepo(
+	plugins: Readonly<Record<string, PluginFiles>>,
+): Promise<string> {
+	const root = await temporaryDirectory("workbench-publisher-");
+	await Bun.write(
+		join(root, "package.json"),
+		JSON.stringify({ name: "acme", private: true, workspaces: ["packages/*"] }),
+	);
+	await linkInstalledPackages(root);
+	for (const [directory, files] of Object.entries(plugins))
+		for (const [path, content] of Object.entries(files))
+			await Bun.write(join(root, "packages", directory, path), content);
+	return root;
+}
+
+function packageJson(
+	packageName: string,
+	version: string,
+	plugin: Readonly<Record<string, string>>,
+): string {
+	return JSON.stringify({
+		name: packageName,
+		version,
+		type: "module",
+		workbench: { plugin },
+	});
+}
+
+function notesPlugin(options: { readonly catalog: string }): PluginFiles {
+	return {
+		"package.json": packageJson("@acme/plugin-notes", "1.2.0", {
+			name: "acme/notes",
+			entry: "./src/plugin.ts",
+			migrations: "./migrations",
+			client: "./src/client/index.tsx",
+			catalog: "./src/client/catalog.ts",
+		}),
+		"migrations/0001_create_notes.sql": NOTES_MIGRATION,
+		"src/plugin.ts": `import { DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
+
+export default definePlugin({
+	manifest: { name: "acme/notes", capabilities: [DATABASE_CAPABILITY] },
+});
+`,
+		"src/client/catalog.ts": options.catalog,
+		"src/client/index.tsx": `import { defineClientPlugin } from "@workbench/sdk/client";
+import { Button } from "@workbench/ui";
+import { useState } from "react";
+import catalog from "./catalog.ts";
+
+function Notes() {
+	const [count, setCount] = useState(0);
+	return <section className="bg-primary p-4"><Button onClick={() => setCount(count + 1)}>{count}</Button></section>;
+}
+
+export default defineClientPlugin(catalog, { views: { notes: Notes } });
+`,
+	};
+}
+
+const VALID_NOTES_CATALOG = `import { defineClientCatalog } from "@workbench/sdk/client";
+
+export default defineClientCatalog({
+	messages: {
+		en: { notes: "Notes", unused: "Unused" },
+		de: { notes: "Notizen", unused: "Ungenutzt" },
+	},
+	views: [{ id: "notes", title: "notes", regions: ["main"] }],
+});
+`;
+
+function tasksPlugin(options: { readonly manifestName: string }): PluginFiles {
+	return {
+		"package.json": packageJson("@acme/plugin-tasks", "0.3.1", {
+			name: "acme/tasks",
+			entry: "./src/plugin.ts",
+		}),
+		"src/plugin.ts": `import { definePlugin } from "@workbench/sdk";
+
+export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)} } });
+`,
+	};
+}
+
+type CliRun = {
+	readonly exitCode: number;
+	readonly stdout: string;
+	readonly stderr: string;
+};
+
+async function runCli(root: string, output: string): Promise<CliRun> {
+	const cli = Bun.spawn(
+		[
+			process.execPath,
+			CLI,
+			"--repository",
+			root,
+			"--output",
+			output,
+			"--base-url",
+			BASE_URL,
+		],
+		{ stdout: "pipe", stderr: "pipe" },
+	);
+	const [exitCode, stdout, stderr] = await Promise.all([
+		cli.exited,
+		new Response(cli.stdout).text(),
+		new Response(cli.stderr).text(),
+	]);
+	return { exitCode, stdout, stderr };
+}
+
+type Artifact = {
+	readonly bytes: Uint8Array;
+	readonly description: z.infer<typeof artifactDescriptionSchema>;
+	readonly files: ReadonlyMap<string, string>;
+	readonly directory: string;
+};
+
+/** Unpacks inside the monorepo, so the server part finds `@workbench/sdk` as an instance provides it. */
+async function readArtifact(
+	root: string,
+	output: string,
+	name: string,
+): Promise<Artifact> {
+	const bytes = await Bun.file(join(output, name)).bytes();
+	const archive = new Bun.Archive(bytes);
+	const directory = join(root, "unpacked", name);
+	await archive.extract(directory);
+	const files = new Map<string, string>();
+	for (const [path, file] of await archive.files())
+		files.set(path, await file.text());
+	const description = artifactDescriptionSchema.parse(
+		JSON.parse(files.get("artifact.json") ?? "null"),
+	);
+	return { bytes, description, files, directory };
+}
+
+function bareImportsOf(code: string): readonly string[] {
+	return new Bun.Transpiler({ loader: "js" })
+		.scanImports(code)
+		.map(({ path }) => path)
+		.filter((path) => !path.startsWith("."));
+}
+
+describe("building the plugins of a monorepo", () => {
+	let root = "";
+	let output = "";
+	let run: CliRun;
+	let notes: Artifact;
+	let tasks: Artifact;
+
+	beforeAll(async () => {
+		root = await writeMonorepo({
+			"plugin-notes": notesPlugin({ catalog: VALID_NOTES_CATALOG }),
+			"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+		});
+		output = await temporaryDirectory("workbench-artifacts-");
+		run = await runCli(root, output);
+		expect(run).toMatchObject({ exitCode: 0 });
+		notes = await readArtifact(root, output, "acme-notes-1.2.0.tar.gz");
+		tasks = await readArtifact(root, output, "acme-tasks-0.3.1.tar.gz");
+	}, BUILD_TIMEOUT_MS);
+
+	test("writes one artifact per plugin next to the workbench-source.json", async () => {
+		expect((await readdir(output)).sort()).toEqual([
+			"acme-notes-1.2.0.tar.gz",
+			"acme-tasks-0.3.1.tar.gz",
+			"workbench-source.json",
+		]);
+	});
+
+	test("describes plugin and version in each artifact", () => {
+		expect(notes.description).toMatchObject({
+			plugin: "acme/notes",
+			version: "1.2.0",
+		});
+		expect(tasks.description).toMatchObject({
+			plugin: "acme/tasks",
+			version: "0.3.1",
+			migrations: [],
+			client: null,
+		});
+	});
+
+	test("puts a server part into the artifact that exports the plugin definition", async () => {
+		const server: unknown = await import(
+			pathToFileURL(join(notes.directory, notes.description.server)).href
+		);
+		expect(server).toMatchObject({
+			default: { manifest: { name: "acme/notes" } },
+		});
+	});
+
+	test("puts the migrations into the artifact unchanged and in order", () => {
+		expect(notes.description.migrations).toEqual([
+			"migrations/0001_create_notes.sql",
+		]);
+		expect(notes.files.get("migrations/0001_create_notes.sql")).toBe(
+			NOTES_MIGRATION,
+		);
+	});
+
+	test("puts the catalog into the artifact as data, with the texts it names only", () => {
+		const catalogPath = notes.description.client?.catalog ?? "";
+		expect(JSON.parse(notes.files.get(catalogPath) ?? "null")).toEqual({
+			messages: { en: { notes: "Notes" }, de: { notes: "Notizen" } },
+			views: [{ id: "notes", title: "notes", regions: ["main"] }],
+			commands: [],
+			contributions: [],
+			settings: [],
+			layout: false,
+		});
+	});
+
+	test("puts the stylesheet of the plugin's own classes on the tokens of the design system into the artifact", () => {
+		const stylesheet =
+			notes.files.get(notes.description.client?.stylesheet ?? "") ?? "";
+		expect(stylesheet).toContain(
+			".bg-primary{background-color:var(--primary)}",
+		);
+		expect(stylesheet).toContain("@layer utilities");
+		expect(stylesheet).not.toContain("--primary:");
+		expect(stylesheet).not.toContain(".h-9{");
+	});
+
+	test("imports React, @workbench/ui and @workbench/sdk/client in the client chunks instead of bundling them", () => {
+		const chunks = [...notes.files]
+			.filter(([path]) => path.endsWith(".js") && path.startsWith("client/"))
+			.map(([, code]) => code);
+		const entry = notes.files.get(notes.description.client?.entry ?? "") ?? "";
+		expect(chunks).toContain(entry);
+		expect(new Set(chunks.flatMap(bareImportsOf))).toEqual(
+			new Set(CLIENT_EXTERNALS),
+		);
+		for (const chunk of chunks) {
+			expect(chunk).not.toContain(REACT_INTERNALS);
+			expect(chunk).not.toContain(DESIGN_SYSTEM_INTERNALS);
+		}
+	});
+
+	test("lists publisher, plugins, versions, artifact URLs and matching digests in the workbench-source.json", async () => {
+		const source = sourceSchema.parse(
+			await Bun.file(join(output, "workbench-source.json")).json(),
+		);
+		const sha256 = (bytes: Uint8Array) =>
+			new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+		expect(source).toEqual({
+			format: 1,
+			publisher: "acme",
+			plugins: [
+				{
+					id: "acme/notes",
+					version: "1.2.0",
+					artifact: {
+						url: `${BASE_URL}acme-notes-1.2.0.tar.gz`,
+						sha256: sha256(notes.bytes),
+					},
+				},
+				{
+					id: "acme/tasks",
+					version: "0.3.1",
+					artifact: {
+						url: `${BASE_URL}acme-tasks-0.3.1.tar.gz`,
+						sha256: sha256(tasks.bytes),
+					},
+				},
+			],
+			signature: null,
+		});
+	});
+});
+
+describe("a plugin package the build rejects", () => {
+	test(
+		"stops the build and names the package when its manifest is invalid",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-notes": notesPlugin({ catalog: VALID_NOTES_CATALOG }),
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/chores" }),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(root, output);
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				'plugin package "@acme/plugin-tasks" has an invalid manifest: manifest.name "acme/chores" differs from the plugin ID "acme/tasks" that package.json declares',
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build and names the plugin when its catalog is invalid",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-notes": notesPlugin({
+					catalog: VALID_NOTES_CATALOG.replace(', regions: ["main"]', ""),
+				}),
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(root, output);
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain('the catalog of the plugin "acme/notes"');
+			expect(run.stderr).toContain("views[0].regions");
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+});

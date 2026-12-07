@@ -1,0 +1,17 @@
+{
+	"name": "@workbench/build",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"bin": {
+		"workbench-build": "./src/cli.ts"
+	},
+	"dependencies": {
+		"@tailwindcss/cli": "4.3.5",
+		"@workbench/core": "workspace:*",
+		"@workbench/ui": "workspace:*"
+	},
+	"devDependencies": {
+		"zod": "4.6.7"
+	}
+}
