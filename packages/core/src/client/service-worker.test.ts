@@ -14,7 +14,15 @@ const RELEASE: ShellRelease = {
 	pluginFiles: ["/assets/index-c3.js", "/assets/index-d4.js"],
 };
 
-function servedRelease(network = (path: string) => new Response(path)) {
+const JAVASCRIPT = "text/javascript";
+
+function fromServer(path: string): Response {
+	return path.endsWith(".js")
+		? new Response(path, { headers: { "Content-Type": JAVASCRIPT } })
+		: new Response(path);
+}
+
+function servedRelease(network = fromServer) {
 	const worker = fakeServiceWorkerScope(network);
 	serveShell(worker.scope, RELEASE);
 	return worker;
@@ -35,6 +43,19 @@ describe("the service worker", () => {
 				"/popout",
 			],
 		});
+	});
+
+	test("rejects the install and caches nothing when the network refuses a file of the shell", async () => {
+		const worker = servedRelease((path) =>
+			path === "/assets/shell-b2.css"
+				? new Response("unavailable", { status: 503 })
+				: fromServer(path),
+		);
+
+		const installing = worker.install();
+
+		await expect(installing).rejects.toThrow(TypeError);
+		expect(worker.cachedPaths()).toEqual({ "workbench-shell-next": [] });
 	});
 
 	test("serves a file of the shell from the cache, without the network", async () => {
@@ -73,6 +94,16 @@ describe("the service worker", () => {
 
 		expect(await response?.text()).toBe("/assets/index-c3.js");
 		expect(worker.requested.length).toBe(requestedBefore);
+	});
+
+	test("serves a plugin file from the cache as JavaScript", async () => {
+		const worker = servedRelease();
+		await worker.install();
+		await (await worker.fetch("/assets/index-c3.js", "cors"))?.text();
+
+		const response = await worker.fetch("/assets/index-c3.js", "cors");
+
+		expect(response?.headers.get("Content-Type")).toBe(JAVASCRIPT);
 	});
 
 	test("keeps no plugin file the network refuses", async () => {

@@ -17,8 +17,6 @@ export type FakeServiceWorkerScope = {
 
 export type FetchMode = "navigate" | "cors";
 
-type CachedResponse = { readonly body: ArrayBuffer; readonly status: number };
-
 type Listeners = {
 	readonly [Type in keyof ServiceWorkerEvents]: ((
 		event: ServiceWorkerEvents[Type],
@@ -28,7 +26,7 @@ type Listeners = {
 export function fakeServiceWorkerScope(
 	network: (path: string) => Response,
 ): FakeServiceWorkerScope {
-	const caches = new Map<string, Map<string, CachedResponse>>();
+	const caches = new Map<string, Map<string, Response>>();
 	const requested: string[] = [];
 	const listeners: Listeners = { install: [], activate: [], fetch: [] };
 
@@ -38,26 +36,24 @@ export function fakeServiceWorkerScope(
 		return network(path);
 	};
 	const cacheNamed = (name: string): ReleaseCache => {
-		const entries = caches.get(name) ?? new Map<string, CachedResponse>();
+		const entries = caches.get(name) ?? new Map<string, Response>();
 		caches.set(name, entries);
-		const store = async (path: string, response: Response) => {
-			entries.set(path, {
-				body: await response.arrayBuffer(),
-				status: response.status,
-			});
-		};
 		return {
 			addAll: async (requests) => {
-				for (const request of requests)
-					await store(pathOf(request), await fetchFromNetwork(request));
+				const fetched = await Promise.all(
+					requests.map(
+						async (request) =>
+							[urlOf(request), await fetchFromNetwork(request)] as const,
+					),
+				);
+				if (fetched.some(([, response]) => !response.ok))
+					throw new TypeError("a request of addAll failed");
+				for (const [url, response] of fetched) entries.set(url, response);
 			},
-			match: async (request) => {
-				const cached = entries.get(pathOf(request));
-				return cached === undefined
-					? undefined
-					: new Response(cached.body, { status: cached.status });
+			match: async (request) => entries.get(urlOf(request))?.clone(),
+			put: async (request, response) => {
+				entries.set(urlOf(request), response);
 			},
-			put: (request, response) => store(pathOf(request), response),
 		};
 	};
 	const extendable = () => {
@@ -114,15 +110,20 @@ export function fakeServiceWorkerScope(
 			Object.fromEntries(
 				[...caches].map(([name, entries]) => [
 					name,
-					[...entries.keys()].sort(),
+					[...entries.keys()].map(pathOf).sort(),
 				]),
 			),
 	};
 }
 
-function pathOf(request: Request | string): string {
+function urlOf(request: Request | string): string {
 	return new URL(
 		typeof request === "string" ? request : request.url,
 		FAKE_ORIGIN,
-	).pathname;
+	).href;
+}
+
+function pathOf(request: Request | string): string {
+	const { pathname, search } = new URL(urlOf(request));
+	return pathname + search;
 }
