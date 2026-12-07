@@ -167,12 +167,29 @@ describe("the permissions of a workflow", () => {
 });
 
 describe("the publication of packages", () => {
-	test("is accepted in any job of release.yml that needs the ci workflow", async () => {
+	test.each(["release.yml", "publish-packages.yml"])(
+		"is accepted in any job of %s that needs the ci workflow",
+		async (file) => {
+			const workflows = await workflowsDirectoryWith({
+				[file]: RELEASE_AFTER_CI,
+			});
+
+			expect(await findWorkflowViolations(workflows)).toEqual([]);
+		},
+	);
+
+	test("is rejected in a job of publish-packages.yml that does not need the ci workflow", async () => {
 		const workflows = await workflowsDirectoryWith({
-			"release.yml": RELEASE_AFTER_CI,
+			"publish-packages.yml": edited(RELEASE_AFTER_CI, "    needs: ci\n", ""),
 		});
 
-		expect(await findWorkflowViolations(workflows)).toEqual([]);
+		expect(await findWorkflowViolations(workflows)).toEqual([
+			{
+				file: "publish-packages.yml",
+				job: "publish",
+				reason: "publication_without_ci",
+			},
+		]);
 	});
 
 	test.each([
@@ -180,7 +197,7 @@ describe("the publication of packages", () => {
 		["id-token: write", "permissions:\n      id-token: write"],
 		["every permission", "permissions: write-all"],
 	])(
-		"is rejected outside release.yml, here by granting %s",
+		"is rejected outside release.yml and publish-packages.yml, here by granting %s",
 		async (_, permissions) => {
 			const workflows = await workflowsDirectoryWith({
 				"ci.yml": edited(CI, "permissions:\n      contents: read", permissions),

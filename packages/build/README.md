@@ -1,6 +1,43 @@
 # `@workbench/build`
 
-Das Build-Werkzeug eines Herausgebers: Es baut die Plugins eines Monorepos zu Artefakten und beschreibt sie in `workbench-source.json` (ADR-0057).
+Das Build-Werkzeug eines Herausgebers: Es baut die Plugins eines Monorepos zu Artefakten und beschreibt sie in `workbench-source.json` (ADR-0057). Es erscheint als `@cheety/workbench-build` in GitHub Packages (ADR-0058) und läuft unter Bun.
+
+## Installation
+
+Das Werkzeug, das SDK und das Designsystem liegen in der npm-Registry von GitHub Packages:
+
+| im Code          | veröffentlicht            |
+| ---------------- | ------------------------- |
+| `@workbench/sdk` | `@cheety/workbench-sdk`   |
+| `@workbench/ui`  | `@cheety/workbench-ui`    |
+| —                | `@cheety/workbench-build` |
+
+Plugins importieren `@workbench/sdk` und `@workbench/ui`; die Artefakte lassen genau diese Namen offen. Das Monorepo installiert SDK und Designsystem deshalb unter einem Alias:
+
+```json
+{
+	"dependencies": {
+		"@workbench/sdk": "npm:@cheety/workbench-sdk@^0.1.0",
+		"@workbench/ui": "npm:@cheety/workbench-ui@^0.1.0"
+	},
+	"devDependencies": {
+		"@cheety/workbench-build": "^0.1.0"
+	}
+}
+```
+
+GitHub Packages verlangt zum Installieren ein Token mit `read:packages`, auch für öffentliche Pakete. Die `bunfig.toml` des Monorepos nennt die Registry für den Scope `@cheety` und liest das Token aus der Umgebung:
+
+```toml
+[install.scopes]
+"@cheety" = { url = "https://npm.pkg.github.com/", token = "$GITHUB_PACKAGES_TOKEN" }
+```
+
+Lokal ist `GITHUB_PACKAGES_TOKEN` ein Personal Access Token (classic) mit `read:packages`. In GitHub Actions genügt der `GITHUB_TOKEN` des Workflows mit `packages: read`, weil die Pakete öffentlich sind; ein eigenes Secret braucht die Vorlage nicht. Wäre ein Paket privat, bräuchte das Repository des Herausgebers Lesezugriff in den Einstellungen des Pakets oder ein Secret mit einem solchen Token.
+
+Das Werkzeug hängt vom SDK, vom Designsystem und von `@tailwindcss/cli` ab, nicht vom Core: Die Prüfregeln des Cores sind in seine CLI gebündelt. Es prüft deshalb nach den Regeln des Cores, aus dem es gepackt wurde; eine Instanz mit anderem Core kann ein Plugin trotzdem ablehnen und meldet es dann als Ladefehler.
+
+## Aufruf
 
 ```sh
 workbench-build --output dist/artifacts --base-url https://github.com/acme/plugins/releases/download/v1.2.0/ [--repository .]
@@ -61,8 +98,12 @@ Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus:
 
 [`templates/publish-plugins.yml`](templates/publish-plugins.yml) ist eine Vorlage für das Repository eines Herausgebers. Nach `.github/workflows/` kopiert, baut sie bei jedem veröffentlichten Release die Artefakte mit `https://github.com/<repo>/releases/download/<tag>/` als Basis-URL und lädt sie samt `workbench-source.json` als Assets an das Release (`gh release upload --clobber`). Sie braucht:
 
-- `@workbench/build` als Entwicklungsabhängigkeit des Repositorys, damit `bunx workbench-build` es findet;
+- `@cheety/workbench-build` als Entwicklungsabhängigkeit und die `bunfig.toml` aus [Installation](#installation), damit `bun install` das Werkzeug aus GitHub Packages holt und `bunx workbench-build` es findet; die Vorlage setzt `GITHUB_PACKAGES_TOKEN` auf den `GITHUB_TOKEN` des Workflows;
 - eine `.bun-version` im Repository und ein `bun.lock`, das zu `bun install --frozen-lockfile` passt;
-- für den Job nur `contents: write`; die Actions sind auf Commits gepinnt.
+- für den Job nur `contents: write` und `packages: read`; die Actions sind auf Commits gepinnt.
 
 Die Adresse der Quelle ist danach `https://github.com/<repo>/releases/download/<tag>/workbench-source.json`, für das jeweils neueste Release `https://github.com/<repo>/releases/latest/download/workbench-source.json`.
+
+## Veröffentlichen
+
+SDK, Designsystem und Werkzeug haben je eine eigene Version in ihrer `package.json` (ADR-0058). Ein Tag `<paket>-v<version>` (`sdk-v0.1.0`, `ui-v0.1.0`, `build-v0.1.0`) startet `.github/workflows/publish-packages.yml`: Nach dem CI-Workflow packt `bun packages/build/src/release/pack.ts --tag <tag> --output <verzeichnis>` das Paket unter seinem veröffentlichten Namen, ersetzt `workspace:*` durch den Alias auf die veröffentlichte Version und bündelt beim Werkzeug den Core in `dist/cli.js`. Auf der Standardausgabe stehen, als Ausgaben eines Workflow-Schritts, der Pfad des Tarballs (`tarball=<datei>`) und der Dist-Tag (`dist-tag=latest`, bei einer Vorabversion wie `0.2.0-rc.1` `dist-tag=next`, damit eine Installation ohne Version sie nicht nimmt). Nennt der Tag ein anderes Paket oder eine andere Version als die `package.json`, endet es mit Exit-Code 1; fehlt `--tag` oder `--output` oder ist eine Option unbekannt, mit Exit-Code 2 und der Zeile `usage: …`. Danach prüft `bun packages/build/src/release/check-dependencies.ts --tarball <datei> --registry https://npm.pkg.github.com` mit dem Token aus `NPM_CONFIG_TOKEN`, dass GitHub Packages jede Version von SDK oder Designsystem anbietet, auf die der Tarball per Alias verweist; fehlt eine oder antwortet die Registry nicht binnen 30 s, endet es mit Exit-Code 1 und einer Meldung wie `@cheety/workbench-build depends on @cheety/workbench-sdk 0.2.0, which https://npm.pkg.github.com does not offer; publish it first`, bei falschem Aufruf mit Exit-Code 2. Beim Werkzeug installiert der Workflow anschließend genau diesen Tarball mit SDK und Designsystem aus dem Workspace in ein Beispiel-Monorepo außerhalb des Workspaces und baut dessen Plugins (`bun packages/build/src/release/check-install.ts --tarball <datei>`, Exit-Code 1, wenn Installation oder Build scheitern, 2 bei falschem Aufruf), dann veröffentlicht er mit dem `GITHUB_TOKEN` unter diesem Dist-Tag. SDK und Designsystem erscheinen vor dem Werkzeug, das auf sie verweist; erscheint das Werkzeug zuerst, bricht der Workflow vor dem Veröffentlichen ab, und der gescheiterte Lauf lässt sich erneut starten, sobald sie erschienen sind.

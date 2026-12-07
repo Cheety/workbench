@@ -1,0 +1,58 @@
+name: publish-packages
+
+on:
+  push:
+    tags:
+      - "sdk-v[0-9]+.[0-9]+.[0-9]+"
+      - "sdk-v[0-9]+.[0-9]+.[0-9]+-*"
+      - "ui-v[0-9]+.[0-9]+.[0-9]+"
+      - "ui-v[0-9]+.[0-9]+.[0-9]+-*"
+      - "build-v[0-9]+.[0-9]+.[0-9]+"
+      - "build-v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions: {}
+
+concurrency:
+  group: publish-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Pack the package under its published name
+        id: pack
+        run: bun packages/build/src/release/pack.ts --tag "$GITHUB_REF_NAME" --output "$RUNNER_TEMP/packages" >>"$GITHUB_OUTPUT"
+      - name: Check that GitHub Packages offers the Workbench packages it depends on
+        env:
+          NPM_CONFIG_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: bun packages/build/src/release/check-dependencies.ts --tarball "$TARBALL" --registry https://npm.pkg.github.com
+      - name: Install the build tool into an example monorepo and build its plugins
+        if: startsWith(github.ref_name, 'build-v')
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: bun packages/build/src/release/check-install.ts --tarball "$TARBALL"
+      - name: Publish to GitHub Packages
+        env:
+          NPM_CONFIG_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          DIST_TAG: ${{ steps.pack.outputs.dist-tag }}
+        run: bun publish "$TARBALL" --registry https://npm.pkg.github.com --tag "$DIST_TAG"
