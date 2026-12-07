@@ -42,6 +42,8 @@ Beispiel: Mandant `firma` unter `firma.example.org`.
    sysctl --system
    ```
 
+   Die Einstellung gilt für jeden User des Hosts und jede Adresse: Jeder unprivilegierte User, auch der eines anderen Mandanten, darf danach 80 und 443 öffnen, etwa auf der IP eines Mandanten, dessen Caddy gerade nicht läuft, dort die ACME-Prüfung beantworten und ein Zertifikat für dessen Subdomain holen. Das hebt die Trennung der Mandanten durch eigene Linux-User auf. Ein eigener Caddy je Mandant mit dieser Einstellung passt deshalb nur, wenn der Betreiber allen Usern des Hosts vertraut, etwa weil nur er sich anmeldet. Sonst bleibt der Port-Bereich unverändert, das Profil aus, und ein Reverse Proxy des Betreibers leitet für alle Mandanten weiter (siehe [TLS mit dem Caddy-Profil](#tls-mit-dem-caddy-profil)).
+
 4. **Dateien.** Als `wb-firma` in ein eigenes Verzeichnis `compose.yaml`, `Caddyfile` und `.env.example` der Version holen, die laufen soll (hier `v1.2.3`):
 
    ```sh
