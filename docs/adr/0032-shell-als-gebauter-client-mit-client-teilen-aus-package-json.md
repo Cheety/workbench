@@ -6,6 +6,8 @@ Stories 55, 66 und 69 verlangen (#25) eine Shell in React, die nach der Anmeldun
 
 `bun run build` bündelt mit `Bun.build` einen erzeugten Einstieg, der die Shell aus `packages/core/src/client` startet und jeden Client-Teil als `() => import(…)` nennt, mit `splitting`: React und `@workbench/ui` landen einmal in der Shell, jeder Client-Teil in einem eigenen Chunk, den die Shell erst lädt, wenn sein Plugin aktiv ist. Das Stylesheet baut `@tailwindcss/cli` aus einer erzeugten Datei, die das Stylesheet von `@workbench/ui` importiert und die Verzeichnisse der Shell und der Client-Teile als `@source` nennt. Beides liegt mit dem Hash des Inhalts im Namen unter `assets/` im Verzeichnis aus `CLIENT_DIRECTORY`, ohne Angabe unter `dist/client/assets/` im Wurzelverzeichnis des Repositorys (außerhalb von `packages/`, deren Quellen die Architekturtests prüfen), daneben `index.html`. Die Instanz liest das Verzeichnis beim Start und liefert nur Dateien aus, die darin lagen; ein Pfad wird nie auf das Dateisystem abgebildet. Das Image baut den Client in einer eigenen Stufe mit den Entwicklungsabhängigkeiten und übernimmt nur `dist/`.
 
+Überholt durch ADR-0056: Der Einstieg startet nur noch die Shell und nennt keinen Client-Teil; jeder Client-Teil ist ein eigener Einstieg desselben `Bun.build`, dessen Chunk die Shell über den Pfad aus `catalogs.json` lädt, wenn sie ihn braucht, nicht schon, weil sein Plugin aktiv ist.
+
 Erwogen wurden:
 
 - den Client beim Start der Instanz zu bauen, nur mit den Client-Teilen der aktiven Plugins. Dann bräuchte das Laufzeit-Image Bundler, Tailwind und dessen native Binaries, jeder Start dauerte Sekunden länger, und ein Fehler im Client-Code zeigte sich erst in Produktion.
@@ -15,6 +17,8 @@ Erwogen wurden:
 ## Client-Teile und aktive Plugins
 
 Ein Plugin-Paket nennt seinen Client-Teil in `workbench.plugin.client`, wie Einstieg und Migrationen (ADR-0007, ADR-0008); `bun run build` findet ihn über dieselbe Entdeckung wie der Kernel. Der Client-Teil exportiert `defineClientPlugin()` aus `@workbench/sdk/client`: Texte, Views und, für ein Layout-Plugin, das Layout. Welche Plugins aktiv sind, erfährt die Shell nach der Anmeldung aus `GET /api/plugins`, das wie `GET /api/operations` ein Token oder eine Session braucht. Das Layout stellt das erste aktive Plugin in Aktivierungsreihenfolge, das eines hat. Stellen mehrere aktive Plugins ein Layout bereit, gewinnt dieses erste, und die Shell übergeht die Layouts der übrigen ohne Meldung; ihre Views zeigt sie trotzdem. Das ist eine Übergangsregel: Welches Plugin das Default-Layout ersetzen darf, regelt der Override (Story 62).
+
+Überholt durch ADR-0056: Texte, Views, Commands, Region-Beiträge, Setting-Labels und ob ein Layout kommt, stehen im Katalog in `workbench.plugin.catalog`; `defineClientPlugin(catalog, code)` liefert nur noch den Code zu den IDs des Katalogs. `GET /api/plugins` trägt den Katalog und den Pfad des Chunks jedes aktiven Plugins mit Client-Teil.
 
 Erwogen wurden:
 
