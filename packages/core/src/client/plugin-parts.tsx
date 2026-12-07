@@ -18,15 +18,6 @@ export type PartCode<Code> = {
 	readonly of: (code: ClientPlugin) => Code | undefined;
 };
 
-type PartLook = {
-	readonly Loading: ComponentType;
-	readonly NotLoaded: ComponentType;
-};
-
-function NothingYet() {
-	return null;
-}
-
 function PartNotLoaded() {
 	const messages = useMessages(SHELL_MESSAGES);
 	return (
@@ -34,10 +25,6 @@ function PartNotLoaded() {
 			{messages.pluginNotLoaded}
 		</p>
 	);
-}
-
-function LayoutLoading() {
-	return <Notice text={useMessages(SHELL_MESSAGES).loading} />;
 }
 
 function LayoutNotLoaded() {
@@ -54,61 +41,46 @@ export function lazyPart(
 	chunk: string,
 	part: PartCode<ComponentType>,
 ): ComponentType {
-	return lazyComponent(chunks, chunk, part, {
-		Loading: NothingYet,
-		NotLoaded: PartNotLoaded,
-	});
+	const source: LazySource<Record<string, never>> = {
+		chunks,
+		chunk,
+		part,
+		NotLoadedNotice: PartNotLoaded,
+	};
+	return () => (
+		<Suspense fallback={null}>
+			<LoadedPart source={source} props={{}} />
+		</Suspense>
+	);
 }
 
 /**
- * The layout of a plugin: shows that the Workbench loads until its chunk is
- * loaded, and a notice instead of the layout if the chunk fails.
+ * The layout of a plugin, or a notice instead of it if its chunk fails. It
+ * suspends to the nearest `Suspense` above it while the chunk loads, so the
+ * layout and its regions appear in one commit.
  */
 export function lazyLayout(
 	chunks: PluginChunks,
 	chunk: string,
 ): ComponentType<LayoutProps> {
-	return lazyComponent(
+	const source: LazySource<LayoutProps> = {
 		chunks,
 		chunk,
-		{ id: "layout", of: (code) => code.layout ?? undefined },
-		{ Loading: LayoutLoading, NotLoaded: LayoutNotLoaded },
-	);
+		part: { id: "layout", of: (code) => code.layout ?? undefined },
+		NotLoadedNotice: LayoutNotLoaded,
+	};
+	return (props) => <LoadedPart source={source} props={props} />;
 }
 
 type LazySource<Props> = {
 	readonly chunks: PluginChunks;
 	readonly chunk: string;
 	readonly part: PartCode<ComponentType<Props>>;
-	readonly look: PartLook;
+	readonly NotLoadedNotice: ComponentType;
 };
 
-function lazyComponent<Props extends object>(
-	chunks: PluginChunks,
-	chunk: string,
-	part: PartCode<ComponentType<Props>>,
-	look: PartLook,
-): ComponentType<Props> {
-	const source: LazySource<Props> = { chunks, chunk, part, look };
-	return (props) => <LazyPart source={source} props={props} />;
-}
-
-function LazyPart<Props extends object>({
-	source,
-	props,
-}: {
-	readonly source: LazySource<Props>;
-	readonly props: Props;
-}) {
-	return (
-		<Suspense fallback={<source.look.Loading />}>
-			<LoadedPart source={source} props={props} />
-		</Suspense>
-	);
-}
-
 function LoadedPart<Props extends object>({
-	source: { chunks, chunk, part, look },
+	source: { chunks, chunk, part, NotLoadedNotice },
 	props,
 }: {
 	readonly source: LazySource<Props>;
@@ -123,7 +95,7 @@ function LoadedPart<Props extends object>({
 				chunk={chunk}
 				error={loaded.kind === "failed" ? loaded.error : null}
 				id={part.id}
-				look={look}
+				NotLoadedNotice={NotLoadedNotice}
 			/>
 		);
 	return <Part {...props} />;
@@ -134,17 +106,17 @@ function NotLoaded({
 	chunk,
 	error,
 	id,
-	look,
+	NotLoadedNotice,
 }: {
 	readonly chunks: PluginChunks;
 	readonly chunk: string;
 	readonly error: unknown;
 	readonly id: string;
-	readonly look: PartLook;
+	readonly NotLoadedNotice: ComponentType;
 }) {
 	useEffect(() => {
 		chunks.forgetFailure(chunk);
 		reportError(error ?? new MissingPluginCodeError(chunk, id));
 	}, [chunks, chunk, error, id]);
-	return <look.NotLoaded />;
+	return <NotLoadedNotice />;
 }

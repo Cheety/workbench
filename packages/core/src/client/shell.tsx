@@ -6,7 +6,14 @@ import type {
 } from "@workbench/sdk/client";
 import { LocaleProvider, useMessages } from "@workbench/ui";
 import { ShellWorkspaceProvider } from "@workbench/ui/shell";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	Suspense,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type {
 	ClientPlugins,
 	LayoutPlugin,
@@ -339,17 +346,19 @@ function ReadyShell({
 							<RegionContributionsProvider
 								contributions={plugins.contributions}
 							>
-								<ArrangedLayout
-									key={state.arrangement}
-									layout={state.layout}
-									views={plugins.views}
-									saved={state.saved}
-									session={session}
-									arranged={arranged}
-									onChange={(regions) => workspaceLayout.save(regions)}
-									onLoggedOut={onLoggedOut}
-									onFailed={onFailed}
-								/>
+								<Suspense fallback={<Notice text={messages.loading} />}>
+									<ArrangedLayout
+										key={state.arrangement}
+										layout={state.layout}
+										views={plugins.views}
+										saved={state.saved}
+										session={session}
+										arranged={arranged}
+										onChange={(regions) => workspaceLayout.save(regions)}
+										onLoggedOut={onLoggedOut}
+										onFailed={onFailed}
+									/>
+								</Suspense>
 							</RegionContributionsProvider>
 						</ShellWorkspaceProvider>
 					</div>
