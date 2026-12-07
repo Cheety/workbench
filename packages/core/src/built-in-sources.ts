@@ -199,32 +199,44 @@ async function readSource(
 	cacheDirectory: string,
 ): Promise<SourceRead> {
 	const parsed = await parseSource(directory);
-	if (typeof parsed === "string")
+	if (parsed.kind === "unparsable")
 		return {
 			kind: "unreadable",
-			unreadable: { directory, problem: `${SOURCE_FILE} ${parsed}` },
+			unreadable: { directory, problem: `${SOURCE_FILE} ${parsed.problem}` },
 		};
+	const { source } = parsed;
 	const artifacts: ArtifactRead[] = [];
-	for (const plugin of parsed.plugins)
+	for (const plugin of source.plugins)
 		artifacts.push(
-			await readArtifact({ directory, source: parsed, plugin, cacheDirectory }),
+			await readArtifact({ directory, source, plugin, cacheDirectory }),
 		);
 	return { kind: "read", artifacts };
 }
 
-async function parseSource(directory: string): Promise<Source | string> {
+type SourceParse =
+	| { readonly kind: "parsed"; readonly source: Source }
+	| { readonly kind: "unparsable"; readonly problem: string };
+
+async function parseSource(directory: string): Promise<SourceParse> {
 	let json: unknown;
 	try {
 		json = await Bun.file(join(directory, SOURCE_FILE)).json();
 	} catch (error) {
-		return error instanceof SyntaxError
-			? "is not valid JSON"
-			: `cannot be read (${systemFailureReason(error)})`;
+		return {
+			kind: "unparsable",
+			problem:
+				error instanceof SyntaxError
+					? "is not valid JSON"
+					: `cannot be read (${systemFailureReason(error)})`,
+		};
 	}
 	const parsed = sourceSchema.safeParse(json);
 	return parsed.success
-		? parsed.data
-		: `is not a valid source: ${z.prettifyError(parsed.error)}`;
+		? { kind: "parsed", source: parsed.data }
+		: {
+				kind: "unparsable",
+				problem: `is not a valid source: ${z.prettifyError(parsed.error)}`,
+			};
 }
 
 type ArtifactOffer = {
