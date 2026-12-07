@@ -17,7 +17,6 @@ import {
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
 import { type PluginClient, shellCatalogOf } from "./client/client-catalog.ts";
-import { PLUGIN_FILES_PATH_PREFIX } from "./client/shell-release.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { migrationsInOrder } from "./migration-files.ts";
 import type {
@@ -29,20 +28,13 @@ import { importDefault } from "./plugin-discovery.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
+import { servedDirectoryClaims, servedPathOf } from "./served-plugin-files.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 /** The file in each directory of a built-in source that lists its plugins. */
 export const SOURCE_FILE = "workbench-source.json";
 
 const CLIENT_DIRECTORY = "client/";
-
-/**
- * The served files of an artifact lie below the first hex digits of its
- * digest: 64 bits tell the artifacts of an instance apart, while the full
- * digest would make the list of active plugins, which names two of these
- * paths per plugin, longer by nearly 100 bytes per plugin.
- */
-const SERVED_DIGEST_LENGTH = 16;
 
 const NODE_MODULES = "node_modules";
 
@@ -138,8 +130,20 @@ export async function loadBuiltInSources({
 	const artifacts = sources.flatMap((source) =>
 		source.kind === "read" ? source.artifacts : [],
 	);
-	const extracted = artifacts.flatMap((read) =>
-		read.kind === "extracted" ? [read.artifact] : [],
+	const claims = servedDirectoryClaims(
+		artifacts.flatMap((read) =>
+			read.kind === "extracted"
+				? [
+						{
+							...read.artifact,
+							servesFiles: read.artifact.client !== undefined,
+						},
+					]
+				: [],
+		),
+	);
+	const extracted = claims.flatMap((claim) =>
+		claim.kind === "claimed" ? [claim.artifact] : [],
 	);
 	await dropUnoffered(
 		cacheDirectory,
@@ -153,9 +157,14 @@ export async function loadBuiltInSources({
 				unreadable: sources.flatMap((source) =>
 					source.kind === "unreadable" ? [source.unreadable] : [],
 				),
-				rejected: artifacts.flatMap((read) =>
-					read.kind === "rejected" ? [read.failure] : [],
-				),
+				rejected: [
+					...artifacts.flatMap((read) =>
+						read.kind === "rejected" ? [read.failure] : [],
+					),
+					...claims.flatMap((claim) =>
+						claim.kind === "collides" ? [collisionFailure(claim)] : [],
+					),
+				],
 			},
 			clients: new Map(
 				extracted.flatMap(({ pluginPackage, client }) =>
@@ -164,6 +173,25 @@ export async function loadBuiltInSources({
 			),
 			files: new Map(extracted.flatMap(({ files }) => [...files])),
 		},
+	};
+}
+
+function collisionFailure({
+	artifact,
+	holder,
+	directory,
+}: {
+	readonly artifact: ExtractedArtifact;
+	readonly holder: ExtractedArtifact;
+	readonly directory: string;
+}): LoadFailure {
+	const error = new InvalidArtifactError(
+		`its client files would lie below ${quote(directory)}, where those of ${quote(holder.pluginPackage.pluginId)} lie`,
+	);
+	return {
+		plugin: artifact.pluginPackage.pluginId,
+		reason: error.reason,
+		detail: `the artifact ${quote(artifact.pluginPackage.packageName)}: ${error.message}`,
 	};
 }
 
@@ -342,7 +370,7 @@ async function extractArtifact(
 		client,
 		files: new Map(
 			servedPaths(archive, description).map((path) => [
-				servedPathOf(digest, path),
+				servedPathOf(digest, belowClient(path)),
 				Bun.file(join(extracted, path)),
 			]),
 		),
@@ -433,14 +461,13 @@ function clientOf(
 		);
 	return {
 		catalog: checked.catalog,
-		chunk: servedPathOf(digest, entry),
-		stylesheet: servedPathOf(digest, stylesheet),
+		chunk: servedPathOf(digest, belowClient(entry)),
+		stylesheet: servedPathOf(digest, belowClient(stylesheet)),
 	};
 }
 
-/** The URL path of a file in `client/`; the relative imports between the chunks stay valid below it. */
-function servedPathOf(digest: string, clientFile: string): string {
-	return `${PLUGIN_FILES_PATH_PREFIX}${digest.slice(0, SERVED_DIGEST_LENGTH)}/${clientFile.slice(CLIENT_DIRECTORY.length)}`;
+function belowClient(path: string): string {
+	return path.slice(CLIENT_DIRECTORY.length);
 }
 
 /** Only `client/` with the chunks and the stylesheet reaches the browser; server code, migrations and the catalog stay private. */
