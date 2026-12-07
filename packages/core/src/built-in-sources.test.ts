@@ -132,8 +132,9 @@ async function load(sourcesDirectory: string, cacheDirectory?: string) {
 		cacheDirectory:
 			cacheDirectory ?? (await temporaryDirectory("workbench-cache-")),
 	});
-	if (loaded === null) throw new Error("the sources directory is missing");
-	return loaded;
+	if (loaded.kind === "missing")
+		throw new Error("the sources directory is missing");
+	return loaded.plugins;
 }
 
 function onlyPackage(loaded: BuiltInPlugins): PluginPackage {
@@ -305,7 +306,7 @@ describe("the built-in sources of an instance", () => {
 			cacheDirectory: await temporaryDirectory("workbench-cache-"),
 		});
 
-		expect(loaded).toBeNull();
+		expect(loaded).toEqual({ kind: "missing" });
 	});
 
 	test("reuse the extracted artifact of an earlier start and drop the ones no source offers anymore", async () => {

@@ -331,11 +331,13 @@ async function measureStart(
 	);
 	await writePluginPackages(packagesDirectory, measuredPlugins);
 	await buildBuiltInSource({ repository: root, sourcesDirectory });
-	const builtIn = await loadBuiltInSources({
+	const loaded = await loadBuiltInSources({
 		sourcesDirectory,
 		cacheDirectory: join(root, "plugin-cache"),
 	});
-	if (builtIn === null) throw new Error("the built-in source is missing");
+	if (loaded.kind === "missing")
+		throw new Error("the built-in source is missing");
+	const builtIn = loaded.plugins;
 	const server = serveBuiltClient(client, builtIn, [
 		LAYOUT_PLUGIN,
 		...measuredPlugins,

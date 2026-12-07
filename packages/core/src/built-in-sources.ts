@@ -113,19 +113,23 @@ type SourceRead =
 	| { readonly kind: "read"; readonly artifacts: readonly ArtifactRead[] }
 	| { readonly kind: "unreadable"; readonly unreadable: UnreadablePackage };
 
+/** The outcome of loading the built-in sources; `missing` when their directory does not exist. */
+export type BuiltInSourcesLoad =
+	| { readonly kind: "loaded"; readonly plugins: BuiltInPlugins }
+	| { readonly kind: "missing" };
+
 /**
  * Reads the built-in sources, checks and extracts their artifacts into the
- * cache and drops what no source offers anymore. Returns null when the
- * sources directory does not exist. A refused artifact becomes a rejection
+ * cache and drops what no source offers anymore. A refused artifact becomes a rejection
  * with reason `invalid_artifact` or `unsafe_artifact`, an unreadable
  * `workbench-source.json` an unreadable entry.
  */
 export async function loadBuiltInSources({
 	sourcesDirectory,
 	cacheDirectory,
-}: BuiltInSourcesConfig): Promise<BuiltInPlugins | null> {
+}: BuiltInSourcesConfig): Promise<BuiltInSourcesLoad> {
 	const directories = await sourceDirectoriesIn(sourcesDirectory);
-	if (directories === null) return null;
+	if (directories === null) return { kind: "missing" };
 	await mkdir(cacheDirectory, { recursive: true });
 	await linkSdk(cacheDirectory);
 	const sources: SourceRead[] = [];
@@ -142,21 +146,24 @@ export async function loadBuiltInSources({
 		new Set(extracted.map(({ digest }) => digest)),
 	);
 	return {
-		discovery: {
-			packages: extracted.map(({ pluginPackage }) => pluginPackage),
-			unreadable: sources.flatMap((source) =>
-				source.kind === "unreadable" ? [source.unreadable] : [],
+		kind: "loaded",
+		plugins: {
+			discovery: {
+				packages: extracted.map(({ pluginPackage }) => pluginPackage),
+				unreadable: sources.flatMap((source) =>
+					source.kind === "unreadable" ? [source.unreadable] : [],
+				),
+				rejected: artifacts.flatMap((read) =>
+					read.kind === "rejected" ? [read.failure] : [],
+				),
+			},
+			clients: new Map(
+				extracted.flatMap(({ pluginPackage, client }) =>
+					client === undefined ? [] : [[pluginPackage.pluginId, client]],
+				),
 			),
-			rejected: artifacts.flatMap((read) =>
-				read.kind === "rejected" ? [read.failure] : [],
-			),
+			files: new Map(extracted.flatMap(({ files }) => [...files])),
 		},
-		clients: new Map(
-			extracted.flatMap(({ pluginPackage, client }) =>
-				client === undefined ? [] : [[pluginPackage.pluginId, client]],
-			),
-		),
-		files: new Map(extracted.flatMap(({ files }) => [...files])),
 	};
 }
 

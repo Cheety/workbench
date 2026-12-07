@@ -97,7 +97,7 @@ async function loadBuiltInSourcesOrExit(
 ): Promise<BuiltInPlugins> {
 	try {
 		const builtIn = await loadBuiltInSources(sources);
-		if (builtIn !== null) return builtIn;
+		if (builtIn.kind === "loaded") return builtIn.plugins;
 		logger.warn("built-in sources missing", {
 			directory: sources.sourcesDirectory,
 		});

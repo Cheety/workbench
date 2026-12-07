@@ -14,7 +14,11 @@ import {
 	BuiltInSourceBuildError,
 	buildBuiltInSource,
 } from "./built-in-source-build.ts";
-import { loadBuiltInSources } from "./built-in-sources.ts";
+import {
+	type BuiltInPlugins,
+	type BuiltInSourcesConfig,
+	loadBuiltInSources,
+} from "./built-in-sources.ts";
 
 const REPOSITORY = join(import.meta.dir, "..", "..", "..");
 
@@ -65,6 +69,14 @@ async function monorepoWith(pluginIds: readonly string[]): Promise<string> {
 	return repository;
 }
 
+async function loadedPlugins(
+	config: BuiltInSourcesConfig,
+): Promise<BuiltInPlugins> {
+	const loaded = await loadBuiltInSources(config);
+	if (loaded.kind === "missing") throw new Error("the sources are missing");
+	return loaded.plugins;
+}
+
 describe("building the built-in source", () => {
 	test("offers the plugins of the repository as artifacts the instance loads", async () => {
 		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
@@ -72,20 +84,20 @@ describe("building the built-in source", () => {
 
 		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
 
-		const builtIn = await loadBuiltInSources({
+		const builtIn = await loadedPlugins({
 			sourcesDirectory,
 			cacheDirectory,
 		});
-		expect(builtIn?.discovery.rejected).toEqual([]);
-		expect(builtIn?.discovery.unreadable).toEqual([]);
+		expect(builtIn.discovery.rejected).toEqual([]);
+		expect(builtIn.discovery.unreadable).toEqual([]);
 		expect(
-			builtIn?.discovery.packages.map(({ pluginId }) => pluginId).toSorted(),
+			builtIn.discovery.packages.map(({ pluginId }) => pluginId).toSorted(),
 		).toEqual([
 			"workbench/default-layout",
 			"workbench/reference",
 			"workbench/tasks",
 		]);
-		expect(builtIn?.clients.get("workbench/reference")?.chunk).toStartWith(
+		expect(builtIn.clients.get("workbench/reference")?.chunk).toStartWith(
 			"/plugins/",
 		);
 	});
@@ -97,7 +109,7 @@ describe("building the built-in source", () => {
 
 		await buildBuiltInSource({ repository, sourcesDirectory });
 
-		const builtIn = await loadBuiltInSources({
+		const builtIn = await loadedPlugins({
 			sourcesDirectory,
 			cacheDirectory,
 		});
@@ -106,7 +118,7 @@ describe("building the built-in source", () => {
 			"globex",
 		]);
 		expect(
-			builtIn?.discovery.packages.map(({ pluginId }) => pluginId).toSorted(),
+			builtIn.discovery.packages.map(({ pluginId }) => pluginId).toSorted(),
 		).toEqual(["acme/tasks", "globex/chores"]);
 	});
 
