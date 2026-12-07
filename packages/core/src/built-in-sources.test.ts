@@ -1,5 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
@@ -309,10 +316,13 @@ describe("the built-in sources of an instance", () => {
 		await rm(join(sources, "acme"), { recursive: true });
 		await writeSource(sources, "acme", [{ id: "acme/notes", bytes: current }]);
 		await load(sources, cache);
+		const marker = join(cache, sha256(current), "extracted-earlier");
+		await writeFile(marker, "left by the earlier start");
 
 		const loaded = await load(sources, cache);
 
 		expect(onlyPackage(loaded).version).toBe("1.2.0");
+		expect(await readFile(marker, "utf8")).toBe("left by the earlier start");
 		expect(
 			(await readdir(cache)).filter((entry) => entry !== "node_modules"),
 		).toEqual([sha256(current)]);
