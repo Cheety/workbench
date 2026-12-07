@@ -1,3 +1,5 @@
+import { gunzipSync } from "node:zlib";
+
 const BLOCK = 512;
 
 /** The fields of a ustar header as [offset, end) byte ranges. */
@@ -10,6 +12,9 @@ const CHECKSUM = [148, 156] as const;
 const TYPE_FLAG_OFFSET = 156;
 
 const PREFIX = [345, 500] as const;
+
+/** An archive that decompresses to more bytes is refused, so a gzip bomb cannot exhaust the memory of the instance. */
+export const MAX_ARTIFACT_ARCHIVE_BYTES = 128 * 1024 * 1024;
 
 export type ArtifactEntryKind =
 	| "file"
@@ -138,8 +143,12 @@ function checkNoFileIsADirectory(paths: Iterable<string>): void {
 
 function gunzip(bytes: Uint8Array<ArrayBuffer>): Uint8Array {
 	try {
-		return Bun.gunzipSync(bytes);
-	} catch {
+		return gunzipSync(bytes, { maxOutputLength: MAX_ARTIFACT_ARCHIVE_BYTES });
+	} catch (error) {
+		if (error instanceof RangeError)
+			throw new InvalidArtifactError(
+				`the archive decompresses to more than ${MAX_ARTIFACT_ARCHIVE_BYTES} bytes`,
+			);
 		throw new InvalidArtifactError("the archive is not gzip-compressed");
 	}
 }

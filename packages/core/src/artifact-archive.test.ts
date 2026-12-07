@@ -2,10 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
 	checkArtifactEntry,
 	InvalidArtifactError,
+	MAX_ARTIFACT_ARCHIVE_BYTES,
 	readArtifactArchive,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
-import { paxPath, tarArchive, tarball } from "./testing/tarballs.ts";
+import {
+	gzippedZeros,
+	paxPath,
+	tarArchive,
+	tarball,
+} from "./testing/tarballs.ts";
 
 const text = new TextDecoder();
 
@@ -160,6 +166,17 @@ describe("reading an artifact archive", () => {
 	test("rejects bytes that are not gzip as invalid", () => {
 		expect(() => readArtifactArchive(tarArchive([]))).toThrow(
 			InvalidArtifactError,
+		);
+	});
+
+	test("rejects an archive that decompresses to more than the bound as invalid", () => {
+		const bomb = gzippedZeros(MAX_ARTIFACT_ARCHIVE_BYTES + 1);
+
+		expect(() => readArtifactArchive(bomb)).toThrow(
+			expect.objectContaining({
+				name: "InvalidArtifactError",
+				message: expect.stringContaining("more than"),
+			}),
 		);
 	});
 

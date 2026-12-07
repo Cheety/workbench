@@ -76,3 +76,30 @@ export function paxPath(path: string): TarEntry {
 	while (record(length).length !== length) length = record(length).length;
 	return { path: "PaxHeader", type: "x", content: record(length) };
 }
+
+const ZEROS_PER_MEMBER = 16 * 1024 * 1024;
+
+/**
+ * Gzip that decompresses to `length` zero bytes, as a few kilobytes of
+ * concatenated gzip members instead of one compression of the whole length.
+ */
+export function gzippedZeros(length: number): Uint8Array<ArrayBuffer> {
+	const full = Bun.gzipSync(new Uint8Array(ZEROS_PER_MEMBER));
+	const rest = Bun.gzipSync(new Uint8Array(length % ZEROS_PER_MEMBER));
+	const members = [
+		...Array.from(
+			{ length: Math.floor(length / ZEROS_PER_MEMBER) },
+			() => full,
+		),
+		rest,
+	];
+	const bytes = new Uint8Array(
+		members.reduce((total, member) => total + member.length, 0),
+	);
+	let offset = 0;
+	for (const member of members) {
+		bytes.set(member, offset);
+		offset += member.length;
+	}
+	return bytes;
+}
