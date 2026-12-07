@@ -12,6 +12,7 @@ import {
 	SHELL_PATH,
 	WEB_APP_MANIFEST_PATH,
 } from "./client/shell-release.ts";
+import { parseJsonText } from "./json-text.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export const CLIENT_INDEX_FILE = "index.html";
@@ -98,18 +99,11 @@ async function catalogsIn(
 ): Promise<ReadonlyMap<string, PluginClient> | null> {
 	const file = Bun.file(path);
 	if (!(await file.exists())) return null;
-	const parsed = catalogsSchema.safeParse(jsonOf(await file.text()));
+	const json = parseJsonText(await file.text());
+	if (!json.parsed) return null;
+	const parsed = catalogsSchema.safeParse(json.value);
 	if (!parsed.success) return null;
 	return new Map(Object.entries(parsed.data));
-}
-
-function jsonOf(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch (error) {
-		if (error instanceof SyntaxError) return undefined;
-		throw error;
-	}
 }
 
 async function entriesOf(directory: string) {
