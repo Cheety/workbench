@@ -17,6 +17,8 @@ Erwogen wurden:
 - **(a) die Prüfung im Werkzeug nachzubauen.** Das Werkzeug bliebe ohne `@workbench/core`, aber Manifest- und Katalogregeln stünden an zwei Stellen und drifteten auseinander. Ein Artefakt, das das Werkzeug annimmt und die Instanz ablehnt, ist genau der Fehler, den der Build verhindern soll.
 - **(b) die Prüfung aus `@workbench/core` über einen schmalen Export zu nutzen**, gewählt. `@workbench/core/plugin-package-check` ist der einzige Export des Cores, den das Werkzeug importiert. Der Preis: Wer das Werkzeug installiert, installiert den Core mit. Solange beide nur im Repository leben, kostet das nichts. Wird das Werkzeug veröffentlicht, wandern die Prüfregeln in ein eigenes Paket, das beide nutzen.
 
+Überholt durch ADR-0058: Die Prüfregeln bleiben im Core, und das veröffentlichte Werkzeug bündelt sie in seine CLI, statt den Core als Abhängigkeit zu nennen.
+
 ## Das Artefakt
 
 Ein Artefakt ist ein `tar.gz` je Plugin und Version mit dem Namen `<herausgeber>-<name>-<version>.tar.gz`. Darin liegen:
