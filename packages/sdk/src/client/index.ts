@@ -46,6 +46,13 @@ type CodeOf<Id extends string, Code> = [Id] extends [never]
 	? { readonly [Key in never]: never }
 	: { readonly [Key in Id]: Code };
 
+/** `Key` holds `Code`, required as soon as the catalog declares one of `Ids`. */
+type CodeEntry<Key extends string, Ids extends string, Code> = [Ids] extends [
+	never,
+]
+	? { readonly [K in Key]?: Code }
+	: { readonly [K in Key]: Code };
+
 /**
  * The code of a client part for the IDs its catalog declares: a component per
  * view and per region contribution, `input` per operation command, `run` per
@@ -58,14 +65,21 @@ export type ClientPluginCode<
 	ClientCommands extends string,
 	Contributions extends string,
 	HasLayout extends boolean,
-> = {
-	readonly views?: CodeOf<Views, ComponentType>;
-	readonly commands?: CodeOf<OperationCommands, OperationCommandCode<M>> &
-		CodeOf<ClientCommands, ClientCommandCode>;
-	readonly contributions?: CodeOf<Contributions, ComponentType>;
-} & (true extends HasLayout
-	? { readonly layout: ComponentType<LayoutProps> }
-	: { readonly layout?: never });
+> = CodeEntry<"views", Views, CodeOf<Views, ComponentType>> &
+	CodeEntry<
+		"commands",
+		OperationCommands | ClientCommands,
+		CodeOf<OperationCommands, OperationCommandCode<M>> &
+			CodeOf<ClientCommands, ClientCommandCode>
+	> &
+	CodeEntry<
+		"contributions",
+		Contributions,
+		CodeOf<Contributions, ComponentType>
+	> &
+	(true extends HasLayout
+		? { readonly layout: ComponentType<LayoutProps> }
+		: { readonly layout?: never });
 
 /**
  * The client part as the shell loads it: the texts of the catalog, so `input`

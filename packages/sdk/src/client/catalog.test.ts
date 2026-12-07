@@ -67,6 +67,40 @@ describe("defineClientPlugin", () => {
 		});
 	});
 
+	test("demands each kind of code the catalog declares IDs for", () => {
+		// @ts-expect-error the code of the views is missing
+		defineClientPlugin(CATALOG, {
+			commands: {
+				createNote: { input: () => null },
+				showNotes: { run: () => {} },
+			},
+			contributions: { badge: Notes },
+		});
+		// @ts-expect-error the code of the commands is missing
+		defineClientPlugin(CATALOG, {
+			views: { notes: Notes },
+			contributions: { badge: Notes },
+		});
+		// @ts-expect-error the code of the contributions is missing
+		defineClientPlugin(CATALOG, {
+			views: { notes: Notes },
+			commands: {
+				createNote: { input: () => null },
+				showNotes: { run: () => {} },
+			},
+		});
+		const viewCatalog = defineClientCatalog({
+			messages: MESSAGES,
+			views: [{ id: "notes", title: "notes", regions: ["main"] }],
+		});
+		// @ts-expect-error the code of the view "notes" is missing
+		defineClientPlugin(viewCatalog, {});
+
+		const plugin = defineClientPlugin(viewCatalog, { views: { notes: Notes } });
+
+		expect(plugin.commands).toEqual({});
+	});
+
 	test("demands a layout exactly when the catalog declares one", () => {
 		const layoutCatalog = defineClientCatalog({
 			messages: MESSAGES,

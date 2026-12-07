@@ -317,10 +317,7 @@ describe("the code of a client part", () => {
 
 	test.each([
 		["fails to load", {}],
-		[
-			"has no component for the view",
-			{ [CHUNKS.notes]: defineClientPlugin(CLOCK_CATALOG, {}) },
-		],
+		["has no component for the view", { [CHUNKS.notes]: LAYOUT_CODE }],
 	])(
 		"shows in place of the view that the plugin could not be loaded when it %s",
 		async (_case, served) => {
@@ -401,10 +398,7 @@ describe("the code of a client part", () => {
 
 	test.each([
 		["fails to load", {}],
-		[
-			"has no code for the command",
-			{ [CHUNKS.notes]: defineClientPlugin(CLOCK_CATALOG, {}) },
-		],
+		["has no code for the command", { [CHUNKS.notes]: LAYOUT_CODE }],
 	])("fails a command whose chunk %s", async (_case, served) => {
 		const { chunks } = chunksServing(served);
 		const [addNote, showList] = clientPluginsOf([NOTES], chunks, "en").commands;
