@@ -402,12 +402,22 @@ describe("building the plugins of a monorepo", () => {
 		});
 	});
 
+	test("packs no build time into an artifact", async () => {
+		const modificationTimes = async ({ bytes }: Artifact) =>
+			new Set(
+				[...(await new Bun.Archive(bytes).files()).values()].map(
+					({ lastModified }) => lastModified,
+				),
+			);
+
+		expect(await modificationTimes(notes)).toEqual(new Set([0]));
+		expect(await modificationTimes(tasks)).toEqual(new Set([0]));
+	});
+
 	test(
-		"yields the same artifacts and workbench-source.json when the same monorepo is built again later",
+		"yields the same artifacts and workbench-source.json when the same monorepo is built again",
 		async () => {
 			const again = await temporaryDirectory("workbench-artifacts-");
-			// A tar header keeps whole seconds, so only a build in a later second shows a stamped build time.
-			await Bun.sleep(1000 - (Date.now() % 1000));
 
 			const rerun = await runCli(buildArguments(root, again));
 
