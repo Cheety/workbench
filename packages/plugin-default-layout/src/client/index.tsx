@@ -1,8 +1,5 @@
 import { defineClientPlugin } from "@workbench/sdk/client";
+import catalog from "./catalog.ts";
 import { DefaultLayout } from "./default-layout.tsx";
-import { MESSAGES } from "./messages.ts";
 
-export default defineClientPlugin({
-	messages: MESSAGES,
-	layout: DefaultLayout,
-});
+export default defineClientPlugin(catalog, { layout: DefaultLayout });

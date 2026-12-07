@@ -1,11 +1,11 @@
 import type { LayoutProps } from "@workbench/sdk/client";
 import { Button, SkipLink, useMessages } from "@workbench/ui";
-import { MESSAGES } from "./messages.ts";
+import catalog from "./catalog.ts";
 
 const MAIN_AREA_ID = "main-area";
 
 export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	const { Region } = layout;
 
 	return (

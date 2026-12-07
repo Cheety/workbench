@@ -7,7 +7,8 @@
 		"plugin": {
 			"name": "workbench/default-layout",
 			"entry": "./src/plugin.ts",
-			"client": "./src/client/index.tsx"
+			"client": "./src/client/index.tsx",
+			"catalog": "./src/client/catalog.ts"
 		}
 	},
 	"dependencies": {
