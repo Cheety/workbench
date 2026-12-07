@@ -15,14 +15,12 @@ export type ServiceWorkerEvents = {
 	readonly fetch: FetchEvent;
 };
 
-/** The part of a `Cache` the service worker uses. */
 export type ReleaseCache = {
 	addAll(requests: readonly string[]): Promise<void>;
 	match(request: Request | string): Promise<Response | undefined>;
 	put(request: Request, response: Response): Promise<void>;
 };
 
-/** The part of the global scope of a service worker that `serveShell` uses. */
 export type ServiceWorkerScope = {
 	readonly location: { readonly origin: string };
 	readonly caches: {

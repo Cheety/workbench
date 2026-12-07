@@ -13,12 +13,6 @@ const commandBase = {
 		.optional(),
 };
 
-/**
- * The catalog of a client part as data, as the build reads it from the module
- * in `workbench.plugin.catalog` and the instance serves it: the texts per
- * locale, views, commands, region contributions, setting labels and whether
- * the code provides a layout. It names code only by ID.
- */
 export const clientCatalogSchema = z.object({
 	messages: z.record(z.enum(LOCALES), z.record(z.string(), z.string())),
 	views: z
@@ -78,10 +72,6 @@ export const clientCatalogSchema = z.object({
 
 export type ClientCatalogData = z.infer<typeof clientCatalogSchema>;
 
-/**
- * The client part of an active plugin as `GET /api/plugins` lists it: its
- * catalog and the path of the chunk with its code, under `/assets/`.
- */
 export const pluginClientSchema = z.object({
 	catalog: clientCatalogSchema,
 	chunk: z.string().startsWith("/assets/"),

@@ -11,7 +11,6 @@ import {
 } from "./client-assets.ts";
 import { buildClient } from "./client-build.ts";
 
-/** About as many plugins as an instance with a rich plugin landscape activates. */
 const PLUGIN_COUNT = 200;
 
 const PUBLISHER = "budget";
@@ -20,39 +19,12 @@ const LAYOUT_PLUGIN = `${PUBLISHER}/layout`;
 
 const NAVIGATION_LABEL = "Views";
 
-/**
- * With all plugins, the shell loads 4 scripts today: the theme hint, its own
- * bundle in two files and the chunk of the layout. The bound leaves room for
- * the build to split the shell into a few more files, but not for the chunks
- * of the 200 other plugins.
- */
 const MAX_SCRIPT_REQUESTS_AT_START = 10;
 
-/**
- * How many script bytes the start with all plugins may transfer beyond the
- * start with the layout as the only plugin (975 380 bytes today, the same with
- * all plugins). Loading the code of each plugin at start adds about 670 bytes
- * of its own chunk; 48 KiB, 240 bytes per plugin, does not admit that.
- */
 const MAX_SCRIPT_BYTES_FOR_ALL_PLUGINS = 49_152;
 
-/**
- * With all plugins, the shell makes 12 requests at start today, as many as
- * with the layout as its only plugin: the page, its stylesheet, the 4 scripts
- * and 6 calls to the API, among them `/api/plugins`. The bound leaves room for
- * a few more files or calls, but not for a request per plugin: a shell that
- * loads every chunk at start makes 212.
- */
 const MAX_REQUESTS_AT_START = 20;
 
-/**
- * How many bytes all requests at start with all plugins may transfer beyond
- * the start with the layout as the only plugin (1 126 556 bytes today).
- * `/api/plugins` carries the catalog of each plugin, about 514 bytes, 102 800
- * bytes for all plugins today. Loading the code of each plugin at start adds
- * about 670 bytes of its chunk on top, 1 180 bytes per plugin in all;
- * 120 000 bytes, 600 per plugin, admits the catalogs but not the code.
- */
 const MAX_BYTES_FOR_ALL_PLUGINS = 120_000;
 
 const SETUP_TIMEOUT_MS = 300_000;
@@ -62,36 +34,26 @@ const UNTIL_IDLE =
 
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
 
-/** Core's dependencies, where the generated plugins find the SDK, the design system and React. */
 const CORE_DEPENDENCIES = join(import.meta.dir, "..", "node_modules");
 
 type ClientPartTemplate = {
-	/** The fields of the client part in `workbench.plugin` of the package.json. */
 	readonly declaration: Readonly<Record<string, string>>;
-	/** The files of the client part by their path inside the package. */
 	readonly files: Readonly<Record<string, string>>;
 };
 
 const temporaryDirectories: string[] = [];
 let browser: Browser | undefined;
-/** What the shell requests at start with the layout as its only plugin. */
 let startWithLayoutOnly: StartRequests = {
 	scripts: [],
 	all: [],
 	pluginChunks: [],
 };
-/** What the shell requests at start with all plugins. */
 let startWithAllPlugins: StartRequests = {
 	scripts: [],
 	all: [],
 	pluginChunks: [],
 };
 
-/**
- * The transferred bytes of each request at start, scripts alone and all
- * requests, and the paths of the requested chunks of plugins other than the
- * active layout.
- */
 type StartRequests = {
 	readonly scripts: readonly number[];
 	readonly all: readonly number[];
@@ -106,11 +68,6 @@ function measuredViewTitle(index: number): string {
 	return `Measured view ${String(index).padStart(3, "0")}`;
 }
 
-/**
- * The client part of each measured plugin: one view, one command and one
- * contribution, all in the sidebar, which the measured layout does not
- * render, so the shell needs none of their code at start.
- */
 function measuredClientPart(index: number): ClientPartTemplate {
 	const title = measuredViewTitle(index);
 	return {
@@ -149,7 +106,6 @@ export default defineClientPlugin(catalog, {
 	};
 }
 
-/** The client part of the layout plugin: the navigation lists every view, and only the region `main` is shown. */
 function layoutClientPart(): ClientPartTemplate {
 	return {
 		declaration: CLIENT_PART_DECLARATION,
@@ -218,11 +174,6 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 	return directory;
 }
 
-/**
- * The answers of the instance the shell asks for at start, for a user without
- * a workspace and with every generated plugin active and its client part as the build lists it. Any other API call
- * answers 404, which the shell shows as a failure.
- */
 function instanceAnswer(
 	path: string,
 	activePlugins: readonly string[],
@@ -308,10 +259,6 @@ async function untilSettled(
 	}
 }
 
-/**
- * The requests of the shell until its navigation lists the views of all
- * active plugins and the start has settled.
- */
 async function requestsAtStart(
 	url: URL,
 	measuredPluginCount: number,

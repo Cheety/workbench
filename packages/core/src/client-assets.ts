@@ -51,10 +51,6 @@ const MISSING_DIRECTORY_REASONS: ReadonlySet<string> = new Set([
 
 const catalogsSchema = z.record(z.string(), pluginClientSchema);
 
-/**
- * The built client as the server reads it at start. `catalogs` holds, by
- * plugin ID, the catalog and chunk of each client part in the build.
- */
 export type ClientAssets = {
 	readonly index: BunFile;
 	readonly webAppManifest: BunFile;

@@ -94,7 +94,6 @@ export type HttpApi = {
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
 	readonly activePlugins: () => readonly string[];
-	/** The client part of each plugin in the built client, by plugin ID. */
 	readonly pluginClients: ReadonlyMap<string, PluginClient>;
 	readonly realtime: RealtimeHub;
 };

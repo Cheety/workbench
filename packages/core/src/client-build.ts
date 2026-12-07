@@ -87,12 +87,6 @@ type ClientPart = {
 	readonly catalog: string;
 };
 
-/**
- * Builds the client of every plugin package under `packagesDirectory` into
- * `outputDirectory` and returns the release its service worker caches.
- *
- * @throws {ClientBuildError} if a package, a catalog or a bundle is invalid.
- */
 export async function buildClient(
 	options: ClientBuildOptions,
 ): Promise<ShellRelease> {
@@ -166,11 +160,6 @@ function clientPartOf(pluginPackage: PluginPackage): ClientPart[] {
 		: [{ plugin: pluginId, entry: clientEntry, catalog: clientCatalog }];
 }
 
-/**
- * Bundles each catalog module for Bun before importing it, so a rebuild in
- * the same process reads the catalog as it is now, not as the module cache
- * of the first import holds it.
- */
 async function readCatalogs(
 	parts: readonly ClientPart[],
 	sources: string,
@@ -225,7 +214,6 @@ async function readCatalog(bundle: string): Promise<ReadCatalog> {
 		const module: unknown = await import(pathToFileURL(bundle).href);
 		return { catalog: isRecord(module) ? module.default : undefined };
 	} catch (error) {
-		// The module is code of a plugin; whatever it throws makes its catalog unreadable.
 		return { problem: summarize(describeThrown(error)) };
 	}
 }
@@ -245,7 +233,6 @@ function withNamedTextsOnly(catalog: ClientCatalogData): ClientCatalogData {
 	]);
 	const namedOnly = (texts: Readonly<Record<string, string>>) =>
 		Object.fromEntries(Object.entries(texts).filter(([key]) => named.has(key)));
-	// The schema gives the texts back as a record of every locale, which `fromEntries` cannot.
 	const messages = clientCatalogSchema.shape.messages.parse(
 		Object.fromEntries(
 			LOCALES.map((locale) => [locale, namedOnly(catalog.messages[locale])]),
@@ -269,11 +256,8 @@ function servedCatalogs(
 }
 
 type BundledScripts = {
-	/** The file the page loads, under the assets directory. */
 	readonly shellEntry: string;
-	/** The shell entry and every file it imports statically. */
 	readonly shellFiles: readonly string[];
-	/** The file with the code of each client part, by plugin. */
 	readonly pluginEntries: ReadonlyMap<string, string>;
 };
 
@@ -348,7 +332,6 @@ function staticImportClosure(
 	return [...reached];
 }
 
-/** The metafile names an output relative to the assets directory, as `./<file>`. */
 function assetName(output: string): string {
 	return output.replace(/^\.\//, "");
 }
@@ -461,7 +444,6 @@ type ReleaseFiles = {
 	readonly page: string;
 	readonly webAppManifest: string;
 	readonly assetsDirectory: string;
-	/** The files under the assets directory the shell needs to start. */
 	readonly shellAssets: readonly string[];
 };
 

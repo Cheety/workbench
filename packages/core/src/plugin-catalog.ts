@@ -10,11 +10,6 @@ import {
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 
-/**
- * A package that declares a plugin. A package with a client part names the
- * module of its code (`clientEntry`) and of its catalog (`clientCatalog`),
- * both absolute paths; one without names neither.
- */
 export type PluginPackage = {
 	readonly packageName: string;
 	readonly pluginId: string;

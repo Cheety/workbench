@@ -145,7 +145,6 @@ export async function callOperation(
 	return response.json();
 }
 
-/** The active plugins, each with the catalog and chunk of its client part if it has one. */
 export async function listActivePlugins(): Promise<readonly ActivePlugin[]> {
 	const response = await fetch(PLUGIN_LIST_PATH);
 	if (!response.ok)

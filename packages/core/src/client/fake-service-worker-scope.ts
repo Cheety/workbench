@@ -6,24 +6,15 @@ import type {
 
 export const FAKE_ORIGIN = "https://workbench.example";
 
-/**
- * A service worker scope in memory: caches keyed by path, a network that
- * answers each path with `network` and records it, and the events the
- * browser would dispatch, each resolving once its `waitUntil` promises have.
- */
 export type FakeServiceWorkerScope = {
 	readonly scope: ServiceWorkerScope;
-	/** The paths the network was asked for, in order. */
 	readonly requested: readonly string[];
 	install(): Promise<void>;
 	activate(): Promise<void>;
-	/** The answer of the service worker, `undefined` if it lets the request pass. */
 	fetch(path: string, mode: FetchMode): Promise<Response | undefined>;
-	/** The paths in each cache, by cache name. */
 	cachedPaths(): Readonly<Record<string, readonly string[]>>;
 };
 
-/** How the browser asks: `navigate` for a page, `cors` for a script or file. */
 export type FetchMode = "navigate" | "cors";
 
 type CachedResponse = { readonly body: ArrayBuffer; readonly status: number };

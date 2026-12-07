@@ -23,7 +23,6 @@ import {
 	type PartCode,
 } from "./plugin-parts.tsx";
 
-/** An active plugin as `GET /api/plugins` lists it, with its client part if it has one. */
 export type ActivePlugin = {
 	readonly name: string;
 	readonly client: PluginClient | null;
@@ -46,10 +45,6 @@ export type SettingLabels = {
 /** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
 export type SettingLabelCatalog = ReadonlyMap<string, SettingLabels>;
 
-/**
- * What a command does. Both kinds load the code of their plugin first and
- * reject if it cannot be loaded or lacks the code of the command.
- */
 export type CommandAction =
 	| {
 			readonly kind: "operation";
@@ -89,11 +84,6 @@ type CatalogedPlugin = {
 	readonly chunk: string;
 };
 
-/**
- * The views, commands, layouts, region contributions and setting labels of
- * the active plugins, from their catalogs alone: the code of a plugin is
- * loaded from its chunk only once one of them renders or runs.
- */
 export function clientPluginsOf(
 	active: readonly ActivePlugin[],
 	chunks: PluginChunks,
@@ -217,7 +207,6 @@ function isClientCommandCode(code: CommandCode): code is ClientCommandCode {
 	return "run" in code;
 }
 
-/** The code of the command `id`, if the loaded code has it and it is of the kind `isKind` accepts. */
 function commandCodeOf<Code extends CommandCode>(
 	id: string,
 	isKind: (code: CommandCode) => code is Code,
@@ -231,7 +220,6 @@ function commandCodeOf<Code extends CommandCode>(
 	};
 }
 
-/** Running a command is a new need for its chunk, so it retries a failed load. */
 async function loadCode<Code>(
 	chunks: PluginChunks,
 	chunk: string,

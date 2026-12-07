@@ -4,11 +4,6 @@ import { createRoot } from "react-dom/client";
 import { PluginChunks } from "../plugin-chunks.ts";
 import { lazyPart } from "../plugin-parts.tsx";
 
-/**
- * A page with one view whose chunk never loads, for a browser test. It counts
- * the requests for the chunk and the reported errors in data attributes of
- * the document, and offers to render the view again or to mount it anew.
- */
 const CHUNK = "/assets/failing-1a2b.js";
 
 const counts = document.documentElement.dataset;

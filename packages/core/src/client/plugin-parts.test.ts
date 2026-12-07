@@ -25,7 +25,6 @@ async function bundledPageScript(): Promise<string> {
 	return script.text();
 }
 
-/** The page once its view shows the notice and has reported the failure. */
 async function pageWithFailedView(): Promise<Page> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const page = await browser.newPage();

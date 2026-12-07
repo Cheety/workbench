@@ -10,10 +10,6 @@ function chunkOf({ pluginId }: PluginPackage): string {
 	return `/assets/${pluginId.replace("/", "-")}.js`;
 }
 
-/**
- * The fixture plugins as `GET /api/plugins` lists them, each with the catalog
- * next to its client part and a chunk path `chunksOf` resolves.
- */
 export async function activePluginsOf(
 	packages: readonly PluginPackage[],
 ): Promise<readonly ActivePlugin[]> {
@@ -35,7 +31,6 @@ export async function activePluginsOf(
 	);
 }
 
-/** Loads the client part of a fixture plugin for the chunk path `activePluginsOf` gives it. */
 export function chunksOf(packages: readonly PluginPackage[]): PluginChunks {
 	const entries = new Map(
 		packages.map((pluginPackage) => [

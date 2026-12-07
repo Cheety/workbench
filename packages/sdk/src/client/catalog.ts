@@ -2,20 +2,12 @@ import type { Shortcut } from "../shortcut.ts";
 import type { AllowedRegions, Region, RegionPlace } from "./layout.ts";
 import type { Catalog, Messages } from "./locale.ts";
 
-/**
- * A view the plugin offers: its title as the key of a text in `messages` and
- * the regions it may stand in, the first being where the shell opens it.
- */
 export type ViewDeclaration<M extends Messages, Id extends string = string> = {
 	readonly id: Id;
 	readonly title: keyof M & string;
 	readonly regions: AllowedRegions;
 };
 
-/**
- * A component the plugin shows at `place` in `region`; the shell orders the
- * contributions of a place by `order` (default 0), then by name.
- */
 export type RegionContributionDeclaration<Id extends string = string> = {
 	readonly id: Id;
 	readonly region: Region;
@@ -23,15 +15,8 @@ export type RegionContributionDeclaration<Id extends string = string> = {
 	readonly order?: number;
 };
 
-/** A choice of a setting, as its JSON Schema lists it in `enum`. */
 export type SettingChoice = string | number | boolean | null;
 
-/**
- * The texts the settings of the shell show for a setting the plugin declares
- * on the server under `key`: its label and the label of each choice, each as
- * the key of a text in `messages`. Without one, the shell shows the title of
- * the schema or the name of the setting, and the value of the choice.
- */
 export type SettingLabelsDefinition<M extends Messages> = {
 	readonly key: string;
 	readonly label?: keyof M & string;
@@ -46,7 +31,6 @@ type CommandDeclarationBase<M extends Messages> = {
 	readonly shortcut?: Shortcut;
 };
 
-/** A command that calls the operation `operation` of its own plugin. */
 export type OperationCommandDeclaration<
 	M extends Messages,
 	Id extends string = string,
@@ -56,7 +40,6 @@ export type OperationCommandDeclaration<
 	readonly operation: string;
 };
 
-/** A command that runs code of the client part in the browser. */
 export type ClientCommandDeclaration<
 	M extends Messages,
 	Id extends string = string,
@@ -65,14 +48,6 @@ export type ClientCommandDeclaration<
 	readonly id: Id;
 };
 
-/**
- * The catalog of a client part: what it contributes, as data. The shell shows
- * navigation, command palette, shortcuts, setting labels and the places of
- * contributions from it before it loads the code of the plugin. `messages`
- * holds every text of the client part; the build passes on only the texts the
- * catalog names. `layout: true` says the code provides a layout. The type
- * parameters carry the IDs the code of the client part must provide.
- */
 export type ClientCatalog<
 	M extends Messages = Messages,
 	Views extends string = string,
@@ -92,11 +67,6 @@ export type ClientCatalog<
 	readonly layout?: HasLayout;
 };
 
-/**
- * Declares the catalog of a client part. The module that exports it as its
- * default holds only data: it may import its texts as JSON and `shortcut`,
- * nothing that renders, because the build reads it without the browser.
- */
 export function defineClientCatalog<
 	M extends Messages,
 	const Views extends string = never,

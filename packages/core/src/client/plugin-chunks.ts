@@ -10,7 +10,6 @@ import type { ComponentType } from "react";
 import { z } from "zod";
 import { isRecord } from "../is-record.ts";
 
-/** Loads the module at the path of a chunk, as `import(chunk)` does. */
 export type LoadChunk = (chunk: string) => Promise<unknown>;
 
 export type LoadedChunk =
@@ -56,12 +55,6 @@ const clientPluginSchema = z.object({
 	layout: component<LayoutProps>().nullable(),
 });
 
-/**
- * The chunks with the code of the client parts, each loaded at most once at a
- * time. A loaded chunk stays; a failed load stays as the answer, so a view
- * that shows it renders the same each time, until `forgetFailure` lets the
- * next `load` request the chunk again.
- */
 export class PluginChunks {
 	readonly #loadChunk: LoadChunk;
 	readonly #loads = new Map<string, Promise<LoadedChunk>>();
