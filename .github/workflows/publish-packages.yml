@@ -44,7 +44,9 @@ jobs:
           echo "tarball=$tarball" >>"$GITHUB_OUTPUT"
       - name: Install the build tool into an example monorepo and build its plugins
         if: startsWith(github.ref_name, 'build-v')
-        run: bun test packages/build/src/release/published-packages.test.ts
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: bun packages/build/src/release/check-install.ts --tarball "$TARBALL"
       - name: Publish to GitHub Packages
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.GITHUB_TOKEN }}

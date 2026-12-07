@@ -9,7 +9,7 @@ export const PUBLISHED_PACKAGES = ["sdk", "ui", "build"] as const;
 
 export type PublishedPackageName = (typeof PUBLISHED_PACKAGES)[number];
 
-export const PACKAGE_REGISTRY = "https://npm.pkg.github.com";
+const PACKAGE_REGISTRY = "https://npm.pkg.github.com";
 
 const PUBLISHED_SCOPE = "@cheety";
 
@@ -206,10 +206,14 @@ async function stagePackage(
 }
 
 async function exists(path: string): Promise<boolean> {
-	return stat(path).then(
-		() => true,
-		() => false,
-	);
+	try {
+		await stat(path);
+		return true;
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT")
+			return false;
+		throw error;
+	}
 }
 
 async function copySources(source: string, staging: string): Promise<void> {
@@ -314,7 +318,8 @@ function packageNameOf(specifier: string): string {
 		: (first ?? specifier);
 }
 
-function publishedNameOf(workspaceName: string): string {
+/** The name `@workbench/<x>` is published under: `@cheety/workbench-<x>`. */
+export function publishedNameOf(workspaceName: string): string {
 	return `${PUBLISHED_SCOPE}/workbench-${workspaceName.slice(`${WORKSPACE_SCOPE}/`.length)}`;
 }
 
@@ -326,6 +331,11 @@ function workspaceDirectoryOf(packageName: string): string | undefined {
 
 function isPublished(name: string): name is PublishedPackageName {
 	return PUBLISHED_PACKAGES.some((published) => published === name);
+}
+
+/** The version in `packages/<directory>/package.json`. */
+export async function workspaceVersionOf(directory: string): Promise<string> {
+	return (await workspaceManifestOf(directory)).version;
 }
 
 async function workspaceManifestOf(

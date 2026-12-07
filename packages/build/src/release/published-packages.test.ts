@@ -1,76 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { z } from "zod";
-import { type LocalRegistry, startLocalRegistry } from "./local-registry.ts";
+import {
+	buildExampleMonorepo,
+	type ExampleMonorepo,
+} from "./example-monorepo.ts";
 import {
 	PackError,
-	type PackedPackage,
 	packPublishedPackage,
 	releaseOfTag,
+	workspaceVersionOf,
 } from "./published-packages.ts";
 
 const INSTALL_TIMEOUT_MS = 300_000;
-
-const WORKSPACE_ROOT = resolve(import.meta.dir, "..", "..", "..", "..");
-
-const BASE_URL = "https://example.org/acme/plugins/releases/download/v1.2.0/";
 
 const sourceSchema = z.object({
 	publisher: z.string(),
 	plugins: z.array(z.object({ id: z.string(), version: z.string() })),
 });
-
-const workspaceManifestSchema = z.object({ version: z.string() });
-
-const temporaryDirectories: string[] = [];
-
-afterAll(async () => {
-	await Promise.all(
-		temporaryDirectories.map((directory) =>
-			rm(directory, { recursive: true, force: true }),
-		),
-	);
-});
-
-async function temporaryDirectory(prefix: string): Promise<string> {
-	const directory = await mkdtemp(join(tmpdir(), prefix));
-	temporaryDirectories.push(directory);
-	return directory;
-}
-
-async function workspaceVersionOf(directory: string): Promise<string> {
-	return workspaceManifestSchema.parse(
-		await Bun.file(
-			join(WORKSPACE_ROOT, "packages", directory, "package.json"),
-		).json(),
-	).version;
-}
-
-type Run = {
-	readonly exitCode: number;
-	readonly stdout: string;
-	readonly stderr: string;
-};
-
-async function run(command: readonly string[], cwd: string): Promise<Run> {
-	const child = Bun.spawn([...command], {
-		cwd,
-		stdout: "pipe",
-		stderr: "pipe",
-		env: {
-			...Bun.env,
-			PATH: `${dirname(process.execPath)}:${Bun.env.PATH ?? ""}`,
-		},
-	});
-	const [exitCode, stdout, stderr] = await Promise.all([
-		child.exited,
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-	]);
-	return { exitCode, stdout, stderr };
-}
 
 async function filesBelow(directory: string): Promise<readonly string[]> {
 	return (
@@ -80,133 +29,50 @@ async function filesBelow(directory: string): Promise<readonly string[]> {
 	).sort();
 }
 
-const NOTES_PLUGIN: Readonly<Record<string, string>> = {
-	"package.json": JSON.stringify({
-		name: "@acme/plugin-notes",
-		version: "1.2.0",
-		type: "module",
-		workbench: {
-			plugin: {
-				name: "acme/notes",
-				entry: "./src/plugin.ts",
-				client: "./src/client/index.tsx",
-				catalog: "./src/client/catalog.ts",
-			},
-		},
-	}),
-	"src/plugin.ts": `import { definePlugin } from "@workbench/sdk";
-
-export default definePlugin({ manifest: { name: "acme/notes" } });
-`,
-	"src/client/catalog.ts": `import { defineClientCatalog } from "@workbench/sdk/client";
-
-export default defineClientCatalog({
-	messages: { en: { notes: "Notes" }, de: { notes: "Notizen" } },
-	views: [{ id: "notes", title: "notes", regions: ["main"] }],
-});
-`,
-	"src/client/index.tsx": `import { defineClientPlugin } from "@workbench/sdk/client";
-import { Button } from "@workbench/ui";
-import catalog from "./catalog.ts";
-
-function Notes() {
-	return <section className="bg-primary p-4"><Button>Notes</Button></section>;
-}
-
-export default defineClientPlugin(catalog, { views: { notes: Notes } });
-`,
-};
-
 describe("the build tool installed from the registry", () => {
-	let registry: LocalRegistry;
-	let monorepo: string;
-	let installation: Run;
+	let packed: string | undefined;
+	let monorepo: ExampleMonorepo | undefined;
 
 	beforeAll(async () => {
-		const packed = await temporaryDirectory("workbench-packed-");
-		const tarballs: PackedPackage[] = [];
-		for (const name of ["sdk", "ui", "build"] as const)
-			tarballs.push(await packPublishedPackage(name, packed));
-		registry = await startLocalRegistry({
-			workspaceRoot: WORKSPACE_ROOT,
-			tarballs: tarballs.map(({ file }) => file),
-		});
-		monorepo = await temporaryDirectory("workbench-publisher-");
-		await Bun.write(
-			join(monorepo, "package.json"),
-			JSON.stringify({
-				name: "acme-plugins",
-				private: true,
-				workspaces: ["packages/*"],
-				dependencies: {
-					"@workbench/sdk": `npm:@cheety/workbench-sdk@^${await workspaceVersionOf("sdk")}`,
-					"@workbench/ui": `npm:@cheety/workbench-ui@^${await workspaceVersionOf("ui")}`,
-				},
-				devDependencies: {
-					"@cheety/workbench-build": `^${await workspaceVersionOf("build")}`,
-				},
-			}),
-		);
-		await Bun.write(
-			join(monorepo, "bunfig.toml"),
-			`[install]\nregistry = ${JSON.stringify(registry.url)}\n\n[install.scopes]\n"@cheety" = ${JSON.stringify(registry.url)}\n`,
-		);
-		for (const [path, content] of Object.entries(NOTES_PLUGIN))
-			await Bun.write(join(monorepo, "packages", "notes", path), content);
-		installation = await run(
-			[
-				process.execPath,
-				"install",
-				"--cache-dir",
-				await temporaryDirectory("workbench-install-cache-"),
-			],
-			monorepo,
-		);
+		packed = await mkdtemp(join(tmpdir(), "workbench-packed-"));
+		const { file } = await packPublishedPackage("build", packed);
+		monorepo = await buildExampleMonorepo(file);
 	}, INSTALL_TIMEOUT_MS);
 
 	afterAll(async () => {
-		await registry?.stop();
+		await monorepo?.remove();
+		if (packed !== undefined)
+			await rm(packed, { recursive: true, force: true });
 	});
 
-	test(
-		"builds the plugins of a monorepo outside the workspace",
-		async () => {
-			const output = join(monorepo, "dist", "artifacts");
+	function example(): ExampleMonorepo {
+		if (monorepo === undefined)
+			throw new Error("the example monorepo is missing");
+		return monorepo;
+	}
 
-			const build = await run(
-				[
-					process.execPath,
-					"x",
-					"workbench-build",
-					"--output",
-					output,
-					"--base-url",
-					BASE_URL,
-				],
-				monorepo,
-			);
+	test("builds the plugins of a monorepo outside the workspace", async () => {
+		const { installation, build, output } = example();
 
-			expect({ installation, build }).toMatchObject({
-				installation: { exitCode: 0 },
-				build: { exitCode: 0 },
-			});
-			expect(
-				sourceSchema.parse(
-					await Bun.file(join(output, "workbench-source.json")).json(),
-				),
-			).toEqual({
-				publisher: "acme",
-				plugins: [{ id: "acme/notes", version: "1.2.0" }],
-			});
-			expect(await readdir(output)).toContain("acme-notes-1.2.0.tar.gz");
-		},
-		INSTALL_TIMEOUT_MS,
-	);
+		expect({ installation, build }).toMatchObject({
+			installation: { exitCode: 0 },
+			build: { exitCode: 0 },
+		});
+		expect(
+			sourceSchema.parse(
+				await Bun.file(join(output, "workbench-source.json")).json(),
+			),
+		).toEqual({
+			publisher: "acme",
+			plugins: [{ id: "acme/notes", version: "1.2.0" }],
+		});
+		expect(await readdir(output)).toContain("acme-notes-1.2.0.tar.gz");
+	});
 
 	test("ships the bundled CLI, the template and the README", async () => {
 		expect(
 			await filesBelow(
-				join(monorepo, "node_modules", "@cheety", "workbench-build"),
+				join(example().directory, "node_modules", "@cheety", "workbench-build"),
 			),
 		).toEqual([
 			"LICENSE",
@@ -218,7 +84,9 @@ describe("the build tool installed from the registry", () => {
 	});
 
 	test("installs without the Core", async () => {
-		const store = await readdir(join(monorepo, "node_modules", ".bun"));
+		const store = await readdir(
+			join(example().directory, "node_modules", ".bun"),
+		);
 
 		expect(store.filter((entry) => entry.startsWith("@workbench+"))).toEqual(
 			[],
@@ -230,7 +98,7 @@ describe("the build tool installed from the registry", () => {
 
 	test("installs the SDK as sources without its tests", async () => {
 		const files = await filesBelow(
-			join(monorepo, "node_modules", "@workbench", "sdk"),
+			join(example().directory, "node_modules", "@workbench", "sdk"),
 		);
 
 		expect(files).toContain("src/index.ts");
@@ -255,5 +123,38 @@ describe("the tag of a package release", () => {
 		["is no package release", "v0.1.0"],
 	])("is rejected when it %s", async (_case, tag) => {
 		await expect(releaseOfTag(tag)).rejects.toBeInstanceOf(PackError);
+	});
+});
+
+describe("the pack command", () => {
+	async function pack(args: readonly string[]) {
+		const child = Bun.spawn(
+			[process.execPath, join(import.meta.dir, "pack.ts"), ...args],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		const [exitCode, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stderr).text(),
+		]);
+		return { exitCode, stderr };
+	}
+
+	test.each([
+		["--output is missing", ["--tag", "sdk-v0.1.0"]],
+		["an option is unknown", ["--tag", "sdk-v0.1.0", "--output", ".", "--x"]],
+	])("ends with exit code 2 and the usage when %s", async (_case, args) => {
+		expect(await pack(args)).toMatchObject({
+			exitCode: 2,
+			stderr: expect.stringContaining("usage: pack.ts"),
+		});
+	});
+
+	test("ends with exit code 1 when the tag names another version", async () => {
+		expect(await pack(["--tag", "sdk-v99.0.0", "--output", "."])).toMatchObject(
+			{
+				exitCode: 1,
+				stderr: expect.stringContaining("names version 99.0.0"),
+			},
+		);
 	});
 });
