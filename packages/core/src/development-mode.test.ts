@@ -25,7 +25,6 @@ type HeldBuild = {
 
 type Workbench = {
 	readonly steps: string[];
-	readonly builtInSourceBuilds: () => number;
 	readonly change: (path: string) => void;
 	readonly settle: () => void;
 	readonly advance: (ms: number) => void;
@@ -58,7 +57,6 @@ async function startWorkbench(): Promise<Workbench> {
 	let failure: readonly string[] | undefined;
 	let buildCrash: Error | undefined;
 	let instanceStartCrash: Error | undefined;
-	let builtInSourceBuilds = 0;
 	const { logger, entries } = recordingLogger();
 	const mode = await startDevelopmentMode({
 		packagesDirectory: PACKAGES_DIRECTORY,
@@ -79,9 +77,7 @@ async function startWorkbench(): Promise<Workbench> {
 			if (crash !== undefined) throw crash;
 			if (failure !== undefined) throw new ClientBuildError(failure);
 		},
-		buildBuiltInSource: async () => {
-			builtInSourceBuilds++;
-		},
+		buildBuiltInSource: async () => {},
 		startInstance: () => {
 			const crash = instanceStartCrash;
 			instanceStartCrash = undefined;
@@ -98,7 +94,6 @@ async function startWorkbench(): Promise<Workbench> {
 	});
 	return {
 		steps,
-		builtInSourceBuilds: () => builtInSourceBuilds,
 		change: (path) => onChange(path),
 		settle: () => {
 			const expiring = [...timers.values()];
@@ -174,14 +169,17 @@ describe("starting the development mode", () => {
 	test("builds the built-in source before it starts the instance", async () => {
 		const steps: string[] = [];
 		const { logger, entries } = recordingLogger();
-
-		await startDevelopmentMode({
+		const builtInSourceBuild = Promise.withResolvers<void>();
+		const builtInSourceBuildStarted = Promise.withResolvers<void>();
+		const starting = startDevelopmentMode({
 			packagesDirectory: PACKAGES_DIRECTORY,
 			clientDirectory: CLIENT_DIRECTORY,
 			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: () => () => {},
 			buildClient: async () => {},
 			buildBuiltInSource: async () => {
+				builtInSourceBuildStarted.resolve();
+				await builtInSourceBuild.promise;
 				steps.push("built-in source built");
 			},
 			startInstance: () => {
@@ -191,6 +189,10 @@ describe("starting the development mode", () => {
 			settle: { ms: SETTLE_MS, setTimer: () => () => {} },
 			logger,
 		});
+		await builtInSourceBuildStarted.promise;
+		builtInSourceBuild.resolve();
+
+		await starting;
 
 		expect(steps).toEqual(["built-in source built", "instance started"]);
 		expect(entries).toContainEqual(
@@ -323,13 +325,62 @@ describe("a change to a source file", () => {
 	});
 
 	test("rebuilds the built-in source before it restarts the instance", async () => {
-		const workbench = await startWorkbench();
-		workbench.change("plugin-reference/src/plugin.ts");
-		workbench.settle();
+		const steps: string[] = [];
+		const { logger } = recordingLogger();
+		const rebuild = Promise.withResolvers<void>();
+		const rebuildStarted = Promise.withResolvers<void>();
+		let builtInSourceBuilds = 0;
+		let onChange: (path: string) => void = () => {};
+		let settle: () => void = () => {};
+		const mode = await startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
+			watchPackages: (listener) => {
+				onChange = listener;
+				return () => {};
+			},
+			buildClient: async () => {},
+			buildBuiltInSource: async () => {
+				builtInSourceBuilds++;
+				if (builtInSourceBuilds === 2) {
+					rebuildStarted.resolve();
+					await rebuild.promise;
+				}
+				steps.push("built-in source built");
+			},
+			startInstance: () => {
+				steps.push("instance started");
+				return {
+					stop: async () => {
+						steps.push("instance stopped");
+					},
+				};
+			},
+			settle: {
+				ms: SETTLE_MS,
+				setTimer: (expire) => {
+					settle = expire;
+					return () => {};
+				},
+			},
+			logger,
+		});
+		onChange("plugin-reference/src/plugin.ts");
+		settle();
+		await rebuildStarted.promise;
+		rebuild.resolve();
 
-		await workbench.mode.stop();
+		await mode.stop();
 
-		expect(workbench.builtInSourceBuilds()).toBe(2);
+		expect(steps).toEqual([
+			"built-in source built",
+			"instance started",
+			"built-in source built",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
+		]);
 	});
 
 	test("waits until no change follows within the settle time", async () => {
