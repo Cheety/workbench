@@ -4,7 +4,8 @@
 	"private": true,
 	"type": "module",
 	"exports": {
-		"./testing": "./src/testing/operation-harness.ts"
+		"./testing": "./src/testing/operation-harness.ts",
+		"./plugin-package-check": "./src/plugin-package-check.ts"
 	},
 	"scripts": {
 		"start": "bun src/main.ts"

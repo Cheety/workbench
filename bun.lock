@@ -16,6 +16,21 @@
       "name": "@workbench/architecture",
       "version": "0.0.0",
     },
+    "packages/build": {
+      "name": "@workbench/build",
+      "version": "0.1.0",
+      "bin": {
+        "workbench-build": "./src/cli.ts",
+      },
+      "dependencies": {
+        "@tailwindcss/cli": "4.3.5",
+        "@workbench/core": "workspace:*",
+        "@workbench/ui": "workspace:*",
+      },
+      "devDependencies": {
+        "zod": "4.6.7",
+      },
+    },
     "packages/core": {
       "name": "@workbench/core",
       "version": "0.0.0",
@@ -242,6 +257,8 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
     "@workbench/architecture": ["@workbench/architecture@workspace:packages/architecture"],
+
+    "@workbench/build": ["@workbench/build@workspace:packages/build"],
 
     "@workbench/core": ["@workbench/core@workspace:packages/core"],
 

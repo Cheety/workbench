@@ -225,6 +225,10 @@ Der Generator legt für die Plugin-ID `<herausgeber>/<name>` das Verzeichnis `pa
 
 Der Generator überschreibt nie etwas. Gibt es `packages/plugin-<herausgeber>--<name>` schon, ist die ID ungültig (wie für `manifest.name`), trägt sie den Herausgeber `workbench`, der den eingebauten Plugins vorbehalten ist, oder deklariert schon ein anderes Plugin-Paket das Plugin, schreibt er nichts und endet mit Exit-Code 1 und dem Log-Eintrag `plugin package not created` mit `reason` (`package_exists`, `invalid_plugin_id`, `reserved_publisher` oder `plugin_id_taken`) und `problem`. Fehlt `--name` oder ist eine Option unbekannt, endet er mit Exit-Code 1 und der Zeile `usage: create-plugin --name <publisher>/<name>` auf der Standardfehlerausgabe. Seine Log-Einträge stehen auf der Standardfehlerausgabe, die Ausgabe von `bun install` auf der Standardausgabe.
 
+### Plugins als Herausgeber bauen
+
+`@workbench/build` (`packages/build`) baut die Plugins eines Monorepos zu Artefakten und schreibt `workbench-source.json` mit Herausgeber, Plugins, Versionen, Artefakt-URLs und SHA-256-Digests (ADR-0057). Ein ungültiges Manifest oder ein ungültiger Katalog lassen den Build scheitern, ohne dass er etwas schreibt. Aufruf, Formate und eine Vorlage für einen GitHub-Workflow beschreibt [packages/build/README.md](packages/build/README.md). Die Instanz installiert solche Artefakte noch nicht; sie baut ihre Client-Teile weiter selbst.
+
 ### Shell
 
 Unter `GET /` liefert die Instanz die Shell aus, den React-Client im Browser, unter `GET /assets/<Datei>` dessen Skripte und Stylesheet (ADR-0032), unter `GET /popout` eine leere Seite, in die die Shell eine View als eigenes Fenster verschiebt (ADR-0033). Beide Seiten tragen `Cache-Control: no-cache` und eine Content-Security-Policy, die nur Skripte, Styles und Verbindungen zur eigenen Origin erlaubt; die Dateien unter `/assets/` tragen den Hash ihres Inhalts im Namen und `Cache-Control: public, max-age=31536000, immutable`. Ein anderer Pfad, auch eine Datei, die nicht zum gebauten Client gehört, antwortet mit 404 (`route_not_found`).
