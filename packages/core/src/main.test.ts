@@ -393,6 +393,8 @@ describe("built-in sources of an instance", () => {
 				message: "built-in sources unreadable",
 				directory: sourcesDirectory,
 				cacheDirectory: notADirectory,
+				reason: "EEXIST",
+				error: expect.objectContaining({ name: "Error" }),
 			}),
 		);
 	});

@@ -106,7 +106,8 @@ async function loadBuiltInSourcesOrExit(
 		logger.error("built-in sources unreadable", {
 			directory: sources.sourcesDirectory,
 			cacheDirectory: sources.cacheDirectory,
-			reason: describeThrown(error),
+			reason: systemFailureReason(error),
+			error: describeThrown(error),
 		});
 		process.exit(1);
 	}
