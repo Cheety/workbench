@@ -196,13 +196,23 @@ async function readCatalogs(
 			problems.push(catalogProblem(part, read.problem));
 			continue;
 		}
-		const parsed = clientCatalogSchema.safeParse(read.catalog);
-		if (parsed.success)
-			catalogs.set(part.plugin, withNamedTextsOnly(parsed.data));
-		else problems.push(catalogProblem(part, z.prettifyError(parsed.error)));
+		const shaped = shellCatalogOf(read.catalog);
+		if (shaped.problem === undefined) catalogs.set(part.plugin, shaped.catalog);
+		else problems.push(catalogProblem(part, shaped.problem));
 	}
 	if (problems.length > 0) throw new ClientBuildError(problems);
 	return catalogs;
+}
+
+export type ShellCatalog =
+	| { readonly catalog: ClientCatalogData; readonly problem?: undefined }
+	| { readonly catalog?: undefined; readonly problem: string };
+
+export function shellCatalogOf(catalog: unknown): ShellCatalog {
+	const parsed = clientCatalogSchema.safeParse(catalog);
+	return parsed.success
+		? { catalog: withNamedTextsOnly(parsed.data) }
+		: { problem: z.prettifyError(parsed.error) };
 }
 
 type ReadCatalog =

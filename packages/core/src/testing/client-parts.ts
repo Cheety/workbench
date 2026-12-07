@@ -1,10 +1,7 @@
-import { dirname, join } from "node:path";
-import { clientCatalogSchema } from "../client/client-catalog.ts";
 import type { ActivePlugin } from "../client/client-plugins.ts";
 import { PluginChunks } from "../client/plugin-chunks.ts";
+import { shellCatalogOf } from "../client-build.ts";
 import type { PluginPackage } from "../kernel.ts";
-
-const CATALOG_FILE = "catalog.ts";
 
 function chunkOf({ pluginId }: PluginPackage): string {
 	return `/assets/${pluginId.replace("/", "-")}.js`;
@@ -15,17 +12,16 @@ export async function activePluginsOf(
 ): Promise<readonly ActivePlugin[]> {
 	return Promise.all(
 		packages.map(async (pluginPackage) => {
-			const { clientEntry, pluginId } = pluginPackage;
-			if (clientEntry === undefined) return { name: pluginId, client: null };
-			const catalog: unknown = (
-				await import(join(dirname(clientEntry), CATALOG_FILE))
-			).default;
+			const { clientCatalog, pluginId } = pluginPackage;
+			if (clientCatalog === undefined) return { name: pluginId, client: null };
+			const shaped = shellCatalogOf((await import(clientCatalog)).default);
+			if (shaped.problem !== undefined)
+				throw new Error(
+					`the catalog of the plugin ${pluginId} in ${clientCatalog} is invalid: ${shaped.problem}`,
+				);
 			return {
 				name: pluginId,
-				client: {
-					catalog: clientCatalogSchema.parse(catalog),
-					chunk: chunkOf(pluginPackage),
-				},
+				client: { catalog: shaped.catalog, chunk: chunkOf(pluginPackage) },
 			};
 		}),
 	);
