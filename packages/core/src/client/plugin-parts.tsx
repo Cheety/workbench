@@ -1,9 +1,9 @@
 import type { ClientPlugin, LayoutProps } from "@workbench/sdk/client";
 import { useMessages } from "@workbench/ui";
-import { type ComponentType, Suspense, use, useEffect } from "react";
+import { type ComponentType, Suspense, use, useEffect, useState } from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
-import type { PluginChunks } from "./plugin-chunks.ts";
+import type { LoadedChunk, PluginChunks } from "./plugin-chunks.ts";
 
 export class MissingPluginCodeError extends Error {
 	constructor(chunk: string, id: string) {
@@ -34,7 +34,8 @@ function LayoutNotLoaded() {
 /**
  * A view or region contribution of a plugin: renders nothing until the chunk
  * of the plugin is loaded, then its component, or a notice in its place if
- * the chunk fails or has no component for the ID.
+ * the chunk fails or has no component for the ID. Mounting it retries a
+ * failed chunk; rendering it again keeps the answer it has.
  */
 export function lazyPart(
 	chunks: PluginChunks,
@@ -47,17 +48,25 @@ export function lazyPart(
 		part,
 		NotLoadedNotice: PartNotLoaded,
 	};
-	return () => (
-		<Suspense fallback={null}>
-			<LoadedPart source={source} props={{}} />
-		</Suspense>
-	);
+	return () => {
+		// The state outlives a re-render, so only a new mount loads the chunk anew.
+		const [loading] = useState(() => {
+			chunks.forgetFailure(chunk);
+			return chunks.load(chunk);
+		});
+		return (
+			<Suspense fallback={null}>
+				<LoadedPart source={source} loading={loading} props={{}} />
+			</Suspense>
+		);
+	};
 }
 
 /**
  * The layout of a plugin, or a notice instead of it if its chunk fails. It
  * suspends to the nearest `Suspense` above it while the chunk loads, so the
- * layout and its regions appear in one commit.
+ * layout and its regions appear in one commit. Showing it again after it was
+ * gone retries a failed chunk.
  */
 export function lazyLayout(
 	chunks: PluginChunks,
@@ -69,7 +78,14 @@ export function lazyLayout(
 		part: { id: "layout", of: (code) => code.layout ?? undefined },
 		NotLoadedNotice: LayoutNotLoaded,
 	};
-	return (props) => <LoadedPart source={source} props={props} />;
+	return (props) => {
+		// Suspending discards the state until the first commit, so the layout
+		// cannot forget a failure on mount without requesting it in a loop; it
+		// forgets it once it is gone instead.
+		const [loading] = useState(() => chunks.load(chunk));
+		useEffect(() => () => chunks.forgetFailure(chunk), []);
+		return <LoadedPart source={source} loading={loading} props={props} />;
+	};
 }
 
 type LazySource<Props> = {
@@ -80,18 +96,19 @@ type LazySource<Props> = {
 };
 
 function LoadedPart<Props extends object>({
-	source: { chunks, chunk, part, NotLoadedNotice },
+	source: { chunk, part, NotLoadedNotice },
+	loading,
 	props,
 }: {
 	readonly source: LazySource<Props>;
+	readonly loading: Promise<LoadedChunk>;
 	readonly props: Props;
 }) {
-	const loaded = use(chunks.load(chunk));
+	const loaded = use(loading);
 	const Part = loaded.kind === "loaded" ? part.of(loaded.code) : undefined;
 	if (Part === undefined)
 		return (
 			<NotLoaded
-				chunks={chunks}
 				chunk={chunk}
 				error={loaded.kind === "failed" ? loaded.error : null}
 				id={part.id}
@@ -102,21 +119,18 @@ function LoadedPart<Props extends object>({
 }
 
 function NotLoaded({
-	chunks,
 	chunk,
 	error,
 	id,
 	NotLoadedNotice,
 }: {
-	readonly chunks: PluginChunks;
 	readonly chunk: string;
 	readonly error: unknown;
 	readonly id: string;
 	readonly NotLoadedNotice: ComponentType;
 }) {
 	useEffect(() => {
-		chunks.forgetFailure(chunk);
 		reportError(error ?? new MissingPluginCodeError(chunk, id));
-	}, [chunks, chunk, error, id]);
+	}, [chunk, error, id]);
 	return <NotLoadedNotice />;
 }
