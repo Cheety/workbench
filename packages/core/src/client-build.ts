@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { LOCALES } from "@workbench/sdk/client";
 import { z } from "zod";
 import {
 	type ClientCatalogData,
@@ -244,8 +245,13 @@ function withNamedTextsOnly(catalog: ClientCatalogData): ClientCatalogData {
 	]);
 	const namedOnly = (texts: Readonly<Record<string, string>>) =>
 		Object.fromEntries(Object.entries(texts).filter(([key]) => named.has(key)));
-	const { en, de } = catalog.messages;
-	return { ...catalog, messages: { en: namedOnly(en), de: namedOnly(de) } };
+	// The schema gives the texts back as a record of every locale, which `fromEntries` cannot.
+	const messages = clientCatalogSchema.shape.messages.parse(
+		Object.fromEntries(
+			LOCALES.map((locale) => [locale, namedOnly(catalog.messages[locale])]),
+		),
+	);
+	return { ...catalog, messages };
 }
 
 function servedCatalogs(
