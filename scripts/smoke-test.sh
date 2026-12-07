@@ -219,11 +219,14 @@ done
 # Backup and restore exactly as docs/operations.md describes them, into a fresh project with its own volumes.
 backup="$work/backup"
 backup_key="$work/backup-key"
-mkdir -p "$backup" "$backup_key"
+mkdir -m 700 -p "$backup" "$backup_key"
 compose "${projects[0]}" exec -T postgres pg_dump --username workbench --dbname workbench --format custom > "$backup/workbench.dump"
 compose "${projects[0]}" run --rm --no-deps -T --entrypoint tar caddy -C /data -cf - . > "$backup/caddy-data.tar"
 tar -C "$work/${projects[0]}/secrets" --exclude secrets_key -cf "$backup/secrets.tar" .
 cp "$work/${projects[0]}/secrets/secrets_key" "$backup_key/secrets_key"
+for directory in "$backup" "$backup_key"; do
+	[ "$(stat -c %a "$directory")" = 700 ] || fail "$directory has mode $(stat -c %a "$directory"), expected 700"
+done
 if tar -tf "$backup/secrets.tar" | grep -q secrets_key; then fail "the backup of the secrets contains secrets_key"; fi
 
 mkdir -p "$work/$restored"
