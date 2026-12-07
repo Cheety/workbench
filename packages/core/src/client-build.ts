@@ -284,6 +284,7 @@ async function releaseOf({
 			WEB_APP_MANIFEST_PATH,
 			...assets.map((asset) => `${ASSET_PATH_PREFIX}${asset}`),
 		],
+		pluginFiles: [],
 	};
 }
 
