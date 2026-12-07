@@ -29,6 +29,10 @@ const sourceSchema = z.object({
 	plugins: z.array(z.object({ id: z.string(), version: z.string() })),
 });
 
+const installedManifestSchema = z.object({
+	dependencies: z.record(z.string(), z.string()),
+});
+
 async function filesBelow(directory: string): Promise<readonly string[]> {
 	return (
 		await Array.fromAsync(
@@ -91,17 +95,25 @@ describe("the build tool installed from the registry", () => {
 		]);
 	});
 
-	test("installs without the Core", async () => {
-		const store = await readdir(
-			join(example().directory, "node_modules", ".bun"),
+	test("depends on the published SDK and design system and on third-party libraries, not on the Core", async () => {
+		const manifest = installedManifestSchema.parse(
+			await Bun.file(
+				join(
+					example().directory,
+					"node_modules",
+					"@cheety",
+					"workbench-build",
+					"package.json",
+				),
+			).json(),
 		);
 
-		expect(store.filter((entry) => entry.startsWith("@workbench+"))).toEqual(
-			[],
-		);
-		expect(
-			store.some((entry) => entry.startsWith("@cheety+workbench-sdk@")),
-		).toBe(true);
+		expect(manifest.dependencies).toEqual({
+			"@workbench/sdk": expect.stringMatching(/^npm:@cheety\/workbench-sdk@/),
+			"@workbench/ui": expect.stringMatching(/^npm:@cheety\/workbench-ui@/),
+			"@tailwindcss/cli": expect.any(String),
+			zod: expect.any(String),
+		});
 	});
 
 	test("installs the SDK as sources without its tests", async () => {
@@ -122,7 +134,7 @@ describe("the tag of a package release", () => {
 		expect(await releaseOfTag(`ui-v${version}`)).toEqual({
 			name: "ui",
 			version,
-			distTag: distTagOf(version),
+			distTag: "latest",
 		});
 	});
 
@@ -174,7 +186,7 @@ describe("the pack command", () => {
 
 			expect({ exitCode, stdout }).toEqual({
 				exitCode: 0,
-				stdout: `tarball=${join(output, `cheety-workbench-sdk-${version}.tgz`)}\ndist-tag=${distTagOf(version)}\n`,
+				stdout: `tarball=${join(output, `cheety-workbench-sdk-${version}.tgz`)}\ndist-tag=latest\n`,
 			});
 		} finally {
 			await rm(output, { recursive: true, force: true });
