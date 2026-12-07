@@ -44,17 +44,19 @@ type ArtifactDescription = {
 	} | null;
 };
 
+const NOTES_CLIENT = {
+	entry: "client/index-a1.js",
+	stylesheet: "client/styles-b2.css",
+	catalog: "catalog.json",
+};
+
 const NOTES_DESCRIPTION: ArtifactDescription = {
 	format: 1,
 	plugin: "acme/notes",
 	version: "1.2.0",
 	server: "server/plugin.js",
 	migrations: ["migrations/0001_notes.sql"],
-	client: {
-		entry: "client/index-a1.js",
-		stylesheet: "styles.css",
-		catalog: "catalog.json",
-	},
+	client: NOTES_CLIENT,
 };
 
 /** The artifact of acme/notes; an entry of `changed` replaces the one with its path or adds to them. */
@@ -71,7 +73,7 @@ function notesArtifact(
 		},
 		{ path: "client/index-a1.js", content: "export default {};" },
 		{ path: "client/chunk-c3.js", content: "export const shared = 1;" },
-		{ path: "styles.css", content: ".notes{color:red}" },
+		{ path: "client/styles-b2.css", content: ".notes{color:red}" },
 		{ path: "catalog.json", content: JSON.stringify(NOTES_CATALOG) },
 	];
 	const changedPaths = new Set(changed.map(({ path }) => path));
@@ -179,11 +181,25 @@ describe("the built-in sources of an instance", () => {
 		]);
 	});
 
-	test("name the catalog, chunk and stylesheet of a client part under a path of its digest", async () => {
+	test("declare no migrations for an artifact that lists none, so the plugin needs no database", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		await writeSource(sources, "acme", [
+			{
+				id: "acme/notes",
+				bytes: notesArtifact({ ...NOTES_DESCRIPTION, migrations: [] }),
+			},
+		]);
+
+		const pluginPackage = onlyPackage(await load(sources));
+
+		expect(pluginPackage.loadMigrations).toBeUndefined();
+	});
+
+	test("name the catalog, chunk and stylesheet of a client part by their place in client/ below the first 16 hex digits of its digest", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		const bytes = notesArtifact();
 		await writeSource(sources, "acme", [{ id: "acme/notes", bytes }]);
-		const digest = sha256(bytes);
+		const directory = sha256(bytes).slice(0, 16);
 
 		const { clients } = await load(sources);
 
@@ -196,8 +212,8 @@ describe("the built-in sources of an instance", () => {
 				settings: [],
 				layout: false,
 			},
-			chunk: `/plugins/${digest}/client/index-a1.js`,
-			stylesheet: `/plugins/${digest}/styles.css`,
+			chunk: `/plugins/${directory}/index-a1.js`,
+			stylesheet: `/plugins/${directory}/styles-b2.css`,
 		});
 	});
 
@@ -205,18 +221,18 @@ describe("the built-in sources of an instance", () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		const bytes = notesArtifact();
 		await writeSource(sources, "acme", [{ id: "acme/notes", bytes }]);
-		const digest = sha256(bytes);
+		const directory = sha256(bytes).slice(0, 16);
 
 		const { files } = await load(sources);
 
 		expect([...files.keys()].sort()).toEqual([
-			`/plugins/${digest}/client/chunk-c3.js`,
-			`/plugins/${digest}/client/index-a1.js`,
-			`/plugins/${digest}/styles.css`,
+			`/plugins/${directory}/chunk-c3.js`,
+			`/plugins/${directory}/index-a1.js`,
+			`/plugins/${directory}/styles-b2.css`,
 		]);
-		expect(
-			await files.get(`/plugins/${digest}/client/index-a1.js`)?.text(),
-		).toBe("export default {};");
+		expect(await files.get(`/plugins/${directory}/index-a1.js`)?.text()).toBe(
+			"export default {};",
+		);
 	});
 
 	test("offer a plugin without a client part to the kernel only", async () => {
@@ -363,6 +379,32 @@ describe("an artifact the built-in sources refuse", () => {
 				]),
 			},
 			"catalog",
+		],
+		[
+			"an entry outside client/",
+			{
+				bytes: notesArtifact(
+					{
+						...NOTES_DESCRIPTION,
+						client: { ...NOTES_CLIENT, entry: "index-a1.js" },
+					},
+					[{ path: "index-a1.js", content: "export default {};" }],
+				),
+			},
+			"index-a1.js",
+		],
+		[
+			"a stylesheet outside client/",
+			{
+				bytes: notesArtifact(
+					{
+						...NOTES_DESCRIPTION,
+						client: { ...NOTES_CLIENT, stylesheet: "styles.css" },
+					},
+					[{ path: "styles.css", content: ".notes{color:red}" }],
+				),
+			},
+			"styles.css",
 		],
 		["bytes that are no archive", { bytes: new Uint8Array([1, 2, 3]) }, "gzip"],
 	])("is invalid with %s", async (_, change, named) => {

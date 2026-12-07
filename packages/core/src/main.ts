@@ -1,5 +1,9 @@
-import { fileURLToPath } from "node:url";
 import { SQL } from "bun";
+import {
+	type BuiltInPlugins,
+	type BuiltInSourcesConfig,
+	loadBuiltInSources,
+} from "./built-in-sources.ts";
 import { loadClientAssets } from "./client-assets.ts";
 import {
 	type Config,
@@ -7,12 +11,12 @@ import {
 	loadConfigFromEnvironment,
 } from "./config.ts";
 import { fullJitterBackoff, untilDatabaseReachable } from "./database-wait.ts";
+import { describeThrown } from "./failure-reason.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
 import { createInstanceStart } from "./instance-start.ts";
 import { startPlugins } from "./kernel.ts";
-import { createLogger } from "./logger.ts";
-import { discoverPluginPackages } from "./plugin-discovery.ts";
+import { createLogger, type Logger } from "./logger.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
@@ -29,8 +33,6 @@ import {
 import { reportFailedStart, shutDownInstance } from "./shutdown.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
-
-const PACKAGES_DIRECTORY = fileURLToPath(new URL("../../", import.meta.url));
 
 const CLOSED_PIPE = "EPIPE";
 
@@ -49,6 +51,12 @@ const DATABASE_CLOSE_TIMEOUT_S = 5;
 const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
 
 const now = (): Date => new Date();
+
+const NOTHING_BUILT_IN: BuiltInPlugins = {
+	discovery: { packages: [], unreadable: [], rejected: [] },
+	clients: new Map(),
+	files: new Map(),
+};
 
 process.stdout.on("error", (error) => {
 	if (systemFailureReason(error) !== CLOSED_PIPE) throw error;
@@ -83,12 +91,34 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 	}
 }
 
+async function loadBuiltInSourcesOrExit(
+	sources: BuiltInSourcesConfig,
+	logger: Logger,
+): Promise<BuiltInPlugins> {
+	try {
+		const builtIn = await loadBuiltInSources(sources);
+		if (builtIn !== null) return builtIn;
+		logger.warn("built-in sources missing", {
+			directory: sources.sourcesDirectory,
+		});
+		return NOTHING_BUILT_IN;
+	} catch (error) {
+		logger.error("built-in sources unreadable", {
+			directory: sources.sourcesDirectory,
+			cacheDirectory: sources.cacheDirectory,
+			reason: describeThrown(error),
+		});
+		process.exit(1);
+	}
+}
+
 const config = loadConfigOrExit();
 const logger = createLogger({
 	level: config.logLevel,
 	now,
 	write: (line) => process.stdout.write(`${line}\n`),
 });
+const builtIn = await loadBuiltInSourcesOrExit(config.builtInSources, logger);
 const checkDatabase = createPostgresCheck({
 	url: config.databaseUrl,
 	timeoutMs: config.readinessTimeoutMs,
@@ -122,7 +152,7 @@ const instance = createInstanceStart(
 			migrateCoreSchema(migrationRunner, CORE_MIGRATIONS_DIRECTORY, stopSignal),
 		startPlugins: (stopSignal) =>
 			startPlugins({
-				discover: discoverPluginPackages(PACKAGES_DIRECTORY),
+				discover: async () => builtIn.discovery,
 				enabledPlugins: config.enabledPlugins,
 				capabilityProviders: {},
 				migrateSchemas: (schemas) =>
@@ -156,7 +186,7 @@ const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
 	cancellation,
 	instance,
 	config,
-	pluginClients: client?.catalogs ?? new Map(),
+	pluginClients: builtIn.clients,
 	now,
 	newId: () => crypto.randomUUID(),
 	random: Math.random,
@@ -173,6 +203,7 @@ const server = startServerOrExit({
 	startupStatus: instance.status,
 	api,
 	client,
+	pluginFiles: builtIn.files,
 });
 logger.info("server started", { port: server.port });
 if (client === null)

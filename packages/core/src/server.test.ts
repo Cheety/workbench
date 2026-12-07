@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authenticateToken } from "./api-tokens.ts";
-import type { PluginClient } from "./client/client-catalog.ts";
 import {
 	type ClientAssets,
 	clientResponse,
 	loadClientAssets,
+	type PluginFiles,
 } from "./client-assets.ts";
 import { createCollabStore } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
@@ -65,6 +65,7 @@ afterEach(async () => {
 async function startTestServer(
 	startupStatus: StartupStatus = "started",
 	client: ClientAssets | null = null,
+	pluginFiles: PluginFiles = new Map(),
 ) {
 	const gate = PostgresGate.create();
 	openGate = gate;
@@ -136,6 +137,7 @@ async function startTestServer(
 		startupStatus: () => startupStatus,
 		api,
 		client,
+		pluginFiles,
 	});
 	running = server;
 	return {
@@ -391,18 +393,6 @@ const SHELL_MANIFEST = '{"name":"Workbench","start_url":"/"}';
 
 const SHELL_SERVICE_WORKER = 'self.addEventListener("fetch", () => {});';
 
-const NOTES_CLIENT: PluginClient = {
-	catalog: {
-		messages: { en: { notes: "Notes" }, de: { notes: "Notizen" } },
-		views: [{ id: "notes", title: "notes", regions: ["main"] }],
-		commands: [],
-		contributions: [],
-		settings: [],
-		layout: false,
-	},
-	chunk: "/assets/notes-3c4d.js",
-};
-
 async function builtClient(): Promise<ClientAssets | null> {
 	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
 	await mkdir(join(clientDirectory, "assets"));
@@ -418,10 +408,6 @@ async function builtClient(): Promise<ClientAssets | null> {
 	await writeFile(
 		join(clientDirectory, "service-worker.js"),
 		SHELL_SERVICE_WORKER,
-	);
-	await writeFile(
-		join(clientDirectory, "catalogs.json"),
-		JSON.stringify({ "acme/notes": NOTES_CLIENT }),
 	);
 	await writeFile(join(clientDirectory, "secret.txt"), "not an asset");
 	return loadClientAssets(clientDirectory);
@@ -592,44 +578,52 @@ describe("the shell", () => {
 		expect(await loadClientAssets(clientDirectory)).toBeNull();
 	});
 
-	test.each([
-		["manifest.webmanifest"],
-		["service-worker.js"],
-		["catalogs.json"],
-	])("is not found in a directory whose bundle lacks %s", async (file) => {
-		await builtClient();
-		if (clientDirectory === undefined) throw new Error("no bundle");
-		await rm(join(clientDirectory, file));
-
-		expect(await loadClientAssets(clientDirectory)).toBeNull();
-	});
-
-	test.each([
-		["not JSON", "{"],
-		[
-			"a chunk outside /assets/",
-			JSON.stringify({ "acme/notes": { ...NOTES_CLIENT, chunk: "/notes.js" } }),
-		],
-		[
-			"a catalog the schema rejects",
-			JSON.stringify({
-				"acme/notes": { ...NOTES_CLIENT, catalog: { messages: {} } },
-			}),
-		],
-	])(
-		"is not found in a directory whose catalogs.json holds %s",
-		async (_, catalogs) => {
+	test.each([["manifest.webmanifest"], ["service-worker.js"]])(
+		"is not found in a directory whose bundle lacks %s",
+		async (file) => {
 			await builtClient();
 			if (clientDirectory === undefined) throw new Error("no bundle");
-			await writeFile(join(clientDirectory, "catalogs.json"), catalogs);
+			await rm(join(clientDirectory, file));
 
 			expect(await loadClientAssets(clientDirectory)).toBeNull();
 		},
 	);
+});
 
-	test("names the catalog and chunk of each client part in the bundle", async () => {
-		const client = await builtClient();
+const NOTES_CHUNK = "export default { views: {} };";
 
-		expect(client?.catalogs).toEqual(new Map([["acme/notes", NOTES_CLIENT]]));
+async function notesFiles(): Promise<PluginFiles> {
+	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-plugin-files-"));
+	const chunk = join(clientDirectory, "index-3c4d.js");
+	await writeFile(chunk, NOTES_CHUNK);
+	return new Map([["/plugins/1f2e/client/index-3c4d.js", Bun.file(chunk)]]);
+}
+
+describe("the client files of plugins", () => {
+	test("are served for a year, since the digest of their artifact is part of their path", async () => {
+		const { get } = await startTestServer("started", null, await notesFiles());
+
+		const response = await get("/plugins/1f2e/client/index-3c4d.js");
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(NOTES_CHUNK);
+		expect(response.headers.get("Content-Type")).toStartWith("text/javascript");
+		expect(response.headers.get("Cache-Control")).toBe(
+			"public, max-age=31536000, immutable",
+		);
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+	});
+
+	test.each([
+		["/plugins/1f2e/client/index-9z9z.js"],
+		["/plugins/1f2e/client%2findex-3c4d.js"],
+		["/assets/index-3c4d.js"],
+	])("answer 404 for %s, which is no client file of a plugin", async (path) => {
+		const { get } = await startTestServer("started", null, await notesFiles());
+
+		const response = await get(path);
+
+		expect(response.status).toBe(404);
+		expect(await response.json()).toMatchObject({ code: "route_not_found" });
 	});
 });

@@ -1,5 +1,6 @@
 import { watch } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { buildBuiltInSource } from "./built-in-source-build.ts";
 import { buildClient } from "./client-build.ts";
 import {
 	type ClientBuildConfig,
@@ -14,6 +15,8 @@ import { setSystemTimer } from "./hook-timeout.ts";
 import { createLogger } from "./logger.ts";
 
 const PACKAGES_DIRECTORY = fileURLToPath(new URL("../../", import.meta.url));
+
+const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 
 const INSTANCE_ENTRY = fileURLToPath(
 	new URL("./dev-instance.ts", import.meta.url),
@@ -41,11 +44,12 @@ function loadConfigOrExit(): ClientBuildConfig {
 	}
 }
 
-const { clientDirectory } = loadConfigOrExit();
+const { clientDirectory, builtInSourcesDirectory } = loadConfigOrExit();
 
 const mode = await startDevelopmentMode({
 	packagesDirectory: PACKAGES_DIRECTORY,
 	clientDirectory,
+	builtInSourcesDirectory,
 	watchPackages: (listener) => {
 		const watcher = watch(
 			PACKAGES_DIRECTORY,
@@ -57,11 +61,13 @@ const mode = await startDevelopmentMode({
 		return () => watcher.close();
 	},
 	buildClient: async () => {
-		await buildClient({
-			packagesDirectory: PACKAGES_DIRECTORY,
-			outputDirectory: clientDirectory,
-		});
+		await buildClient({ outputDirectory: clientDirectory });
 	},
+	buildBuiltInSource: () =>
+		buildBuiltInSource({
+			repository: REPOSITORY,
+			sourcesDirectory: builtInSourcesDirectory,
+		}),
 	startInstance: () => {
 		const instance = Bun.spawn([process.execPath, INSTANCE_ENTRY], {
 			stdio: ["pipe", "inherit", "inherit"],

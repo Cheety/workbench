@@ -150,6 +150,8 @@ container="$(docker create "$image")"
 files="$(docker export "$container" | tar -t)"
 if grep -Eq '(^|/)\.env$|(^|/)secrets/' <<<"$files"; then fail "image contains an env file or secrets"; fi
 if grep -Eq '^app/packages/.*\.test\.ts$' <<<"$files"; then fail "image contains tests"; fi
+if grep -Eq '^app/packages/(plugin-[^/]+|build)/' <<<"$files"; then fail "image contains the sources of plugin packages"; fi
+grep -Eq '^app/dist/sources/workbench/workbench-source\.json$' <<<"$files" || fail "image lacks the built-in source"
 
 for index in "${!projects[@]}"; do
 	prepare_secrets "${projects[$index]}"

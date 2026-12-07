@@ -279,6 +279,7 @@ async function startedApiInstance(
 		startupStatus: () => "started",
 		api,
 		client: null,
+		pluginFiles: new Map(),
 	});
 	cleanups.push(() => server.stop());
 	const url = `http://127.0.0.1:${server.port}`;

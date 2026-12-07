@@ -35,6 +35,7 @@ import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
 import { listOverrides, loadShellPlugins } from "./overrides.ts";
 import { type LoadChunk, PluginChunks } from "./plugin-chunks.ts";
+import { PluginStylesheets } from "./plugin-stylesheets.ts";
 import { browserChannels, type RealtimeChannels } from "./realtime-channels.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
@@ -100,7 +101,18 @@ export function Shell({ loadChunk, locale }: ShellProps) {
 
 function ShellContent({ loadChunk, locale }: ShellProps) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const chunks = useMemo(() => new PluginChunks(loadChunk), [loadChunk]);
+	const stylesheets = useMemo(() => new PluginStylesheets(document), []);
+	const chunks = useMemo(
+		() =>
+			new PluginChunks(async (chunk) => {
+				const [code] = await Promise.all([
+					loadChunk(chunk),
+					stylesheets.linkFor(chunk),
+				]);
+				return code;
+			}),
+		[loadChunk, stylesheets],
+	);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
 
@@ -135,7 +147,11 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 		if (session === null) return;
 		loadShellPlugins(
 			{
-				activePlugins: listActivePlugins,
+				activePlugins: async () => {
+					const active = await listActivePlugins();
+					stylesheets.offer(active);
+					return active;
+				},
 				overrides: () => listOverrides(session),
 			},
 			chunks,
@@ -144,7 +160,7 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 			(plugins) => setState({ kind: "ready", session, plugins }),
 			() => setState({ kind: "failed" }),
 		);
-	}, [session, chunks, locale]);
+	}, [session, chunks, stylesheets, locale]);
 
 	if (!isOnline && state.kind !== "ready")
 		return <Notice text={messages.offline} />;

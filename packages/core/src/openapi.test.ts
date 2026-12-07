@@ -623,8 +623,9 @@ describe("the OpenAPI document of the HTTP API", () => {
 											properties: {
 												catalog: { type: "object" },
 												chunk: { type: "string" },
+												stylesheet: { type: "string" },
 											},
-											required: ["catalog", "chunk"],
+											required: ["catalog", "chunk", "stylesheet"],
 										},
 									},
 									required: ["name"],

@@ -4,7 +4,11 @@ import { PluginChunks } from "../client/plugin-chunks.ts";
 import type { PluginPackage } from "../kernel.ts";
 
 function chunkOf({ pluginId }: PluginPackage): string {
-	return `/assets/${pluginId.replace("/", "-")}.js`;
+	return `/plugins/${pluginId.replace("/", "-")}/client/index.js`;
+}
+
+function stylesheetOf({ pluginId }: PluginPackage): string {
+	return `/plugins/${pluginId.replace("/", "-")}/client/index.css`;
 }
 
 export async function activePluginsOf(
@@ -21,7 +25,11 @@ export async function activePluginsOf(
 				);
 			return {
 				name: pluginId,
-				client: { catalog: shaped.catalog, chunk: chunkOf(pluginPackage) },
+				client: {
+					catalog: shaped.catalog,
+					chunk: chunkOf(pluginPackage),
+					stylesheet: stylesheetOf(pluginPackage),
+				},
 			};
 		}),
 	);

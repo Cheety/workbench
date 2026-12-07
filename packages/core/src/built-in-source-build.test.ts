@@ -1,0 +1,154 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	realpath,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	BuiltInSourceBuildError,
+	buildBuiltInSource,
+} from "./built-in-source-build.ts";
+import { loadBuiltInSources } from "./built-in-sources.ts";
+
+const REPOSITORY = join(import.meta.dir, "..", "..", "..");
+
+const temporaryDirectories: string[] = [];
+
+afterAll(async () => {
+	for (const directory of temporaryDirectories)
+		await rm(directory, { recursive: true, force: true });
+});
+
+async function temporaryDirectory(prefix: string): Promise<string> {
+	const directory = await mkdtemp(join(tmpdir(), prefix));
+	temporaryDirectories.push(directory);
+	return directory;
+}
+
+/** A monorepo with one server-only plugin package per plugin ID. */
+async function monorepoWith(pluginIds: readonly string[]): Promise<string> {
+	const repository = await temporaryDirectory("workbench-repository-");
+	await writeFile(
+		join(repository, "package.json"),
+		JSON.stringify({ name: "plugins", workspaces: ["packages/*"] }),
+	);
+	const sdk = join(repository, "node_modules", "@workbench", "sdk");
+	await mkdir(join(sdk, ".."), { recursive: true });
+	await symlink(await realpath(join(REPOSITORY, "packages", "sdk")), sdk);
+	for (const pluginId of pluginIds) {
+		const directory = join(
+			repository,
+			"packages",
+			`plugin-${pluginId.replace("/", "--")}`,
+		);
+		await mkdir(join(directory, "src"), { recursive: true });
+		await writeFile(
+			join(directory, "package.json"),
+			JSON.stringify({
+				name: `@${pluginId.replace("/", "/plugin-")}`,
+				version: "1.0.0",
+				type: "module",
+				workbench: { plugin: { name: pluginId, entry: "./src/plugin.ts" } },
+			}),
+		);
+		await writeFile(
+			join(directory, "src", "plugin.ts"),
+			`import { definePlugin } from "@workbench/sdk";\nexport default definePlugin({ manifest: { name: ${JSON.stringify(pluginId)} } });\n`,
+		);
+	}
+	return repository;
+}
+
+describe("building the built-in source", () => {
+	test("offers the plugins of the repository as artifacts the instance loads", async () => {
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		const cacheDirectory = await temporaryDirectory("workbench-cache-");
+
+		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+
+		const builtIn = await loadBuiltInSources({
+			sourcesDirectory,
+			cacheDirectory,
+		});
+		expect(builtIn?.discovery.rejected).toEqual([]);
+		expect(builtIn?.discovery.unreadable).toEqual([]);
+		expect(
+			builtIn?.discovery.packages.map(({ pluginId }) => pluginId).toSorted(),
+		).toEqual([
+			"workbench/default-layout",
+			"workbench/reference",
+			"workbench/tasks",
+		]);
+		expect(builtIn?.clients.get("workbench/reference")?.chunk).toStartWith(
+			"/plugins/",
+		);
+	});
+
+	test("offers the plugins of each publisher in a source of its own", async () => {
+		const repository = await monorepoWith(["acme/tasks", "globex/chores"]);
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		const cacheDirectory = await temporaryDirectory("workbench-cache-");
+
+		await buildBuiltInSource({ repository, sourcesDirectory });
+
+		const builtIn = await loadBuiltInSources({
+			sourcesDirectory,
+			cacheDirectory,
+		});
+		expect((await readdir(sourcesDirectory)).toSorted()).toEqual([
+			"acme",
+			"globex",
+		]);
+		expect(
+			builtIn?.discovery.packages.map(({ pluginId }) => pluginId).toSorted(),
+		).toEqual(["acme/tasks", "globex/chores"]);
+	});
+
+	test("drops the source of a publisher whose plugins are gone", async () => {
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		await buildBuiltInSource({
+			repository: await monorepoWith(["acme/tasks", "globex/chores"]),
+			sourcesDirectory,
+		});
+
+		await buildBuiltInSource({
+			repository: await monorepoWith(["acme/tasks"]),
+			sourcesDirectory,
+		});
+
+		expect(await readdir(sourcesDirectory)).toEqual(["acme"]);
+	});
+
+	test("replaces the artifacts of an earlier build", async () => {
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+		const stale = join(sourcesDirectory, "workbench", "stale-0.1.0.tar.gz");
+		await writeFile(stale, "stale");
+
+		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+
+		expect(await Bun.file(stale).exists()).toBe(false);
+	});
+
+	test("fails with the problems of the build when the repository has no plugin package", async () => {
+		const repository = await temporaryDirectory("workbench-repository-");
+		await writeFile(
+			join(repository, "package.json"),
+			JSON.stringify({ name: "empty", workspaces: ["packages/*"] }),
+		);
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+
+		const building = buildBuiltInSource({ repository, sourcesDirectory });
+
+		await expect(building).rejects.toBeInstanceOf(BuiltInSourceBuildError);
+		await expect(building).rejects.toMatchObject({
+			problems: [expect.stringContaining("no plugin package found")],
+		});
+	});
+});

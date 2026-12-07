@@ -11,7 +11,6 @@ const RELEASE: ShellRelease = {
 		"/assets/shell-a1.js",
 		"/assets/shell-b2.css",
 	],
-	pluginFiles: ["/assets/index-c3.js", "/assets/index-d4.js"],
 };
 
 const JAVASCRIPT = "text/javascript";
@@ -69,39 +68,52 @@ describe("the service worker", () => {
 		expect(worker.requested.length).toBe(requestedOnInstall);
 	});
 
-	test("fetches a plugin file of the release on first use and keeps it in the cache of the release", async () => {
+	test("fetches a plugin file on first use and keeps it in the cache of the release", async () => {
 		const worker = servedRelease();
 		await worker.install();
 
-		const response = await worker.fetch("/assets/index-c3.js", "cors");
+		const response = await worker.fetch(
+			"/plugins/1f2e/client/index-c3.js",
+			"cors",
+		);
 
-		expect(await response?.text()).toBe("/assets/index-c3.js");
+		expect(await response?.text()).toBe("/plugins/1f2e/client/index-c3.js");
 		expect(worker.cachedPaths()["workbench-shell-next"]).toContain(
-			"/assets/index-c3.js",
+			"/plugins/1f2e/client/index-c3.js",
 		);
 		expect(worker.cachedPaths()["workbench-shell-next"]).not.toContain(
-			"/assets/index-d4.js",
+			"/plugins/1f2e/client/index-d4.js",
 		);
 	});
 
 	test("serves a plugin file it fetched once from the cache, without the network", async () => {
 		const worker = servedRelease();
 		await worker.install();
-		await (await worker.fetch("/assets/index-c3.js", "cors"))?.text();
+		await (
+			await worker.fetch("/plugins/1f2e/client/index-c3.js", "cors")
+		)?.text();
 		const requestedBefore = worker.requested.length;
 
-		const response = await worker.fetch("/assets/index-c3.js", "cors");
+		const response = await worker.fetch(
+			"/plugins/1f2e/client/index-c3.js",
+			"cors",
+		);
 
-		expect(await response?.text()).toBe("/assets/index-c3.js");
+		expect(await response?.text()).toBe("/plugins/1f2e/client/index-c3.js");
 		expect(worker.requested.length).toBe(requestedBefore);
 	});
 
 	test("serves a plugin file from the cache as JavaScript", async () => {
 		const worker = servedRelease();
 		await worker.install();
-		await (await worker.fetch("/assets/index-c3.js", "cors"))?.text();
+		await (
+			await worker.fetch("/plugins/1f2e/client/index-c3.js", "cors")
+		)?.text();
 
-		const response = await worker.fetch("/assets/index-c3.js", "cors");
+		const response = await worker.fetch(
+			"/plugins/1f2e/client/index-c3.js",
+			"cors",
+		);
 
 		expect(response?.headers.get("Content-Type")).toBe(JAVASCRIPT);
 	});
@@ -112,11 +124,14 @@ describe("the service worker", () => {
 		);
 		await worker.install();
 
-		const response = await worker.fetch("/assets/index-c3.js", "cors");
+		const response = await worker.fetch(
+			"/plugins/1f2e/client/index-c3.js",
+			"cors",
+		);
 
 		expect(response?.status).toBe(503);
 		expect(worker.cachedPaths()["workbench-shell-next"]).not.toContain(
-			"/assets/index-c3.js",
+			"/plugins/1f2e/client/index-c3.js",
 		);
 	});
 

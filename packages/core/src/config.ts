@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
+import type { BuiltInSourcesConfig } from "./built-in-sources.ts";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
@@ -56,10 +57,12 @@ export type Config = {
 	readonly instanceAdmins: readonly Actor[];
 	readonly oidc: OidcConfig | null;
 	readonly clientDirectory: string;
+	readonly builtInSources: BuiltInSourcesConfig;
 };
 
 export type ClientBuildConfig = {
 	readonly clientDirectory: string;
+	readonly builtInSourcesDirectory: string;
 };
 
 export type ConfigSource = {
@@ -96,14 +99,11 @@ const PLUGIN_HOOK_TIMEOUT_MS_RANGE: IntegerRange = { min: 1, max: 600_000 };
 const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 10_000;
 const MAX_OIDC_CLIENT_ID_LENGTH = 255;
 const MAX_OIDC_ISSUER_LENGTH = 2048;
-const DEFAULT_CLIENT_DIRECTORY = join(
-	import.meta.dir,
-	"..",
-	"..",
-	"..",
-	"dist",
-	"client",
-);
+const ABSOLUTE_PATH_EXPECTATION = "must be an absolute path";
+const DIST_DIRECTORY = join(import.meta.dir, "..", "..", "..", "dist");
+const DEFAULT_CLIENT_DIRECTORY = join(DIST_DIRECTORY, "client");
+const DEFAULT_BUILT_IN_SOURCES_DIRECTORY = join(DIST_DIRECTORY, "sources");
+const DEFAULT_PLUGIN_CACHE_DIRECTORY = join(DIST_DIRECTORY, "plugin-cache");
 
 function isPostgresUrl(value: string): boolean {
 	if (!URL.canParse(value)) return false;
@@ -152,10 +152,18 @@ const actorIds = z
 	)
 	.pipe(z.array(z.uuid()));
 
-const clientDirectory = z
-	.string()
-	.refine((path) => isAbsolute(path))
-	.default(DEFAULT_CLIENT_DIRECTORY);
+function absolutePath(fallback: string) {
+	return z
+		.string()
+		.refine((path) => isAbsolute(path))
+		.default(fallback);
+}
+
+const clientDirectory = absolutePath(DEFAULT_CLIENT_DIRECTORY);
+
+const builtInSourcesDirectory = absolutePath(
+	DEFAULT_BUILT_IN_SOURCES_DIRECTORY,
+);
 
 const secretsKey = z.string().transform((text, context) => {
 	try {
@@ -190,6 +198,8 @@ const schema = z.object({
 	OIDC_CLIENT_SECRET: z.string().optional(),
 	OIDC_REDIRECT_URL: z.string().refine(isOidcRedirectUrl).optional(),
 	CLIENT_DIRECTORY: clientDirectory,
+	BUILT_IN_SOURCES_DIRECTORY: builtInSourcesDirectory,
+	PLUGIN_CACHE_DIRECTORY: absolutePath(DEFAULT_PLUGIN_CACHE_DIRECTORY),
 });
 
 const OIDC_VARIABLES = [
@@ -219,7 +229,9 @@ const EXPECTATIONS: Record<Variable, string> = {
 	OIDC_CLIENT_ID: `must have at most ${MAX_OIDC_CLIENT_ID_LENGTH} characters`,
 	OIDC_CLIENT_SECRET: "must be the client secret of the OIDC provider",
 	OIDC_REDIRECT_URL: `must be an https:// URL with a host and the path ${OIDC_CALLBACK_PATH}, without query or fragment`,
-	CLIENT_DIRECTORY: "must be an absolute path",
+	CLIENT_DIRECTORY: ABSOLUTE_PATH_EXPECTATION,
+	BUILT_IN_SOURCES_DIRECTORY: ABSOLUTE_PATH_EXPECTATION,
+	PLUGIN_CACHE_DIRECTORY: ABSOLUTE_PATH_EXPECTATION,
 };
 
 type ValueOrigin = "variable" | "secretFile";
@@ -303,6 +315,11 @@ function resolveVariables(
 		OIDC_CLIENT_SECRET: resolveSecret(source, "OIDC_CLIENT_SECRET"),
 		OIDC_REDIRECT_URL: resolvePlain(source, "OIDC_REDIRECT_URL"),
 		CLIENT_DIRECTORY: resolvePlain(source, "CLIENT_DIRECTORY"),
+		BUILT_IN_SOURCES_DIRECTORY: resolvePlain(
+			source,
+			"BUILT_IN_SOURCES_DIRECTORY",
+		),
+		PLUGIN_CACHE_DIRECTORY: resolvePlain(source, "PLUGIN_CACHE_DIRECTORY"),
 	};
 }
 
@@ -389,6 +406,10 @@ export function loadConfig(source: ConfigSource): Config {
 						redirectUrl: new URL(OIDC_REDIRECT_URL),
 					},
 		clientDirectory: parsed.data.CLIENT_DIRECTORY,
+		builtInSources: {
+			sourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
+			cacheDirectory: parsed.data.PLUGIN_CACHE_DIRECTORY,
+		},
 	};
 }
 
@@ -402,17 +423,31 @@ export function loadConfigFromEnvironment(): Config {
 export function loadClientBuildConfig(
 	source: Pick<ConfigSource, "env">,
 ): ClientBuildConfig {
-	const parsed = clientDirectory.safeParse(
-		readVariable(source, "CLIENT_DIRECTORY"),
-	);
+	const parsed = z
+		.object({
+			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: builtInSourcesDirectory,
+		})
+		.safeParse({
+			CLIENT_DIRECTORY: readVariable(source, "CLIENT_DIRECTORY"),
+			BUILT_IN_SOURCES_DIRECTORY: readVariable(
+				source,
+				"BUILT_IN_SOURCES_DIRECTORY",
+			),
+		});
 	if (!parsed.success)
-		throw new InvalidConfigError([
-			{
-				variable: "CLIENT_DIRECTORY",
-				problem: EXPECTATIONS.CLIENT_DIRECTORY,
-			},
-		]);
-	return { clientDirectory: parsed.data };
+		throw new InvalidConfigError(
+			[
+				...new Set(parsed.error.issues.map((issue) => String(issue.path[0]))),
+			].map((variable) => ({
+				variable,
+				problem: ABSOLUTE_PATH_EXPECTATION,
+			})),
+		);
+	return {
+		clientDirectory: parsed.data.CLIENT_DIRECTORY,
+		builtInSourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
+	};
 }
 
 export function loadClientBuildConfigFromEnvironment(): ClientBuildConfig {

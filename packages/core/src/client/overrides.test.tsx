@@ -158,6 +158,7 @@ describe("an override of a view whose code is not loaded yet", () => {
 					client: {
 						catalog: clientCatalogSchema.parse(notesCatalog),
 						chunk: "/assets/notes.js",
+						stylesheet: "/assets/notes.css",
 					},
 				},
 				{
@@ -165,6 +166,7 @@ describe("an override of a view whose code is not loaded yet", () => {
 					client: {
 						catalog: clientCatalogSchema.parse(boardCatalog),
 						chunk: "/assets/board.js",
+						stylesheet: "/assets/board.css",
 					},
 				},
 			],

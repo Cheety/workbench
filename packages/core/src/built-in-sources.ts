@@ -16,10 +16,8 @@ import {
 	readArtifactArchive,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
-import {
-	type ClientCatalogData,
-	shellCatalogOf,
-} from "./client/client-catalog.ts";
+import { type PluginClient, shellCatalogOf } from "./client/client-catalog.ts";
+import { PLUGIN_FILES_PATH_PREFIX } from "./client/shell-release.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import {
 	InvalidMigrationFileNameError,
@@ -39,10 +37,15 @@ import { systemFailureReason } from "./system-error.ts";
 /** The file in each directory of a built-in source that lists its plugins. */
 export const SOURCE_FILE = "workbench-source.json";
 
-/** Under this path the server serves the client files of extracted artifacts. */
-export const PLUGIN_FILES_PATH_PREFIX = "/plugins/";
-
 const CLIENT_DIRECTORY = "client/";
+
+/**
+ * The served files of an artifact lie below the first hex digits of its
+ * digest: 64 bits tell the artifacts of an instance apart, while the full
+ * digest would make the list of active plugins, which names two of these
+ * paths per plugin, longer by nearly 100 bytes per plugin.
+ */
+const SERVED_DIGEST_LENGTH = 16;
 
 const NODE_MODULES = "node_modules";
 
@@ -52,17 +55,10 @@ const MIGRATION_FILE_NAME = new RegExp(MIGRATION_FILE_NAME_PATTERN);
 
 const SDK_PACKAGE = "@workbench/sdk";
 
-/** The client part of a plugin from an artifact, by the paths the server serves it under. */
-export type ArtifactClient = {
-	readonly catalog: ClientCatalogData;
-	readonly chunk: string;
-	readonly stylesheet: string;
-};
-
 export type BuiltInPlugins = {
 	readonly discovery: PluginDiscovery;
 	/** The client parts by plugin ID. */
-	readonly clients: ReadonlyMap<string, ArtifactClient>;
+	readonly clients: ReadonlyMap<string, PluginClient>;
 	/** The servable client files by URL path, each below `PLUGIN_FILES_PATH_PREFIX`. */
 	readonly files: ReadonlyMap<string, BunFile>;
 };
@@ -110,7 +106,7 @@ type Description = z.infer<typeof descriptionSchema>;
 type ExtractedArtifact = {
 	readonly digest: string;
 	readonly pluginPackage: PluginPackage;
-	readonly client: ArtifactClient | undefined;
+	readonly client: PluginClient | undefined;
 	readonly files: ReadonlyMap<string, BunFile>;
 };
 
@@ -296,12 +292,14 @@ async function extractArtifact(
 			pluginId: plugin.id,
 			version: description.version,
 			loadDefinition: () => importDefault(join(extracted, description.server)),
-			loadMigrations: async () => migrationsOf(archive, description),
+			...(description.migrations.length === 0
+				? {}
+				: { loadMigrations: async () => migrationsOf(archive, description) }),
 		},
 		client,
 		files: new Map(
 			servedPaths(archive, description).map((path) => [
-				`${PLUGIN_FILES_PATH_PREFIX}${digest}/${path}`,
+				servedPathOf(digest, path),
 				Bun.file(join(extracted, path)),
 			]),
 		),
@@ -355,12 +353,15 @@ function describedArtifact(
 				`artifact.json names ${quote(path)}, which the archive lacks`,
 			);
 	}
-	if (
-		description.client !== null &&
-		!description.client.entry.startsWith(CLIENT_DIRECTORY)
-	)
+	if (description.client === null) return description;
+	const { entry, stylesheet } = description.client;
+	if (!entry.startsWith(CLIENT_DIRECTORY))
 		throw new InvalidArtifactError(
-			`the client entry ${quote(description.client.entry)} lies outside ${CLIENT_DIRECTORY}`,
+			`the client entry ${quote(entry)} lies outside ${CLIENT_DIRECTORY}`,
+		);
+	if (!stylesheet.startsWith(CLIENT_DIRECTORY))
+		throw new InvalidArtifactError(
+			`the stylesheet ${quote(stylesheet)} lies outside ${CLIENT_DIRECTORY}`,
 		);
 	return description;
 }
@@ -369,7 +370,7 @@ function clientOf(
 	archive: ReadonlyMap<string, Uint8Array>,
 	description: Description,
 	digest: string,
-): ArtifactClient | undefined {
+): PluginClient | undefined {
 	if (description.client === null) return undefined;
 	const { entry, stylesheet, catalog } = description.client;
 	const checked = shellCatalogOf(jsonIn(archive, catalog));
@@ -379,24 +380,25 @@ function clientOf(
 		);
 	return {
 		catalog: checked.catalog,
-		chunk: `${PLUGIN_FILES_PATH_PREFIX}${digest}/${entry}`,
-		stylesheet: `${PLUGIN_FILES_PATH_PREFIX}${digest}/${stylesheet}`,
+		chunk: servedPathOf(digest, entry),
+		stylesheet: servedPathOf(digest, stylesheet),
 	};
 }
 
-/** Only the client chunks and the stylesheet reach the browser; server code and migrations stay private. */
+/** The URL path of a file in `client/`; the relative imports between the chunks stay valid below it. */
+function servedPathOf(digest: string, clientFile: string): string {
+	return `${PLUGIN_FILES_PATH_PREFIX}${digest.slice(0, SERVED_DIGEST_LENGTH)}/${clientFile.slice(CLIENT_DIRECTORY.length)}`;
+}
+
+/** Only `client/` with the chunks and the stylesheet reaches the browser; server code, migrations and the catalog stay private. */
 function servedPaths(
 	archive: ReadonlyMap<string, Uint8Array>,
 	description: Description,
 ): readonly string[] {
 	if (description.client === null) return [];
-	const { stylesheet } = description.client;
-	return [
-		...[...archive.keys()].filter(
-			(path) => path.startsWith(CLIENT_DIRECTORY) && path !== stylesheet,
-		),
-		stylesheet,
-	];
+	return [...archive.keys()].filter((path) =>
+		path.startsWith(CLIENT_DIRECTORY),
+	);
 }
 
 const decoder = new TextDecoder();

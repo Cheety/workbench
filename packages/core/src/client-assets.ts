@@ -1,25 +1,18 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { BunFile } from "bun";
-import { z } from "zod";
-import {
-	type PluginClient,
-	pluginClientSchema,
-} from "./client/client-catalog.ts";
 import { POPOUT_PATH } from "./client/docking/popout.ts";
 import {
+	PLUGIN_FILES_PATH_PREFIX,
 	SERVICE_WORKER_PATH,
 	SHELL_PATH,
 	WEB_APP_MANIFEST_PATH,
 } from "./client/shell-release.ts";
-import { parseJsonText } from "./json-text.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export const CLIENT_INDEX_FILE = "index.html";
 
 export const CLIENT_ASSETS_DIRECTORY = "assets";
-
-export const CLIENT_CATALOGS_FILE = "catalogs.json";
 
 export const CLIENT_WEB_APP_MANIFEST_FILE = WEB_APP_MANIFEST_PATH.slice(1);
 
@@ -59,16 +52,16 @@ const MISSING_DIRECTORY_REASONS: ReadonlySet<string> = new Set([
 	"ENOTDIR",
 ]);
 
-const catalogsSchema = z.record(z.string(), pluginClientSchema);
-
 export type ClientAssets = {
 	readonly index: BunFile;
 	readonly contentSecurityPolicy: string;
 	readonly webAppManifest: BunFile;
 	readonly serviceWorker: BunFile;
 	readonly assets: ReadonlyMap<string, BunFile>;
-	readonly catalogs: ReadonlyMap<string, PluginClient>;
 };
+
+/** The client files of plugins by URL path, each below `PLUGIN_FILES_PATH_PREFIX`. */
+export type PluginFiles = ReadonlyMap<string, BunFile>;
 
 export async function loadClientAssets(
 	directory: string,
@@ -80,8 +73,6 @@ export async function loadClientAssets(
 	const serviceWorker = Bun.file(join(directory, CLIENT_SERVICE_WORKER_FILE));
 	for (const file of [index, webAppManifest, serviceWorker])
 		if (!(await file.exists())) return null;
-	const catalogs = await catalogsIn(join(directory, CLIENT_CATALOGS_FILE));
-	if (catalogs === null) return null;
 	const assetsDirectory = join(directory, CLIENT_ASSETS_DIRECTORY);
 	const names = await entriesOf(assetsDirectory);
 	if (names === null) return null;
@@ -98,20 +89,7 @@ export async function loadClientAssets(
 					Bun.file(join(assetsDirectory, entry.name)),
 				]),
 		),
-		catalogs,
 	};
-}
-
-async function catalogsIn(
-	path: string,
-): Promise<ReadonlyMap<string, PluginClient> | null> {
-	const file = Bun.file(path);
-	if (!(await file.exists())) return null;
-	const json = parseJsonText(await file.text());
-	if (!json.parsed) return null;
-	const parsed = catalogsSchema.safeParse(json.value);
-	if (!parsed.success) return null;
-	return new Map(Object.entries(parsed.data));
 }
 
 async function entriesOf(directory: string) {
@@ -135,8 +113,21 @@ export function clientResponse(
 		return uncachedResponse(client.serviceWorker, "text/javascript");
 	if (!path.startsWith(ASSET_PATH_PREFIX)) return undefined;
 	const asset = client.assets.get(path.slice(ASSET_PATH_PREFIX.length));
-	if (asset === undefined) return undefined;
-	return new Response(asset, {
+	return asset === undefined ? undefined : immutableResponse(asset);
+}
+
+/** Answers with a client file of a plugin; its path holds the digest of its artifact, so it never changes. */
+export function pluginFileResponse(
+	files: PluginFiles,
+	path: string,
+): Response | undefined {
+	if (!path.startsWith(PLUGIN_FILES_PATH_PREFIX)) return undefined;
+	const file = files.get(path);
+	return file === undefined ? undefined : immutableResponse(file);
+}
+
+function immutableResponse(file: BunFile): Response {
+	return new Response(file, {
 		headers: {
 			"Cache-Control": IMMUTABLE,
 			"X-Content-Type-Options": "nosniff",

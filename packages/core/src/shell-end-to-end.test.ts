@@ -139,6 +139,8 @@ const focusSchema = z.object({
 
 let database: FreshDatabase | undefined;
 let clientDirectory: string | undefined;
+let sourcesDirectory: string | undefined;
+let pluginCacheDirectory: string | undefined;
 let instance: Subprocess<"ignore", "pipe", "pipe"> | undefined;
 let instanceWithoutReference: Subprocess<"ignore", "pipe", "pipe"> | undefined;
 let browser: Browser | undefined;
@@ -212,9 +214,16 @@ async function createShellUser(user: ShellUser): Promise<string> {
 beforeAll(async () => {
 	database = await createFreshDatabase();
 	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+	sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-sources-"));
+	pluginCacheDirectory = await mkdtemp(
+		join(tmpdir(), "workbench-plugin-cache-"),
+	);
 	await runToSuccess(
 		[process.execPath, BUILD_CLIENT],
-		{ CLIENT_DIRECTORY: clientDirectory },
+		{
+			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+		},
 		"",
 	);
 	await runToSuccess(
@@ -279,13 +288,25 @@ afterAll(async () => {
 		await started?.exited;
 	}
 	await database?.drop();
-	if (clientDirectory !== undefined)
-		await rm(clientDirectory, { recursive: true, force: true });
+	for (const directory of [
+		clientDirectory,
+		sourcesDirectory,
+		pluginCacheDirectory,
+	])
+		if (directory !== undefined)
+			await rm(directory, { recursive: true, force: true });
 });
 
 function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
-	if (database === undefined || clientDirectory === undefined)
-		throw new Error("the database or the client is missing");
+	if (
+		database === undefined ||
+		clientDirectory === undefined ||
+		sourcesDirectory === undefined ||
+		pluginCacheDirectory === undefined
+	)
+		throw new Error(
+			"the database, the client or the built-in source is missing",
+		);
 	return Bun.spawn([process.execPath, MAIN], {
 		env: {
 			PATH: process.env.PATH ?? "",
@@ -294,6 +315,8 @@ function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
 			PORT: "0",
 			PLUGINS: plugins,
 			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+			PLUGIN_CACHE_DIRECTORY: pluginCacheDirectory,
 			INSTANCE_ADMIN_USERS: instanceAdminId,
 		},
 		stdin: "ignore",
@@ -574,6 +597,29 @@ describe("the shell in a browser", () => {
 				USER.name,
 			);
 			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"styles a view of the reference plugin with the stylesheet from its artifact",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await page
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+
+			const fontSize = await page.evaluate(`(() => {
+				const heading = [...document.querySelectorAll("main h2")].find(
+					(element) => element.textContent === "Reference",
+				);
+				return heading === undefined ? null : getComputedStyle(heading).fontSize;
+			})()`);
+
+			expect(fontSize).toBe("24px");
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

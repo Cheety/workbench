@@ -44,15 +44,16 @@ bun test packages/core/src/kernel.test.ts -t "activates required plugins first"
 ## Server starten
 
 ```sh
+bun run build
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/reference bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
-`SECRETS_KEY` ist der Schlüssel, mit dem die Instanz Secrets verschlüsselt; die Rezepte nutzen alle denselben festen, damit gespeicherte Secrets einen Neustart überstehen. Ohne ihn endet der Start mit `invalid configuration, not starting` (siehe [Ungültige Konfiguration](#ungültige-konfiguration)). Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, endet das Log mit diesen Einträgen (eine JSON-Zeile je Eintrag, hier gekürzt):
+`bun run build` baut Shell und eingebaute Quelle nach `dist/`; die Instanz lädt Plugins nur aus deren Artefakten, ohne den Build startet sie mit `built-in sources missing` und ohne Plugins. Nach einer Änderung an einem Plugin-Paket erneut bauen. `SECRETS_KEY` ist der Schlüssel, mit dem die Instanz Secrets verschlüsselt; die Rezepte nutzen alle denselben festen, damit gespeicherte Secrets einen Neustart überstehen. Ohne ihn endet der Start mit `invalid configuration, not starting` (siehe [Ungültige Konfiguration](#ungültige-konfiguration)). Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, endet das Log mit diesen Einträgen (eine JSON-Zeile je Eintrag, hier gekürzt):
 
 ```json
 {"level":"info","message":"server started","port":3123}
 {"level":"info","message":"migration applied","schema":"core","migration":"0001_create_workspaces.sql"}
-{"level":"info","message":"plugins discovered","packages":["@workbench/plugin-reference"]}
+{"level":"info","message":"plugins discovered","packages":["workbench-default-layout-0.1.0.tar.gz","workbench-reference-0.1.0.tar.gz","workbench-tasks-0.1.0.tar.gz"]}
 {"level":"info","message":"plugins resolved","activationOrder":["workbench/reference"]}
 {"level":"info","message":"migration applied","schema":"plugin_workbench__reference","migration":"0001_create_notes.sql"}
 {"level":"info","message":"migration applied","schema":"plugin_workbench__reference","migration":"0002_add_workspace_to_notes.sql"}
@@ -528,13 +529,13 @@ bun run create-plugin --name acme/time-tracking
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/default-layout,workbench/reference,workbench/tasks,acme/time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
 ```
 
-Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-acme--time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` in einem der Assets, die die Instanz ausliefert:
+Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built` und `built-in source built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-acme--time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `built-in source built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` im Chunk des Plugins, den die Instanz unter `/plugins/` ausliefert; `GET /api/plugins` nennt seinen Pfad (das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen)):
 
 ```sh
-for asset in /tmp/workbench-verify-client/assets/*.js; do curl -s "http://127.0.0.1:3123/assets/$(basename "$asset")" | grep -q 'mein neuer Text' && basename "$asset"; done
+curl -s -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" http://127.0.0.1:3123/api/plugins | jq -r '.plugins[] | select(.name == "acme/time-tracking") | .client.chunk' | xargs -I{} curl -s "http://127.0.0.1:3123{}" | grep -c 'mein neuer Text'
 ```
 
-Ein Syntaxfehler im Client-Teil ergibt `client build failed` mit `problems` und nach dem Neustart `client bundle missing`; nach der Korrektur baut der nächste Neustart wieder. Ctrl-C im Terminal entspricht `SIGINT` an die Prozessgruppe, `setsid` gibt `bun dev` eine eigene, deren ID die PID ist:
+Ein Syntaxfehler im Client-Teil ergibt `built-in source build failed` mit `problems`, und nach dem Neustart fehlen alle Plugins, auch die anderer Herausgeber (`plugin not loaded` mit `unknown_plugin`), weil der Build jedes Plugin-Paket des Repositorys prüft; nach der Korrektur baut der nächste Neustart wieder. Ctrl-C im Terminal entspricht `SIGINT` an die Prozessgruppe, `setsid` gibt `bun dev` eine eigene, deren ID die PID ist:
 
 ```sh
 kill -INT -- "-$(cat /tmp/workbench-verify-dev.pid)"

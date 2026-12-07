@@ -293,7 +293,7 @@ const PLUGIN_LISTING: OpenApiListing = {
 	responses: {
 		"200": {
 			description:
-				"the active plugins in the order of their activation; a plugin with a client part in the built client carries its catalog and the chunk of its code, which the shell loads on demand",
+				"the active plugins in the order of their activation; a plugin with a client part in its artifact carries its catalog, the chunk of its code, which the shell loads on demand, and its stylesheet",
 			headers: RESPONSE_HEADERS,
 			content: { [JSON_CONTENT_TYPE]: { schema: PLUGIN_LIST_SCHEMA } },
 		},

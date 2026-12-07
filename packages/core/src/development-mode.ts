@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { BuiltInSourceBuildError } from "./built-in-source-build.ts";
 import { ClientBuildError } from "./client-build.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -15,8 +16,10 @@ export type InstanceProcess = {
 export type DevelopmentModeOptions = {
 	readonly packagesDirectory: string;
 	readonly clientDirectory: string;
+	readonly builtInSourcesDirectory: string;
 	readonly watchPackages: (listener: (path: string) => void) => () => void;
 	readonly buildClient: () => Promise<void>;
+	readonly buildBuiltInSource: () => Promise<void>;
 	readonly startInstance: () => InstanceProcess;
 	readonly settle: { readonly ms: number; readonly setTimer: SetTimer };
 	readonly logger: Logger;
@@ -40,7 +43,7 @@ export async function startDevelopmentMode(
 		changed.clear();
 		if (files.length === 0) return;
 		logger.info("sources changed, restarting", { files });
-		await buildClient(options);
+		await build(options);
 		await instance?.stop();
 		instance = undefined;
 		instance = options.startInstance();
@@ -57,7 +60,7 @@ export async function startDevelopmentMode(
 			});
 		}, settle.ms);
 	});
-	restarts = buildClient(options).then(() => {
+	restarts = build(options).then(() => {
 		instance = options.startInstance();
 	});
 	await restarts;
@@ -95,27 +98,41 @@ export async function stopInstanceProcess(
 	cancelKill();
 }
 
-async function buildClient({
-	buildClient: build,
-	logger,
-}: DevelopmentModeOptions): Promise<void> {
+/** Builds both; a failed build is logged and leaves the instance to report what is missing. */
+async function build(options: DevelopmentModeOptions): Promise<void> {
+	const { logger } = options;
 	try {
-		await build();
+		await options.buildClient();
 		logger.info("client built");
 	} catch (error) {
 		if (!(error instanceof ClientBuildError)) throw error;
 		logger.error("client build failed", { problems: error.problems });
 	}
+	try {
+		await options.buildBuiltInSource();
+		logger.info("built-in source built");
+	} catch (error) {
+		if (!(error instanceof BuiltInSourceBuildError)) throw error;
+		logger.error("built-in source build failed", {
+			problems: error.problems,
+		});
+	}
 }
 
 function isSourceFile(
 	path: string,
-	{ packagesDirectory, clientDirectory }: DevelopmentModeOptions,
+	{
+		packagesDirectory,
+		clientDirectory,
+		builtInSourcesDirectory,
+	}: DevelopmentModeOptions,
 ): boolean {
+	const changed = resolve(packagesDirectory, path);
 	return (
 		!path.split(sep).includes(INSTALLED_DEPENDENCIES) &&
 		!TEST_FILE.test(path) &&
-		!isInside(clientDirectory, resolve(packagesDirectory, path))
+		!isInside(clientDirectory, changed) &&
+		!isInside(builtInSourcesDirectory, changed)
 	);
 }
 

@@ -1,4 +1,8 @@
 import { fileURLToPath } from "node:url";
+import {
+	BuiltInSourceBuildError,
+	buildBuiltInSource,
+} from "./built-in-source-build.ts";
 import { buildClient, ClientBuildError } from "./client-build.ts";
 import {
 	type ClientBuildConfig,
@@ -7,7 +11,7 @@ import {
 } from "./config.ts";
 import { createLogger } from "./logger.ts";
 
-const PACKAGES_DIRECTORY = fileURLToPath(new URL("../../", import.meta.url));
+const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 
 const logger = createLogger({
 	level: "info",
@@ -27,16 +31,27 @@ function loadConfigOrExit(): ClientBuildConfig {
 	}
 }
 
-const { clientDirectory } = loadConfigOrExit();
+const { clientDirectory, builtInSourcesDirectory } = loadConfigOrExit();
 
 try {
-	await buildClient({
-		packagesDirectory: PACKAGES_DIRECTORY,
-		outputDirectory: clientDirectory,
-	});
+	await buildClient({ outputDirectory: clientDirectory });
 	logger.info("client built", { directory: clientDirectory });
 } catch (error) {
 	if (!(error instanceof ClientBuildError)) throw error;
 	logger.error("client build failed", { problems: error.problems });
+	process.exit(1);
+}
+
+try {
+	await buildBuiltInSource({
+		repository: REPOSITORY,
+		sourcesDirectory: builtInSourcesDirectory,
+	});
+	logger.info("built-in source built", {
+		directory: builtInSourcesDirectory,
+	});
+} catch (error) {
+	if (!(error instanceof BuiltInSourceBuildError)) throw error;
+	logger.error("built-in source build failed", { problems: error.problems });
 	process.exit(1);
 }

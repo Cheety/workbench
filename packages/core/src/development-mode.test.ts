@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BuiltInSourceBuildError } from "./built-in-source-build.ts";
 import { ClientBuildError } from "./client-build.ts";
 import {
 	type DevelopmentMode,
@@ -15,6 +16,8 @@ const PACKAGES_DIRECTORY = "/workbench/packages";
 
 const CLIENT_DIRECTORY = "/workbench/packages/core/dist/client";
 
+const BUILT_IN_SOURCES_DIRECTORY = "/workbench/packages/core/dist/sources";
+
 type HeldBuild = {
 	readonly started: Promise<void>;
 	readonly release: () => void;
@@ -22,6 +25,7 @@ type HeldBuild = {
 
 type Workbench = {
 	readonly steps: string[];
+	readonly builtInSourceBuilds: () => number;
 	readonly change: (path: string) => void;
 	readonly settle: () => void;
 	readonly advance: (ms: number) => void;
@@ -54,10 +58,12 @@ async function startWorkbench(): Promise<Workbench> {
 	let failure: readonly string[] | undefined;
 	let buildCrash: Error | undefined;
 	let instanceStartCrash: Error | undefined;
+	let builtInSourceBuilds = 0;
 	const { logger, entries } = recordingLogger();
 	const mode = await startDevelopmentMode({
 		packagesDirectory: PACKAGES_DIRECTORY,
 		clientDirectory: CLIENT_DIRECTORY,
+		builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 		watchPackages: (listener) => {
 			onChange = listener;
 			return () => {};
@@ -72,6 +78,9 @@ async function startWorkbench(): Promise<Workbench> {
 			buildCrash = undefined;
 			if (crash !== undefined) throw crash;
 			if (failure !== undefined) throw new ClientBuildError(failure);
+		},
+		buildBuiltInSource: async () => {
+			builtInSourceBuilds++;
 		},
 		startInstance: () => {
 			const crash = instanceStartCrash;
@@ -89,6 +98,7 @@ async function startWorkbench(): Promise<Workbench> {
 	});
 	return {
 		steps,
+		builtInSourceBuilds: () => builtInSourceBuilds,
 		change: (path) => onChange(path),
 		settle: () => {
 			const expiring = [...timers.values()];
@@ -137,10 +147,12 @@ describe("starting the development mode", () => {
 		await startDevelopmentMode({
 			packagesDirectory: PACKAGES_DIRECTORY,
 			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: () => () => {},
 			buildClient: async () => {
 				throw new ClientBuildError(["index.tsx: unexpected end of file"]);
 			},
+			buildBuiltInSource: async () => {},
 			startInstance: () => {
 				steps.push("instance started");
 				return { stop: async () => {} };
@@ -159,6 +171,69 @@ describe("starting the development mode", () => {
 		);
 	});
 
+	test("builds the built-in source before it starts the instance", async () => {
+		const steps: string[] = [];
+		const { logger, entries } = recordingLogger();
+
+		await startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
+			watchPackages: () => () => {},
+			buildClient: async () => {},
+			buildBuiltInSource: async () => {
+				steps.push("built-in source built");
+			},
+			startInstance: () => {
+				steps.push("instance started");
+				return { stop: async () => {} };
+			},
+			settle: { ms: SETTLE_MS, setTimer: () => () => {} },
+			logger,
+		});
+
+		expect(steps).toEqual(["built-in source built", "instance started"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "info",
+				message: "built-in source built",
+			}),
+		);
+	});
+
+	test("starts the instance even when the built-in source does not build, and logs why", async () => {
+		const steps: string[] = [];
+		const { logger, entries } = recordingLogger();
+
+		await startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
+			watchPackages: () => () => {},
+			buildClient: async () => {},
+			buildBuiltInSource: async () => {
+				throw new BuiltInSourceBuildError([
+					"plugin-notes: the catalog is invalid",
+				]);
+			},
+			startInstance: () => {
+				steps.push("instance started");
+				return { stop: async () => {} };
+			},
+			settle: { ms: SETTLE_MS, setTimer: () => () => {} },
+			logger,
+		});
+
+		expect(steps).toEqual(["instance started"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "built-in source build failed",
+				problems: ["plugin-notes: the catalog is invalid"],
+			}),
+		);
+	});
+
 	test("restarts the instance after it has started when a source file changes during the first build", async () => {
 		const steps: string[] = [];
 		const { logger, entries } = recordingLogger();
@@ -169,6 +244,7 @@ describe("starting the development mode", () => {
 		const starting = startDevelopmentMode({
 			packagesDirectory: PACKAGES_DIRECTORY,
 			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: (listener) => {
 				onChange = listener;
 				return () => {};
@@ -178,6 +254,7 @@ describe("starting the development mode", () => {
 				steps.push("client built");
 				if (builds === 1) await firstBuild.promise;
 			},
+			buildBuiltInSource: async () => {},
 			startInstance: () => {
 				steps.push("instance started");
 				return {
@@ -243,6 +320,16 @@ describe("a change to a source file", () => {
 				],
 			}),
 		);
+	});
+
+	test("rebuilds the built-in source before it restarts the instance", async () => {
+		const workbench = await startWorkbench();
+		workbench.change("plugin-reference/src/plugin.ts");
+		workbench.settle();
+
+		await workbench.mode.stop();
+
+		expect(workbench.builtInSourceBuilds()).toBe(2);
 	});
 
 	test("waits until no change follows within the settle time", async () => {
@@ -431,6 +518,10 @@ describe("changes the development mode ignores", () => {
 		["an installed dependency", "core/node_modules/react/index.js"],
 		["the built client", "core/dist/client/assets/index-3f2a.js"],
 		["the client directory itself", "core/dist/client"],
+		[
+			"the built built-in source",
+			"core/dist/sources/workbench/workbench-source.json",
+		],
 	])(
 		"leaves client and instance alone after a change to %s",
 		async (_, path) => {
