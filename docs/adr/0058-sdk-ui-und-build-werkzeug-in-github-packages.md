@@ -87,5 +87,6 @@ Eine Version, die schon erschienen ist, weist die Registry ab; ein Tag ein zweit
 ## Folgen
 
 - ADR-0057 gilt weiter bis auf den Satz zu den Prüfregeln.
+- Der Architekturtest zu den Workflows (ADR-0024) lässt Jobs mit `packages: write` außer in `release.yml` auch in `publish-packages.yml` zu, mit denselben Bedingungen: Sie brauchen den CI-Workflow und starten nicht trotz gescheitertem Vorgänger.
 - Die Vorlage `publish-plugins.yml` und das README des Werkzeugs beschreiben die Installation aus GitHub Packages samt Alias und Token.
 - Ein Herausgeber braucht ein GitHub-Token, um die Pakete zu installieren, auch für öffentliche Pakete.

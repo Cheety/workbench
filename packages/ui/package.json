@@ -1,8 +1,10 @@
 {
 	"name": "@workbench/ui",
-	"version": "0.0.0",
-	"private": true,
+	"version": "0.1.0",
 	"type": "module",
+	"publishConfig": {
+		"registry": "https://npm.pkg.github.com"
+	},
 	"exports": {
 		".": "./src/index.ts",
 		"./shell": "./src/shell.ts",

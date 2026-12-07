@@ -229,7 +229,7 @@ Der Generator überschreibt nie etwas. Gibt es `packages/plugin-<herausgeber>--<
 
 ### Plugins als Herausgeber bauen
 
-`@workbench/build` (`packages/build`) baut die Plugins eines Monorepos zu Artefakten und schreibt `workbench-source.json` mit Herausgeber, Plugins, Versionen, Artefakt-URLs und SHA-256-Digests (ADR-0057). Ein ungültiges Manifest oder ein ungültiger Katalog lassen den Build scheitern, ohne dass er etwas schreibt. Aufruf, Formate und eine Vorlage für einen GitHub-Workflow beschreibt [packages/build/README.md](packages/build/README.md). Die eingebauten Plugins baut `bun run build` auf diesem Weg zur eingebauten Quelle; Quellen anderer Herausgeber installiert die Instanz noch nicht.
+`@workbench/build` (`packages/build`) baut die Plugins eines Monorepos zu Artefakten und schreibt `workbench-source.json` mit Herausgeber, Plugins, Versionen, Artefakt-URLs und SHA-256-Digests (ADR-0057). Ein ungültiges Manifest oder ein ungültiger Katalog lassen den Build scheitern, ohne dass er etwas schreibt. Es erscheint mit SDK und Designsystem in GitHub Packages (`@cheety/workbench-build`, ADR-0058). Installation, Aufruf, Formate, eine Vorlage für einen GitHub-Workflow und das Veröffentlichen beschreibt [packages/build/README.md](packages/build/README.md). Die eingebauten Plugins baut `bun run build` auf diesem Weg zur eingebauten Quelle; Quellen anderer Herausgeber installiert die Instanz noch nicht.
 
 ### Shell
 
