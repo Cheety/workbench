@@ -78,12 +78,65 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  caddy:
+    image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+    profiles:
+      - caddy
+    restart: unless-stopped
+    depends_on:
+      workbench:
+        condition: service_healthy
+    command:
+      - sh
+      - -euc
+      - |
+        if [ -z "$${WORKBENCH_DOMAIN}" ]; then
+          echo "WORKBENCH_DOMAIN is required" >&2
+          exit 1
+        fi
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      WORKBENCH_DOMAIN: ${WORKBENCH_DOMAIN:-}
+    ports:
+      - "${CADDY_HTTP_PUBLISH:-80}:80"
+      - "${CADDY_HTTPS_PUBLISH:-443}:443"
+      - "${CADDY_HTTPS_PUBLISH:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - default
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --quiet
+        - --spider
+        - http://127.0.0.1:2019/config/
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
 networks:
   database:
     internal: true
 
 volumes:
   postgres-data:
+  caddy-data:
+  caddy-config:
 
 secrets:
   database_url:
