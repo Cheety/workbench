@@ -132,11 +132,9 @@ const violationsSchema = z.array(
 
 const importMapSchema = z.record(z.string(), z.string());
 
-/** A message that each copy of React holds and that React DOM does not. */
 const REACT_ITSELF =
 	"React.Children.only expected to receive a single React element child.";
 
-/** A text of the reference plugin that only its own chunk holds. */
 const REFERENCE_VIEW_DESCRIPTION = "This view of the reference plugin";
 
 const focusSchema = z.object({
@@ -412,7 +410,6 @@ function recordSavedRegions(page: Page): (readonly string[])[] {
 
 type FetchedScript = { readonly path: string; readonly source: string };
 
-/** Each script the page fetches from now on, with its path and source. */
 function recordScripts(page: Page): Promise<FetchedScript>[] {
 	const scripts: Promise<FetchedScript>[] = [];
 	page.on("response", (response) => {

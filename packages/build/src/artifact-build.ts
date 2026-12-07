@@ -55,7 +55,6 @@ export type ArtifactBuildOptions = {
 	readonly repository: string;
 	readonly outputDirectory: string;
 	readonly baseUrl: URL;
-	/** Builds only the plugins of this publisher; null builds all, which must then share one. */
 	readonly publisher: string | null;
 };
 

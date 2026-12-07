@@ -98,7 +98,6 @@ export async function stopInstanceProcess(
 	cancelKill();
 }
 
-/** Builds both; a failed build is logged and leaves the instance to report what is missing. */
 async function build(options: DevelopmentModeOptions): Promise<void> {
 	const { logger } = options;
 	try {

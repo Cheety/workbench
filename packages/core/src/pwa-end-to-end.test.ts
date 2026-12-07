@@ -168,7 +168,6 @@ function pluginFilesOf(paths: Iterable<string>): string[] {
 	return [...paths].filter((path) => path.startsWith(PLUGIN_FILES_PATH_PREFIX));
 }
 
-/** A copy of the release whose service worker names another cache, as the next build of a changed shell would. */
 async function nextReleaseOf(
 	directory: string,
 	current: ShellRelease,

@@ -35,7 +35,6 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 	return directory;
 }
 
-/** A monorepo with one server-only plugin package per plugin ID. */
 async function monorepoWith(pluginIds: readonly string[]): Promise<string> {
 	const repository = await temporaryDirectory("workbench-repository-");
 	await writeFile(

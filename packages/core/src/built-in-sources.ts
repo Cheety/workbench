@@ -50,16 +50,12 @@ const SDK_PACKAGE = "@workbench/sdk";
 
 export type BuiltInPlugins = {
 	readonly discovery: PluginDiscovery;
-	/** The client parts by plugin ID. */
 	readonly clients: ReadonlyMap<string, PluginClient>;
-	/** The servable client files by URL path, each below `PLUGIN_FILES_PATH_PREFIX`. */
 	readonly files: ReadonlyMap<string, BunFile>;
 };
 
 export type BuiltInSourcesConfig = {
-	/** Holds one directory per source with its `workbench-source.json` and artifacts. */
 	readonly sourcesDirectory: string;
-	/** Writable; holds the extracted artifacts, one directory per SHA-256 digest. */
 	readonly cacheDirectory: string;
 };
 
@@ -111,17 +107,10 @@ type SourceRead =
 	| { readonly kind: "read"; readonly artifacts: readonly ArtifactRead[] }
 	| { readonly kind: "unreadable"; readonly unreadable: UnreadablePackage };
 
-/** The outcome of loading the built-in sources; `missing` when their directory does not exist. */
 export type BuiltInSourcesLoad =
 	| { readonly kind: "loaded"; readonly plugins: BuiltInPlugins }
 	| { readonly kind: "missing" };
 
-/**
- * Reads the built-in sources, checks and extracts their artifacts into the
- * cache and drops what no source offers anymore. A refused artifact becomes a rejection
- * with reason `invalid_artifact` or `unsafe_artifact`, an unreadable
- * `workbench-source.json` an unreadable entry.
- */
 export async function loadBuiltInSources({
 	sourcesDirectory,
 	cacheDirectory,
@@ -216,7 +205,6 @@ async function sourceDirectoriesIn(
 	}
 }
 
-/** Server bundles keep `@workbench/sdk` external; this link lets them import the instance's own copy. */
 async function linkSdk(cacheDirectory: string): Promise<void> {
 	const link = join(cacheDirectory, NODE_MODULES, SDK_PACKAGE);
 	await mkdir(dirname(link), { recursive: true });
@@ -478,7 +466,6 @@ function belowClient(path: string): string {
 	return path.slice(CLIENT_DIRECTORY.length);
 }
 
-/** Only `client/` with the chunks and the stylesheet reaches the browser; server code, migrations and the catalog stay private. */
 function servedPaths(
 	archive: ReadonlyMap<string, Uint8Array>,
 	description: Description,
@@ -517,7 +504,6 @@ function migrationsOf(
 	);
 }
 
-/** A directory named by its digest holds exactly that artifact, so an existing one is reused as is. */
 async function writeOnce(
 	extracted: string,
 	archive: ReadonlyMap<string, Uint8Array>,

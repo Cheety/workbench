@@ -54,7 +54,6 @@ const NOTES_DESCRIPTION: ArtifactDescription = {
 	client: NOTES_CLIENT,
 };
 
-/** The artifact of acme/notes; an entry of `changed` replaces the one with its path or adds to them. */
 function notesArtifact(
 	description: ArtifactDescription = NOTES_DESCRIPTION,
 	changed: readonly TarEntry[] = [],

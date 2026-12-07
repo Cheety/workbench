@@ -34,10 +34,6 @@ export async function readMigrations(
 	);
 }
 
-/**
- * Orders migrations by file name, compared by UTF-16 code units, the order in
- * which they apply. Throws `InvalidMigrationFileNameError` for a misnamed one.
- */
 export function migrationsInOrder(
 	migrations: readonly Migration[],
 ): readonly Migration[] {

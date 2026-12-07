@@ -5,16 +5,8 @@ import { readPluginDeclaration } from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
-/**
- * The build CLI of `@workbench/build`, run as a process: the build package
- * depends on core, so core importing it would close a cycle (ADR-0059).
- */
 const BUILD_CLI = join(import.meta.dir, "..", "..", "build", "src", "cli.ts");
 
-/**
- * The loader reads an artifact by the file name in its URL from the source
- * directory, so the base URL only has to be valid and never resolves.
- */
 const BUILT_IN_BASE_URL = "https://built-in.workbench.invalid/";
 
 const PROBLEM_LINE = /^- (.*)$/;
@@ -30,22 +22,10 @@ export class BuiltInSourceBuildError extends Error {
 }
 
 export type BuiltInSourceBuildOptions = {
-	/** The monorepo whose plugin packages below `packages/` the sources offer. */
 	readonly repository: string;
 	readonly sourcesDirectory: string;
 };
 
-/**
- * Builds the plugin packages of the repository into one source per
- * publisher, `<sourcesDirectory>/<publisher>/` with the artifacts and their
- * `workbench-source.json`. A source has one publisher, and a plugin package
- * a developer creates in the repository never has the publisher of the
- * built-in plugins. Each source replaces the one of an earlier build only once
- * it is built, so a failed build keeps the last built source of its publisher;
- * the sources of publishers without a plugin package are removed only when
- * every source was built.
- * Throws BuiltInSourceBuildError with the problems of all failed builds.
- */
 export async function buildBuiltInSource({
 	repository,
 	sourcesDirectory,
@@ -83,7 +63,6 @@ async function publishersIn(
 	return [...publishers].sort();
 }
 
-/** Only directories with a `workbench-source.json` are sources a build wrote; anything else stays. */
 async function removeSourcesOfOtherPublishers(
 	sourcesDirectory: string,
 	publishers: readonly string[],
@@ -111,11 +90,6 @@ async function subdirectoriesOf(directory: string): Promise<readonly string[]> {
 	}
 }
 
-/**
- * The staging directory lies next to the source because a rename to another
- * file system fails. The loader takes every directory below the sources
- * directory as a source, so what a crashed build left there goes first.
- */
 async function buildSource(
 	repository: string,
 	sourcesDirectory: string,

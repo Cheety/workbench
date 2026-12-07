@@ -25,7 +25,6 @@ export const ASSET_PATH_PREFIX = `/${CLIENT_ASSETS_DIRECTORY}/`;
 
 const IMPORT_MAP = /<script type="importmap">(.*?)<\/script>/s;
 
-/** Allows the import map of the shell page, the only inline script, by its digest. */
 function contentSecurityPolicyFor(page: string): string {
 	const [, importMap] = IMPORT_MAP.exec(page) ?? [];
 	const scripts =
@@ -60,7 +59,6 @@ export type ClientAssets = {
 	readonly assets: ReadonlyMap<string, BunFile>;
 };
 
-/** The client files of plugins by URL path, each below `PLUGIN_FILES_PATH_PREFIX`. */
 export type PluginFiles = ReadonlyMap<string, BunFile>;
 
 export async function loadClientAssets(
@@ -116,7 +114,6 @@ export function clientResponse(
 	return asset === undefined ? undefined : immutableResponse(asset);
 }
 
-/** Answers with a client file of a plugin; its path holds the digest of its artifact, so it never changes. */
 export function pluginFileResponse(
 	files: PluginFiles,
 	path: string,

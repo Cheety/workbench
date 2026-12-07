@@ -40,7 +40,6 @@ function padded(content: Uint8Array): Uint8Array {
 	return block;
 }
 
-/** A tar archive with exactly the given entries, safe or not, without compression. */
 export function tarArchive(
 	entries: readonly TarEntry[],
 ): Uint8Array<ArrayBuffer> {
@@ -64,12 +63,10 @@ export function tarArchive(
 	return archive;
 }
 
-/** A gzip-compressed tar archive with exactly the given entries. */
 export function tarball(entries: readonly TarEntry[]): Uint8Array<ArrayBuffer> {
 	return Bun.gzipSync(tarArchive(entries));
 }
 
-/** A pax extended header that names the path of the entry after it. */
 export function paxPath(path: string): TarEntry {
 	const record = (length: number) => `${length} path=${path}\n`;
 	let length = record(0).length;
@@ -79,10 +76,6 @@ export function paxPath(path: string): TarEntry {
 
 const ZEROS_PER_MEMBER = 16 * 1024 * 1024;
 
-/**
- * Gzip that decompresses to `length` zero bytes, as a few kilobytes of
- * concatenated gzip members instead of one compression of the whole length.
- */
 export function gzippedZeros(length: number): Uint8Array<ArrayBuffer> {
 	const full = Bun.gzipSync(new Uint8Array(ZEROS_PER_MEMBER));
 	const rest = Bun.gzipSync(new Uint8Array(length % ZEROS_PER_MEMBER));

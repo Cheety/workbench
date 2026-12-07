@@ -86,7 +86,6 @@ async function freshDatabase(): Promise<FreshDatabase> {
 	return database;
 }
 
-/** Starts main.ts with the built-in source of the repository and a cache of its own, unless `env` names others. */
 function spawnInstance(env: Record<string, string>) {
 	const cacheDirectory = mkdtempSync(join(tmpdir(), "workbench-plugin-cache-"));
 	temporaryDirectories.push(cacheDirectory);
@@ -334,7 +333,6 @@ const offeredSourceSchema = z.object({
 	plugins: z.array(z.object({ artifact: z.object({ url: z.string() }) })),
 });
 
-/** The file names of the artifacts the workbench-source.json in `directory` offers, in its order. */
 async function artifactsOffered(directory: string): Promise<string[]> {
 	const source = offeredSourceSchema.parse(
 		await Bun.file(join(directory, SOURCE_FILE)).json(),

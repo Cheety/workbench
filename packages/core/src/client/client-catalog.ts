@@ -73,7 +73,6 @@ export const clientCatalogSchema = z.object({
 
 export type ClientCatalogData = z.infer<typeof clientCatalogSchema>;
 
-/** The client part of a plugin: its catalog and the paths its code and styles are served under. */
 export const pluginClientSchema = z.object({
 	catalog: clientCatalogSchema,
 	chunk: z.string().startsWith(PLUGIN_FILES_PATH_PREFIX),

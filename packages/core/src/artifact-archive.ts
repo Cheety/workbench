@@ -2,7 +2,6 @@ import { gunzipSync } from "node:zlib";
 
 const BLOCK = 512;
 
-/** The fields of a ustar header as [offset, end) byte ranges. */
 const NAME = [0, 100] as const;
 
 const SIZE = [124, 136] as const;
@@ -13,7 +12,6 @@ const TYPE_FLAG_OFFSET = 156;
 
 const PREFIX = [345, 500] as const;
 
-/** An archive that decompresses to more bytes is refused, so a gzip bomb cannot exhaust the memory of the instance. */
 export const MAX_ARTIFACT_ARCHIVE_BYTES = 128 * 1024 * 1024;
 
 export type ArtifactEntryKind =
@@ -28,7 +26,6 @@ export type ArtifactEntry = {
 	readonly kind: ArtifactEntryKind;
 };
 
-/** The archive tries to write outside its own directory or to create a link; reason `unsafe_artifact`. */
 export class UnsafeArtifactError extends Error {
 	readonly reason = "unsafe_artifact";
 
@@ -38,7 +35,6 @@ export class UnsafeArtifactError extends Error {
 	}
 }
 
-/** The bytes are no readable gzip-compressed tar archive; reason `invalid_artifact`. */
 export class InvalidArtifactError extends Error {
 	readonly reason = "invalid_artifact";
 
@@ -50,10 +46,6 @@ export class InvalidArtifactError extends Error {
 
 const UNSAFE_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
 
-/**
- * Accepts only regular files and directories whose path stays inside the
- * directory the artifact is extracted to; throws `UnsafeArtifactError` otherwise.
- */
 export function checkArtifactEntry({ path, kind }: ArtifactEntry): void {
 	const shown = JSON.stringify(path);
 	if (kind !== "file" && kind !== "directory")
@@ -82,12 +74,6 @@ const KINDS: Readonly<Record<string, ArtifactEntryKind>> = {
 
 const decoder = new TextDecoder();
 
-/**
- * Reads a gzip-compressed ustar archive into its files by path. Throws
- * `UnsafeArtifactError` for an entry the path rule rejects or a path that
- * appears twice, `InvalidArtifactError` for anything that is no such archive
- * or a file that another file lies below.
- */
 export function readArtifactArchive(
 	bytes: Uint8Array<ArrayBuffer>,
 ): ReadonlyMap<string, Uint8Array> {
@@ -126,7 +112,6 @@ export function readArtifactArchive(
 	throw new InvalidArtifactError("the archive has no end marker");
 }
 
-/** Extracting a file below another file fails, so the archive is no extractable artifact. */
 function checkNoFileIsADirectory(paths: Iterable<string>): void {
 	const files = new Set(paths);
 	for (const path of files) {
@@ -153,7 +138,6 @@ function gunzip(bytes: Uint8Array<ArrayBuffer>): Uint8Array {
 	}
 }
 
-/** The checksum counts its own field as spaces. */
 const SPACE = 0x20;
 
 function checkChecksum(header: Uint8Array): void {

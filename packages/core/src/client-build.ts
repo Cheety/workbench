@@ -71,10 +71,6 @@ export type ClientBuildOptions = {
 	readonly outputDirectory: string;
 };
 
-/**
- * Builds the shell into the output directory, replacing an earlier build. The
- * client parts of plugins come from their artifacts, not from this build.
- */
 export async function buildClient(
 	options: ClientBuildOptions,
 ): Promise<ShellRelease> {
@@ -162,13 +158,6 @@ async function bundleScripts(
 
 type SharedEntry = { readonly specifier: string; readonly entry: string };
 
-/**
- * One entry per shared module that re-exports it by name: Bun drops the named
- * exports of a CommonJS module such as react behind `export *`. Each entry
- * also imports every other shared module, so that the bundle puts all of them
- * into one chunk that the shell loads at its start; otherwise each entry would
- * import chunks of its own, and a plugin chunk would cost further requests.
- */
 async function writeSharedEntries(
 	sources: string,
 ): Promise<readonly SharedEntry[]> {

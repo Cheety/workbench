@@ -29,7 +29,6 @@ export type UnreadablePackage = {
 export type PluginDiscovery = {
 	readonly packages: readonly PluginPackage[];
 	readonly unreadable: readonly UnreadablePackage[];
-	/** Plugins a source offers whose artifact the instance refused, by the failure to report if enabled. */
 	readonly rejected: readonly LoadFailure[];
 };
 
