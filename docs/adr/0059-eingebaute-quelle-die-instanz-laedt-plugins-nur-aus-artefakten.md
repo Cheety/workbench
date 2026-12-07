@@ -39,5 +39,6 @@ Ein Chunk eines Artefakts lässt `react`, `react/jsx-runtime`, `react-dom`, `@wo
 
 - ADR-0032 ist abgelöst: Die Instanz bündelt keinen Client-Teil mehr; `catalogs.json` entfällt, Kataloge und Chunks kommen aus den Artefakten.
 - Das Image enthält die Quelltexte der Plugin-Pakete und `packages/build` nicht mehr, nur `dist/sources/` und den gebauten Client. Der Cache liegt dort unter `/tmp`, weil das Dateisystem des Containers schreibgeschützt ist; er entsteht bei jedem Start neu.
+- Das Format von Artefakt und Quelle (Dateinamen, `format`, die Formen von `artifact.json` und `workbench-source.json`) steht einmal in `@workbench/core/artifact-format`; das Werkzeug schreibt danach, der Lader prüft sein Schema per `satisfies` dagegen. Wie die Prüfregeln bündelt das veröffentlichte Werkzeug es in seine CLI (ADR-0058).
 - `bun dev` baut nach jeder Änderung Shell und eingebaute Quelle neu; die Instanz entpackt beim Neustart nur Artefakte, deren Digest der Cache noch nicht kennt.
 - Eine weitere Quelle, die der Instanz-Admin hinzufügt (#81), nutzt denselben Lader; offen bleibt, die Artefakte über das Netz zu holen und in Postgres zu speichern.

@@ -16,6 +16,15 @@ import {
 	readArtifactArchive,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
+import {
+	ARTIFACT_CLIENT_DIRECTORY,
+	ARTIFACT_DESCRIPTION_FILE,
+	ARTIFACT_FORMAT,
+	type ArtifactDescription,
+	SOURCE_FILE,
+	SOURCE_FORMAT,
+	type WorkbenchSource,
+} from "./artifact-format.ts";
 import { type PluginClient, shellCatalogOf } from "./client/client-catalog.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { migrationsInOrder } from "./migration-files.ts";
@@ -31,10 +40,7 @@ import type { Migration } from "./schema-migrations.ts";
 import { servedDirectoryClaims, servedPathOf } from "./served-plugin-files.ts";
 import { systemFailureReason } from "./system-error.ts";
 
-/** The file in each directory of a built-in source that lists its plugins. */
-export const SOURCE_FILE = "workbench-source.json";
-
-const CLIENT_DIRECTORY = "client/";
+const CLIENT_DIRECTORY = `${ARTIFACT_CLIENT_DIRECTORY}/`;
 
 const NODE_MODULES = "node_modules";
 
@@ -58,7 +64,7 @@ export type BuiltInSourcesConfig = {
 };
 
 const sourceSchema = z.object({
-	format: z.literal(1),
+	format: z.literal(SOURCE_FORMAT),
 	publisher: z.string(),
 	plugins: z.array(
 		z.object({
@@ -71,14 +77,14 @@ const sourceSchema = z.object({
 		}),
 	),
 	signature: z.null(),
-});
+}) satisfies z.ZodType<WorkbenchSource>;
 
 type Source = z.infer<typeof sourceSchema>;
 
 type OfferedPlugin = Source["plugins"][number];
 
 const descriptionSchema = z.object({
-	format: z.literal(1),
+	format: z.literal(ARTIFACT_FORMAT),
 	plugin: z.string(),
 	version: z.string(),
 	server: z.string(),
@@ -86,7 +92,7 @@ const descriptionSchema = z.object({
 	client: z
 		.object({ entry: z.string(), stylesheet: z.string(), catalog: z.string() })
 		.nullable(),
-});
+}) satisfies z.ZodType<ArtifactDescription>;
 
 type Description = z.infer<typeof descriptionSchema>;
 
@@ -393,10 +399,12 @@ function describedArtifact(
 	archive: ReadonlyMap<string, Uint8Array>,
 	plugin: OfferedPlugin,
 ): Description {
-	const parsed = descriptionSchema.safeParse(jsonIn(archive, "artifact.json"));
+	const parsed = descriptionSchema.safeParse(
+		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE),
+	);
 	if (!parsed.success)
 		throw new InvalidArtifactError(
-			`artifact.json is no valid description: ${z.prettifyError(parsed.error)}`,
+			`${ARTIFACT_DESCRIPTION_FILE} is no valid description: ${z.prettifyError(parsed.error)}`,
 		);
 	const description = parsed.data;
 	if (
@@ -404,7 +412,7 @@ function describedArtifact(
 		description.version !== plugin.version
 	)
 		throw new InvalidArtifactError(
-			`artifact.json describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(plugin.id)} ${plugin.version}`,
+			`${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(plugin.id)} ${plugin.version}`,
 		);
 	const named = [
 		description.server,
@@ -421,7 +429,7 @@ function describedArtifact(
 		checkArtifactEntry({ path, kind: "file" });
 		if (!archive.has(path))
 			throw new InvalidArtifactError(
-				`artifact.json names ${quote(path)}, which the archive lacks`,
+				`${ARTIFACT_DESCRIPTION_FILE} names ${quote(path)}, which the archive lacks`,
 			);
 	}
 	const privateFiles = [

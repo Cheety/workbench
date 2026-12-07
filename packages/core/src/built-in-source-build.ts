@@ -1,6 +1,6 @@
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { SOURCE_FILE } from "./built-in-sources.ts";
+import { SOURCE_FILE } from "./artifact-format.ts";
 import { readPluginDeclaration } from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";

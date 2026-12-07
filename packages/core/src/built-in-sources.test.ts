@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ArtifactDescription } from "./artifact-format.ts";
 import { type BuiltInPlugins, loadBuiltInSources } from "./built-in-sources.ts";
 import type { PluginPackage } from "./plugin-catalog.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
@@ -29,19 +30,6 @@ const NOTES_CATALOG = {
 		de: { notes: "Notizen" },
 	},
 	views: [{ id: "notes", title: "notes", regions: ["main"] }],
-};
-
-type ArtifactDescription = {
-	readonly format: number;
-	readonly plugin: string;
-	readonly version: string;
-	readonly server: string;
-	readonly migrations: readonly string[];
-	readonly client: {
-		readonly entry: string;
-		readonly stylesheet: string;
-		readonly catalog: string;
-	} | null;
 };
 
 const NOTES_CLIENT = {

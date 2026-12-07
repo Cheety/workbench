@@ -2,24 +2,24 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
+	ARTIFACT_CLIENT_DIRECTORY,
+	ARTIFACT_DESCRIPTION_FILE,
+	ARTIFACT_FORMAT,
+	type ArtifactDescription,
+	SOURCE_FILE,
+	SOURCE_FORMAT,
+	type WorkbenchSource,
+} from "@workbench/core/artifact-format";
+import {
 	type CheckedPluginPackage,
 	checkPluginPackage,
 } from "@workbench/core/plugin-package-check";
 import { SHARED_CLIENT_MODULES } from "@workbench/core/shared-client-modules";
 import { reproducibleTarball } from "./tarball.ts";
 
-export const ARTIFACT_FORMAT = 1;
-
-export const ARTIFACT_DESCRIPTION_FILE = "artifact.json";
-
-export const SOURCE_FORMAT = 1;
-
-export const SOURCE_FILE = "workbench-source.json";
-
 const SERVER_EXTERNALS = ["@workbench/sdk"];
 
 const SERVER_DIRECTORY = "server";
-const CLIENT_DIRECTORY = "client";
 const MIGRATIONS_DIRECTORY = "migrations";
 const CATALOG_FILE = "catalog.json";
 const STYLESHEET_NAME = "styles";
@@ -40,35 +40,6 @@ const TAILWIND_CLI = join(
 	"dist",
 	"index.mjs",
 );
-
-export type ArtifactDescription = {
-	readonly format: typeof ARTIFACT_FORMAT;
-	readonly plugin: string;
-	readonly version: string;
-	readonly server: string;
-	readonly migrations: readonly string[];
-	readonly client: {
-		readonly entry: string;
-		readonly stylesheet: string;
-		readonly catalog: string;
-	} | null;
-};
-
-export type WorkbenchSource = {
-	readonly format: typeof SOURCE_FORMAT;
-	readonly publisher: string;
-	readonly plugins: readonly SourcePlugin[];
-	readonly signature: null;
-};
-
-export type SourcePlugin = {
-	readonly id: string;
-	readonly version: string;
-	readonly artifact: {
-		readonly url: string;
-		readonly sha256: string;
-	};
-};
 
 export class ArtifactBuildError extends Error {
 	readonly problems: readonly string[];
@@ -290,7 +261,7 @@ async function buildClient(
 	if (plugin.client === undefined) return null;
 	const { entry, sources } = await bundle(plugin, directory, {
 		entrypoints: [plugin.client.entry],
-		outdir: join(directory, CLIENT_DIRECTORY),
+		outdir: join(directory, ARTIFACT_CLIENT_DIRECTORY),
 		target: "browser",
 		format: "esm",
 		splitting: true,
@@ -397,7 +368,7 @@ async function buildStylesheet(
 	const content = await Bun.file(output).bytes();
 	await rm(input);
 	await rm(output);
-	const path = `${CLIENT_DIRECTORY}/${STYLESHEET_NAME}-${Bun.hash(content).toString(36)}.css`;
+	const path = `${ARTIFACT_CLIENT_DIRECTORY}/${STYLESHEET_NAME}-${Bun.hash(content).toString(36)}.css`;
 	await Bun.write(join(directory, path), content);
 	return path;
 }

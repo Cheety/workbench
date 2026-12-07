@@ -1,11 +1,8 @@
 #!/usr/bin/env bun
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import {
-	ArtifactBuildError,
-	buildArtifacts,
-	SOURCE_FILE,
-} from "./artifact-build.ts";
+import { SOURCE_FILE } from "@workbench/core/artifact-format";
+import { ArtifactBuildError, buildArtifacts } from "./artifact-build.ts";
 
 const USAGE =
 	"usage: workbench-build --output <directory> --base-url <url> [--repository <directory>] [--publisher <name>]";
