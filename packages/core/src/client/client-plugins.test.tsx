@@ -396,6 +396,31 @@ describe("the code of a client part", () => {
 		expect(opened).toEqual(["acme/notes.list"]);
 	});
 
+	test("fails a client command whose code rejects", async () => {
+		const refusal = new Error("the list cannot be shown");
+		const catalog = defineClientCatalog({
+			messages: { en: { list: "Show the list" }, de: { list: "Liste zeigen" } },
+			commands: [{ kind: "client", id: "showList", title: "list" }],
+		});
+		const code = defineClientPlugin(catalog, {
+			commands: { showList: { run: () => Promise.reject(refusal) } },
+		});
+		const { chunks } = chunksServing({ [CHUNKS.notes]: code });
+		const [showList] = clientPluginsOf(
+			[active("acme/notes", catalog, CHUNKS.notes)],
+			chunks,
+			"en",
+		).commands;
+
+		const outcome = await Promise.allSettled([
+			showList?.action.kind === "client"
+				? showList.action.run({ openView: () => {} })
+				: Promise.resolve(),
+		]);
+
+		expect(outcome).toEqual([{ status: "rejected", reason: refusal }]);
+	});
+
 	test.each([
 		["fails to load", {}],
 		["has no code for the command", { [CHUNKS.notes]: LAYOUT_CODE }],

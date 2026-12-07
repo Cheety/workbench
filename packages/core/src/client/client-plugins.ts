@@ -197,7 +197,7 @@ function actionOf(
 						chunk,
 						commandCodeOf(command.id, isClientCommandCode),
 					);
-					commandCode.run({
+					await commandCode.run({
 						openView: (viewId) => shell.openView(`${plugin}.${viewId}`),
 					});
 				},
