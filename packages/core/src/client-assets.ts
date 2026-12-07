@@ -30,17 +30,27 @@ const POPOUT_PAGE =
 
 export const ASSET_PATH_PREFIX = `/${CLIENT_ASSETS_DIRECTORY}/`;
 
-const CONTENT_SECURITY_POLICY = [
-	"default-src 'self'",
-	"script-src 'self'",
-	"style-src 'self'",
-	"img-src 'self' data:",
-	"connect-src 'self'",
-	"object-src 'none'",
-	"base-uri 'none'",
-	"form-action 'self'",
-	"frame-ancestors 'none'",
-].join("; ");
+const IMPORT_MAP = /<script type="importmap">(.*?)<\/script>/s;
+
+/** Allows the import map of the shell page, the only inline script, by its digest. */
+function contentSecurityPolicyFor(page: string): string {
+	const [, importMap] = IMPORT_MAP.exec(page) ?? [];
+	const scripts =
+		importMap === undefined
+			? "script-src 'self'"
+			: `script-src 'self' 'sha256-${new Bun.CryptoHasher("sha256").update(importMap).digest("base64")}'`;
+	return [
+		"default-src 'self'",
+		scripts,
+		"style-src 'self'",
+		"img-src 'self' data:",
+		"connect-src 'self'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+	].join("; ");
+}
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
@@ -53,6 +63,7 @@ const catalogsSchema = z.record(z.string(), pluginClientSchema);
 
 export type ClientAssets = {
 	readonly index: BunFile;
+	readonly contentSecurityPolicy: string;
 	readonly webAppManifest: BunFile;
 	readonly serviceWorker: BunFile;
 	readonly assets: ReadonlyMap<string, BunFile>;
@@ -76,6 +87,7 @@ export async function loadClientAssets(
 	if (names === null) return null;
 	return {
 		index,
+		contentSecurityPolicy: contentSecurityPolicyFor(await index.text()),
 		webAppManifest,
 		serviceWorker,
 		assets: new Map(
@@ -115,8 +127,8 @@ export function clientResponse(
 	client: ClientAssets,
 	path: string,
 ): Response | undefined {
-	if (path === SHELL_PATH) return pageResponse(client.index);
-	if (path === POPOUT_PATH) return pageResponse(POPOUT_PAGE);
+	if (path === SHELL_PATH) return pageResponse(client, client.index);
+	if (path === POPOUT_PATH) return pageResponse(client, POPOUT_PAGE);
 	if (path === WEB_APP_MANIFEST_PATH)
 		return uncachedResponse(client.webAppManifest, "application/manifest+json");
 	if (path === SERVICE_WORKER_PATH)
@@ -132,12 +144,15 @@ export function clientResponse(
 	});
 }
 
-function pageResponse(page: BunFile | string): Response {
+function pageResponse(
+	{ contentSecurityPolicy }: ClientAssets,
+	page: BunFile | string,
+): Response {
 	return new Response(page, {
 		headers: {
 			"Content-Type": "text/html;charset=utf-8",
 			"Cache-Control": "no-cache",
-			"Content-Security-Policy": CONTENT_SECURITY_POLICY,
+			"Content-Security-Policy": contentSecurityPolicy,
 			"X-Content-Type-Options": "nosniff",
 			"Referrer-Policy": "no-referrer",
 		},

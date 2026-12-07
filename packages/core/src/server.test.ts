@@ -453,6 +453,29 @@ describe("the shell", () => {
 		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
 	});
 
+	test("allows the import map of the page as the only inline script", async () => {
+		const importMap = '{"imports":{"react":"/assets/react-5f6a.js"}}';
+		await builtClient();
+		if (clientDirectory === undefined) throw new Error("no bundle");
+		await writeFile(
+			join(clientDirectory, "index.html"),
+			`<!doctype html><html lang="en"><script type="importmap">${importMap}</script><script type="module" src="/assets/shell-1a2b.js"></script></html>`,
+		);
+		const { get } = await startTestServer(
+			"started",
+			await loadClientAssets(clientDirectory),
+		);
+		const digest = new Bun.CryptoHasher("sha256")
+			.update(importMap)
+			.digest("base64");
+
+		const response = await get("/");
+
+		expect(response.headers.get("Content-Security-Policy")).toBe(
+			`default-src 'self'; script-src 'self' 'sha256-${digest}'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+		);
+	});
+
 	test("serves a page without scripts for a view popped out of the shell, with the security headers of the shell", async () => {
 		const { get } = await startTestServer("started", await builtClient());
 		const shell = await get("/");

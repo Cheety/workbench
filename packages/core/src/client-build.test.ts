@@ -95,6 +95,22 @@ async function writeClientPackage(
 		await writeFile(join(root, "src", "client", name), content);
 }
 
+const SHARED_MODULES = [
+	"react",
+	"react/jsx-runtime",
+	"react-dom",
+	"@workbench/ui",
+	"@workbench/sdk/client",
+];
+
+const importMapSchema = z.object({ imports: z.record(z.string(), z.string()) });
+
+function importMapOf(page: string): Readonly<Record<string, string>> {
+	const [, json = ""] =
+		/<script type="importmap">(.*?)<\/script>/s.exec(page) ?? [];
+	return importMapSchema.parse(JSON.parse(json)).imports;
+}
+
 async function fileText(directory: string, path: string): Promise<string> {
 	return Bun.file(join(directory, path)).text();
 }
@@ -217,6 +233,29 @@ describe("the client build", () => {
 
 		expect(referenced).toHaveLength(5);
 		expect(release.files).toEqual(expect.arrayContaining(referenced));
+	});
+
+	test("maps each module it shares with plugin chunks to a file of the shell in an import map", async () => {
+		const imports = importMapOf(await fileText(outputDirectory, "index.html"));
+
+		expect(Object.keys(imports).sort()).toEqual([...SHARED_MODULES].sort());
+		expect(release.files).toEqual(
+			expect.arrayContaining(Object.values(imports)),
+		);
+	});
+
+	test("shares react with the named exports a plugin chunk imports from it", async () => {
+		const imports = importMapOf(await fileText(outputDirectory, "index.html"));
+
+		const react: unknown = await import(
+			join(outputDirectory, imports.react ?? "")
+		);
+
+		expect(react).toMatchObject({
+			useState: expect.any(Function),
+			createElement: expect.any(Function),
+			default: expect.objectContaining({ useState: expect.any(Function) }),
+		});
 	});
 
 	test("keeps no code of a client part in the files of the shell", async () => {

@@ -9,6 +9,7 @@ import {
 } from "./client/client-catalog.ts";
 import { POPOUT_PATH } from "./client/docking/popout.ts";
 import { SHELL_MESSAGES } from "./client/messages.ts";
+import { SHARED_CLIENT_MODULES } from "./client/shared-modules.ts";
 import {
 	SHELL_CACHE_PREFIX,
 	SHELL_PATH,
@@ -64,6 +65,8 @@ const TAILWIND_CLI = join(
 
 const ASSET_NAME = "[name]-[hash].[ext]";
 
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
 export class ClientBuildError extends Error {
 	readonly problems: readonly string[];
 
@@ -106,6 +109,7 @@ export async function buildClient(
 			script: scripts.shellEntry,
 			themeHint,
 			stylesheet,
+			importMap: scripts.importMap,
 		});
 		const webAppManifest = webAppManifestOf(icons);
 		await Bun.write(join(options.outputDirectory, CLIENT_INDEX_FILE), page);
@@ -123,6 +127,7 @@ export async function buildClient(
 			assetsDirectory,
 			shellAssets: [
 				...scripts.shellFiles,
+				...scripts.sharedFiles,
 				themeHint,
 				stylesheet,
 				...icons.map(({ name }) => name),
@@ -236,6 +241,8 @@ function servedCatalogs(
 type BundledScripts = {
 	readonly shellEntry: string;
 	readonly shellFiles: readonly string[];
+	readonly importMap: Readonly<Record<string, string>>;
+	readonly sharedFiles: readonly string[];
 	readonly pluginEntries: ReadonlyMap<string, string>;
 };
 
@@ -246,8 +253,13 @@ async function bundleScripts(
 ): Promise<BundledScripts> {
 	const entry = join(sources, `${SHELL_ENTRY_NAME}.ts`);
 	await Bun.write(entry, shellEntry());
+	const shared = await writeSharedEntries(sources);
 	const build = await Bun.build({
-		entrypoints: [entry, ...parts.map((part) => part.entry)],
+		entrypoints: [
+			entry,
+			...shared.map((module) => module.entry),
+			...parts.map((part) => part.entry),
+		],
 		outdir: assetsDirectory,
 		target: "browser",
 		format: "esm",
@@ -272,6 +284,17 @@ async function bundleScripts(
 	const shell = outputOf(entry);
 	if (shell === undefined)
 		throw new ClientBuildError(["the bundle has no entry point"]);
+	const importMap: Record<string, string> = {};
+	const sharedFiles: string[] = [];
+	for (const module of shared) {
+		const output = outputOf(module.entry);
+		if (output === undefined)
+			throw new ClientBuildError([
+				`the bundle has no entry point for the shared module ${quote(module.specifier)}`,
+			]);
+		importMap[module.specifier] = `${ASSET_PATH_PREFIX}${assetName(output)}`;
+		sharedFiles.push(...staticImportClosure(outputs, output).map(assetName));
+	}
 	const pluginEntries = new Map<string, string>();
 	for (const part of parts) {
 		const output = outputOf(part.entry);
@@ -284,8 +307,48 @@ async function bundleScripts(
 	return {
 		shellEntry: assetName(shell),
 		shellFiles: staticImportClosure(outputs, shell).map(assetName),
+		importMap,
+		sharedFiles,
 		pluginEntries,
 	};
+}
+
+type SharedEntry = { readonly specifier: string; readonly entry: string };
+
+/**
+ * One entry per shared module that re-exports it by name: Bun drops the named
+ * exports of a CommonJS module such as react behind `export *`.
+ */
+async function writeSharedEntries(
+	sources: string,
+): Promise<readonly SharedEntry[]> {
+	return Promise.all(
+		SHARED_CLIENT_MODULES.map(async (specifier) => {
+			const resolved = JSON.stringify(
+				Bun.resolveSync(specifier, import.meta.dir),
+			);
+			const module: unknown = await import(specifier);
+			const names = Object.keys(isRecord(module) ? module : {});
+			const named = names.filter(
+				(name) => name !== "default" && IDENTIFIER.test(name),
+			);
+			const entry = join(
+				sources,
+				`${specifier.replace(/^@/, "").replace(/[^a-z0-9]+/g, "-")}.ts`,
+			);
+			await Bun.write(
+				entry,
+				[
+					`export { ${named.join(", ")} } from ${resolved};`,
+					...(names.includes("default")
+						? [`export { default } from ${resolved};`]
+						: []),
+					"",
+				].join("\n"),
+			);
+			return { specifier, entry };
+		}),
+	);
 }
 
 type MetafileOutputs = Readonly<
@@ -479,9 +542,15 @@ type ShellAssets = {
 	readonly script: string;
 	readonly themeHint: string;
 	readonly stylesheet: string;
+	readonly importMap: Readonly<Record<string, string>>;
 };
 
-function shellPage({ script, themeHint, stylesheet }: ShellAssets): string {
+function shellPage({
+	script,
+	themeHint,
+	stylesheet,
+	importMap,
+}: ShellAssets): string {
 	const assets = `/${CLIENT_ASSETS_DIRECTORY}`;
 	return [
 		"<!doctype html>",
@@ -493,6 +562,7 @@ function shellPage({ script, themeHint, stylesheet }: ShellAssets): string {
 		`<link rel="manifest" href="${WEB_APP_MANIFEST_PATH}">`,
 		`<script src="${assets}/${themeHint}"></script>`,
 		`<link rel="stylesheet" href="${assets}/${stylesheet}">`,
+		`<script type="importmap">${JSON.stringify({ imports: importMap })}</script>`,
 		`<script type="module" src="${assets}/${script}"></script>`,
 		"</head>",
 		"<body>",

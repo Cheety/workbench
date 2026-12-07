@@ -5,6 +5,7 @@ import {
 	type CheckedPluginPackage,
 	checkPluginPackage,
 } from "@workbench/core/plugin-package-check";
+import { SHARED_CLIENT_MODULES } from "@workbench/core/shared-client-modules";
 import { reproducibleTarball } from "./tarball.ts";
 
 export const ARTIFACT_FORMAT = 1;
@@ -16,13 +17,6 @@ export const SOURCE_FORMAT = 1;
 export const SOURCE_FILE = "workbench-source.json";
 
 const SERVER_EXTERNALS = ["@workbench/sdk"];
-
-const CLIENT_EXTERNALS = [
-	"react",
-	"react-dom",
-	"@workbench/ui",
-	"@workbench/sdk/client",
-];
 
 const SERVER_DIRECTORY = "server";
 const CLIENT_DIRECTORY = "client";
@@ -283,7 +277,7 @@ async function buildClient(
 		format: "esm",
 		splitting: true,
 		minify: true,
-		external: CLIENT_EXTERNALS,
+		external: [...SHARED_CLIENT_MODULES],
 		naming: { entry: ASSET_NAME, chunk: ASSET_NAME, asset: ASSET_NAME },
 		define: { "process.env.NODE_ENV": JSON.stringify("production") },
 		throw: false,
