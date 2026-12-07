@@ -21,21 +21,39 @@ const LAYOUT_PLUGIN = `${PUBLISHER}/layout`;
 const NAVIGATION_LABEL = "Views";
 
 /**
- * With the layout as its only plugin, the shell loads 3 scripts today: the
- * theme hint, its own bundle and the chunk of the layout. The bound leaves
- * room for the build to split the shell into a few more files, but not for
- * the chunks of the 200 other plugins.
+ * With all plugins, the shell loads 4 scripts today: the theme hint, its own
+ * bundle in two files and the chunk of the layout. The bound leaves room for
+ * the build to split the shell into a few more files, but not for the chunks
+ * of the 200 other plugins.
  */
 const MAX_SCRIPT_REQUESTS_AT_START = 10;
 
 /**
  * How many script bytes the start with all plugins may transfer beyond the
- * start with the layout as the only plugin (973 187 bytes today). Each plugin
- * adds about 110 bytes to the bundle of the shell, its entry in the table of
- * chunks to load, and about 620 bytes of its own chunk; 48 KiB, 240 bytes per
- * plugin, admits the first but not the second.
+ * start with the layout as the only plugin (975 380 bytes today, the same with
+ * all plugins). Loading the code of each plugin at start adds about 670 bytes
+ * of its own chunk; 48 KiB, 240 bytes per plugin, does not admit that.
  */
 const MAX_SCRIPT_BYTES_FOR_ALL_PLUGINS = 49_152;
+
+/**
+ * With all plugins, the shell makes 12 requests at start today, as many as
+ * with the layout as its only plugin: the page, its stylesheet, the 4 scripts
+ * and 6 calls to the API, among them `/api/plugins`. The bound leaves room for
+ * a few more files or calls, but not for a request per plugin: a shell that
+ * loads every chunk at start makes 212.
+ */
+const MAX_REQUESTS_AT_START = 20;
+
+/**
+ * How many bytes all requests at start with all plugins may transfer beyond
+ * the start with the layout as the only plugin (1 126 556 bytes today).
+ * `/api/plugins` carries the catalog of each plugin, about 514 bytes, 102 800
+ * bytes for all plugins today. Loading the code of each plugin at start adds
+ * about 670 bytes of its chunk on top, 1 180 bytes per plugin in all;
+ * 120 000 bytes, 600 per plugin, admits the catalogs but not the code.
+ */
+const MAX_BYTES_FOR_ALL_PLUGINS = 120_000;
 
 const SETUP_TIMEOUT_MS = 300_000;
 
@@ -53,10 +71,16 @@ type ClientPartTemplate = {
 
 const temporaryDirectories: string[] = [];
 let browser: Browser | undefined;
-/** The transferred bytes of each script the shell loads at start, with the layout as its only plugin. */
-let scriptsWithLayoutOnly: readonly number[] = [];
-/** The transferred bytes of each script the shell loads at start, with all plugins. */
-let scriptsAtStart: readonly number[] = [];
+/** What the shell requests at start with the layout as its only plugin. */
+let startWithLayoutOnly: StartRequests = { scripts: [], all: [] };
+/** What the shell requests at start with all plugins. */
+let startWithAllPlugins: StartRequests = { scripts: [], all: [] };
+
+/** The transferred bytes of each request at start: scripts alone and all requests. */
+type StartRequests = {
+	readonly scripts: readonly number[];
+	readonly all: readonly number[];
+};
 
 function measuredPluginId(index: number): string {
 	return `${PUBLISHER}/plugin-${String(index).padStart(3, "0")}`;
@@ -248,11 +272,11 @@ async function serveBuiltClient(
 	});
 }
 
-/** The scripts the shell loads until its navigation lists the views of all active plugins. */
-async function scriptsLoadedAtStart(
+/** The requests of the shell until its navigation lists the views of all active plugins. */
+async function requestsAtStart(
 	url: URL,
 	measuredPluginCount: number,
-): Promise<readonly number[]> {
+): Promise<StartRequests> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const context = await browser.newContext({
 		locale: "en-US",
@@ -260,9 +284,9 @@ async function scriptsLoadedAtStart(
 	});
 	try {
 		const page = await context.newPage();
-		const scripts: Request[] = [];
+		const requests: Request[] = [];
 		page.on("request", (request) => {
-			if (request.resourceType() === "script") scripts.push(request);
+			requests.push(request);
 		});
 		await page.goto(url.href);
 		const navigation = page.getByRole("navigation", {
@@ -274,7 +298,13 @@ async function scriptsLoadedAtStart(
 			throw new Error(
 				`the navigation lists ${listed} views instead of ${measuredPluginCount}`,
 			);
-		return await Promise.all(scripts.map(transferredBytesOf));
+		const scripts = requests.filter(
+			(request) => request.resourceType() === "script",
+		);
+		return {
+			scripts: await Promise.all(scripts.map(transferredBytesOf)),
+			all: await Promise.all(requests.map(transferredBytesOf)),
+		};
 	} finally {
 		await context.close();
 	}
@@ -282,7 +312,7 @@ async function scriptsLoadedAtStart(
 
 async function measureStart(
 	measuredPluginCount: number,
-): Promise<readonly number[]> {
+): Promise<StartRequests> {
 	const root = await temporaryDirectory("workbench-start-budget-");
 	const packagesDirectory = join(root, "packages");
 	const outputDirectory = join(root, "client");
@@ -299,7 +329,7 @@ async function measureStart(
 		...measuredPlugins,
 	]);
 	try {
-		return await scriptsLoadedAtStart(server.url, measuredPluginCount);
+		return await requestsAtStart(server.url, measuredPluginCount);
 	} finally {
 		await server.stop(true);
 	}
@@ -311,8 +341,8 @@ function sumOf(bytes: readonly number[]): number {
 
 beforeAll(async () => {
 	browser = await chromium.launch();
-	scriptsWithLayoutOnly = await measureStart(0);
-	scriptsAtStart = await measureStart(PLUGIN_COUNT);
+	startWithLayoutOnly = await measureStart(0);
+	startWithAllPlugins = await measureStart(PLUGIN_COUNT);
 }, SETUP_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -325,7 +355,7 @@ describe(`the start of the shell with ${PLUGIN_COUNT} active plugins`, () => {
 	test(
 		"requests only the scripts of the shell and the active layout",
 		() => {
-			expect(scriptsAtStart.length).toBeLessThanOrEqual(
+			expect(startWithAllPlugins.scripts.length).toBeLessThanOrEqual(
 				MAX_SCRIPT_REQUESTS_AT_START,
 			);
 		},
@@ -335,10 +365,32 @@ describe(`the start of the shell with ${PLUGIN_COUNT} active plugins`, () => {
 	test(
 		"transfers no more script bytes than the shell and the active layout need",
 		() => {
-			const bytes = sumOf(scriptsAtStart);
+			const bytes = sumOf(startWithAllPlugins.scripts);
 
 			expect(bytes).toBeLessThanOrEqual(
-				sumOf(scriptsWithLayoutOnly) + MAX_SCRIPT_BYTES_FOR_ALL_PLUGINS,
+				sumOf(startWithLayoutOnly.scripts) + MAX_SCRIPT_BYTES_FOR_ALL_PLUGINS,
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"makes no request per plugin",
+		() => {
+			expect(startWithAllPlugins.all.length).toBeLessThanOrEqual(
+				MAX_REQUESTS_AT_START,
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"transfers no more bytes than the shell, the active layout and the catalogs need",
+		() => {
+			const bytes = sumOf(startWithAllPlugins.all);
+
+			expect(bytes).toBeLessThanOrEqual(
+				sumOf(startWithLayoutOnly.all) + MAX_BYTES_FOR_ALL_PLUGINS,
 			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
