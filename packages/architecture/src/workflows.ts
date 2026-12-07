@@ -54,7 +54,10 @@ type Place = { readonly file: string; readonly within: string };
 const WORKFLOW_FILES = new Bun.Glob("*.{yml,yaml}");
 const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
 const PINNED_IMAGE = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
-const RELEASE_WORKFLOW = "release.yml";
+const PUBLISHING_WORKFLOWS: ReadonlySet<string> = new Set([
+	"release.yml",
+	"publish-packages.yml",
+]);
 const CI_WORKFLOW = "./.github/workflows/ci.yml";
 const STATUS_IGNORING_FAILED_NEEDS = /\b(?:always|failure|cancelled)\s*\(/;
 
@@ -88,7 +91,7 @@ function publicationViolationsOf(
 	const violations: WorkflowViolation[] = [];
 	const runningDespiteFailedNeed = new Set<string>();
 	for (const job of jobs.filter((each) => publishes(each.permissions))) {
-		if (file !== RELEASE_WORKFLOW) {
+		if (!PUBLISHING_WORKFLOWS.has(file)) {
 			violations.push({
 				file,
 				job: job.name,
