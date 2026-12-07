@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { basename, join, parse, relative, resolve } from "node:path";
 import { z } from "zod";
 
-/** The workspace packages that appear in GitHub Packages (ADR-0058). */
 export const PUBLISHED_PACKAGES = ["sdk", "ui", "build"] as const;
 
 export type PublishedPackageName = (typeof PUBLISHED_PACKAGES)[number];
@@ -31,11 +30,6 @@ const RELEASE_TAG = /^([a-z]+)-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 const PUBLISHED_ALIAS = /^npm:(@cheety\/workbench-[a-z]+)@\^(.+)$/;
 
-/**
- * How a package reaches its users: as TypeScript sources that the instance and
- * the build tool bundle with Bun, or as a CLI bundled together with the
- * unpublished workspace packages it imports.
- */
 const CONTENTS: Readonly<
 	Record<PublishedPackageName, "sources" | "bundled_cli">
 > = {
@@ -77,7 +71,6 @@ export type PackedPackage = {
 	readonly manifest: PublishedManifest;
 };
 
-/** The dist-tag a version is published under; a plain install takes `latest`. */
 export type DistTag = "latest" | "next";
 
 export type PackageRelease = {
@@ -86,7 +79,6 @@ export type PackageRelease = {
 	readonly distTag: DistTag;
 };
 
-/** Where published packages are looked up; `timeoutMs` bounds each request. */
 export type PackageRegistry = {
 	readonly url: string;
 	readonly token: string | undefined;
@@ -109,11 +101,6 @@ export class PackError extends Error {
 	}
 }
 
-/**
- * Reads a tag `<package>-v<version>` and checks that the package is published
- * and that its package.json carries the version. Throws a {@link PackError}
- * otherwise.
- */
 export async function releaseOfTag(tag: string): Promise<PackageRelease> {
 	const match = RELEASE_TAG.exec(tag);
 	const [, name, version] = match ?? [];
@@ -133,21 +120,10 @@ export async function releaseOfTag(tag: string): Promise<PackageRelease> {
 	return { name, version, distTag: distTagOf(version) };
 }
 
-/**
- * Publishes a pre-release (`1.2.3-rc.1`) under `next`, so a plain install
- * keeps taking the latest release, and a release under `latest`.
- */
 export function distTagOf(version: string): DistTag {
 	return version.includes("-") ? "next" : "latest";
 }
 
-/**
- * Packs a workspace package under its published name into `destination` and
- * returns the path of the tarball. Workspace dependencies become npm aliases
- * on the published packages; the build tool inlines the unpublished workspace
- * packages it imports (the Core) into its CLI. Throws a {@link PackError} if a
- * package depends on or imports something its published manifest lacks.
- */
 export async function packPublishedPackage(
 	name: PublishedPackageName,
 	destination: string,
@@ -189,12 +165,6 @@ export async function packPublishedPackage(
 	}
 }
 
-/**
- * Checks that the registry offers every version of a published package that
- * the packed `tarball` depends on through an alias. Throws a {@link PackError}
- * naming the first version it lacks, or if the registry does not answer
- * within the timeout or answers with an error.
- */
 export async function checkDependenciesPublished(
 	tarball: string,
 	registry: PackageRegistry,
@@ -413,7 +383,6 @@ function packageNameOf(specifier: string): string {
 		: (first ?? specifier);
 }
 
-/** The name `@workbench/<x>` is published under: `@cheety/workbench-<x>`. */
 export function publishedNameOf(workspaceName: string): string {
 	return `${PUBLISHED_SCOPE}/workbench-${workspaceName.slice(`${WORKSPACE_SCOPE}/`.length)}`;
 }
@@ -428,7 +397,6 @@ function isPublished(name: string): name is PublishedPackageName {
 	return PUBLISHED_PACKAGES.some((published) => published === name);
 }
 
-/** The version in `packages/<directory>/package.json`. */
 export async function workspaceVersionOf(directory: string): Promise<string> {
 	return (await workspaceManifestOf(directory)).version;
 }

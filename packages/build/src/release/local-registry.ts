@@ -45,13 +45,6 @@ export type LocalRegistry = {
 	readonly stop: () => Promise<void>;
 };
 
-/**
- * An npm registry on 127.0.0.1 that offers the given package tarballs and every
- * third-party package the workspace lockfile names, so an install outside the
- * workspace resolves the same versions without touching the network. Packages
- * the workspace did not install, such as binaries for other platforms, are
- * offered as metadata only; fetching their tarball answers 404.
- */
 export async function startLocalRegistry(options: {
 	readonly workspaceRoot: string;
 	readonly tarballs: readonly string[];

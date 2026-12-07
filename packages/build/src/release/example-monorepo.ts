@@ -13,17 +13,12 @@ const WORKSPACE_ROOT = resolve(import.meta.dir, "..", "..", "..", "..");
 
 const BASE_URL = "https://example.org/acme/plugins/releases/download/v1.2.0/";
 
-/** What a command run in the example monorepo returned. */
 export type CommandRun = {
 	readonly exitCode: number;
 	readonly stdout: string;
 	readonly stderr: string;
 };
 
-/**
- * A plugin monorepo outside the workspace that installed the build tool from a
- * registry and ran it. `directory` stays until {@link remove} runs.
- */
 export type ExampleMonorepo = {
 	readonly directory: string;
 	readonly output: string;
@@ -69,13 +64,6 @@ export default defineClientPlugin(catalog, { views: { notes: Notes } });
 `,
 };
 
-/**
- * Installs the given build tool tarball, together with SDK and design system
- * packed from the workspace, into a plugin monorepo outside the workspace and
- * builds its plugin `acme/notes 1.2.0`. A registry on 127.0.0.1 serves the
- * tarballs and the third-party packages of the lockfile, so nothing reaches
- * the network. The caller removes the monorepo.
- */
 export async function buildExampleMonorepo(
 	buildToolTarball: string,
 ): Promise<ExampleMonorepo> {
@@ -160,8 +148,6 @@ async function run(
 		cwd,
 		stdout: "pipe",
 		stderr: "pipe",
-		// `bun x` starts the tool through its `#!/usr/bin/env bun` line, so the
-		// running Bun must be on PATH even where it was not installed globally.
 		env: {
 			...Bun.env,
 			PATH: `${dirname(process.execPath)}:${Bun.env.PATH ?? ""}`,
