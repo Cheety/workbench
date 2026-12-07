@@ -10,14 +10,21 @@ import {
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 
+/**
+ * A package that declares a plugin. A package with a client part names the
+ * module of its code (`clientEntry`) and of its catalog (`clientCatalog`),
+ * both absolute paths; one without names neither.
+ */
 export type PluginPackage = {
 	readonly packageName: string;
 	readonly pluginId: string;
 	readonly version: unknown;
 	readonly loadDefinition: () => Promise<unknown>;
 	readonly loadMigrations?: () => Promise<readonly Migration[]>;
-	readonly clientEntry?: string;
-};
+} & (
+	| { readonly clientEntry: string; readonly clientCatalog: string }
+	| { readonly clientEntry?: undefined; readonly clientCatalog?: undefined }
+);
 
 export type UnreadablePackage = {
 	readonly directory: string;
