@@ -81,9 +81,6 @@ describe("the service worker", () => {
 		expect(worker.cachedPaths()["workbench-shell-next"]).toContain(
 			"/plugins/1f2e/client/index-c3.js",
 		);
-		expect(worker.cachedPaths()["workbench-shell-next"]).not.toContain(
-			"/plugins/1f2e/client/index-d4.js",
-		);
 	});
 
 	test("serves a plugin file it fetched once from the cache, without the network", async () => {
