@@ -97,7 +97,6 @@ enable_caddy() {
 	EOF
 }
 
-# Caddy issues a certificate of its own local CA for a *.localhost domain, so TLS is checked without ACME.
 https_status() {
 	local port=$1 root_certificate=$2
 	curl "${curl_limits[@]}" --silent --output /dev/null --write-out '%{http_code}' --cacert "$root_certificate" \
@@ -216,7 +215,6 @@ for project in "${projects[@]}"; do
 	[ "$used" = "$expected" ] || fail "$project uses $used, expected only its own $expected"
 done
 
-# Backup and restore exactly as docs/operations.md describes them, into a fresh project with its own volumes.
 backup="$work/backup"
 backup_key="$work/backup-key"
 mkdir -m 700 -p "$backup" "$backup_key"
