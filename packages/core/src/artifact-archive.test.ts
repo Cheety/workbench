@@ -64,17 +64,14 @@ describe("the path rule for an entry of an artifact", () => {
 	);
 
 	test("rejects with the reason unsafe_artifact", () => {
-		let thrown: unknown;
-		try {
-			checkArtifactEntry({ path: "../evil.js", kind: "file" });
-		} catch (error) {
-			thrown = error;
-		}
-
-		expect(thrown).toMatchObject({
-			name: "UnsafeArtifactError",
-			reason: "unsafe_artifact",
-		});
+		expect(() =>
+			checkArtifactEntry({ path: "../evil.js", kind: "file" }),
+		).toThrow(
+			expect.objectContaining({
+				name: "UnsafeArtifactError",
+				reason: "unsafe_artifact",
+			}),
+		);
 	});
 });
 
