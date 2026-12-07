@@ -66,19 +66,20 @@ export type ClientCommandDeclaration<
 };
 
 /**
- * What a client part contributes, as data: the shell shows navigation,
- * command palette, shortcuts, setting labels and the places of contributions
- * from it before it loads the code of the plugin. `messages` holds every text
- * of the client part; the build passes on only the texts the catalog names.
- * `layout: true` says the code provides a layout.
+ * The catalog of a client part: what it contributes, as data. The shell shows
+ * navigation, command palette, shortcuts, setting labels and the places of
+ * contributions from it before it loads the code of the plugin. `messages`
+ * holds every text of the client part; the build passes on only the texts the
+ * catalog names. `layout: true` says the code provides a layout. The type
+ * parameters carry the IDs the code of the client part must provide.
  */
-export type ClientCatalogDefinition<
-	M extends Messages,
-	Views extends string,
-	OperationCommands extends string,
-	ClientCommands extends string,
-	Contributions extends string,
-	HasLayout extends boolean,
+export type ClientCatalog<
+	M extends Messages = Messages,
+	Views extends string = string,
+	OperationCommands extends string = string,
+	ClientCommands extends string = string,
+	Contributions extends string = string,
+	HasLayout extends boolean = boolean,
 > = {
 	readonly messages: Catalog<M>;
 	readonly views?: readonly ViewDeclaration<M, Views>[];
@@ -90,26 +91,6 @@ export type ClientCatalogDefinition<
 	readonly settings?: readonly SettingLabelsDefinition<M>[];
 	readonly layout?: HasLayout;
 };
-
-/**
- * The catalog of a client part, as `defineClientCatalog` returns it. The type
- * parameters carry the IDs the code of the client part must provide.
- */
-export type ClientCatalog<
-	M extends Messages = Messages,
-	Views extends string = string,
-	OperationCommands extends string = string,
-	ClientCommands extends string = string,
-	Contributions extends string = string,
-	HasLayout extends boolean = boolean,
-> = ClientCatalogDefinition<
-	M,
-	Views,
-	OperationCommands,
-	ClientCommands,
-	Contributions,
-	HasLayout
->;
 
 /**
  * Declares the catalog of a client part. The module that exports it as its
@@ -124,7 +105,7 @@ export function defineClientCatalog<
 	const Contributions extends string = never,
 	const HasLayout extends boolean = false,
 >(
-	catalog: ClientCatalogDefinition<
+	catalog: ClientCatalog<
 		M,
 		Views,
 		OperationCommands,
