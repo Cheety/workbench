@@ -12,6 +12,7 @@ import {
 	type PublishedEvent,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { collabReaderOf } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
 import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
@@ -444,6 +445,7 @@ async function startInstanceOn(
 		hasCoreSchema: () => true,
 		handlerTimeout: { ms: 10_000, setTimer: setSystemTimer },
 		pipeline,
+		collabReader: collabReaderOf,
 	});
 	return {
 		failures: plugins.failures,

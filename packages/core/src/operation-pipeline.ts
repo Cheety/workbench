@@ -23,6 +23,7 @@ import {
 	recordAuditEntry,
 } from "./audit.ts";
 import { binaryStarterOf } from "./binaries.ts";
+import { collabOf } from "./collab-documents.ts";
 import type { Secret } from "./config.ts";
 import type { ContributionRegistry } from "./contribution-registry.ts";
 import { recordEventInWorkspaces } from "./event-outbox.ts";
@@ -746,6 +747,15 @@ async function executeScoped(
 							capabilities: scoped.operation.capabilities,
 							setTimer: options.execTimer,
 						}),
+						collab: collabOf({
+							transaction: statementsIn(transaction),
+							plugin: ownerName(scoped.operation.owner),
+							workspace: scoped.workspace,
+							operation: scoped.operation.name,
+							kind: scoped.operation.kind,
+							grantableRights: options.registry.grantableRights(),
+							now: options.now,
+						}),
 						objects: objectRegisterOf({
 							transaction,
 							plugin: ownerName(scoped.operation.owner),
@@ -1185,6 +1195,7 @@ function contextOf(
 		| "publish"
 		| "enqueue"
 		| "realtime"
+		| "collab"
 		| "readSetting"
 		| "objects"
 		| "contributionsTo"
@@ -1203,6 +1214,7 @@ function contextOf(
 		publish: effects.publish,
 		enqueue: effects.enqueue,
 		realtime: effects.realtime,
+		collab: effects.collab,
 		readSetting: effects.readSetting,
 		objects: effects.objects,
 		services: (contract) => sources.services.implementationsOf(contract),

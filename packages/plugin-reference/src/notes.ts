@@ -1,6 +1,7 @@
 import {
 	ACTOR_KINDS,
 	type AccessedObject,
+	collabDocumentChanged,
 	defineEventSubscription,
 	defineOperation,
 	defineRight,
@@ -12,6 +13,7 @@ import { z } from "zod";
 import {
 	LIST_NOTES,
 	MAX_NOTE_TITLE_LENGTH,
+	NOTE_BODY_TEXT,
 	NOTE_OBJECT_TYPE,
 	NOTES_CHANNEL,
 	type Note,
@@ -86,6 +88,10 @@ export const createNote = defineOperation({
 		await ctx.objects.register([
 			{ type: NOTE_OBJECT_TYPE, id: created.id, title: created.title },
 		]);
+		await ctx.collab.bind(
+			{ type: NOTE_OBJECT_TYPE, id: created.id },
+			{ read: noteRead.name, edit: noteEdit.name },
+		);
 		await ctx.publish(noteCreated, { noteId: created.id });
 		await announceChange(ctx, { noteId: created.id });
 		return created;
@@ -182,5 +188,17 @@ export const removeNotesOfDeletedWorkspace = defineEventSubscription({
 	event: workspaceDeleted,
 	handle: async (event, ctx) => {
 		await ctx.sql`DELETE FROM notes WHERE workspace_id = ${event.payload.workspace}`;
+	},
+});
+
+export const projectNoteBody = defineEventSubscription({
+	event: collabDocumentChanged,
+	handle: async ({ payload, workspace }, ctx) => {
+		if (payload.type !== NOTE_OBJECT_TYPE) return;
+		const document = await ctx.collab.findDocument(payload);
+		if (document === null) return;
+		await ctx.sql`
+			UPDATE notes SET body = ${document.getText(NOTE_BODY_TEXT).toString()}
+			WHERE id = ${payload.id} AND workspace_id = ${workspace}`;
 	},
 });

@@ -19,5 +19,9 @@
 	"noteDraft": "Working copy of the note",
 	"notePresenceTitle": "Present in this note",
 	"notePresenceEntry": "{actor}: cursor {cursor}, selection {selection}",
-	"leaveNote": "Leave note"
+	"leaveNote": "Leave note",
+	"noteBody": "Body of the note",
+	"noteBodyOpening": "Opening the body of the note…",
+	"noteBodyUnavailable": "The body of this note cannot be edited.",
+	"noteBodyFull": "The body of this note is full, so your latest change was not saved."
 }

@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { authenticateToken, newApiToken } from "./api-tokens.ts";
+import { collabReaderOf, createCollabStore } from "./collab-documents.ts";
 import type { Config } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -61,7 +62,20 @@ export async function composeInstance(
 ): Promise<ComposedInstance> {
 	const { sql, cancellation, instance, config, now, newId, random } = options;
 	const { setTimer, logger } = options;
-	const realtime = createRealtimeHub({ sql, logger, setTimer });
+	const realtime = createRealtimeHub({
+		sql,
+		logger,
+		setTimer,
+		documents: createCollabStore({
+			sql,
+			events: instance.events,
+			startRolesGranting: (right) =>
+				instance.operations.startRolesGranting(right),
+			now,
+			newId,
+			eventsCommitted: () => eventDelivery.wake(),
+		}),
+	});
 	const pipeline = createOperationPipeline({
 		sql,
 		registry: instance.operations,
@@ -96,6 +110,7 @@ export async function composeInstance(
 		random,
 		handlerTimeout: { ms: config.pluginHookTimeoutMs, setTimer },
 		pipeline,
+		collabReader: collabReaderOf,
 		logger,
 	});
 	const eventDelivery = startPollLoop({

@@ -19,5 +19,9 @@
 	"noteDraft": "Arbeitsstand der Notiz",
 	"notePresenceTitle": "Anwesend in dieser Notiz",
 	"notePresenceEntry": "{actor}: Cursor {cursor}, Auswahl {selection}",
-	"leaveNote": "Notiz verlassen"
+	"leaveNote": "Notiz verlassen",
+	"noteBody": "Inhalt der Notiz",
+	"noteBodyOpening": "Der Inhalt der Notiz wird geöffnet…",
+	"noteBodyUnavailable": "Der Inhalt dieser Notiz lässt sich nicht bearbeiten.",
+	"noteBodyFull": "Der Inhalt dieser Notiz ist voll, deine letzte Änderung wurde nicht gespeichert."
 }

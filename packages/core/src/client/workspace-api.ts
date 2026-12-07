@@ -91,6 +91,8 @@ export function shellWorkspaceOf(
 			channels.subscribe(workspace, channel, listener),
 		enter: (object, initial, onPresence) =>
 			channels.enter(workspace, object, initial, onPresence),
+		openDocument: (object, onStatus) =>
+			channels.openDocument(workspace, object, onStatus),
 	};
 }
 

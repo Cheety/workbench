@@ -9,6 +9,7 @@ import {
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
+import { collabReaderOf } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
 import { createEventDelivery, recordEvent } from "./event-outbox.ts";
 import {
@@ -372,6 +373,7 @@ function deliveryOf(scenario: DeliveryScenario) {
 			newId: () => crypto.randomUUID(),
 			logger,
 		}),
+		collabReader: collabReaderOf,
 		logger,
 	});
 	return { delivery, entries };

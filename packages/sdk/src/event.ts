@@ -1,3 +1,4 @@
+import type { CollabReader } from "./collab.ts";
 import type { OperationInvoker, Schema, Sql } from "./operation.ts";
 
 export type EventDefinition<Payload> = {
@@ -24,6 +25,7 @@ export type PublishedEvent<Payload> = {
 
 export type EventHandlerContext = OperationInvoker & {
 	readonly sql: Sql;
+	readonly collab: CollabReader;
 	now(): Date;
 	newId(): string;
 	random(): number;

@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ObjectPresence, ObjectRef } from "@workbench/sdk";
 import type { ChannelListener, PresenceSession } from "@workbench/sdk/client";
+import * as Y from "yjs";
+import { z } from "zod";
 import { isRecord } from "../is-record.ts";
-import { MAX_PRESENCES_PER_CONNECTION } from "../realtime-frames.ts";
+import {
+	base64Of,
+	bytesOfBase64,
+	MAX_PRESENCES_PER_CONNECTION,
+} from "../realtime-frames.ts";
 import { manualTimer } from "../testing/manual-timer.ts";
 import {
 	type ChannelSocket,
@@ -643,5 +649,276 @@ describe("the object presence of the shell", () => {
 			{ ...ENTER, ...TOO_LARGE_PRESENCE },
 			ENTER_UPDATED,
 		]);
+	});
+});
+
+function stateOf(text: string): Y.Doc {
+	const doc = new Y.Doc();
+	doc.getText("body").insert(0, text);
+	return doc;
+}
+
+function documentOpened(stored: Y.Doc, clientStateVector: Uint8Array) {
+	return {
+		type: "document_opened",
+		workspace: WORKSPACE,
+		object: OBJECT,
+		update: base64Of(Y.encodeStateAsUpdate(stored, clientStateVector)),
+		stateVector: base64Of(Y.encodeStateVector(stored)),
+		editable: true,
+	};
+}
+
+const PASTE_TOO_LARGE_FOR_A_FRAME = "x".repeat(400_000);
+
+const sentFrame = z.object({ type: z.string() }).loose();
+
+const sentEdit = z.object({
+	type: z.literal("edit_document"),
+	workspace: z.string(),
+	object: z.object({ plugin: z.string(), type: z.string(), id: z.string() }),
+	update: z.string(),
+});
+
+const sentOpen = z.object({
+	type: z.literal("open_document"),
+	stateVector: z.string(),
+});
+
+function editsIn(sent: readonly unknown[]) {
+	return sent
+		.filter((frame) => sentFrame.parse(frame).type === "edit_document")
+		.map((frame) => sentEdit.parse(frame));
+}
+
+describe("the collab documents of the shell", () => {
+	test("opens a document once the socket is open, sends local changes as edits and applies the edits of others", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+		const stored = stateOf("Shared");
+		const opening = sentOpen.parse(server.latest.sent[0]);
+		server.answer(documentOpened(stored, bytesOfBase64(opening.stateVector)));
+
+		session.doc.getText("body").insert(6, "!");
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(stored));
+		const before = Y.encodeStateVector(other);
+		other.getText("body").insert(0, ">");
+		server.answer({
+			type: "document_edited",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			update: base64Of(Y.encodeStateAsUpdate(other, before)),
+		});
+		const [edit, ...moreEdits] = editsIn(server.latest.sent);
+		if (edit !== undefined) Y.applyUpdate(other, bytesOfBase64(edit.update));
+
+		expect(statuses).toEqual(["opened"]);
+		expect(moreEdits).toEqual([]);
+		expect(session.doc.getText("body").toString()).toBe(">Shared!");
+		expect(other.getText("body").toString()).toBe(">Shared!");
+	});
+
+	test("reports a document opened without the edit right as read-only and sends none of the local changes", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+
+		server.answer({
+			...documentOpened(stateOf("Read"), new Uint8Array([0])),
+			editable: false,
+		});
+		session.doc.getText("body").insert(0, "local ");
+
+		expect(statuses).toEqual(["read_only"]);
+		expect(editsIn(server.latest.sent)).toEqual([]);
+		expect(session.doc.getText("body").toString()).toBe("local Read");
+	});
+
+	test("opens the document again on the reconnected socket and sends what the instance misses of the changes made offline", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const session = channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+		const stored = stateOf("Draft");
+		server.answer(documentOpened(stored, new Uint8Array([0])));
+		server.drop();
+		session.doc.getText("body").insert(5, " offline");
+		timer.expire();
+
+		server.accept();
+		const reopening = sentOpen.parse(server.latest.sent[0]);
+		server.answer(documentOpened(stored, bytesOfBase64(reopening.stateVector)));
+		for (const edit of editsIn(server.latest.sent))
+			Y.applyUpdate(stored, bytesOfBase64(edit.update));
+
+		expect(stored.getText("body").toString()).toBe("Draft offline");
+	});
+
+	test.each([
+		[
+			"refused",
+			{ type: "document_refused", reason: "workspace_not_found" },
+			"refused",
+		],
+		[
+			"ended for a revoked access",
+			{ type: "document_ended", reason: "access_revoked" },
+			"ended",
+		],
+		[
+			"refused an edit because the document is full",
+			{ type: "document_refused", reason: "document_full" },
+			"full",
+		],
+	])(
+		"tells the view and sends nothing more once the core %s it",
+		(_case, frame, status) => {
+			const server = new FakeServer();
+			const { channels } = channelsOf(server);
+			const statuses: string[] = [];
+			const session = channels.openDocument(WORKSPACE, OBJECT, (seen) =>
+				statuses.push(seen),
+			);
+			server.accept();
+
+			server.answer({ ...frame, workspace: WORKSPACE, object: OBJECT });
+			session.doc.getText("body").insert(0, "ignored");
+
+			expect(statuses).toEqual([status]);
+			expect(editsIn(server.latest.sent)).toEqual([]);
+		},
+	);
+
+	test("sends no edit on reopening a document with deleted text when nothing changed offline", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+		const stored = stateOf("Draft text");
+		stored.getText("body").delete(5, 5);
+		server.answer(documentOpened(stored, new Uint8Array([0])));
+		server.drop();
+		timer.expire();
+		server.accept();
+		const reopening = sentOpen.parse(server.latest.sent[0]);
+
+		server.answer(documentOpened(stored, bytesOfBase64(reopening.stateVector)));
+
+		expect(editsIn(server.latest.sent)).toEqual([]);
+	});
+
+	test("sends on reopening the text deleted offline", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const session = channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+		const stored = stateOf("Draft text");
+		stored.getText("body").delete(5, 5);
+		server.answer(documentOpened(stored, new Uint8Array([0])));
+		server.drop();
+		session.doc.getText("body").delete(0, 2);
+		timer.expire();
+		server.accept();
+		const reopening = sentOpen.parse(server.latest.sent[0]);
+
+		server.answer(documentOpened(stored, bytesOfBase64(reopening.stateVector)));
+		for (const edit of editsIn(server.latest.sent))
+			Y.applyUpdate(stored, bytesOfBase64(edit.update));
+
+		expect(stored.getText("body").toString()).toBe("aft");
+	});
+
+	test("closes the document as full instead of sending a local change too large for one frame, and keeps the socket", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+		server.answer(documentOpened(stateOf("Draft"), new Uint8Array([0])));
+
+		session.doc.getText("body").insert(0, PASTE_TOO_LARGE_FOR_A_FRAME);
+
+		expect(statuses).toEqual(["opened", "full"]);
+		expect(
+			server.latest.sent.map((frame) => sentFrame.parse(frame).type),
+		).toEqual(["open_document", "close_document"]);
+		expect([server.sockets.length, timer.isPending()]).toEqual([1, false]);
+	});
+
+	test("closes the document as full instead of sending offline changes that add up to more than one frame on reopening", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+		const stored = stateOf("Draft");
+		server.answer(documentOpened(stored, new Uint8Array([0])));
+		server.drop();
+		for (const _edit of [1, 2, 3, 4])
+			session.doc.getText("body").insert(0, "x".repeat(100_000));
+		timer.expire();
+		server.accept();
+		const reopening = sentOpen.parse(server.latest.sent[0]);
+
+		server.answer(documentOpened(stored, bytesOfBase64(reopening.stateVector)));
+
+		expect(statuses).toEqual(["opened", "full"]);
+		expect(
+			server.latest.sent.map((frame) => sentFrame.parse(frame).type),
+		).toEqual(["open_document", "close_document"]);
+		expect([server.sockets.length, timer.isPending()]).toEqual([2, false]);
+	});
+
+	test("opens the document again after the core ended it as interrupted", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+		server.answer(documentOpened(new Y.Doc(), new Uint8Array([0])));
+
+		server.answer({
+			type: "document_ended",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			reason: "interrupted",
+		});
+
+		expect(
+			server.latest.sent.map((frame) => sentFrame.parse(frame).type),
+		).toEqual(["open_document", "open_document"]);
+	});
+
+	test("closes a document once the last view that opened it closes it", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const first = channels.openDocument(WORKSPACE, OBJECT, () => {});
+		const second = channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+
+		first.close();
+		const afterFirst = server.latest.sent.length;
+		second.close();
+
+		expect(first.doc).toBe(second.doc);
+		expect(afterFirst).toBe(1);
+		expect(server.latest.sent.at(-1)).toEqual({
+			type: "close_document",
+			workspace: WORKSPACE,
+			object: OBJECT,
+		});
 	});
 });

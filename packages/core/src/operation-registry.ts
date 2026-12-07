@@ -225,6 +225,7 @@ export type OperationRegistry = {
 	find(name: string): RegisteredOperation | undefined;
 	list(): readonly RegisteredOperation[];
 	grantableRights(): ReadonlySet<string>;
+	startRolesGranting(right: string): ReadonlySet<StartRole>;
 	operationNames(): ReadonlySet<string>;
 };
 
@@ -440,13 +441,27 @@ export function registerOperations(
 		operations.map((operation) => [operation.name, operation]),
 	);
 	const grantableRights = grantableRightsOf([...byName.values()]);
+	const startRoles = startRolesByRight([...byName.values()]);
 	const operationNames: ReadonlySet<string> = new Set(byName.keys());
 	return {
 		find: (name) => byName.get(name),
 		list: () => [...byName.values()],
 		grantableRights: () => grantableRights,
+		startRolesGranting: (right) => startRoles.get(right) ?? new Set(),
 		operationNames: () => operationNames,
 	};
+}
+
+function startRolesByRight(
+	operations: readonly RegisteredOperation[],
+): ReadonlyMap<string, ReadonlySet<StartRole>> {
+	return new Map(
+		operations.flatMap((operation) =>
+			operation.scope === "workspace" && operation.grant.by === "role"
+				? [[operation.right, operation.grant.grantedTo] as const]
+				: [],
+		),
+	);
 }
 
 function grantableRightsOf(

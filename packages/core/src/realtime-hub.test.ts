@@ -1,13 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { PresenceState } from "@workbench/sdk";
 import { SQL } from "bun";
+import * as Y from "yjs";
 import { z } from "zod";
 import { ScopeList } from "./api-tokens.ts";
+import {
+	type CollabStore,
+	collabOf,
+	createCollabStore,
+} from "./collab-documents.ts";
 import { Secret } from "./config.ts";
+import { CORE_EVENTS } from "./core-events.ts";
+import { registerEvents } from "./event-registry.ts";
 import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { grantMembership } from "./memberships.ts";
+import { objectRegisterOf } from "./object-register.ts";
 import { MESSAGE_NOTIFICATIONS, revokeChannelAccess } from "./realtime.ts";
 import type { ServerFrame } from "./realtime-frames.ts";
+import { bytesOfBase64 } from "./realtime-frames.ts";
 import {
 	createRealtimeHub,
 	type RealtimeConnection,
@@ -26,11 +36,14 @@ import {
 } from "./testing/postgres.ts";
 import { ReceivedFrames } from "./testing/received-frames.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { statementsIn } from "./transaction-statements.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
 const CHANNEL = "acme/ledger.entries";
+
+const ENTRY_RIGHT = "acme/ledger.entry.edit";
 
 const OTHER_CHANNEL = "acme/ledger.totals";
 
@@ -107,6 +120,18 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
+function collabStoreOf(sql: SQL): CollabStore {
+	return createCollabStore({
+		sql,
+		events: registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+		startRolesGranting: (right) =>
+			right === ENTRY_RIGHT ? new Set(["viewer"]) : new Set(),
+		now: () => NOW,
+		newId: () => crypto.randomUUID(),
+		eventsCommitted: () => {},
+	});
+}
+
 type GatedHub = {
 	readonly hub: RealtimeHub;
 	readonly gate: PostgresGate;
@@ -142,7 +167,12 @@ async function startGatedHub(): Promise<GatedHub> {
 		await sql.close();
 		gate.close();
 	});
-	const hub = createRealtimeHub({ sql, logger, setTimer: setSystemTimer });
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: collabStoreOf(sql),
+	});
 	cleanups.push(() => hub.stop());
 	return { hub, gate, database };
 }
@@ -200,7 +230,12 @@ async function startTimedHub(): Promise<TimedHub> {
 	const sql = new SQL(database.url, { max: 2 });
 	cleanups.push(() => sql.close());
 	const timers = new ManualTimers();
-	const hub = createRealtimeHub({ sql, logger, setTimer: timers.setTimer });
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: timers.setTimer,
+		documents: collabStoreOf(sql),
+	});
 	cleanups.push(() => hub.stop());
 	return { hub, timers, member, database };
 }
@@ -237,6 +272,14 @@ async function joinedMemberOf(
 	database: FreshDatabase,
 	workspaces: readonly string[],
 ): Promise<string> {
+	return await joinedInRoleOf(database, workspaces, "viewer");
+}
+
+async function joinedInRoleOf(
+	database: FreshDatabase,
+	workspaces: readonly string[],
+	role: string,
+): Promise<string> {
 	const { serviceAccountId } = await createServiceAccount(
 		database.sql,
 		{ name: "agent", validDays: 30 },
@@ -250,7 +293,7 @@ async function joinedMemberOf(
 		await grantMembership(database.sql, {
 			workspace,
 			actor: { kind: "service_account", id: serviceAccountId },
-			role: roleName("viewer"),
+			role: roleName(role),
 			createdAt: NOW,
 		});
 	return serviceAccountId;
@@ -425,6 +468,7 @@ describe("the realtime hub", () => {
 			sql: failingSecondListenOnce(sql),
 			logger,
 			setTimer: setSystemTimer,
+			documents: collabStoreOf(sql),
 		});
 		cleanups.push(() => hub.stop());
 		const frames = new ReceivedFrames<ServerFrame>();
@@ -1045,3 +1089,389 @@ function connectAs(
 		logger,
 	);
 }
+
+async function bindDocument(database: FreshDatabase): Promise<void> {
+	await database.sql.begin(async (transaction) => {
+		const call = {
+			plugin: OBJECT.plugin,
+			workspace: WORKSPACE,
+			operation: "draftEntry",
+			kind: "mutation",
+		} as const;
+		const rights = { read: ENTRY_RIGHT, edit: ENTRY_RIGHT };
+		await objectRegisterOf({ ...call, transaction }).register([
+			{ type: OBJECT.type, id: OBJECT.id, title: "Draft" },
+		]);
+		await collabOf({
+			...call,
+			transaction: statementsIn(transaction),
+			grantableRights: new Set([ENTRY_RIGHT]),
+			now: () => NOW,
+		}).bind({ type: OBJECT.type, id: OBJECT.id }, rights);
+	});
+}
+
+type RunningHub = {
+	readonly hub: RealtimeHub;
+	stop(): Promise<void>;
+};
+
+function startHubOn(database: FreshDatabase): RunningHub {
+	const { logger } = recordingLogger();
+	const sql = new SQL(database.url, { max: 2 });
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: collabStoreOf(sql),
+	});
+	let isStopped = false;
+	const stop = async () => {
+		if (isStopped) return;
+		isStopped = true;
+		await hub.stop();
+		await sql.close();
+	};
+	cleanups.push(stop);
+	return { hub, stop };
+}
+
+type StoreHold = {
+	readonly hasResult: Promise<void>;
+	release(): void;
+};
+
+class NextStoreHold {
+	#next: {
+		readonly result: PromiseWithResolvers<void>;
+		readonly released: PromiseWithResolvers<void>;
+	} | null = null;
+
+	arm(): StoreHold {
+		const hold = {
+			result: Promise.withResolvers<void>(),
+			released: Promise.withResolvers<void>(),
+		};
+		this.#next = hold;
+		return {
+			hasResult: hold.result.promise,
+			release: () => hold.released.resolve(),
+		};
+	}
+
+	async pass<Result>(call: () => Promise<Result>): Promise<Result> {
+		const hold = this.#next;
+		this.#next = null;
+		const result = await call();
+		hold?.result.resolve();
+		await hold?.released.promise;
+		return result;
+	}
+}
+
+type HoldingHub = RunningHub & {
+	holdNextOpen(): StoreHold;
+	holdNextEdit(): StoreHold;
+};
+
+function startHoldingHubOn(database: FreshDatabase): HoldingHub {
+	const { logger } = recordingLogger();
+	const sql = new SQL(database.url, { max: 2 });
+	const stored = collabStoreOf(sql);
+	const nextOpen = new NextStoreHold();
+	const nextEdit = new NextStoreHold();
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: {
+			open: (document, actor, stateVector) =>
+				nextOpen.pass(() => stored.open(document, actor, stateVector)),
+			edit: (document, actor, update) =>
+				nextEdit.pass(() => stored.edit(document, actor, update)),
+		},
+	});
+	const stop = async () => {
+		await hub.stop();
+		await sql.close();
+	};
+	cleanups.push(stop);
+	return {
+		hub,
+		stop,
+		holdNextOpen: () => nextOpen.arm(),
+		holdNextEdit: () => nextEdit.arm(),
+	};
+}
+
+const openedFrame = z.object({
+	type: z.literal("document_opened"),
+	update: z.string(),
+});
+
+const editedFrame = z.object({
+	type: z.literal("document_edited"),
+	update: z.string(),
+});
+
+async function openedState(
+	connection: RealtimeConnection,
+	frames: ReceivedFrames<ServerFrame>,
+	doc: Y.Doc,
+): Promise<void> {
+	await connection.openDocument(WORKSPACE, OBJECT, Y.encodeStateVector(doc));
+	const opened = openedFrame.parse(await frames.next());
+	Y.applyUpdate(doc, bytesOfBase64(opened.update));
+}
+
+async function typeInto(
+	connection: RealtimeConnection,
+	doc: Y.Doc,
+	text: string,
+): Promise<void> {
+	const before = Y.encodeStateVector(doc);
+	doc.getText("body").insert(doc.getText("body").length, text);
+	await connection.editDocument(
+		WORKSPACE,
+		OBJECT,
+		Y.encodeStateAsUpdate(doc, before),
+	);
+}
+
+const storedUpdates = z.tuple([z.object({ count: z.number() })]);
+
+const MAX_STORED_UPDATES = 50;
+
+const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+
+const MEBIBYTE_OF_TEXT = "z".repeat(1024 * 1024);
+
+async function removeAllFrom(
+	connection: RealtimeConnection,
+	doc: Y.Doc,
+): Promise<void> {
+	const before = Y.encodeStateVector(doc);
+	doc.getText("body").delete(0, doc.getText("body").length);
+	await connection.editDocument(
+		WORKSPACE,
+		OBJECT,
+		Y.encodeStateAsUpdate(doc, before),
+	);
+}
+
+describe("collab documents in the realtime hub", () => {
+	test("keeps a document reopened on the same connection open when an edit of its closed session is refused", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub, holdNextEdit } = startHoldingHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+		const half = "y".repeat(MAX_DOCUMENT_BYTES / 2 + 1);
+		await typeInto(editor, doc, half);
+		const hold = holdNextEdit();
+		const editing = typeInto(editor, doc, half);
+		await hold.hasResult;
+		editor.closeDocument(WORKSPACE, OBJECT);
+		await openedState(editor, frames, new Y.Doc());
+		const otherFrames = new ReceivedFrames<ServerFrame>();
+		const otherEditor = connectAs(hub, other, otherFrames);
+		const otherDoc = new Y.Doc();
+		await openedState(otherEditor, otherFrames, otherDoc);
+
+		hold.release();
+		await editing;
+		await typeInto(otherEditor, otherDoc, "still open");
+
+		expect((await frames.next()).type).toBe("document_edited");
+	});
+
+	test("keeps a document reopened on the same connection open when a repeated open of its closed session is refused", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub, holdNextOpen } = startHoldingHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const reader = connectAs(hub, member, frames);
+		await openedState(reader, frames, new Y.Doc());
+		await database.sql`
+			UPDATE core.memberships SET role = 'editor' WHERE actor_id = ${member}`;
+		const hold = holdNextOpen();
+		const repeating = reader.openDocument(
+			WORKSPACE,
+			OBJECT,
+			Y.encodeStateVector(new Y.Doc()),
+		);
+		await hold.hasResult;
+		reader.closeDocument(WORKSPACE, OBJECT);
+		await database.sql`
+			UPDATE core.memberships SET role = 'viewer' WHERE actor_id = ${member}`;
+		await openedState(reader, frames, new Y.Doc());
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, other, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+
+		hold.release();
+		await repeating;
+		await typeInto(editor, doc, "still open");
+
+		expect((await frames.next()).type).toBe("document_edited");
+	});
+
+	test("sends no edit to a member whose role lacks the read right, neither while its open runs nor once it is refused", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const outsider = await joinedInRoleOf(database, [WORKSPACE], "editor");
+		await bindDocument(database);
+		const { hub, holdNextOpen } = startHoldingHubOn(database);
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+		const frames: ServerFrame[] = [];
+		const reader = connectRecording(hub, outsider, frames);
+		const hold = holdNextOpen();
+		const opening = reader.openDocument(
+			WORKSPACE,
+			OBJECT,
+			Y.encodeStateVector(new Y.Doc()),
+		);
+		await hold.hasResult;
+
+		await typeInto(editor, doc, "while opening");
+		hold.release();
+		await opening;
+		await typeInto(editor, doc, " after refusal");
+
+		expect(frames).toEqual([
+			{
+				type: "document_refused",
+				workspace: WORKSPACE,
+				object: OBJECT,
+				reason: "missing_right",
+			},
+		]);
+	});
+
+	test("sends a reader the edits stored while its open runs, after the state it opened", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		const other = await joinedMemberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub, holdNextOpen } = startHoldingHubOn(database);
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+		await typeInto(editor, doc, "before ");
+		const frames = new ReceivedFrames<ServerFrame>();
+		const reader = connectAs(hub, other, frames);
+		const read = new Y.Doc();
+		const hold = holdNextOpen();
+		const opening = openedState(reader, frames, read);
+		await hold.hasResult;
+
+		await typeInto(editor, doc, "during open");
+		hold.release();
+		await opening;
+		const missed = editedFrame.parse(await frames.next());
+		Y.applyUpdate(read, bytesOfBase64(missed.update));
+
+		expect(read.getText("body").toString()).toBe("before during open");
+	});
+
+	test("restores a document from its stored updates once the instance has restarted", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const before = startHubOn(database);
+		const editingFrames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(before.hub, member, editingFrames);
+		const doc = new Y.Doc();
+		await openedState(editor, editingFrames, doc);
+		await typeInto(editor, doc, "Kept ");
+		await typeInto(editor, doc, "after restart");
+		await before.stop();
+		const after = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const reader = connectAs(after.hub, member, frames);
+		const restored = new Y.Doc();
+
+		await openedState(reader, frames, restored);
+
+		expect(restored.getText("body").toString()).toBe("Kept after restart");
+	});
+
+	test("keeps at most 50 stored updates of a document while it is edited, and keeps its state", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub } = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+
+		for (let edit = 0; edit < 120; edit += 1) await typeInto(editor, doc, "x");
+		const [{ count }] = storedUpdates.parse(
+			await database.sql`SELECT count(*)::integer AS count FROM core.collab_updates`,
+		);
+		const reread = new Y.Doc();
+		await openedState(connectAs(hub, member, frames), frames, reread);
+
+		expect(count).toBeLessThanOrEqual(MAX_STORED_UPDATES);
+		expect(reread.getText("body").toString()).toBe("x".repeat(120));
+	});
+
+	test("accepts edits that together exceed the size limit as long as the state they leave fits", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub } = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+
+		for (let round = 0; round < 10; round += 1) {
+			await typeInto(editor, doc, MEBIBYTE_OF_TEXT);
+			await removeAllFrom(editor, doc);
+		}
+		await typeInto(editor, doc, "kept");
+		const reread = new Y.Doc();
+		await openedState(connectAs(hub, member, frames), frames, reread);
+
+		expect(reread.getText("body").toString()).toBe("kept");
+	});
+
+	test("refuses an edit whose state would exceed the size limit as document_full and stores nothing of it", async () => {
+		const database = await migratedDatabase();
+		const member = await memberOf(database, [WORKSPACE]);
+		await bindDocument(database);
+		const { hub } = startHubOn(database);
+		const frames = new ReceivedFrames<ServerFrame>();
+		const editor = connectAs(hub, member, frames);
+		const doc = new Y.Doc();
+		await openedState(editor, frames, doc);
+		const half = "y".repeat(MAX_DOCUMENT_BYTES / 2 + 1);
+		await typeInto(editor, doc, half);
+
+		await typeInto(editor, doc, half);
+		const refusal = await frames.next();
+		const reread = new Y.Doc();
+		await openedState(connectAs(hub, member, frames), frames, reread);
+
+		expect(refusal).toEqual({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			reason: "document_full",
+		});
+		expect(reread.getText("body").toString()).toBe(half);
+	});
+});

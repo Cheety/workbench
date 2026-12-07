@@ -10,6 +10,7 @@ import type { OverrideDefinition } from "./override.ts";
 import type { ServiceImplementation } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
+export * from "./collab.ts";
 export * from "./event.ts";
 export * from "./exec.ts";
 export * from "./extension-point.ts";

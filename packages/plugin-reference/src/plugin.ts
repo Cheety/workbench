@@ -1,4 +1,5 @@
 import {
+	collabDocumentChanged,
 	DATABASE_CAPABILITY,
 	definePlugin,
 	eventSubscriptionCapability,
@@ -20,6 +21,7 @@ import {
 	noteEdit,
 	noteOrder,
 	noteRead,
+	projectNoteBody,
 	removeNotesOfDeletedWorkspace,
 	renameNote,
 } from "./notes.ts";
@@ -30,13 +32,14 @@ export default definePlugin({
 		capabilities: [
 			DATABASE_CAPABILITY,
 			eventSubscriptionCapability(workspaceDeleted),
+			eventSubscriptionCapability(collabDocumentChanged),
 		],
 	},
 	rights: [noteCreate, noteRead, noteEdit],
 	operations: [createNote, listNotes, renameNote, listNoteTemplates],
 	settings: [noteOrder],
 	events: [noteCreated],
-	subscriptions: [removeNotesOfDeletedWorkspace],
+	subscriptions: [removeNotesOfDeletedWorkspace, projectNoteBody],
 	services: [implementService(noteTitles, noteTitlesOfReference)],
 	extensionPoints: [noteTemplates],
 });

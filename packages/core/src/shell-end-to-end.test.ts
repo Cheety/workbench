@@ -2860,4 +2860,71 @@ describe("live updates in a browser", () => {
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
+
+	test(
+		"let two members edit the body of the same note and show each the other's text",
+		async () => {
+			const workspace = await createWorkspace("Collab", [
+				{ user: commanderId, role: "editor" },
+				{ user: colleagueId, role: "editor" },
+			]);
+			const first = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(first, COMMANDER);
+			const palette = await openPalette(first);
+			await untilOperationsKnown(palette);
+			await first.keyboard.type("create");
+			await first.keyboard.press("Enter");
+			const firstMain = first.getByRole("main");
+			await firstMain
+				.getByRole("list", { name: "Notes of this workspace" })
+				.getByRole("button", { name: "Untitled note" })
+				.click();
+			const second = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(second, COLLEAGUE);
+			const secondMain = second.getByRole("main");
+			await secondMain
+				.getByRole("list", { name: "Notes of this workspace" })
+				.getByRole("button", { name: "Untitled note" })
+				.click();
+			const firstBody = firstMain.getByLabel("Body of the note");
+			const secondBody = secondMain.getByLabel("Body of the note");
+			await firstBody.waitFor();
+			await secondBody.waitFor();
+
+			await firstBody.click();
+			await first.keyboard.type("Hello");
+			await untilBodyIs(second, "Hello");
+			await secondBody.click();
+			await second.keyboard.press("End");
+			await second.keyboard.type(" world");
+			await untilBodyIs(first, "Hello world");
+			await untilBodyIs(second, "Hello world");
+			const violations = await wcagViolations(first);
+
+			expect(violations).toEqual([]);
+			expect([
+				await firstBody.inputValue(),
+				await secondBody.inputValue(),
+			]).toEqual(["Hello world", "Hello world"]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
 });
+
+type PageWithTextAreas = {
+	readonly document: {
+		querySelectorAll(selector: string): Iterable<{ readonly value: string }>;
+	};
+};
+
+async function untilBodyIs(page: Page, text: string): Promise<void> {
+	await page.waitForFunction(
+		(expected) =>
+			Array.from(
+				(globalThis as unknown as PageWithTextAreas).document.querySelectorAll(
+					"main textarea",
+				),
+			).some((area) => area.value === expected),
+		text,
+	);
+}

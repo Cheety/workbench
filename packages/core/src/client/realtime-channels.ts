@@ -1,15 +1,20 @@
 import type { ObjectPresence, ObjectRef, PresenceState } from "@workbench/sdk";
 import type {
 	ChannelListener,
+	DocumentSession,
+	DocumentStatus,
 	PresenceListener,
 	PresenceSession,
 } from "@workbench/sdk/client";
+import { CollabDocumentSync, type DocumentFrame } from "../collab-sync.ts";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
 import { isRecord } from "../is-record.ts";
 import { parseJsonText } from "../json-text.ts";
 import {
+	type AddressedObject,
 	type ClientFrame,
 	channelKeyOf,
+	type DocumentRefusal,
 	MAX_PRESENCES_PER_CONNECTION,
 	objectKeyOf,
 	type PresenceRefusal,
@@ -67,6 +72,35 @@ type Channel = {
 	isSubscribed: boolean;
 };
 
+type DocumentEntry = {
+	readonly onStatus: (status: DocumentStatus) => void;
+};
+
+type HeldDocument = {
+	readonly sync: CollabDocumentSync;
+	readonly entries: Set<DocumentEntry>;
+	openedAs: DocumentStatus | null;
+};
+
+const STATUS_AFTER_REFUSAL: Record<DocumentRefusal, DocumentStatus> = {
+	invalid_object: "refused",
+	invalid_state_vector: "refused",
+	workspace_not_found: "refused",
+	workspace_outside_token_scope: "refused",
+	too_many_documents: "refused",
+	access_check_overtaken: "refused",
+	document_not_found: "refused",
+	document_not_open: "refused",
+	invalid_update: "refused",
+	document_full: "full",
+	missing_right: "refused",
+};
+
+const STATUS_AFTER_END: Record<RealtimeEnd, DocumentStatus | null> = {
+	interrupted: null,
+	access_revoked: "ended",
+};
+
 type PresenceEntry = {
 	readonly onPresence: PresenceListener;
 };
@@ -113,6 +147,7 @@ export class RealtimeChannels {
 	readonly #channels = new Map<string, Channel>();
 	readonly #objects = new Map<string, HeldObject>();
 	readonly #dropped = new Set<string>();
+	readonly #documents = new Map<string, HeldDocument>();
 	#socket: ChannelSocket | null = null;
 	#isOpen = false;
 	#isClosed = false;
@@ -179,11 +214,57 @@ export class RealtimeChannels {
 		return this.#presenceSession(key, held, entry);
 	}
 
+	openDocument(
+		workspace: string,
+		object: ObjectRef,
+		onStatus: (status: DocumentStatus) => void,
+	): DocumentSession {
+		const key = objectKeyOf({ workspace, object });
+		const entry: DocumentEntry = { onStatus };
+		const existing = this.#documents.get(key);
+		const held = existing ?? {
+			sync: this.#documentSync(key, { workspace, object }),
+			entries: new Set<DocumentEntry>(),
+			openedAs: null,
+		};
+		held.entries.add(entry);
+		if (existing === undefined) {
+			this.#documents.set(key, held);
+			this.#send(held.sync.openFrame());
+			this.#connect();
+		} else if (held.openedAs !== null) onStatus(held.openedAs);
+		return {
+			doc: held.sync.doc,
+			close: () => {
+				if (this.#documents.get(key) !== held) return;
+				held.entries.delete(entry);
+				if (held.entries.size > 0) return;
+				this.#documents.delete(key);
+				held.sync.stop();
+				this.#send(held.sync.closeFrame());
+			},
+		};
+	}
+
 	close(): void {
 		this.#isClosed = true;
 		this.#cancelReconnect?.();
 		this.#socket?.close();
 		this.#socket = null;
+	}
+
+	#documentSync(key: string, addressed: AddressedObject): CollabDocumentSync {
+		const sync = new CollabDocumentSync(
+			addressed,
+			(frame) => this.#send(frame),
+			() => {
+				const held = this.#documents.get(key);
+				if (held?.sync !== sync) return;
+				this.#send(sync.closeFrame());
+				this.#endDocument(key, held, "full");
+			},
+		);
+		return sync;
 	}
 
 	#drop(key: string, held: HeldObject): void {
@@ -252,6 +333,8 @@ export class RealtimeChannels {
 					this.#send({ type: "subscribe", workspace, channel });
 				for (const { workspace, object, state } of this.#objects.values())
 					this.#send({ type: "enter", workspace, object, ...state });
+				for (const { sync } of this.#documents.values())
+					this.#send(sync.openFrame());
 			},
 			onMessage: (text) => this.#receive(text),
 			onClose: () => this.#lost(),
@@ -264,9 +347,12 @@ export class RealtimeChannels {
 		this.#dropped.clear();
 		for (const held of this.#channels.values()) held.isSubscribed = false;
 		for (const held of this.#objects.values()) forgetPresence(held);
+		for (const held of this.#documents.values()) held.openedAs = null;
 		if (
 			this.#isClosed ||
-			(this.#channels.size === 0 && this.#objects.size === 0)
+			(this.#channels.size === 0 &&
+				this.#objects.size === 0 &&
+				this.#documents.size === 0)
 		)
 			return;
 		this.#cancelReconnect = this.#reconnection.setTimer(
@@ -310,6 +396,12 @@ export class RealtimeChannels {
 			case "presence_refused":
 			case "presence_ended":
 				this.#receivePresence(frame);
+				return;
+			case "document_opened":
+			case "document_edited":
+			case "document_refused":
+			case "document_ended":
+				this.#receiveDocument(frame);
 		}
 	}
 
@@ -346,6 +438,42 @@ export class RealtimeChannels {
 					channel: held.channel,
 				});
 		}
+	}
+
+	#receiveDocument(frame: DocumentFrame): void {
+		const key = objectKeyOf(frame);
+		const held = this.#documents.get(key);
+		if (held === undefined) return;
+		held.sync.receive(frame);
+		if (this.#documents.get(key) !== held) return;
+		switch (frame.type) {
+			case "document_opened": {
+				const status = frame.editable ? "opened" : "read_only";
+				held.openedAs = status;
+				for (const entry of held.entries) entry.onStatus(status);
+				return;
+			}
+			case "document_edited":
+				return;
+			case "document_refused":
+				this.#endDocument(key, held, STATUS_AFTER_REFUSAL[frame.reason]);
+				return;
+			case "document_ended": {
+				const status = STATUS_AFTER_END[frame.reason];
+				if (status !== null) {
+					this.#endDocument(key, held, status);
+					return;
+				}
+				held.openedAs = null;
+				this.#send(held.sync.openFrame());
+			}
+		}
+	}
+
+	#endDocument(key: string, held: HeldDocument, status: DocumentStatus): void {
+		this.#documents.delete(key);
+		held.sync.stop();
+		for (const entry of held.entries) entry.onStatus(status);
 	}
 
 	#receivePresence(

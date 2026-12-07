@@ -37,6 +37,8 @@ export const NOTES_CHANNEL = "notes";
 
 export const NOTE_OBJECT_TYPE = "note";
 
+export const NOTE_BODY_TEXT = "body";
+
 export type NotesChanged = {
 	readonly noteId: NoteId;
 };

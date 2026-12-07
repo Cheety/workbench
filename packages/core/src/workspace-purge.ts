@@ -151,6 +151,22 @@ const removedRows = z.tuple([
 const TABLES_OF_A_WORKSPACE: readonly RemoveFromTable[] = [
 	(sql, workspace, atMost) => sql`
 		WITH found AS MATERIALIZED (
+			SELECT u.ctid FROM core.collab_updates u
+			JOIN core.collab_documents d ON d.document_id = u.document_id
+			WHERE d.workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.collab_updates WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
+			SELECT ctid FROM core.collab_documents WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
+		), removed AS (
+			DELETE FROM core.collab_documents WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM removed)::integer AS removed, (SELECT count(*) FROM found)::integer AS found`,
+	(sql, workspace, atMost) => sql`
+		WITH found AS MATERIALIZED (
 			SELECT ctid FROM core.links WHERE workspace_id = ${workspace} LIMIT ${atMost + 1}
 		), removed AS (
 			DELETE FROM core.links WHERE ctid = ANY(ARRAY(SELECT ctid FROM found LIMIT ${atMost})) RETURNING 1

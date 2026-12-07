@@ -8,8 +8,10 @@ import {
 	clientResponse,
 	loadClientAssets,
 } from "./client-assets.ts";
+import { createCollabStore } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
 import { NO_CONTRIBUTIONS } from "./contribution-registry.ts";
+import { CORE_EVENTS } from "./core-events.ts";
 import { registerEvents } from "./event-registry.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import type { HttpApi } from "./http-api.ts";
@@ -70,7 +72,19 @@ async function startTestServer(
 	const { logger, entries } = recordingLogger();
 	let nextId = 1;
 	const operations = registerOperations([]);
-	realtime = createRealtimeHub({ sql, logger, setTimer: setSystemTimer });
+	realtime = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: createCollabStore({
+			sql,
+			events: registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+			startRolesGranting: () => new Set(),
+			now: () => NOW,
+			newId: () => crypto.randomUUID(),
+			eventsCommitted: () => {},
+		}),
+	});
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(sql, token, NOW),
 		sessions: await createSessions({

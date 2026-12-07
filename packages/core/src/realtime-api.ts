@@ -13,7 +13,12 @@ import {
 	problemResponse,
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
-import { type ClientFrame, clientFrameSchema } from "./realtime-frames.ts";
+import {
+	bytesOfBase64,
+	type ClientFrame,
+	clientFrameSchema,
+	MAX_CLIENT_FRAME_BYTES,
+} from "./realtime-frames.ts";
 import type {
 	RealtimeCaller,
 	RealtimeConnection,
@@ -23,8 +28,6 @@ import type {
 export const REALTIME_PATH = "/api/realtime";
 
 const REALTIME_METHOD = "GET";
-
-const MAX_CLIENT_FRAME_BYTES = 4_096;
 
 const POLICY_VIOLATION = 1008;
 
@@ -89,6 +92,16 @@ function refuseFrame(socket: ServerWebSocket<RealtimeSocket>): void {
 	socket.close(POLICY_VIOLATION, "invalid_frame");
 }
 
+function failDocument(
+	socket: ServerWebSocket<RealtimeSocket>,
+	error: unknown,
+): void {
+	socket.data.logger.error("realtime document failed", {
+		error: describeThrown(error),
+	});
+	socket.close(INTERNAL_ERROR, "internal_error");
+}
+
 function clientFrameOf(message: string | Buffer): ClientFrame | undefined {
 	if (typeof message !== "string") return undefined;
 	const text = parseJsonText(message);
@@ -137,6 +150,27 @@ function receive(
 			return;
 		case "leave":
 			connection.leave(frame.workspace, frame.object);
+			return;
+		case "open_document":
+			connection
+				.openDocument(
+					frame.workspace,
+					frame.object,
+					bytesOfBase64(frame.stateVector),
+				)
+				.catch((error: unknown) => failDocument(socket, error));
+			return;
+		case "edit_document":
+			connection
+				.editDocument(
+					frame.workspace,
+					frame.object,
+					bytesOfBase64(frame.update),
+				)
+				.catch((error: unknown) => failDocument(socket, error));
+			return;
+		case "close_document":
+			connection.closeDocument(frame.workspace, frame.object);
 	}
 }
 

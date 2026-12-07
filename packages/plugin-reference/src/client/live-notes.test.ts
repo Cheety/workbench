@@ -1,19 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import {
 	LIST_NOTES,
+	NOTE_BODY_TEXT,
+	NOTE_OBJECT_TYPE,
 	NOTES_CHANNEL,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
 import type {
 	ChannelListener,
+	DocumentStatus,
 	ObjectPresence,
 	ObjectRef,
 	PresenceListener,
 	PresenceState,
 	ShellWorkspace,
 } from "@workbench/sdk/client";
+import * as Y from "yjs";
 import {
+	editNoteBody,
 	type LiveNotes,
+	type NoteBody,
 	selectionStateOf,
 	watchNotePresence,
 	watchNotes,
@@ -44,8 +50,17 @@ type Call = {
 	readonly fail: (error: Error) => Promise<void>;
 };
 
+type OpenedDocument = {
+	readonly object: ObjectRef;
+	readonly doc: Y.Doc;
+	readonly onStatus: (status: DocumentStatus) => void;
+	isClosed: boolean;
+};
+
 class FakeWorkspace {
 	readonly calls: Call[] = [];
+	readonly documents: OpenedDocument[] = [];
+	heldOpenWith: string | null = null;
 	readonly listeners = new Map<string, ChannelListener>();
 	readonly sent: PresenceFrame[] = [];
 	readonly held = new Map<string, HeldObject>();
@@ -99,7 +114,32 @@ class FakeWorkspace {
 				},
 			};
 		},
+		openDocument: (object, onStatus) => {
+			const opened: OpenedDocument = {
+				object,
+				doc: new Y.Doc(),
+				onStatus,
+				isClosed: false,
+			};
+			this.documents.push(opened);
+			if (this.heldOpenWith !== null) {
+				opened.doc.getText(NOTE_BODY_TEXT).insert(0, this.heldOpenWith);
+				onStatus("opened");
+			}
+			return {
+				doc: opened.doc,
+				close: () => {
+					opened.isClosed = true;
+				},
+			};
+		},
 	};
+
+	get document(): OpenedDocument {
+		const opened = this.documents.at(-1);
+		if (opened === undefined) throw new Error("no view opened a document");
+		return opened;
+	}
 
 	showPresent(object: ObjectRef, present: readonly ObjectPresence[]): void {
 		const held = this.held.get(keyOf(object));
@@ -321,5 +361,143 @@ describe("the presence in a note", () => {
 		session.leave();
 
 		expect(fake.sent.at(-1)).toEqual({ type: "leave", object: NOTE });
+	});
+});
+
+function editedBody(fake: FakeWorkspace) {
+	const seen: NoteBody[] = [];
+	const editor = editNoteBody(fake.workspace, "note-1", (body) =>
+		seen.push(body),
+	);
+	return { seen, editor };
+}
+
+function openedWith(fake: FakeWorkspace, text: string): Y.Text {
+	const body = fake.document.doc.getText(NOTE_BODY_TEXT);
+	body.insert(0, text);
+	fake.document.onStatus("opened");
+	return body;
+}
+
+describe("the body of a note in the reference view", () => {
+	test("opens the collab document of the note and shows its body once it is opened", () => {
+		const fake = new FakeWorkspace();
+
+		const { seen } = editedBody(fake);
+		openedWith(fake, "Hello");
+
+		expect(fake.document.object).toEqual({
+			plugin: REFERENCE_PLUGIN,
+			type: NOTE_OBJECT_TYPE,
+			id: "note-1",
+		});
+		expect(seen).toEqual([
+			{ kind: "opening" },
+			{ kind: "editable", text: "Hello" },
+		]);
+	});
+
+	test("shows the body at once when another view already holds the document open", () => {
+		const fake = new FakeWorkspace();
+		fake.heldOpenWith = "Held";
+
+		const { seen } = editedBody(fake);
+
+		expect(seen).toEqual([
+			{ kind: "opening" },
+			{ kind: "editable", text: "Held" },
+		]);
+	});
+
+	test("shows the body read-only when the shell opened the document without the edit right", () => {
+		const fake = new FakeWorkspace();
+		const { seen } = editedBody(fake);
+		fake.document.doc.getText(NOTE_BODY_TEXT).insert(0, "Hello");
+
+		fake.document.onStatus("read_only");
+
+		expect(seen.at(-1)).toEqual({ kind: "readable", text: "Hello" });
+	});
+
+	test("shows the body another member changes", () => {
+		const fake = new FakeWorkspace();
+		const { seen } = editedBody(fake);
+		const body = openedWith(fake, "Hello");
+
+		body.insert(5, " world");
+
+		expect(seen.at(-1)).toEqual({ kind: "editable", text: "Hello world" });
+	});
+
+	test("changes only the edited part of the body, so that a change of another member in the rest stays", () => {
+		const fake = new FakeWorkspace();
+		const { editor } = editedBody(fake);
+		openedWith(fake, "Hello");
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(fake.document.doc));
+		other.getText(NOTE_BODY_TEXT).insert(2, "X");
+
+		editor.change("Hello", "Hello!");
+		Y.applyUpdate(fake.document.doc, Y.encodeStateAsUpdate(other));
+
+		expect(fake.document.doc.getText(NOTE_BODY_TEXT).toString()).toBe(
+			"HeXllo!",
+		);
+	});
+
+	test.each([
+		["typed after it", "Hel", 3, "lo", "Hel w", "Hello w"],
+		["deleted before it", "abc", 3, "X", "ab", "abX"],
+		["typed before it", "abc", 0, "X", "abcd", "Xabcd"],
+	] as const)(
+		"keeps a change of another member that arrived after the view showed the body it was edited from (%s)",
+		(_case, shown, index, inserted, edited, expected) => {
+			const fake = new FakeWorkspace();
+			const { editor } = editedBody(fake);
+			const body = openedWith(fake, shown);
+			body.insert(index, inserted);
+
+			editor.change(shown, edited);
+
+			expect(body.toString()).toBe(expected);
+		},
+	);
+
+	test.each([
+		["refused", "refused"],
+		["ended", "ended"],
+	] as const)(
+		"shows the body as unavailable once the shell reports the document %s",
+		(_case, status) => {
+			const fake = new FakeWorkspace();
+			const { seen } = editedBody(fake);
+			openedWith(fake, "Hello");
+
+			fake.document.onStatus(status);
+
+			expect(seen.at(-1)).toEqual({ kind: "unavailable" });
+		},
+	);
+
+	test("shows that the body is full once the shell reports the latest change was refused as too large", () => {
+		const fake = new FakeWorkspace();
+		const { seen } = editedBody(fake);
+		openedWith(fake, "Hello");
+
+		fake.document.onStatus("full");
+
+		expect(seen.at(-1)).toEqual({ kind: "full" });
+	});
+
+	test("closes the document and shows nothing more once the view stops editing", () => {
+		const fake = new FakeWorkspace();
+		const { seen, editor } = editedBody(fake);
+		const body = openedWith(fake, "Hello");
+
+		editor.close();
+		body.insert(0, "Late ");
+
+		expect(fake.document.isClosed).toBe(true);
+		expect(seen.at(-1)).toEqual({ kind: "editable", text: "Hello" });
 	});
 });

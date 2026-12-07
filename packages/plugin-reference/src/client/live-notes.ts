@@ -1,11 +1,13 @@
 import {
 	LIST_NOTES,
+	NOTE_BODY_TEXT,
 	NOTE_OBJECT_TYPE,
 	NOTES_CHANNEL,
 	noteList,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
 import type {
+	DocumentStatus,
 	ObjectPresence,
 	PresenceSession,
 	PresenceState,
@@ -98,6 +100,133 @@ export function watchNotePresence(
 		leave: () => {
 			isWatching = false;
 			session.leave();
+		},
+	};
+}
+
+export type NoteBody =
+	| { readonly kind: "opening" }
+	| { readonly kind: "editable"; readonly text: string }
+	| { readonly kind: "readable"; readonly text: string }
+	| { readonly kind: "unavailable" }
+	| { readonly kind: "full" };
+
+export type NoteBodyEditor = {
+	readonly change: (shown: string, edited: string) => void;
+	readonly close: () => void;
+};
+
+function commonPrefixLength(left: string, right: string): number {
+	let length = 0;
+	while (
+		length < left.length &&
+		length < right.length &&
+		left[length] === right[length]
+	)
+		length += 1;
+	return length;
+}
+
+function commonSuffixLength(
+	left: string,
+	right: string,
+	prefix: number,
+): number {
+	let length = 0;
+	while (
+		length < left.length - prefix &&
+		length < right.length - prefix &&
+		left[left.length - 1 - length] === right[right.length - 1 - length]
+	)
+		length += 1;
+	return length;
+}
+
+type TextDifference = {
+	readonly start: number;
+	readonly end: number;
+	readonly inserted: string;
+};
+
+function differenceOf(before: string, after: string): TextDifference {
+	const prefix = commonPrefixLength(before, after);
+	const suffix = commonSuffixLength(before, after, prefix);
+	return {
+		start: prefix,
+		end: before.length - suffix,
+		inserted: after.slice(prefix, after.length - suffix),
+	};
+}
+
+function startAfter(index: number, other: TextDifference): number {
+	if (index >= other.end)
+		return index + other.inserted.length - (other.end - other.start);
+	if (index <= other.start) return index;
+	return other.start + other.inserted.length;
+}
+
+function endAfter(index: number, other: TextDifference): number {
+	if (index <= other.start) return index;
+	if (index >= other.end)
+		return index + other.inserted.length - (other.end - other.start);
+	return other.start + other.inserted.length;
+}
+
+export function editNoteBody(
+	workspace: ShellWorkspace,
+	noteId: string,
+	show: (body: NoteBody) => void,
+): NoteBodyEditor {
+	let isEditing = true;
+	let status: DocumentStatus | null = null;
+	let readBody: (() => string) | null = null;
+	const showStatus = () => {
+		if (!isEditing || status === null || readBody === null) return;
+		switch (status) {
+			case "opened":
+				show({ kind: "editable", text: readBody() });
+				return;
+			case "read_only":
+				show({ kind: "readable", text: readBody() });
+				return;
+			case "refused":
+			case "ended":
+				show({ kind: "unavailable" });
+				return;
+			case "full":
+				show({ kind: "full" });
+		}
+	};
+	show({ kind: "opening" });
+	const session = workspace.openDocument(
+		{ plugin: REFERENCE_PLUGIN, type: NOTE_OBJECT_TYPE, id: noteId },
+		(next) => {
+			status = next;
+			showStatus();
+		},
+	);
+	const body = session.doc.getText(NOTE_BODY_TEXT);
+	readBody = () => body.toString();
+	showStatus();
+	const showChange = () => {
+		if (status === "opened" || status === "read_only") showStatus();
+	};
+	body.observe(showChange);
+	return {
+		change: (shown, edited) => {
+			const edit = differenceOf(shown, edited);
+			const other = differenceOf(shown, body.toString());
+			const start = startAfter(edit.start, other);
+			const end = Math.max(start, endAfter(edit.end, other));
+			session.doc.transact(() => {
+				body.delete(start, end - start);
+				if (edit.inserted !== "") body.insert(start, edit.inserted);
+			});
+		},
+		close: () => {
+			isEditing = false;
+			body.unobserve(showChange);
+			session.close();
 		},
 	};
 }
