@@ -6,6 +6,11 @@ pulled_image="${SMOKE_TEST_PULL_IMAGE:-}"
 image="${pulled_image:-${SMOKE_TEST_IMAGE:-workbench:smoke-test}}"
 projects=(workbench-smoke-a workbench-smoke-b)
 ports=("${SMOKE_TEST_PORT_A:-38081}" "${SMOKE_TEST_PORT_B:-38082}")
+restored=workbench-smoke-restore
+restored_port="${SMOKE_TEST_PORT_RESTORE:-38083}"
+domain=workbench-smoke-a.localhost
+https_ports=("${SMOKE_TEST_HTTPS_PORT_A:-38443}" "${SMOKE_TEST_HTTPS_PORT_RESTORE:-38444}")
+http_ports=("${SMOKE_TEST_HTTP_PORT_A:-38480}" "${SMOKE_TEST_HTTP_PORT_RESTORE:-38481}")
 workspace=00000000-0000-4000-8000-00000000aaaa
 work=""
 container=""
@@ -26,7 +31,7 @@ compose() {
 cleanup() {
 	local status=$?
 	if [ -n "$work" ]; then
-		for project in "${projects[@]}"; do
+		for project in "${projects[@]}" "$restored"; do
 			[ -f "$work/$project/.env" ] || continue
 			if [ "$status" -ne 0 ]; then compose "$project" logs --no-color >&2 || true; fi
 			compose "$project" down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -61,8 +66,8 @@ expected_migrations="$(LC_ALL=C sort <<<"$expected_migrations")"
 [[ " ${plugins[*]} " == *" workbench/reference "* ]] || fail "no plugin package provides the plugin workbench/reference"
 enabled_plugins="$(IFS=,; echo "${plugins[*]}")"
 
-prepare() {
-	local project=$1 port=$2 password
+prepare_secrets() {
+	local project=$1 password
 	password="$(openssl rand -hex 24)"
 	mkdir -p "$work/$project/secrets"
 	chmod 700 "$work/$project/secrets"
@@ -70,6 +75,10 @@ prepare() {
 	printf 'postgres://workbench:%s@postgres:5432/workbench\n' "$password" > "$work/$project/secrets/database_url"
 	openssl rand -base64 32 > "$work/$project/secrets/secrets_key"
 	chmod 644 "$work/$project/secrets/"*
+}
+
+write_env() {
+	local project=$1 port=$2
 	cat > "$work/$project/.env" <<-EOF
 		COMPOSE_PROJECT_NAME=$project
 		WORKBENCH_IMAGE=$image
@@ -77,6 +86,25 @@ prepare() {
 		SECRETS_DIRECTORY=$work/$project/secrets
 		PLUGINS=$enabled_plugins
 	EOF
+}
+
+enable_caddy() {
+	cat >> "$work/$1/.env" <<-EOF
+		COMPOSE_PROFILES=caddy
+		WORKBENCH_DOMAIN=$domain
+		CADDY_HTTP_PUBLISH=127.0.0.1:$2
+		CADDY_HTTPS_PUBLISH=127.0.0.1:$3
+	EOF
+}
+
+https_status() {
+	local port=$1 root_certificate=$2
+	curl "${curl_limits[@]}" --silent --output /dev/null --write-out '%{http_code}' --cacert "$root_certificate" \
+		--resolve "$domain:$port:127.0.0.1" "https://$domain:$port/health/ready" || echo "no TLS connection"
+}
+
+caddy_root_certificate() {
+	compose "$1" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$2"
 }
 
 psql_in() {
@@ -124,9 +152,22 @@ if grep -Eq '(^|/)\.env$|(^|/)secrets/' <<<"$files"; then fail "image contains a
 if grep -Eq '^app/packages/.*\.test\.ts$' <<<"$files"; then fail "image contains tests"; fi
 
 for index in "${!projects[@]}"; do
-	prepare "${projects[$index]}" "${ports[$index]}"
-	compose "${projects[$index]}" up --detach --wait --wait-timeout 180
+	prepare_secrets "${projects[$index]}"
+	write_env "${projects[$index]}" "${ports[$index]}"
 done
+enable_caddy "${projects[0]}" "${http_ports[0]}" "${https_ports[0]}"
+for project in "${projects[@]}"; do
+	compose "$project" up --detach --wait --wait-timeout 180
+done
+
+caddy_root_certificate "${projects[0]}" "$work/caddy-root.crt"
+tls="$(https_status "${https_ports[0]}" "$work/caddy-root.crt")"
+[ "$tls" = 200 ] || fail "${projects[0]} answers https://$domain/health/ready through Caddy with $tls"
+redirect="$(curl "${curl_limits[@]}" --silent --output /dev/null --write-out '%{http_code} %{redirect_url}' \
+	--resolve "$domain:${http_ports[0]}:127.0.0.1" "http://$domain:${http_ports[0]}/health/ready")"
+[[ "$redirect" == 30[178]" https://$domain/health/ready" ]] || fail "${projects[0]} answers plain HTTP with $redirect instead of a redirect to HTTPS"
+caddy_in_b="$(compose "${projects[1]}" ps --all --services | grep -x caddy || true)"
+[ -z "$caddy_in_b" ] || fail "${projects[1]} starts Caddy without the profile caddy"
 
 declare -A tokens
 for index in "${!projects[@]}"; do
@@ -168,8 +209,46 @@ resources_in_use() {
 
 for project in "${projects[@]}"; do
 	used="$(resources_in_use "$project")"
-	expected="$(printf '%s\n' "network ${project}_database" "network ${project}_default" "volume ${project}_postgres-data" | LC_ALL=C sort)"
+	expected="$(printf '%s\n' "network ${project}_database" "network ${project}_default" "volume ${project}_postgres-data")"
+	if [ "$project" = "${projects[0]}" ]; then expected+=$'\n'"$(printf '%s\n' "volume ${project}_caddy-data" "volume ${project}_caddy-config")"; fi
+	expected="$(LC_ALL=C sort <<<"$expected")"
 	[ "$used" = "$expected" ] || fail "$project uses $used, expected only its own $expected"
 done
+
+backup="$work/backup"
+backup_key="$work/backup-key"
+mkdir -m 700 -p "$backup" "$backup_key"
+compose "${projects[0]}" exec -T postgres pg_dump --username workbench --dbname workbench --format custom > "$backup/workbench.dump"
+compose "${projects[0]}" run --rm --no-deps -T --entrypoint tar caddy -C /data -cf - . > "$backup/caddy-data.tar"
+tar -C "$work/${projects[0]}/secrets" --exclude secrets_key -cf "$backup/secrets.tar" .
+cp "$work/${projects[0]}/secrets/secrets_key" "$backup_key/secrets_key"
+for directory in "$backup" "$backup_key"; do
+	[ "$(stat -c %a "$directory")" = 700 ] || fail "$directory has mode $(stat -c %a "$directory"), expected 700"
+done
+if tar -tf "$backup/secrets.tar" | grep -q secrets_key; then fail "the backup of the secrets contains secrets_key"; fi
+
+mkdir -p "$work/$restored"
+mkdir -m 700 "$work/$restored/secrets"
+tar -C "$work/$restored/secrets" -xf "$backup/secrets.tar"
+cp "$backup_key/secrets_key" "$work/$restored/secrets/secrets_key"
+write_env "$restored" "$restored_port"
+enable_caddy "$restored" "${http_ports[1]}" "${https_ports[1]}"
+compose "$restored" up --detach --wait --wait-timeout 180 postgres
+compose "$restored" exec -T postgres pg_restore --username workbench --dbname workbench --no-owner --exit-on-error --single-transaction < "$backup/workbench.dump"
+compose "$restored" run --rm --no-deps -T --entrypoint tar caddy -C /data -xf - < "$backup/caddy-data.tar"
+compose "$restored" up --detach --wait --wait-timeout 180
+
+notes() {
+	psql_in "$1" "SELECT count(*) FROM plugin_workbench__reference.notes"
+}
+[ "$(notes "$restored")" = "$(notes "${projects[0]}")" ] || fail "$restored holds $(notes "$restored") notes, ${projects[0]} $(notes "${projects[0]}")"
+restored_note="$(create_note "$restored" "$restored_port" "${tokens[${projects[0]}]}")"
+[ "$restored_note" = 200 ] || fail "$restored answers the restored token of ${projects[0]} with $restored_note: $(cat "$work/$restored.note")"
+tls="$(https_status "${https_ports[1]}" "$work/caddy-root.crt")"
+[ "$tls" = 200 ] || fail "$restored answers https://$domain/health/ready with $tls under the restored Caddy CA"
+secrets_key_in() {
+	compose "$1" exec -T workbench cat /run/secrets/secrets_key
+}
+[ "$(secrets_key_in "$restored")" = "$(secrets_key_in "${projects[0]}")" ] || fail "$restored runs with a different secrets_key than ${projects[0]}, its stored Secrets would not decrypt"
 
 echo "smoke test passed"

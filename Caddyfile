@@ -1,0 +1,7 @@
+{
+	skip_install_trust
+}
+
+{$WORKBENCH_DOMAIN} {
+	reverse_proxy workbench:3000
+}
