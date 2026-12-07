@@ -130,6 +130,15 @@ const violationsSchema = z.array(
 	z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
 );
 
+const importMapSchema = z.record(z.string(), z.string());
+
+/** A message that each copy of React holds and that React DOM does not. */
+const REACT_ITSELF =
+	"React.Children.only expected to receive a single React element child.";
+
+/** A text of the reference plugin that only its own chunk holds. */
+const REFERENCE_VIEW_DESCRIPTION = "This view of the reference plugin";
+
 const focusSchema = z.object({
 	tag: z.string(),
 	text: z.string(),
@@ -401,6 +410,19 @@ function recordSavedRegions(page: Page): (readonly string[])[] {
 	return saved;
 }
 
+type FetchedScript = { readonly path: string; readonly source: string };
+
+/** Each script the page fetches from now on, with its path and source. */
+function recordScripts(page: Page): Promise<FetchedScript>[] {
+	const scripts: Promise<FetchedScript>[] = [];
+	page.on("response", (response) => {
+		if (response.request().resourceType() !== "script") return;
+		const path = new URL(response.url()).pathname;
+		scripts.push(response.text().then((source) => ({ path, source })));
+	});
+	return scripts;
+}
+
 async function wcagViolations(page: Page): Promise<unknown> {
 	await page.evaluate(axe.source);
 	const violations = await page.evaluate(
@@ -620,6 +642,48 @@ describe("the shell in a browser", () => {
 			})()`);
 
 			expect(fontSize).toBe("24px");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"loads a view of the reference plugin from its chunk below /plugins/ and renders it with the React of the shell",
+		async () => {
+			if (browser === undefined) throw new Error("the browser did not start");
+			const page = await (
+				await browser.newContext({ locale: "en-US" })
+			).newPage();
+			const scripts = recordScripts(page);
+			await page.goto(shellUrl);
+			await logInByKeyboard(page);
+
+			await page
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+
+			const fetched = await Promise.all(scripts);
+			const imports = importMapSchema.parse(
+				await page.evaluate(
+					`JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports`,
+				),
+			);
+			const referenceChunk = fetched.find(({ source }) =>
+				source.includes(REFERENCE_VIEW_DESCRIPTION),
+			);
+			const reactCopies = fetched
+				.filter(({ source }) => source.includes(REACT_ITSELF))
+				.map(({ path }) => path);
+			const reactOfImportMap = fetched.find(
+				({ path }) => path === imports.react,
+			);
+			expect(referenceChunk?.path).toMatch(
+				/^\/plugins\/[0-9a-f]{16}\/[^/]+\.js$/,
+			);
+			expect(reactCopies).toEqual([expect.stringMatching(/^\/assets\/shell-/)]);
+			expect(reactOfImportMap?.source).toContain(
+				`"./${reactCopies[0]?.slice("/assets/".length)}"`,
+			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
