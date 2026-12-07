@@ -1,13 +1,12 @@
 import { LocaleProvider } from "@workbench/ui";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { PluginChunks } from "../plugin-chunks.ts";
+import { type LoadChunk, PluginChunks } from "../plugin-chunks.ts";
 import { lazyPart } from "../plugin-parts.tsx";
 
 const CHUNK = "/assets/failing-1a2b.js";
 
 const counts = document.documentElement.dataset;
-counts.chunkRequests = "0";
 counts.reportedErrors = "0";
 
 window.addEventListener("error", (event) => {
@@ -15,12 +14,9 @@ window.addEventListener("error", (event) => {
 	counts.reportedErrors = String(Number(counts.reportedErrors) + 1);
 });
 
-const chunks = new PluginChunks(async (chunk) => {
-	counts.chunkRequests = String(Number(counts.chunkRequests) + 1);
-	throw new TypeError(`failed to fetch ${chunk}`);
-});
+const loadChunk: LoadChunk = (chunk) => import(chunk);
 
-const View = lazyPart(chunks, CHUNK, {
+const View = lazyPart(new PluginChunks(loadChunk), CHUNK, {
 	id: "overview",
 	of: (code) => code.views.overview,
 });
