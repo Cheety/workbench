@@ -13,6 +13,8 @@ export const CLIENT_INDEX_FILE = "index.html";
 
 export const CLIENT_ASSETS_DIRECTORY = "assets";
 
+export const CLIENT_CATALOGS_FILE = "catalogs.json";
+
 export const CLIENT_WEB_APP_MANIFEST_FILE = WEB_APP_MANIFEST_PATH.slice(1);
 
 export const CLIENT_SERVICE_WORKER_FILE = SERVICE_WORKER_PATH.slice(1);
