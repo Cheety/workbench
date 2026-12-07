@@ -57,7 +57,6 @@ function optionsOf(args: readonly string[]): CliOptions {
 	};
 }
 
-/** Artifact URLs are file names resolved against the base URL, so it must name a directory. */
 function baseUrlOf(value: string): URL {
 	if (!URL.canParse(value))
 		throw new UsageError(`--base-url ${JSON.stringify(value)} is not a URL`);

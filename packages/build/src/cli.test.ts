@@ -26,10 +26,8 @@ const CLIENT_EXTERNALS = [
 	"@workbench/sdk/client",
 ];
 
-/** A string only the bundled code of React itself contains. */
 const REACT_INTERNALS = "react.transitional.element";
 
-/** A class string only the source of the button of `@workbench/ui` contains. */
 const DESIGN_SYSTEM_INTERNALS = "inline-flex shrink-0 items-center";
 
 const NOTES_MIGRATION = "create table notes (id text primary key);\n";
@@ -78,7 +76,6 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 	return directory;
 }
 
-/** Packages a publisher installs from the Workbench, linked as an install would. */
 async function linkInstalledPackages(root: string): Promise<void> {
 	const packages = join(import.meta.dir, "..", "..");
 	const installed: Readonly<Record<string, string>> = {
@@ -229,7 +226,6 @@ type Artifact = {
 	readonly directory: string;
 };
 
-/** Unpacks inside the monorepo, so the server part finds `@workbench/sdk` as an instance provides it. */
 async function readArtifact(
 	root: string,
 	output: string,

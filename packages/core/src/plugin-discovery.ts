@@ -51,7 +51,6 @@ export async function readPluginPackage(
 	}
 }
 
-/** What the `package.json` of a plugin package declares, as absolute paths inside the package. */
 export type PluginDeclaration = {
 	readonly root: string;
 	readonly packageName: string;

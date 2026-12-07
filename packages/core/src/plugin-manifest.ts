@@ -46,7 +46,6 @@ const SEMVER_RANGE = new RegExp(
 );
 const MAX_SEMVER_RANGE_LENGTH = 256;
 
-/** The capabilities every instance offers, before any capability provider. */
 export const BUILT_IN_CAPABILITIES: readonly string[] = [
 	DATABASE_CAPABILITY,
 	SECRETS_CAPABILITY,

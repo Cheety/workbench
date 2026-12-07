@@ -1,5 +1,3 @@
-# Copy to .github/workflows/ in the repository of a publisher. On every published release it builds
-# the plugins of the repository into artifacts and attaches them and workbench-source.json to it.
 name: publish-plugins
 
 on:
@@ -26,7 +24,6 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      # Values from the event go through the environment, never into the script itself.
       - name: Build the artifacts
         env:
           BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/

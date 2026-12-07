@@ -7,7 +7,6 @@ import {
 } from "@workbench/core/plugin-package-check";
 import { reproducibleTarball } from "./tarball.ts";
 
-/** Bumped only when an instance can no longer read artifacts of the previous format. */
 export const ARTIFACT_FORMAT = 1;
 
 export const ARTIFACT_DESCRIPTION_FILE = "artifact.json";
@@ -16,13 +15,8 @@ export const SOURCE_FORMAT = 1;
 
 export const SOURCE_FILE = "workbench-source.json";
 
-/** What the instance provides to every server part; the server part imports it instead of bundling it. */
 const SERVER_EXTERNALS = ["@workbench/sdk"];
 
-/**
- * What the shell provides to every client chunk, so all plugins share one React and one design
- * system. Bun keeps the subpaths of a named package external too (`react/jsx-runtime`).
- */
 const CLIENT_EXTERNALS = [
 	"react",
 	"react-dom",
@@ -53,13 +47,11 @@ const TAILWIND_CLI = join(
 	"index.mjs",
 );
 
-/** The description an artifact carries in `artifact.json`; paths are relative to the artifact's root. */
 export type ArtifactDescription = {
 	readonly format: typeof ARTIFACT_FORMAT;
 	readonly plugin: string;
 	readonly version: string;
 	readonly server: string;
-	/** In the order the kernel applies them. */
 	readonly migrations: readonly string[];
 	readonly client: {
 		readonly entry: string;
@@ -68,12 +60,10 @@ export type ArtifactDescription = {
 	} | null;
 };
 
-/** The `workbench-source.json` of a publisher. */
 export type WorkbenchSource = {
 	readonly format: typeof SOURCE_FORMAT;
 	readonly publisher: string;
 	readonly plugins: readonly SourcePlugin[];
-	/** Reserved for a signature over the source; always `null` until an ADR defines it. */
 	readonly signature: null;
 };
 
@@ -82,7 +72,6 @@ export type SourcePlugin = {
 	readonly version: string;
 	readonly artifact: {
 		readonly url: string;
-		/** Lowercase hex SHA-256 of the artifact file. */
 		readonly sha256: string;
 	};
 };
@@ -98,18 +87,11 @@ export class ArtifactBuildError extends Error {
 }
 
 export type ArtifactBuildOptions = {
-	/** Root of the monorepo; its `package.json` names the workspaces to search. */
 	readonly repository: string;
 	readonly outputDirectory: string;
-	/** Where the artifacts will be published; each artifact URL is its file name resolved against it. */
 	readonly baseUrl: URL;
 };
 
-/**
- * Builds every plugin package of the monorepo into an artifact and writes the artifacts and the
- * `workbench-source.json` into the output directory. Writes nothing if a plugin package is invalid
- * or a part fails to build; throws `ArtifactBuildError` naming every problem then.
- */
 export async function buildArtifacts(
 	options: ArtifactBuildOptions,
 ): Promise<WorkbenchSource> {
@@ -315,9 +297,7 @@ async function buildClient(
 }
 
 type Bundle = {
-	/** Path of the output of the entry point, relative to the artifact's root. */
 	readonly entry: string;
-	/** Absolute paths of the bundled modules of the plugin package itself, without its dependencies. */
 	readonly sources: readonly string[];
 };
 
@@ -345,7 +325,6 @@ async function bundle(
 	};
 }
 
-/** Bun names the inputs relative to the working directory, packages linked into the workspace by their real path. */
 async function sourcesOf(
 	packageRoot: string,
 	inputs: Readonly<Record<string, unknown>>,
@@ -364,11 +343,6 @@ function problemOf(pluginId: string, problem: string): string {
 	return `plugin ${JSON.stringify(pluginId)}: ${problem}`;
 }
 
-/**
- * Generates the utilities of the classes in the modules the client part bundles, never those of the
- * server part or of `@workbench/ui`. The tokens and the theme of `@workbench/ui` are imported as
- * reference: the shell's stylesheet defines them once for all plugins.
- */
 async function buildStylesheet(
 	pluginId: string,
 	sources: readonly string[],

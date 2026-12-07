@@ -14,25 +14,17 @@ import { BUILT_IN_CAPABILITIES, validatePlugin } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 
-/** A plugin package whose manifest and catalog passed the same checks the kernel and the shell apply. */
 export type CheckedPluginPackage = {
-	/** Absolute path of the directory with the `package.json`. */
 	readonly root: string;
 	readonly packageName: string;
 	readonly pluginId: string;
-	/** The Herausgeber, the first part of the plugin ID. */
 	readonly publisher: string;
-	/** SemVer version from the `package.json` of the plugin package. */
 	readonly version: string;
-	/** Absolute path of the server entry. */
 	readonly entry: string;
-	/** In the order the kernel applies them. */
 	readonly migrations: readonly Migration[];
 	readonly client:
 		| {
-				/** Absolute path of the client entry. */
 				readonly entry: string;
-				/** The catalog as the shell receives it, texts the catalog names only. */
 				readonly catalog: ClientCatalogData;
 		  }
 		| undefined;
@@ -43,12 +35,6 @@ export type PluginPackageCheck =
 	| { readonly kind: "not_a_plugin" }
 	| { readonly kind: "invalid"; readonly problems: readonly string[] };
 
-/**
- * Checks the plugin package in `root` the way an instance would before it activates the plugin:
- * the declaration in `package.json`, the manifest of the server entry against the capabilities
- * every instance offers, the names of its migrations and its catalog. Runs the server entry and
- * the catalog module, never the client code.
- */
 export async function checkPluginPackage(
 	root: string,
 ): Promise<PluginPackageCheck> {

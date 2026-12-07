@@ -6,12 +6,6 @@ const NAME_LENGTH = 100;
 
 const encoder = new TextEncoder();
 
-/**
- * Packs the files into a gzipped tar archive whose bytes depend on paths and contents only: entries
- * sorted by path, without owner, mode bits or modification time of the build. `Bun.Archive` stamps
- * every entry with the current time, so the same files would give a different digest on each build.
- * Paths are `/`-separated and relative.
- */
 export function reproducibleTarball(
 	files: ReadonlyMap<string, Uint8Array>,
 ): Uint8Array {
@@ -31,7 +25,6 @@ export function reproducibleTarball(
 	return Bun.gzipSync(concatenated(blocks));
 }
 
-/** A pax record names its own length in decimal, so the length counts its own digits. */
 function paxPathRecord(path: string): Uint8Array {
 	const rest = encoder.encode(` path=${path}\n`).length;
 	let length = rest;
@@ -59,7 +52,6 @@ function header(name: Uint8Array, size: number, type: "0" | "x"): Uint8Array {
 	return block;
 }
 
-/** A numeric field of a tar header: zero-padded octal digits, terminated by NUL. */
 function octal(value: number, width: number): Uint8Array {
 	return encoder.encode(`${value.toString(8).padStart(width - 1, "0")}\u0000`);
 }
