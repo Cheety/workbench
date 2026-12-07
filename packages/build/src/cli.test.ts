@@ -248,6 +248,17 @@ async function readArtifact(
 	return { bytes, description, files, directory };
 }
 
+async function digestsOf(
+	directory: string,
+): Promise<Readonly<Record<string, string>>> {
+	const digests: Record<string, string> = {};
+	for (const name of await readdir(directory))
+		digests[name] = new Bun.CryptoHasher("sha256")
+			.update(await Bun.file(join(directory, name)).bytes())
+			.digest("hex");
+	return digests;
+}
+
 function bareImportsOf(code: string): readonly string[] {
 	return new Bun.Transpiler({ loader: "js" })
 		.scanImports(code)
@@ -390,6 +401,21 @@ describe("building the plugins of a monorepo", () => {
 			signature: null,
 		});
 	});
+
+	test(
+		"yields the same artifacts and workbench-source.json when the same monorepo is built again later",
+		async () => {
+			const again = await temporaryDirectory("workbench-artifacts-");
+			// A tar header keeps whole seconds, so only a build in a later second shows a stamped build time.
+			await Bun.sleep(1000 - (Date.now() % 1000));
+
+			const rerun = await runCli(buildArguments(root, again));
+
+			expect(rerun).toMatchObject({ exitCode: 0 });
+			expect(await digestsOf(again)).toEqual(await digestsOf(output));
+		},
+		BUILD_TIMEOUT_MS,
+	);
 });
 
 describe("a plugin package the build rejects", () => {

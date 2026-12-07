@@ -33,6 +33,8 @@ Je Plugin `<herausgeber>-<name>-<version>.tar.gz` mit:
 | `migrations/`   | die SQL-Dateien unverändert                                                                                                                                                                                                                                                                                      |
 | `catalog.json`  | der Katalog als Daten, wie ihn die Shell erhält                                                                                                                                                                                                                                                                  |
 
+Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus: Derselbe Stand ergibt dieselben Bytes und damit denselben Digest.
+
 ## `workbench-source.json`
 
 ```json

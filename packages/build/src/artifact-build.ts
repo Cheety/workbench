@@ -5,6 +5,7 @@ import {
 	type CheckedPluginPackage,
 	checkPluginPackage,
 } from "@workbench/core/plugin-package-check";
+import { reproducibleTarball } from "./tarball.ts";
 
 /** Bumped only when an instance can no longer read artifacts of the previous format. */
 export const ARTIFACT_FORMAT = 1;
@@ -420,13 +421,14 @@ function artifactPath(directory: string, file: string): string {
 }
 
 async function archiveOf(directory: string): Promise<Uint8Array> {
-	const files: Record<string, Uint8Array> = {};
+	const files = new Map<string, Uint8Array>();
 	for await (const path of new Bun.Glob("**/*").scan({
 		cwd: directory,
 		onlyFiles: true,
 	}))
-		files[artifactPath(directory, join(directory, path))] = await Bun.file(
-			join(directory, path),
-		).bytes();
-	return new Bun.Archive(files, { compress: "gzip" }).bytes();
+		files.set(
+			artifactPath(directory, join(directory, path)),
+			await Bun.file(join(directory, path)).bytes(),
+		);
+	return reproducibleTarball(files);
 }
