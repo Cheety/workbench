@@ -213,11 +213,11 @@ Ein Verweis, den ein Client oder ein Plugin auf ein Objekt hält, das nicht mehr
 _Avoid_: toter Link, kaputter Link
 
 **Shell**:
-Der Client der Workbench im Browser, den die Instanz ausliefert; er meldet den Nutzer an, lädt die Client-Teile der aktiven Plugins und zeigt das Layout eines Layout-Plugins.
+Der Client der Workbench im Browser, den die Instanz ausliefert; er meldet den Nutzer an, liest die Kataloge der aktiven Plugins, lädt ihre Client-Teile bei Bedarf und zeigt das Layout eines Layout-Plugins.
 _Avoid_: Frontend, App, UI (das ist das Designsystem `@workbench/ui`)
 
 **Release**:
-Ein Stand der Shell, wie ihn ein `bun run build` erzeugt: Seiten, Web-App-Manifest und Assets; ihr Service Worker cacht genau diese Dateien je Release in einem eigenen Cache.
+Ein Stand der Shell, wie ihn ein `bun run build` erzeugt: Seiten, Web-App-Manifest, Assets der Shell und die Chunks der Client-Teile; ihr Service Worker cacht je Release in einem eigenen Cache die Shell beim Installieren und einen Chunk bei seinem ersten Abruf.
 _Avoid_: Version, Deployment
 
 **Web-App-Manifest**:
@@ -225,8 +225,12 @@ Die Datei, mit der der Browser die Shell als Progressive Web App installiert: Na
 _Avoid_: Manifest (das ist die Selbstbeschreibung eines Plugins), PWA-Manifest
 
 **Client-Teil**:
-Der Teil eines Plugin-Pakets, der in der Shell läuft, mit seinen Texten, Views und gegebenenfalls einem Layout; die `package.json` nennt ihn unter `workbench.plugin.client`.
+Der Teil eines Plugin-Pakets, der in der Shell läuft, mit seinen Texten, Views und gegebenenfalls einem Layout; die `package.json` nennt ihn unter `workbench.plugin.client`, seinen Katalog unter `workbench.plugin.catalog`. Die Shell lädt seinen Code als eigenen Chunk erst, wenn sie ihn braucht.
 _Avoid_: Frontend-Plugin, Client-Plugin (außer als Bezeichner im Code), Bundle
+
+**Katalog**:
+Was ein Client-Teil als Daten über sich sagt, ohne Code: Texte je Sprache, Views, Commands, Region-Beiträge, Beschriftungen seiner Settings und ob er ein Layout stellt; sein Code bedient jede ID daraus. Der Build schreibt die Kataloge aller Client-Teile nach `catalogs.json`, die Instanz liefert sie mit `GET /api/plugins` aus (ADR-0056).
+_Avoid_: Manifest (das ist die Selbstbeschreibung eines Plugins auf dem Server), Registry, Metadaten
 
 **Theme**:
 Ein Satz von Werten der Design-Tokens von `@workbench/ui`, der die Farben der Shell und aller Views bestimmt, etwa `light` oder `dark`; gewählt wird es über das Setting `core.theme`.

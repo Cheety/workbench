@@ -123,7 +123,7 @@
 				"operationId": "listPlugins",
 				"responses": {
 					"200": {
-						"description": "the active plugins in the order of their activation, whose client parts the shell loads",
+						"description": "the active plugins in the order of their activation; a plugin with a client part in the built client carries its catalog and the chunk of its code, which the shell loads on demand",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -138,7 +138,200 @@
 											"type": "array",
 											"items": {
 												"type": "object",
-												"properties": { "name": { "type": "string" } },
+												"properties": {
+													"name": { "type": "string" },
+													"client": {
+														"type": "object",
+														"properties": {
+															"catalog": {
+																"type": "object",
+																"properties": {
+																	"messages": {
+																		"type": "object",
+																		"propertyNames": {
+																			"type": "string",
+																			"enum": ["en", "de"]
+																		},
+																		"additionalProperties": {
+																			"type": "object",
+																			"propertyNames": { "type": "string" },
+																			"additionalProperties": {
+																				"type": "string"
+																			}
+																		},
+																		"required": ["en", "de"]
+																	},
+																	"views": {
+																		"default": [],
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": { "type": "string" },
+																				"title": { "type": "string" },
+																				"regions": {
+																					"type": "array",
+																					"prefixItems": [
+																						{
+																							"type": "string",
+																							"enum": [
+																								"topbar",
+																								"navigation",
+																								"main",
+																								"sidebar",
+																								"statusBar"
+																							]
+																						}
+																					],
+																					"items": {
+																						"type": "string",
+																						"enum": [
+																							"topbar",
+																							"navigation",
+																							"main",
+																							"sidebar",
+																							"statusBar"
+																						]
+																					},
+																					"minItems": 1
+																				}
+																			},
+																			"required": ["id", "title", "regions"]
+																		}
+																	},
+																	"commands": {
+																		"type": "array",
+																		"items": {
+																			"oneOf": [
+																				{
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"pattern": "^[a-z][a-zA-Z0-9]*$"
+																						},
+																						"title": { "type": "string" },
+																						"shortcut": { "type": "string" },
+																						"kind": {
+																							"type": "string",
+																							"const": "operation"
+																						},
+																						"operation": {
+																							"type": "string",
+																							"pattern": "^[a-z][a-zA-Z0-9]*$"
+																						}
+																					},
+																					"required": [
+																						"id",
+																						"title",
+																						"kind",
+																						"operation"
+																					]
+																				},
+																				{
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"pattern": "^[a-z][a-zA-Z0-9]*$"
+																						},
+																						"title": { "type": "string" },
+																						"shortcut": { "type": "string" },
+																						"kind": {
+																							"type": "string",
+																							"const": "client"
+																						}
+																					},
+																					"required": ["id", "title", "kind"]
+																				}
+																			]
+																		}
+																	},
+																	"contributions": {
+																		"default": [],
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"pattern": "^[a-z][a-zA-Z0-9]*$"
+																				},
+																				"region": {
+																					"type": "string",
+																					"enum": [
+																						"topbar",
+																						"navigation",
+																						"main",
+																						"sidebar",
+																						"statusBar"
+																					]
+																				},
+																				"place": {
+																					"type": "string",
+																					"enum": [
+																						"header",
+																						"toolbar",
+																						"footer"
+																					]
+																				},
+																				"order": {
+																					"default": 0,
+																					"type": "integer",
+																					"minimum": -9007199254740991,
+																					"maximum": 9007199254740991
+																				}
+																			},
+																			"required": ["id", "region", "place"]
+																		}
+																	},
+																	"settings": {
+																		"default": [],
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"key": { "type": "string" },
+																				"label": { "type": "string" },
+																				"choices": {
+																					"default": [],
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"value": {
+																								"type": [
+																									"string",
+																									"number",
+																									"boolean",
+																									"null"
+																								]
+																							},
+																							"label": { "type": "string" }
+																						},
+																						"required": ["value", "label"]
+																					}
+																				}
+																			},
+																			"required": ["key"]
+																		}
+																	},
+																	"layout": {
+																		"default": false,
+																		"type": "boolean"
+																	}
+																},
+																"required": ["messages"]
+															},
+															"chunk": {
+																"type": "string",
+																"format": "starts_with",
+																"pattern": "^\\/assets\\/.*"
+															}
+														},
+														"required": ["catalog", "chunk"]
+													}
+												},
 												"required": ["name"]
 											}
 										}

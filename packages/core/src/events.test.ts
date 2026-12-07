@@ -343,6 +343,7 @@ async function startLedgerComposedAsInstance() {
 		random: () => 0.5,
 		randomBytes: (length) => new Uint8Array(length),
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
+		pluginClients: new Map(),
 		setTimer: NEVER_FIRING_TIMER,
 		logger,
 	});

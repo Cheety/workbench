@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { DATABASE_CAPABILITY, OPERATION_KINDS } from "@workbench/sdk";
+import { pluginClientSchema } from "./client/client-catalog.ts";
 import { OIDC_CALLBACK_PATH, OIDC_LOGIN_PATH } from "./config.ts";
 import { coreOperations } from "./core-operations.ts";
 import type { SetTimer } from "./hook-timeout.ts";
@@ -276,7 +277,10 @@ const PLUGIN_LIST_SCHEMA: JsonSchema = {
 			type: "array",
 			items: {
 				type: "object",
-				properties: { name: { type: "string" } },
+				properties: {
+					name: { type: "string" },
+					client: jsonSchemaReaderOf(pluginClientSchema, "input")(),
+				},
 				required: ["name"],
 			},
 		},
@@ -289,7 +293,7 @@ const PLUGIN_LISTING: OpenApiListing = {
 	responses: {
 		"200": {
 			description:
-				"the active plugins in the order of their activation, whose client parts the shell loads",
+				"the active plugins in the order of their activation; a plugin with a client part in the built client carries its catalog and the chunk of its code, which the shell loads on demand",
 			headers: RESPONSE_HEADERS,
 			content: { [JSON_CONTENT_TYPE]: { schema: PLUGIN_LIST_SCHEMA } },
 		},

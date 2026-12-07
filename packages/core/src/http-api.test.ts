@@ -6,6 +6,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { apiTokenHash } from "./api-tokens.ts";
+import type { PluginClient } from "./client/client-catalog.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { describeHttpApi } from "./openapi.ts";
@@ -1239,6 +1240,40 @@ describe("the active plugins listed over HTTP", () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({
 			plugins: [{ name: "acme/ledger" }, { name: "acme/tally" }],
+		});
+	});
+
+	test("carry the catalog and chunk of the client part only for active plugins in the built client", async () => {
+		const ledgerClient: PluginClient = {
+			catalog: {
+				messages: { en: { ledger: "Ledger" }, de: { ledger: "Hauptbuch" } },
+				views: [{ id: "ledger", title: "ledger", regions: ["main"] }],
+				commands: [],
+				contributions: [],
+				settings: [],
+				layout: false,
+			},
+			chunk: "/assets/ledger-5e6f.js",
+		};
+		const api = await startApiInstance([ledger, tally], {
+			oidcFetch: null,
+			pluginClients: new Map([
+				["acme/ledger", ledgerClient],
+				["acme/absent", { ...ledgerClient, chunk: "/assets/absent-7a8b.js" }],
+			]),
+		});
+		instances.push(api);
+		const token = await api.issueToken("viewer");
+
+		const response = await fetch(`${api.url}/api/plugins`, {
+			headers: bearer(token),
+		});
+
+		expect(await response.json()).toEqual({
+			plugins: [
+				{ name: "acme/ledger", client: ledgerClient },
+				{ name: "acme/tally" },
+			],
 		});
 	});
 

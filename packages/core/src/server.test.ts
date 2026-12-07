@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authenticateToken } from "./api-tokens.ts";
+import type { PluginClient } from "./client/client-catalog.ts";
 import {
 	type ClientAssets,
 	clientResponse,
@@ -120,6 +121,7 @@ async function startTestServer(
 		}),
 		operations,
 		activePlugins: () => [],
+		pluginClients: new Map(),
 		realtime,
 	};
 	const server = startServer({
@@ -389,6 +391,18 @@ const SHELL_MANIFEST = '{"name":"Workbench","start_url":"/"}';
 
 const SHELL_SERVICE_WORKER = 'self.addEventListener("fetch", () => {});';
 
+const NOTES_CLIENT: PluginClient = {
+	catalog: {
+		messages: { en: { notes: "Notes" }, de: { notes: "Notizen" } },
+		views: [{ id: "notes", title: "notes", regions: ["main"] }],
+		commands: [],
+		contributions: [],
+		settings: [],
+		layout: false,
+	},
+	chunk: "/assets/notes-3c4d.js",
+};
+
 async function builtClient(): Promise<ClientAssets | null> {
 	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
 	await mkdir(join(clientDirectory, "assets"));
@@ -404,6 +418,10 @@ async function builtClient(): Promise<ClientAssets | null> {
 	await writeFile(
 		join(clientDirectory, "service-worker.js"),
 		SHELL_SERVICE_WORKER,
+	);
+	await writeFile(
+		join(clientDirectory, "catalogs.json"),
+		JSON.stringify({ "acme/notes": NOTES_CLIENT }),
 	);
 	await writeFile(join(clientDirectory, "secret.txt"), "not an asset");
 	return loadClientAssets(clientDirectory);
@@ -551,14 +569,44 @@ describe("the shell", () => {
 		expect(await loadClientAssets(clientDirectory)).toBeNull();
 	});
 
-	test.each([["manifest.webmanifest"], ["service-worker.js"]])(
-		"is not found in a directory whose bundle lacks %s",
-		async (file) => {
+	test.each([
+		["manifest.webmanifest"],
+		["service-worker.js"],
+		["catalogs.json"],
+	])("is not found in a directory whose bundle lacks %s", async (file) => {
+		await builtClient();
+		if (clientDirectory === undefined) throw new Error("no bundle");
+		await rm(join(clientDirectory, file));
+
+		expect(await loadClientAssets(clientDirectory)).toBeNull();
+	});
+
+	test.each([
+		["not JSON", "{"],
+		[
+			"a chunk outside /assets/",
+			JSON.stringify({ "acme/notes": { ...NOTES_CLIENT, chunk: "/notes.js" } }),
+		],
+		[
+			"a catalog the schema rejects",
+			JSON.stringify({
+				"acme/notes": { ...NOTES_CLIENT, catalog: { messages: {} } },
+			}),
+		],
+	])(
+		"is not found in a directory whose catalogs.json holds %s",
+		async (_, catalogs) => {
 			await builtClient();
 			if (clientDirectory === undefined) throw new Error("no bundle");
-			await rm(join(clientDirectory, file));
+			await writeFile(join(clientDirectory, "catalogs.json"), catalogs);
 
 			expect(await loadClientAssets(clientDirectory)).toBeNull();
 		},
 	);
+
+	test("names the catalog and chunk of each client part in the bundle", async () => {
+		const client = await builtClient();
+
+		expect(client?.catalogs).toEqual(new Map([["acme/notes", NOTES_CLIENT]]));
+	});
 });

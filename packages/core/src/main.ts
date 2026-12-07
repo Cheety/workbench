@@ -150,11 +150,13 @@ const cancellation = openStatementCancellation(
 	config.databaseUrl.reveal(),
 	OPERATION_STATEMENT_TIMEOUT_MS,
 );
+const client = await loadClientAssets(config.clientDirectory);
 const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
 	sql,
 	cancellation,
 	instance,
 	config,
+	pluginClients: client?.catalogs ?? new Map(),
 	now,
 	newId: () => crypto.randomUUID(),
 	random: Math.random,
@@ -163,7 +165,6 @@ const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
 	setTimer: setSystemTimer,
 	logger,
 });
-const client = await loadClientAssets(config.clientDirectory);
 const server = startServerOrExit({
 	port: config.port,
 	logger,
