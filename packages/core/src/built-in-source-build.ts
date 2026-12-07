@@ -7,7 +7,7 @@ import { systemFailureReason } from "./system-error.ts";
 
 /**
  * The build CLI of `@workbench/build`, run as a process: the build package
- * depends on core, so core importing it would close a cycle (ADR-0058).
+ * depends on core, so core importing it would close a cycle (ADR-0059).
  */
 const BUILD_CLI = join(import.meta.dir, "..", "..", "build", "src", "cli.ts");
 

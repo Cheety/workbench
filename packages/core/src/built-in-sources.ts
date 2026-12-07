@@ -240,13 +240,18 @@ type ArtifactOffer = {
 };
 
 async function readArtifact(offer: ArtifactOffer): Promise<ArtifactRead> {
-	const fileName = basename(
-		decodeURIComponent(new URL(offer.plugin.artifact.url).pathname),
-	);
+	const { url } = offer.plugin.artifact;
+	const named = artifactFileName(url);
+	if (named.kind === "undecodable")
+		return rejected(
+			offer,
+			url,
+			new InvalidArtifactError("its URL names a file that cannot be decoded"),
+		);
 	try {
 		return {
 			kind: "extracted",
-			artifact: await extractArtifact(offer, fileName),
+			artifact: await extractArtifact(offer, named.fileName),
 		};
 	} catch (error) {
 		if (
@@ -254,15 +259,39 @@ async function readArtifact(offer: ArtifactOffer): Promise<ArtifactRead> {
 			!(error instanceof UnsafeArtifactError)
 		)
 			throw error;
-		return {
-			kind: "rejected",
-			failure: {
-				plugin: offer.plugin.id,
-				reason: error.reason,
-				detail: `the artifact ${quote(fileName)} of the source ${quote(offer.source.publisher)}: ${error.message}`,
-			},
-		};
+		return rejected(offer, named.fileName, error);
 	}
+}
+
+type ArtifactFileName =
+	| { readonly kind: "named"; readonly fileName: string }
+	| { readonly kind: "undecodable" };
+
+function artifactFileName(url: string): ArtifactFileName {
+	try {
+		return {
+			kind: "named",
+			fileName: basename(decodeURIComponent(new URL(url).pathname)),
+		};
+	} catch (error) {
+		if (!(error instanceof URIError)) throw error;
+		return { kind: "undecodable" };
+	}
+}
+
+function rejected(
+	{ source, plugin }: ArtifactOffer,
+	shown: string,
+	error: InvalidArtifactError | UnsafeArtifactError,
+): ArtifactRead {
+	return {
+		kind: "rejected",
+		failure: {
+			plugin: plugin.id,
+			reason: error.reason,
+			detail: `the artifact ${quote(shown)} of the source ${quote(source.publisher)}: ${error.message}`,
+		},
+	};
 }
 
 async function extractArtifact(

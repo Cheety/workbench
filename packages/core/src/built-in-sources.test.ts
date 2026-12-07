@@ -442,6 +442,34 @@ describe("an artifact the built-in sources refuse", () => {
 		]);
 	});
 
+	test("is invalid when its URL names a file that cannot be decoded, while the other plugins of the source still load", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		await writeSource(sources, "acme", [
+			{
+				id: "acme/notes",
+				bytes: notesArtifact(),
+				fileName: "notes-%ZZ.tar.gz",
+			},
+			{
+				id: "acme/board",
+				bytes: notesArtifact({ ...NOTES_DESCRIPTION, plugin: "acme/board" }),
+			},
+		]);
+
+		const { discovery } = await load(sources);
+
+		expect(discovery.packages.map(({ pluginId }) => pluginId)).toEqual([
+			"acme/board",
+		]);
+		expect(discovery.rejected).toEqual([
+			{
+				plugin: "acme/notes",
+				reason: "invalid_artifact",
+				detail: expect.stringContaining("notes-%ZZ.tar.gz"),
+			},
+		]);
+	});
+
 	test("leaves a source with an unreadable workbench-source.json as unreadable", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		await mkdir(join(sources, "acme"));
