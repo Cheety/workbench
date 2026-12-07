@@ -14,7 +14,7 @@ Der Core ruft die CLI als eigenen Prozess auf, statt `@workbench/build` zu impor
 
 ## Client-Dateien der Plugins
 
-Die Instanz liefert den Inhalt von `client/` eines Artefakts unter `/plugins/<die ersten 16 Hex-Ziffern des Digests>/<Pfad unter client/>` mit `immutable` aus; Katalog, Server-Code und Migrationen bleiben privat. Die relativen Importe zwischen den Chunks eines Plugins gelten unter diesem Pfad unverändert. 64 Bit des Digests unterscheiden die Artefakte einer Instanz; der volle Digest machte `GET /api/plugins`, das zwei solche Pfade je Plugin nennt, um fast 100 Bytes je Plugin länger und sprengte das Budget des Shell-Starts. Eine Kollision zweier Präfixe prüft die Instanz nicht; bei den wenigen Artefakten einer Instanz ist sie vernachlässigbar.
+Die Instanz liefert den Inhalt von `client/` eines Artefakts unter `/plugins/<die ersten 16 Hex-Ziffern des Digests>/<Pfad unter client/>` mit `immutable` aus; Katalog, Server-Code und Migrationen bleiben privat; ein Artefakt, das eines davon unter `client/` legt, lehnt die Instanz als `invalid_artifact` ab. Die relativen Importe zwischen den Chunks eines Plugins gelten unter diesem Pfad unverändert. 64 Bit des Digests unterscheiden die Artefakte einer Instanz; der volle Digest machte `GET /api/plugins`, das zwei solche Pfade je Plugin nennt, um fast 100 Bytes je Plugin länger und sprengte das Budget des Shell-Starts. Eine Kollision zweier Präfixe prüft die Instanz nicht; bei den wenigen Artefakten einer Instanz ist sie vernachlässigbar.
 
 `GET /api/plugins` nennt je Client-Teil neben Katalog und Chunk sein Stylesheet. Die Shell hängt das Stylesheet eines Plugins erst ein, wenn sie seinen Chunk lädt, und wartet auf beides; so kostet ein Plugin, das der Nutzer nicht öffnet, auch kein CSS.
 

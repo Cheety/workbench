@@ -415,6 +415,44 @@ describe("an artifact the built-in sources refuse", () => {
 			},
 			'"client"',
 		],
+		[
+			"a server part inside client/, where the browser could fetch it",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					server: "client/chunk-c3.js",
+				}),
+			},
+			"client/chunk-c3.js",
+		],
+		[
+			"a migration inside client/",
+			{
+				bytes: notesArtifact(
+					{ ...NOTES_DESCRIPTION, migrations: ["client/0001_notes.sql"] },
+					[{ path: "client/0001_notes.sql", content: "SELECT 1;" }],
+				),
+			},
+			"client/0001_notes.sql",
+		],
+		[
+			"a catalog inside client/",
+			{
+				bytes: notesArtifact(
+					{
+						...NOTES_DESCRIPTION,
+						client: { ...NOTES_CLIENT, catalog: "client/catalog.json" },
+					},
+					[
+						{
+							path: "client/catalog.json",
+							content: JSON.stringify(NOTES_CATALOG),
+						},
+					],
+				),
+			},
+			"client/catalog.json",
+		],
 		["bytes that are no archive", { bytes: new Uint8Array([1, 2, 3]) }, "gzip"],
 	])("is invalid with %s", async (_, change, named) => {
 		const sources = await temporaryDirectory("workbench-sources-");

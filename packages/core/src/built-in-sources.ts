@@ -382,6 +382,16 @@ function describedArtifact(
 				`artifact.json names ${quote(path)}, which the archive lacks`,
 			);
 	}
+	const privateFiles = [
+		description.server,
+		...description.migrations,
+		...(description.client === null ? [] : [description.client.catalog]),
+	];
+	const served = privateFiles.find((path) => path.startsWith(CLIENT_DIRECTORY));
+	if (served !== undefined)
+		throw new InvalidArtifactError(
+			`${quote(served)} lies inside ${CLIENT_DIRECTORY}, which the browser can fetch`,
+		);
 	if (description.client === null) return description;
 	const { entry, stylesheet } = description.client;
 	if (!entry.startsWith(CLIENT_DIRECTORY))
