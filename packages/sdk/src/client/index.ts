@@ -1,36 +1,17 @@
 import type { ComponentType } from "react";
-import type { Shortcut } from "../shortcut.ts";
-import type {
-	AllowedRegions,
-	LayoutApi,
-	Region,
-	RegionPlace,
-} from "./layout.ts";
-import type { Catalog, Messages } from "./locale.ts";
+import type { ClientCatalog } from "./catalog.ts";
+import type { AllowedRegions, LayoutApi } from "./layout.ts";
+import type { Messages } from "./locale.ts";
 
 export {
 	InvalidShortcutError,
 	type Shortcut,
 	shortcut,
 } from "../shortcut.ts";
+export * from "./catalog.ts";
 export * from "./layout.ts";
 export * from "./locale.ts";
 export * from "./workspace.ts";
-
-export type ViewDefinition<M extends Messages> = {
-	readonly id: string;
-	readonly title: keyof M & string;
-	readonly component: ComponentType;
-	readonly regions: AllowedRegions;
-};
-
-export type RegionContributionDefinition = {
-	readonly id: string;
-	readonly region: Region;
-	readonly place: RegionPlace;
-	readonly order?: number;
-	readonly component: ComponentType;
-};
 
 export type ShellView = {
 	readonly id: string;
@@ -46,60 +27,101 @@ export type LayoutProps = {
 	readonly layout: LayoutApi;
 };
 
-/** A value of a choice in a setting, as its JSON Schema lists it in `enum`. */
-export type SettingChoice = string | number | boolean | null;
-
-/**
- * The texts the settings of the shell show for a setting the plugin declares
- * on the server under `key`: its label and the label of each choice, each as
- * the key of a text in `messages`. Without one, the shell shows the title of
- * the schema or the name of the setting, and the value of the choice.
- */
-export type SettingLabelsDefinition<M extends Messages> = {
-	readonly key: string;
-	readonly label?: keyof M & string;
-	readonly choices?: readonly {
-		readonly value: SettingChoice;
-		readonly label: keyof M & string;
-	}[];
-};
-
 export type CommandContext = {
 	readonly openView: (viewId: string) => void;
 };
 
-type CommandBase<M extends Messages> = {
-	readonly id: string;
-	readonly title: keyof M & string;
-	readonly shortcut?: Shortcut;
+export type OperationCommandCode<M extends Messages> = {
+	input(messages: M): unknown;
 };
 
-export type OperationCommandDefinition<M extends Messages> = CommandBase<M> & {
-	readonly kind: "operation";
-	readonly operation: string;
-	readonly input: (messages: M) => unknown;
-};
-
-export type ClientCommandDefinition<M extends Messages> = CommandBase<M> & {
-	readonly kind: "client";
+export type ClientCommandCode = {
 	readonly run: (context: CommandContext) => void;
 };
 
-export type CommandDefinition<M extends Messages> =
-	| OperationCommandDefinition<M>
-	| ClientCommandDefinition<M>;
+type CodeOf<Id extends string, Code> = [Id] extends [never]
+	? { readonly [Key in never]: never }
+	: { readonly [Key in Id]: Code };
 
-export type ClientPluginDefinition<M extends Messages> = {
-	readonly messages: Catalog<M>;
-	readonly views?: readonly ViewDefinition<M>[];
-	readonly commands?: readonly CommandDefinition<M>[];
-	readonly contributions?: readonly RegionContributionDefinition[];
-	readonly settings?: readonly SettingLabelsDefinition<M>[];
-	readonly layout?: ComponentType<LayoutProps>;
+type CodeEntry<Key extends string, Ids extends string, Code> = [Ids] extends [
+	never,
+]
+	? { readonly [K in Key]?: Code }
+	: { readonly [K in Key]: Code };
+
+export type ClientPluginCode<
+	M extends Messages,
+	Views extends string,
+	OperationCommands extends string,
+	ClientCommands extends string,
+	Contributions extends string,
+	HasLayout extends boolean,
+> = CodeEntry<"views", Views, CodeOf<Views, ComponentType>> &
+	CodeEntry<
+		"commands",
+		OperationCommands | ClientCommands,
+		CodeOf<OperationCommands, OperationCommandCode<M>> &
+			CodeOf<ClientCommands, ClientCommandCode>
+	> &
+	CodeEntry<
+		"contributions",
+		Contributions,
+		CodeOf<Contributions, ComponentType>
+	> &
+	(true extends HasLayout
+		? { readonly layout: ComponentType<LayoutProps> }
+		: { readonly layout?: never });
+
+export type ClientPlugin = {
+	readonly messages: ClientCatalog["messages"];
+	readonly views: Readonly<Record<string, ComponentType>>;
+	readonly commands: Readonly<
+		Record<string, OperationCommandCode<Messages> | ClientCommandCode>
+	>;
+	readonly contributions: Readonly<Record<string, ComponentType>>;
+	readonly layout: ComponentType<LayoutProps> | null;
 };
 
-export function defineClientPlugin<M extends Messages>(
-	definition: ClientPluginDefinition<M>,
-): ClientPluginDefinition<M> {
-	return definition;
+export function defineClientPlugin<
+	M extends Messages,
+	Views extends string,
+	OperationCommands extends string,
+	ClientCommands extends string,
+	Contributions extends string,
+	HasLayout extends boolean,
+>(
+	catalog: ClientCatalog<
+		M,
+		Views,
+		OperationCommands,
+		ClientCommands,
+		Contributions,
+		HasLayout
+	>,
+	code: NoInfer<
+		ClientPluginCode<
+			M,
+			Views,
+			OperationCommands,
+			ClientCommands,
+			Contributions,
+			HasLayout
+		>
+	> &
+		ClientPluginCodeShape,
+): ClientPlugin {
+	return {
+		messages: catalog.messages,
+		views: code.views ?? {},
+		commands: code.commands ?? {},
+		contributions: code.contributions ?? {},
+		layout: code.layout ?? null,
+	};
 }
+
+type ClientPluginCodeShape = {
+	readonly views?: ClientPlugin["views"];
+	readonly commands?: ClientPlugin["commands"];
+	readonly contributions?: ClientPlugin["contributions"];
+	readonly layout?: ComponentType<LayoutProps>;
+};

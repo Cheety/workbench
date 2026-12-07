@@ -66,7 +66,7 @@ describe("generating a plugin package", () => {
 		);
 	});
 
-	test("names the package after the plugin and declares entry, migrations, client part and contract", async () => {
+	test("names the package after the plugin and declares entry, migrations, client part, catalog and contract", async () => {
 		const packages = await packagesDirectory();
 
 		const created = await createPluginPackage({
@@ -89,6 +89,7 @@ describe("generating a plugin package", () => {
 					entry: "./src/plugin.ts",
 					migrations: "./migrations",
 					client: "./src/client/index.tsx",
+					catalog: "./src/client/catalog.ts",
 				},
 			},
 		});
@@ -98,6 +99,7 @@ describe("generating a plugin package", () => {
 			"package.json",
 			"src",
 			"src/client",
+			"src/client/catalog.ts",
 			"src/client/index.tsx",
 			"src/client/messages",
 			"src/client/messages/de.json",

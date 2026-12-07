@@ -16,8 +16,10 @@ export type PluginPackage = {
 	readonly version: unknown;
 	readonly loadDefinition: () => Promise<unknown>;
 	readonly loadMigrations?: () => Promise<readonly Migration[]>;
-	readonly clientEntry?: string;
-};
+} & (
+	| { readonly clientEntry: string; readonly clientCatalog: string }
+	| { readonly clientEntry?: undefined; readonly clientCatalog?: undefined }
+);
 
 export type UnreadablePackage = {
 	readonly directory: string;

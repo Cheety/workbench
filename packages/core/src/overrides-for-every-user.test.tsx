@@ -1,19 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Actor, OverrideKind } from "@workbench/sdk";
-import type {
-	ClientPluginLoaders,
-	ClientPlugins,
-} from "./client/client-plugins.ts";
+import { LocaleProvider } from "@workbench/ui";
+import type { ComponentType } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import type { ClientPlugins } from "./client/client-plugins.ts";
 import { listedOverridesOf, loadShellPlugins } from "./client/overrides.ts";
+import { activePluginsOf, chunksOf } from "./testing/client-parts.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	pluginPackageAt,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
-import { DocumentList } from "./testing/plugins/documents/client.ts";
-import { GalleryTiles } from "./testing/plugins/gallery/client.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -50,16 +49,6 @@ async function startInstance(): Promise<{
 	return { harness, packages };
 }
 
-function clientLoadersOf(
-	packages: readonly PluginPackage[],
-): ClientPluginLoaders {
-	return Object.fromEntries(
-		packages.flatMap(({ pluginId, clientEntry }) =>
-			clientEntry === undefined ? [] : [[pluginId, () => import(clientEntry)]],
-		),
-	);
-}
-
 async function approve(
 	harness: OperationHarness,
 	kind: OverrideKind,
@@ -82,7 +71,7 @@ async function shellPluginsOf(
 ): Promise<ClientPlugins> {
 	return loadShellPlugins(
 		{
-			activePlugins: async () => packages.map(({ pluginId }) => pluginId),
+			activePlugins: () => activePluginsOf(packages),
 			overrides: async () => {
 				const listed = await harness.call({
 					actor,
@@ -97,21 +86,32 @@ async function shellPluginsOf(
 				return listedOverridesOf(listed.output);
 			},
 		},
-		clientLoadersOf(packages),
+		chunksOf(packages),
 		"en",
 	);
 }
 
-function shownUnder(plugins: ClientPlugins) {
+async function markupOf(View: ComponentType | undefined): Promise<string> {
+	if (View === undefined) return "";
+	const stream = await renderToReadableStream(
+		<LocaleProvider locale="en">
+			<View />
+		</LocaleProvider>,
+	);
+	await stream.allReady;
+	return new Response(stream).text();
+}
+
+async function shownUnder(plugins: ClientPlugins) {
 	const view = plugins.views.find(({ id }) => id === "acme/documents.list");
 	const command = plugins.commands.find(
 		({ id }) => id === "acme/documents.createDocument",
 	);
 	const opened: string[] = [];
 	if (command?.action.kind === "client")
-		command.action.run({ openView: (viewId) => opened.push(viewId) });
+		await command.action.run({ openView: (viewId) => opened.push(viewId) });
 	return {
-		view: { title: view?.title, component: view?.component },
+		view: { title: view?.title, markup: await markupOf(view?.component) },
 		command: { title: command?.title, opened },
 	};
 }
@@ -127,7 +127,10 @@ describe("the shell of a plugin whose view and command another plugin overrides"
 		);
 
 		const original = {
-			view: { title: "Documents", component: DocumentList },
+			view: {
+				title: "Documents",
+				markup: expect.stringContaining("The documents"),
+			},
 			command: { title: "Create a document", opened: ["acme/documents.list"] },
 		};
 		expect(seen).toEqual([original, original]);
@@ -145,7 +148,7 @@ describe("the shell of a plugin whose view and command another plugin overrides"
 		);
 
 		const replaced = {
-			view: { title: "Tiles", component: GalleryTiles },
+			view: { title: "Tiles", markup: expect.stringContaining("The tiles") },
 			command: { title: "Create a tile", opened: ["acme/gallery.tiles"] },
 		};
 		expect(seen).toEqual([replaced, replaced]);

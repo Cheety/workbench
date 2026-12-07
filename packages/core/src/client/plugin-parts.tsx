@@ -1,0 +1,119 @@
+import type { ClientPlugin, LayoutProps } from "@workbench/sdk/client";
+import { useMessages } from "@workbench/ui";
+import { type ComponentType, Suspense, use, useEffect, useState } from "react";
+import { SHELL_MESSAGES } from "./messages.ts";
+import { Notice } from "./notice.tsx";
+import type { LoadedChunk, PluginChunks } from "./plugin-chunks.ts";
+
+export class MissingPluginCodeError extends Error {
+	constructor(chunk: string, id: string) {
+		super(`the chunk ${chunk} has no code for "${id}"`);
+		this.name = "MissingPluginCodeError";
+	}
+}
+
+export type PartCode<Code> = {
+	readonly id: string;
+	readonly of: (code: ClientPlugin) => Code | undefined;
+};
+
+function PartNotLoaded() {
+	const messages = useMessages(SHELL_MESSAGES);
+	return (
+		<p role="status" className="text-muted-foreground text-sm">
+			{messages.pluginNotLoaded}
+		</p>
+	);
+}
+
+function LayoutNotLoaded() {
+	return <Notice text={useMessages(SHELL_MESSAGES).pluginNotLoaded} />;
+}
+
+export function lazyPart(
+	chunks: PluginChunks,
+	chunk: string,
+	part: PartCode<ComponentType>,
+): ComponentType {
+	const source: LazySource<Record<string, never>> = {
+		chunks,
+		chunk,
+		part,
+		NotLoadedNotice: PartNotLoaded,
+	};
+	return () => {
+		const [loading] = useState(() => {
+			chunks.forgetFailure(chunk);
+			return chunks.load(chunk);
+		});
+		return (
+			<Suspense fallback={null}>
+				<LoadedPart source={source} loading={loading} props={{}} />
+			</Suspense>
+		);
+	};
+}
+
+export function lazyLayout(
+	chunks: PluginChunks,
+	chunk: string,
+): ComponentType<LayoutProps> {
+	const source: LazySource<LayoutProps> = {
+		chunks,
+		chunk,
+		part: { id: "layout", of: (code) => code.layout ?? undefined },
+		NotLoadedNotice: LayoutNotLoaded,
+	};
+	return (props) => {
+		const [loading] = useState(() => chunks.load(chunk));
+		useEffect(() => () => chunks.forgetFailure(chunk), []);
+		return <LoadedPart source={source} loading={loading} props={props} />;
+	};
+}
+
+type LazySource<Props> = {
+	readonly chunks: PluginChunks;
+	readonly chunk: string;
+	readonly part: PartCode<ComponentType<Props>>;
+	readonly NotLoadedNotice: ComponentType;
+};
+
+function LoadedPart<Props extends object>({
+	source: { chunk, part, NotLoadedNotice },
+	loading,
+	props,
+}: {
+	readonly source: LazySource<Props>;
+	readonly loading: Promise<LoadedChunk>;
+	readonly props: Props;
+}) {
+	const loaded = use(loading);
+	const Part = loaded.kind === "loaded" ? part.of(loaded.code) : undefined;
+	if (Part === undefined)
+		return (
+			<NotLoaded
+				chunk={chunk}
+				error={loaded.kind === "failed" ? loaded.error : null}
+				id={part.id}
+				NotLoadedNotice={NotLoadedNotice}
+			/>
+		);
+	return <Part {...props} />;
+}
+
+function NotLoaded({
+	chunk,
+	error,
+	id,
+	NotLoadedNotice,
+}: {
+	readonly chunk: string;
+	readonly error: unknown;
+	readonly id: string;
+	readonly NotLoadedNotice: ComponentType;
+}) {
+	useEffect(() => {
+		reportError(error ?? new MissingPluginCodeError(chunk, id));
+	}, [chunk, error, id]);
+	return <NotLoadedNotice />;
+}

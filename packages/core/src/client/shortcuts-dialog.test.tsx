@@ -23,7 +23,7 @@ function clientCommand(id: CommandName): ShellCommand {
 		id,
 		title: TITLES.get(id) ?? id,
 		defaultShortcut: null,
-		action: { kind: "client", run: () => {} },
+		action: { kind: "client", run: async () => {} },
 	};
 }
 

@@ -34,6 +34,7 @@
 	"regionToolbar": "Toolbar of {region}",
 	"regionFooter": "Footer of {region}",
 	"pluginNotInstalled": "Plugin not installed",
+	"pluginNotLoaded": "The plugin could not be loaded.",
 	"workspaceAndLayout": "Workspace and layout",
 	"workspace": "Workspace",
 	"noWorkspace": "You are a member of no workspace, so your layout is not saved.",

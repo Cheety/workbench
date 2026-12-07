@@ -2,10 +2,11 @@ import { OVERRIDE_KINDS } from "@workbench/sdk";
 import type { Locale } from "@workbench/sdk/client";
 import { z } from "zod";
 import {
-	type ClientPluginLoaders,
+	type ActivePlugin,
 	type ClientPlugins,
-	loadClientPlugins,
+	clientPluginsOf,
 } from "./client-plugins.ts";
+import type { PluginChunks } from "./plugin-chunks.ts";
 import { callOperation, type Session } from "./session.ts";
 
 const listedOverrideSchema = z.object({
@@ -32,22 +33,20 @@ export function listedOverridesOf(output: unknown): readonly ListedOverride[] {
 }
 
 export type ShellPluginSources = {
-	readonly activePlugins: () => Promise<readonly string[]>;
+	readonly activePlugins: () => Promise<readonly ActivePlugin[]>;
 	readonly overrides: () => Promise<readonly ListedOverride[]>;
 };
 
 export async function loadShellPlugins(
 	sources: ShellPluginSources,
-	loaders: ClientPluginLoaders,
+	chunks: PluginChunks,
 	locale: Locale,
 ): Promise<ClientPlugins> {
-	const [loaded, overrides] = await Promise.all([
-		sources
-			.activePlugins()
-			.then((active) => loadClientPlugins(loaders, active, locale)),
+	const [active, overrides] = await Promise.all([
+		sources.activePlugins(),
 		sources.overrides(),
 	]);
-	return applyOverrides(loaded, overrides);
+	return applyOverrides(clientPluginsOf(active, chunks, locale), overrides);
 }
 
 export function applyOverrides(

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Actor } from "@workbench/sdk";
 import { SQL } from "bun";
 import { authenticateToken } from "../api-tokens.ts";
+import type { PluginClient } from "../client/client-catalog.ts";
 import { createCollabStore } from "../collab-documents.ts";
 import { loadConfig, Secret } from "../config.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
@@ -58,6 +59,7 @@ const OIDC_PROVIDER_TIMEOUT_MS = 10_000;
 export type ApiInstanceOptions = {
 	readonly oidcFetch: OidcFetch | null;
 	readonly secretsKey?: SecretsKey;
+	readonly pluginClients?: ReadonlyMap<string, PluginClient>;
 };
 
 export class OidcIdentityNotLinkedError extends Error {
@@ -263,6 +265,7 @@ async function startedApiInstance(
 		}),
 		operations: running.operations,
 		activePlugins: () => running.active,
+		pluginClients: options.pluginClients ?? new Map(),
 		realtime,
 	};
 	const server = startServer({

@@ -1,6 +1,14 @@
 import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { LOCALES } from "@workbench/sdk/client";
+import { z } from "zod";
+import {
+	type ClientCatalogData,
+	clientCatalogSchema,
+	type PluginClient,
+} from "./client/client-catalog.ts";
 import { POPOUT_PATH } from "./client/docking/popout.ts";
 import { SHELL_MESSAGES } from "./client/messages.ts";
 import {
@@ -12,10 +20,13 @@ import {
 import {
 	ASSET_PATH_PREFIX,
 	CLIENT_ASSETS_DIRECTORY,
+	CLIENT_CATALOGS_FILE,
 	CLIENT_INDEX_FILE,
 	CLIENT_SERVICE_WORKER_FILE,
 	CLIENT_WEB_APP_MANIFEST_FILE,
 } from "./client-assets.ts";
+import { describeThrown, summarize } from "./failure-reason.ts";
+import { isRecord } from "./is-record.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
 import { quote } from "./quote.ts";
@@ -70,9 +81,15 @@ export type ClientBuildOptions = {
 	readonly outputDirectory: string;
 };
 
-type ClientPart = { readonly plugin: string; readonly entry: string };
+type ClientPart = {
+	readonly plugin: string;
+	readonly entry: string;
+	readonly catalog: string;
+};
 
-export async function buildClient(options: ClientBuildOptions): Promise<void> {
+export async function buildClient(
+	options: ClientBuildOptions,
+): Promise<ShellRelease> {
 	const parts = await clientPartsIn(options.packagesDirectory);
 	const assetsDirectory = join(
 		options.outputDirectory,
@@ -82,22 +99,39 @@ export async function buildClient(options: ClientBuildOptions): Promise<void> {
 	await mkdir(assetsDirectory, { recursive: true });
 	const sources = await mkdtemp(join(tmpdir(), "workbench-client-build-"));
 	try {
-		const script = await bundleScripts(parts, sources, assetsDirectory);
+		const catalogs = await readCatalogs(parts, sources);
+		const scripts = await bundleScripts(parts, sources, assetsDirectory);
 		const themeHint = await bundleThemeHint(assetsDirectory);
 		const stylesheet = await bundleStyles(parts, sources, assetsDirectory);
 		const icons = await copyIcons(assetsDirectory);
-		const page = shellPage({ script, themeHint, stylesheet });
+		const page = shellPage({
+			script: scripts.shellEntry,
+			themeHint,
+			stylesheet,
+		});
 		const webAppManifest = webAppManifestOf(icons);
 		await Bun.write(join(options.outputDirectory, CLIENT_INDEX_FILE), page);
 		await Bun.write(
 			join(options.outputDirectory, CLIENT_WEB_APP_MANIFEST_FILE),
 			webAppManifest,
 		);
-		await bundleServiceWorker(
-			await releaseOf({ page, webAppManifest, assetsDirectory }),
-			sources,
-			options.outputDirectory,
+		await Bun.write(
+			join(options.outputDirectory, CLIENT_CATALOGS_FILE),
+			JSON.stringify(servedCatalogs(catalogs, scripts.pluginEntries)),
 		);
+		const release = await releaseOf({
+			page,
+			webAppManifest,
+			assetsDirectory,
+			shellAssets: [
+				...scripts.shellFiles,
+				themeHint,
+				stylesheet,
+				...icons.map(({ name }) => name),
+			],
+		});
+		await bundleServiceWorker(release, sources, options.outputDirectory);
+		return release;
 	} finally {
 		await rm(sources, { recursive: true, force: true });
 	}
@@ -120,36 +154,196 @@ async function clientPartsIn(
 }
 
 function clientPartOf(pluginPackage: PluginPackage): ClientPart[] {
-	const { pluginId, clientEntry } = pluginPackage;
+	const { pluginId, clientEntry, clientCatalog } = pluginPackage;
 	return clientEntry === undefined
 		? []
-		: [{ plugin: pluginId, entry: clientEntry }];
+		: [{ plugin: pluginId, entry: clientEntry, catalog: clientCatalog }];
 }
+
+async function readCatalogs(
+	parts: readonly ClientPart[],
+	sources: string,
+): Promise<ReadonlyMap<string, ClientCatalogData>> {
+	if (parts.length === 0) return new Map();
+	const catalogsDirectory = join(sources, "catalogs");
+	const shims = await Promise.all(
+		parts.map(async ({ catalog }, index) => {
+			const shim = join(sources, `catalog-${index}.ts`);
+			await Bun.write(
+				shim,
+				`export { default } from ${JSON.stringify(catalog)};\n`,
+			);
+			return shim;
+		}),
+	);
+	const build = await Bun.build({
+		entrypoints: shims,
+		outdir: catalogsDirectory,
+		target: "bun",
+		format: "esm",
+		naming: { entry: "[name].[ext]" },
+		throw: false,
+	});
+	if (!build.success)
+		throw new ClientBuildError(build.logs.map((log) => String(log)));
+	const problems: string[] = [];
+	const catalogs = new Map<string, ClientCatalogData>();
+	for (const [index, part] of parts.entries()) {
+		const read = await readCatalog(
+			join(catalogsDirectory, `catalog-${index}.js`),
+		);
+		if (read.problem !== undefined) {
+			problems.push(catalogProblem(part, read.problem));
+			continue;
+		}
+		const shaped = shellCatalogOf(read.catalog);
+		if (shaped.problem === undefined) catalogs.set(part.plugin, shaped.catalog);
+		else problems.push(catalogProblem(part, shaped.problem));
+	}
+	if (problems.length > 0) throw new ClientBuildError(problems);
+	return catalogs;
+}
+
+export type ShellCatalog =
+	| { readonly catalog: ClientCatalogData; readonly problem?: undefined }
+	| { readonly catalog?: undefined; readonly problem: string };
+
+export function shellCatalogOf(catalog: unknown): ShellCatalog {
+	const parsed = clientCatalogSchema.safeParse(catalog);
+	return parsed.success
+		? { catalog: withNamedTextsOnly(parsed.data) }
+		: { problem: z.prettifyError(parsed.error) };
+}
+
+type ReadCatalog =
+	| { readonly catalog: unknown; readonly problem?: undefined }
+	| { readonly catalog?: undefined; readonly problem: string };
+
+async function readCatalog(bundle: string): Promise<ReadCatalog> {
+	try {
+		const module: unknown = await import(pathToFileURL(bundle).href);
+		return { catalog: isRecord(module) ? module.default : undefined };
+	} catch (error) {
+		return { problem: summarize(describeThrown(error)) };
+	}
+}
+
+function catalogProblem({ plugin, catalog }: ClientPart, problem: string) {
+	return `the catalog of the plugin ${quote(plugin)} in ${catalog} is invalid: ${problem}`;
+}
+
+function withNamedTextsOnly(catalog: ClientCatalogData): ClientCatalogData {
+	const named = new Set([
+		...catalog.views.map(({ title }) => title),
+		...catalog.commands.map(({ title }) => title),
+		...catalog.settings.flatMap(({ label, choices }) => [
+			...(label === undefined ? [] : [label]),
+			...choices.map((choice) => choice.label),
+		]),
+	]);
+	const namedOnly = (texts: Readonly<Record<string, string>>) =>
+		Object.fromEntries(Object.entries(texts).filter(([key]) => named.has(key)));
+	const messages = clientCatalogSchema.shape.messages.parse(
+		Object.fromEntries(
+			LOCALES.map((locale) => [locale, namedOnly(catalog.messages[locale])]),
+		),
+	);
+	return { ...catalog, messages };
+}
+
+function servedCatalogs(
+	catalogs: ReadonlyMap<string, ClientCatalogData>,
+	pluginEntries: ReadonlyMap<string, string>,
+): Readonly<Record<string, PluginClient>> {
+	return Object.fromEntries(
+		[...catalogs].flatMap(([plugin, catalog]) => {
+			const chunk = pluginEntries.get(plugin);
+			return chunk === undefined
+				? []
+				: [[plugin, { catalog, chunk: `${ASSET_PATH_PREFIX}${chunk}` }]];
+		}),
+	);
+}
+
+type BundledScripts = {
+	readonly shellEntry: string;
+	readonly shellFiles: readonly string[];
+	readonly pluginEntries: ReadonlyMap<string, string>;
+};
 
 async function bundleScripts(
 	parts: readonly ClientPart[],
 	sources: string,
 	assetsDirectory: string,
-): Promise<string> {
+): Promise<BundledScripts> {
 	const entry = join(sources, `${SHELL_ENTRY_NAME}.ts`);
-	await Bun.write(entry, shellEntry(parts));
+	await Bun.write(entry, shellEntry());
 	const build = await Bun.build({
-		entrypoints: [entry],
+		entrypoints: [entry, ...parts.map((part) => part.entry)],
 		outdir: assetsDirectory,
 		target: "browser",
 		format: "esm",
 		splitting: true,
 		minify: true,
+		metafile: true,
 		naming: { entry: ASSET_NAME, chunk: ASSET_NAME, asset: ASSET_NAME },
 		define: { "process.env.NODE_ENV": JSON.stringify("production") },
 		throw: false,
 	});
 	if (!build.success)
 		throw new ClientBuildError(build.logs.map((log) => String(log)));
-	const script = build.outputs.find(({ kind }) => kind === "entry-point");
-	if (script === undefined)
+	if (build.metafile === undefined)
+		throw new ClientBuildError(["the bundle has no metafile"]);
+	const { outputs } = build.metafile;
+	const outputOf = (source: string): string | undefined =>
+		Object.entries(outputs).find(
+			([, output]) =>
+				output.entryPoint !== undefined &&
+				resolve(output.entryPoint) === resolve(source),
+		)?.[0];
+	const shell = outputOf(entry);
+	if (shell === undefined)
 		throw new ClientBuildError(["the bundle has no entry point"]);
-	return script.path.slice(assetsDirectory.length + 1);
+	const pluginEntries = new Map<string, string>();
+	for (const part of parts) {
+		const output = outputOf(part.entry);
+		if (output === undefined)
+			throw new ClientBuildError([
+				`the bundle has no entry point for the client part of ${quote(part.plugin)}`,
+			]);
+		pluginEntries.set(part.plugin, assetName(output));
+	}
+	return {
+		shellEntry: assetName(shell),
+		shellFiles: staticImportClosure(outputs, shell).map(assetName),
+		pluginEntries,
+	};
+}
+
+type MetafileOutputs = Readonly<
+	Record<
+		string,
+		{ readonly imports: readonly { path: string; kind: string }[] }
+	>
+>;
+
+function staticImportClosure(
+	outputs: MetafileOutputs,
+	start: string,
+): readonly string[] {
+	const reached = new Set<string>();
+	const pending = [start];
+	for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+		if (reached.has(path)) continue;
+		reached.add(path);
+		for (const imported of outputs[path]?.imports ?? [])
+			if (imported.kind !== "dynamic-import") pending.push(imported.path);
+	}
+	return [...reached];
+}
+
+function assetName(output: string): string {
+	return output.replace(/^\.\//, "");
 }
 
 async function bundleThemeHint(assetsDirectory: string): Promise<string> {
@@ -170,16 +364,10 @@ async function bundleThemeHint(assetsDirectory: string): Promise<string> {
 	return hint.path.slice(assetsDirectory.length + 1);
 }
 
-function shellEntry(parts: readonly ClientPart[]): string {
-	const loaders = parts.map(
-		({ plugin, entry }) =>
-			`\t${JSON.stringify(plugin)}: () => import(${JSON.stringify(entry)}),`,
-	);
+function shellEntry(): string {
 	return [
 		`import { startShell } from ${JSON.stringify(SHELL_START)};`,
-		"startShell({",
-		...loaders,
-		"});",
+		"startShell();",
 		"",
 	].join("\n");
 }
@@ -266,24 +454,29 @@ type ReleaseFiles = {
 	readonly page: string;
 	readonly webAppManifest: string;
 	readonly assetsDirectory: string;
+	readonly shellAssets: readonly string[];
 };
 
 async function releaseOf({
 	page,
 	webAppManifest,
 	assetsDirectory,
+	shellAssets,
 }: ReleaseFiles): Promise<ShellRelease> {
 	const assets = (await readdir(assetsDirectory)).sort();
 	const hash = Bun.hash([page, webAppManifest, ...assets].join("\n")).toString(
 		36,
 	);
+	const isShellAsset: ReadonlySet<string> = new Set(shellAssets);
+	const pathOf = (asset: string) => `${ASSET_PATH_PREFIX}${asset}`;
 	return {
 		cache: `${SHELL_CACHE_PREFIX}${hash}`,
 		pages: [SHELL_PATH, POPOUT_PATH],
 		files: [
 			WEB_APP_MANIFEST_PATH,
-			...assets.map((asset) => `${ASSET_PATH_PREFIX}${asset}`),
+			...assets.filter((asset) => isShellAsset.has(asset)).map(pathOf),
 		],
+		pluginFiles: assets.filter((asset) => !isShellAsset.has(asset)).map(pathOf),
 	};
 }
 

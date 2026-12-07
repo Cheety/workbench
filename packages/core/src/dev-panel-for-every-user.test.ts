@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Actor } from "@workbench/sdk";
-import type { ClientPluginLoaders } from "./client/client-plugins.ts";
 import { type DevPanelPlugin, devPanelOf } from "./client/dev-panel.ts";
 import { listedOverridesOf, loadShellPlugins } from "./client/overrides.ts";
 import { listedRegistrationsOf } from "./client/registrations-api.ts";
+import { activePluginsOf, chunksOf } from "./testing/client-parts.ts";
 import {
 	type OperationHarness,
-	type PluginPackage,
 	pluginPackageAt,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
@@ -49,26 +48,16 @@ async function devPanelSeenBy(
 	const overrides = listedOverridesOf(await call("core.listOverrides"));
 	const plugins = await loadShellPlugins(
 		{
-			activePlugins: async () => packages.map(({ pluginId }) => pluginId),
+			activePlugins: () => activePluginsOf(packages),
 			overrides: async () => overrides,
 		},
-		clientLoadersOf(packages),
+		chunksOf(packages),
 		"en",
 	);
 	return devPanelOf(
 		listedRegistrationsOf(await call("core.listPluginRegistrations")),
 		plugins,
 		overrides,
-	);
-}
-
-function clientLoadersOf(
-	packages: readonly PluginPackage[],
-): ClientPluginLoaders {
-	return Object.fromEntries(
-		packages.flatMap(({ pluginId, clientEntry }) =>
-			clientEntry === undefined ? [] : [[pluginId, () => import(clientEntry)]],
-		),
 	);
 }
 

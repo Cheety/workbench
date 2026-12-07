@@ -10,4 +10,5 @@ export type ShellRelease = {
 	readonly cache: string;
 	readonly pages: readonly string[];
 	readonly files: readonly string[];
+	readonly pluginFiles: readonly string[];
 };

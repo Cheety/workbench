@@ -4,6 +4,7 @@ import type {
 	Authentication,
 	CallingToken,
 } from "./api-tokens.ts";
+import type { PluginClient } from "./client/client-catalog.ts";
 import { answerInvitationRequest, INVITATION_PATH } from "./invitation-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
@@ -93,6 +94,7 @@ export type HttpApi = {
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
 	readonly activePlugins: () => readonly string[];
+	readonly pluginClients: ReadonlyMap<string, PluginClient>;
 	readonly realtime: RealtimeHub;
 };
 
@@ -281,7 +283,10 @@ async function listPlugins(
 	const authentication = await authenticateCaller(api, incoming);
 	if (!authentication.authenticated) return authentication.response;
 	return Response.json({
-		plugins: api.activePlugins().map((name) => ({ name })),
+		plugins: api.activePlugins().map((name) => {
+			const client = api.pluginClients.get(name);
+			return client === undefined ? { name } : { name, client };
+		}),
 	});
 }
 

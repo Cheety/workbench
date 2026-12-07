@@ -32,7 +32,7 @@ async function writeNotesPlugin(root: string, entry: string): Promise<void> {
 
 async function writeClientNotesPlugin(
 	root: string,
-	client: unknown,
+	declared: { readonly client?: unknown; readonly catalog?: unknown },
 ): Promise<void> {
 	await mkdir(join(root, "src"), { recursive: true });
 	await writeFile(
@@ -41,7 +41,7 @@ async function writeClientNotesPlugin(
 			name: "@fixture/plugin-notes",
 			version: "1.2.3",
 			workbench: {
-				plugin: { name: "acme/notes", entry: "./src/plugin.ts", client },
+				plugin: { name: "acme/notes", entry: "./src/plugin.ts", ...declared },
 			},
 		}),
 	);
@@ -358,24 +358,40 @@ describe("plugin discovery", () => {
 			});
 		},
 	);
-	test("names the client part of a package whose package.json declares one", async () => {
+	test("names the client part and its catalog of a package whose package.json declares them", async () => {
 		const directory = await temporaryDirectory();
 		const root = join(directory, "plugin-notes");
-		await writeClientNotesPlugin(root, "./src/client/index.tsx");
+		await writeClientNotesPlugin(root, {
+			client: "./src/client/index.tsx",
+			catalog: "./src/client/catalog.ts",
+		});
 
 		const { packages } = await discoverPluginPackages(directory)();
 
-		expect(packages.map(({ clientEntry }) => clientEntry)).toEqual([
-			join(root, "src", "client", "index.tsx"),
+		expect(
+			packages.map(({ clientEntry, clientCatalog }) => ({
+				clientEntry,
+				clientCatalog,
+			})),
+		).toEqual([
+			{
+				clientEntry: join(root, "src", "client", "index.tsx"),
+				clientCatalog: join(root, "src", "client", "catalog.ts"),
+			},
 		]);
 	});
 
 	test("names no client part for a package whose package.json declares none", async () => {
 		const { packages } = await discoverPluginPackages(packagesDirectory)();
 
-		expect(packages.map(({ clientEntry }) => clientEntry)).toEqual([
-			undefined,
-			undefined,
+		expect(
+			packages.map(({ clientEntry, clientCatalog }) => [
+				clientEntry,
+				clientCatalog,
+			]),
+		).toEqual([
+			[undefined, undefined],
+			[undefined, undefined],
 		]);
 	});
 
@@ -386,7 +402,10 @@ describe("plugin discovery", () => {
 	])("reports a package whose client part %s", async (_case, client) => {
 		const directory = await temporaryDirectory();
 		const root = join(directory, "plugin-notes");
-		await writeClientNotesPlugin(root, client);
+		await writeClientNotesPlugin(root, {
+			client,
+			catalog: "./src/client/catalog.ts",
+		});
 
 		const discovery = await discoverPluginPackages(directory)();
 
@@ -397,6 +416,60 @@ describe("plugin discovery", () => {
 					directory: root,
 					problem:
 						'workbench.plugin "client" must be a relative path to a file inside the package',
+				},
+			],
+		});
+	});
+
+	test.each([
+		["is not a path", 42],
+		["leaves the package", "../outside/catalog.ts"],
+		["names the package itself", "."],
+	])("reports a package whose catalog %s", async (_case, catalog) => {
+		const directory = await temporaryDirectory();
+		const root = join(directory, "plugin-notes");
+		await writeClientNotesPlugin(root, {
+			client: "./src/client/index.tsx",
+			catalog,
+		});
+
+		const discovery = await discoverPluginPackages(directory)();
+
+		expect(discovery).toEqual({
+			packages: [],
+			unreadable: [
+				{
+					directory: root,
+					problem:
+						'workbench.plugin "catalog" must be a relative path to a file inside the package',
+				},
+			],
+		});
+	});
+
+	test.each([
+		[
+			"names its client part but no catalog",
+			{ client: "./src/client/index.tsx" },
+		],
+		[
+			"names a catalog but no client part",
+			{ catalog: "./src/client/catalog.ts" },
+		],
+	])("reports a package that %s", async (_case, declared) => {
+		const directory = await temporaryDirectory();
+		const root = join(directory, "plugin-notes");
+		await writeClientNotesPlugin(root, declared);
+
+		const discovery = await discoverPluginPackages(directory)();
+
+		expect(discovery).toEqual({
+			packages: [],
+			unreadable: [
+				{
+					directory: root,
+					problem:
+						'workbench.plugin must declare both "client" and "catalog" for a client part, or neither',
 				},
 			],
 		});

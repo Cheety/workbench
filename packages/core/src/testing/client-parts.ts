@@ -1,0 +1,42 @@
+import type { ActivePlugin } from "../client/client-plugins.ts";
+import { PluginChunks } from "../client/plugin-chunks.ts";
+import { shellCatalogOf } from "../client-build.ts";
+import type { PluginPackage } from "../kernel.ts";
+
+function chunkOf({ pluginId }: PluginPackage): string {
+	return `/assets/${pluginId.replace("/", "-")}.js`;
+}
+
+export async function activePluginsOf(
+	packages: readonly PluginPackage[],
+): Promise<readonly ActivePlugin[]> {
+	return Promise.all(
+		packages.map(async (pluginPackage) => {
+			const { clientCatalog, pluginId } = pluginPackage;
+			if (clientCatalog === undefined) return { name: pluginId, client: null };
+			const shaped = shellCatalogOf((await import(clientCatalog)).default);
+			if (shaped.problem !== undefined)
+				throw new Error(
+					`the catalog of the plugin ${pluginId} in ${clientCatalog} is invalid: ${shaped.problem}`,
+				);
+			return {
+				name: pluginId,
+				client: { catalog: shaped.catalog, chunk: chunkOf(pluginPackage) },
+			};
+		}),
+	);
+}
+
+export function chunksOf(packages: readonly PluginPackage[]): PluginChunks {
+	const entries = new Map(
+		packages.map((pluginPackage) => [
+			chunkOf(pluginPackage),
+			pluginPackage.clientEntry,
+		]),
+	);
+	return new PluginChunks(async (chunk) => {
+		const entry = entries.get(chunk);
+		if (entry === undefined) throw new Error(`no client part at ${chunk}`);
+		return import(entry);
+	});
+}

@@ -594,7 +594,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 		]);
 	});
 
-	test("describes the list of active plugins as a GET answering with their names or problem details", async () => {
+	test("describes the list of active plugins as a GET answering with their names and client parts or problem details", async () => {
 		const document = await describeHttpApi([], setSystemTimer);
 
 		const listing = document.paths["/api/plugins"];
@@ -616,7 +616,17 @@ describe("the OpenAPI document of the HTTP API", () => {
 								type: "array",
 								items: {
 									type: "object",
-									properties: { name: { type: "string" } },
+									properties: {
+										name: { type: "string" },
+										client: {
+											type: "object",
+											properties: {
+												catalog: { type: "object" },
+												chunk: { type: "string" },
+											},
+											required: ["catalog", "chunk"],
+										},
+									},
 									required: ["name"],
 								},
 							},

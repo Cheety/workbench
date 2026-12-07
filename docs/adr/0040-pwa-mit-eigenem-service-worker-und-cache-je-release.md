@@ -10,6 +10,8 @@ Der Service Worker cacht genau die Dateien eines Releases: die Seiten `/` und `/
 
 Der Cache heißt `workbench-shell-<hash>`, der Hash über die Seite der Shell, das Web-App-Manifest und die Namen der Assets. Ein neues Release ergibt einen anderen Service Worker; der Browser findet ihn, weil die Instanz ihn mit `no-cache` ausliefert, er übernimmt mit `skipWaiting()` und `clients.claim()` und löscht jeden anderen Cache mit dem Präfix. Eine schon offene Seite läuft mit ihrem alten Code weiter, bis sie neu lädt; sie lädt keine Dateien nach, außer den Client-Teilen der Plugins, und die liegen im neuen Release unter neuem Namen, im alten Cache aber nicht mehr. Lädt eine alte Seite einen solchen Chunk, nachdem der neue Service Worker übernommen hat, geht die Anfrage ans Netz, wo die Instanz des neuen Releases ihn nicht mehr hat. Das galt ohne Service Worker genauso.
 
+Überholt durch ADR-0056: Der Build trennt die Dateien des Releases in die der Shell und die Chunks der Client-Teile. Beim Installieren cacht der Service Worker nur Seiten, Web-App-Manifest und die Dateien der Shell; einen Chunk legt er in denselben Cache, wenn die Shell ihn zum ersten Mal abruft und das Netz ihn mit Erfolg liefert, und liefert ihn danach aus dem Cache. Die Allowlist bleibt: Was in keiner der beiden Listen des Builds steht, geht weiter unverändert ans Netz. Ohne Netz zeigt die Shell nur die Views, deren Chunk sie in diesem Release schon geladen hat.
+
 Erwogen wurden:
 
 - Workbox. Es wäre eine weitere, nicht freigegebene Abhängigkeit, und die Regeln hier sind wenige Zeilen.

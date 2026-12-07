@@ -98,10 +98,10 @@ export async function runCommand(
 	try {
 		switch (action.kind) {
 			case "client":
-				action.run(shell);
+				await action.run(shell);
 				break;
 			case "operation":
-				await callOperation(action.operation, action.input());
+				await callOperation(action.operation, await action.input());
 				break;
 		}
 		return "done";

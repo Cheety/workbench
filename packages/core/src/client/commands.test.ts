@@ -35,7 +35,7 @@ function operationCommand(
 		id,
 		title: id,
 		defaultShortcut,
-		action: { kind: "operation", operation, input: () => ({}) },
+		action: { kind: "operation", operation, input: async () => ({}) },
 	};
 }
 
@@ -48,7 +48,7 @@ function clientCommand(
 		id,
 		title,
 		defaultShortcut,
-		action: { kind: "client", run: () => {} },
+		action: { kind: "client", run: async () => {} },
 	};
 }
 
@@ -218,7 +218,7 @@ describe("running a command", () => {
 			action: {
 				kind: "operation",
 				operation: "acme/notes.createNote",
-				input: () => ({ title: "Untitled" }),
+				input: async () => ({ title: "Untitled" }),
 			},
 		};
 
@@ -253,7 +253,7 @@ describe("running a command", () => {
 			...clientCommand(SHOW_LIST),
 			action: {
 				kind: "client",
-				run: () => {
+				run: async () => {
 					throw BUG;
 				},
 			},
@@ -262,5 +262,24 @@ describe("running a command", () => {
 		const outcome = await runCommand(command, runner);
 
 		expect([outcome, reported]).toEqual(["failed", [BUG]]);
+	});
+
+	test("fails and reports an operation command whose code cannot be loaded, without calling the operation", async () => {
+		const calls: unknown[] = [];
+		const { runner, reported } = recordingRunner(async (operation) => {
+			calls.push(operation);
+		});
+		const command: ShellCommand = {
+			...operationCommand(ADD_NOTE, "acme/notes.createNote"),
+			action: {
+				kind: "operation",
+				operation: "acme/notes.createNote",
+				input: () => Promise.reject(BUG),
+			},
+		};
+
+		const outcome = await runCommand(command, runner);
+
+		expect([outcome, reported, calls]).toEqual(["failed", [BUG], []]);
 	});
 });

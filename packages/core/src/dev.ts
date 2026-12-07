@@ -56,11 +56,12 @@ const mode = await startDevelopmentMode({
 		);
 		return () => watcher.close();
 	},
-	buildClient: () =>
-		buildClient({
+	buildClient: async () => {
+		await buildClient({
 			packagesDirectory: PACKAGES_DIRECTORY,
 			outputDirectory: clientDirectory,
-		}),
+		});
+	},
 	startInstance: () => {
 		const instance = Bun.spawn([process.execPath, INSTANCE_ENTRY], {
 			stdio: ["pipe", "inherit", "inherit"],

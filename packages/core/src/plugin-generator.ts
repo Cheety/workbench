@@ -110,6 +110,7 @@ function filesOf({
 		"src/plugin.ts": SERVER_PART,
 		"src/plugin.test.ts": serverPartTestOf(pluginId),
 		"src/contract/index.ts": contractOf(pluginId),
+		"src/client/catalog.ts": CLIENT_CATALOG,
 		"src/client/index.tsx": CLIENT_PART,
 		"src/client/messages/en.json": messagesOf(title),
 		"src/client/messages/de.json": messagesOf(title),
@@ -134,6 +135,7 @@ function packageJsonOf(pluginId: string, packageName: string): string {
 				entry: "./src/plugin.ts",
 				migrations: "./migrations",
 				client: "./src/client/index.tsx",
+				catalog: "./src/client/catalog.ts",
 			},
 		},
 		dependencies: {
@@ -197,15 +199,22 @@ describe(${JSON.stringify(`the plugin ${pluginId}`)}, () => {
 `;
 }
 
-const CLIENT_PART = `import { type Catalog, defineClientPlugin } from "@workbench/sdk/client";
-import { useMessages } from "@workbench/ui";
+const CLIENT_CATALOG = `import { type Catalog, defineClientCatalog } from "@workbench/sdk/client";
 import de from "./messages/de.json";
 import en from "./messages/en.json";
 
-const MESSAGES = { en, de } satisfies Catalog<typeof en>;
+export default defineClientCatalog({
+	messages: { en, de } satisfies Catalog<typeof en>,
+	views: [{ id: "overview", title: "viewTitle", regions: ["main"] }],
+});
+`;
+
+const CLIENT_PART = `import { defineClientPlugin } from "@workbench/sdk/client";
+import { useMessages } from "@workbench/ui";
+import catalog from "./catalog.ts";
 
 function OverviewView() {
-	const messages = useMessages(MESSAGES);
+	const messages = useMessages(catalog.messages);
 	return (
 		<section className="grid gap-2">
 			<h2 className="font-semibold text-2xl">{messages.viewTitle}</h2>
@@ -213,16 +222,8 @@ function OverviewView() {
 	);
 }
 
-export default defineClientPlugin({
-	messages: MESSAGES,
-	views: [
-		{
-			id: "overview",
-			title: "viewTitle",
-			component: OverviewView,
-			regions: ["main"],
-		},
-	],
+export default defineClientPlugin(catalog, {
+	views: { overview: OverviewView },
 });
 `;
 

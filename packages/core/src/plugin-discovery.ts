@@ -57,6 +57,7 @@ export async function readPluginPackage(
 		entry = undefined,
 		migrations = undefined,
 		client = undefined,
+		catalog = undefined,
 	} = isRecord(declared) ? declared : {};
 	if (!isPluginId(pluginId) || typeof entry !== "string") {
 		return unreadable(
@@ -87,6 +88,20 @@ export async function readPluginPackage(
 			'workbench.plugin "client" must be a relative path to a file inside the package',
 		);
 	}
+	const catalogPath =
+		typeof catalog === "string" ? pathInside(root, catalog) : undefined;
+	if (catalog !== undefined && catalogPath === undefined) {
+		return unreadable(
+			root,
+			'workbench.plugin "catalog" must be a relative path to a file inside the package',
+		);
+	}
+	if ((clientEntry === undefined) !== (catalogPath === undefined)) {
+		return unreadable(
+			root,
+			'workbench.plugin must declare both "client" and "catalog" for a client part, or neither',
+		);
+	}
 	const pluginPackage: PluginPackage = {
 		packageName: typeof packageJson.name === "string" ? packageJson.name : root,
 		pluginId,
@@ -98,7 +113,9 @@ export async function readPluginPackage(
 		...(migrationsPath === undefined
 			? {}
 			: { loadMigrations: () => readMigrations(migrationsPath) }),
-		...(clientEntry === undefined ? {} : { clientEntry }),
+		...(clientEntry === undefined || catalogPath === undefined
+			? {}
+			: { clientEntry, clientCatalog: catalogPath }),
 	};
 	return { packages: [pluginPackage], unreadable: [] };
 }
