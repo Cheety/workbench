@@ -8,6 +8,8 @@ Stories 55, 66 und 69 verlangen (#25) eine Shell in React, die nach der Anmeldun
 
 Überholt durch ADR-0056: Der Einstieg startet nur noch die Shell und nennt keinen Client-Teil; jeder Client-Teil ist ein eigener Einstieg desselben `Bun.build`, dessen Chunk die Shell über den Pfad aus `catalogs.json` lädt, wenn sie ihn braucht, nicht schon, weil sein Plugin aktiv ist.
 
+Wird abgelöst durch ADR-0057, sobald die Instanz Plugins aus einer Quelle installiert: Dann baut der Herausgeber den Client-Teil zu einem Artefakt, und die Instanz bündelt ihn nicht mehr.
+
 Erwogen wurden:
 
 - den Client beim Start der Instanz zu bauen, nur mit den Client-Teilen der aktiven Plugins. Dann bräuchte das Laufzeit-Image Bundler, Tailwind und dessen native Binaries, jeder Start dauerte Sekunden länger, und ein Fehler im Client-Code zeigte sich erst in Produktion.
