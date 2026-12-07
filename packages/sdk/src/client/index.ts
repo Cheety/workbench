@@ -51,24 +51,21 @@ type CodeOf<Id extends string, Code> = [Id] extends [never]
  * view and per region contribution, `input` per operation command, `run` per
  * client command and, if the catalog says `layout: true`, the layout.
  */
-export type ClientPluginCode<Of extends ClientCatalog> =
-	Of extends ClientCatalog<
-		infer M,
-		infer Views,
-		infer OperationCommands,
-		infer ClientCommands,
-		infer Contributions,
-		infer HasLayout
-	>
-		? {
-				readonly views?: CodeOf<Views, ComponentType>;
-				readonly commands?: CodeOf<OperationCommands, OperationCommandCode<M>> &
-					CodeOf<ClientCommands, ClientCommandCode>;
-				readonly contributions?: CodeOf<Contributions, ComponentType>;
-			} & (true extends HasLayout
-				? { readonly layout: ComponentType<LayoutProps> }
-				: { readonly layout?: never })
-		: never;
+export type ClientPluginCode<
+	M extends Messages,
+	Views extends string,
+	OperationCommands extends string,
+	ClientCommands extends string,
+	Contributions extends string,
+	HasLayout extends boolean,
+> = {
+	readonly views?: CodeOf<Views, ComponentType>;
+	readonly commands?: CodeOf<OperationCommands, OperationCommandCode<M>> &
+		CodeOf<ClientCommands, ClientCommandCode>;
+	readonly contributions?: CodeOf<Contributions, ComponentType>;
+} & (true extends HasLayout
+	? { readonly layout: ComponentType<LayoutProps> }
+	: { readonly layout?: never });
 
 /**
  * The client part as the shell loads it: the texts of the catalog, so `input`
@@ -89,9 +86,33 @@ export type ClientPlugin = {
  * part exports the result as its default; the shell loads it only once it
  * opens a view, renders a contribution, runs a command or shows the layout.
  */
-export function defineClientPlugin<const Of extends ClientCatalog>(
-	catalog: Of,
-	code: ClientPluginCode<Of> & ClientPluginCodeShape,
+export function defineClientPlugin<
+	M extends Messages,
+	Views extends string,
+	OperationCommands extends string,
+	ClientCommands extends string,
+	Contributions extends string,
+	HasLayout extends boolean,
+>(
+	catalog: ClientCatalog<
+		M,
+		Views,
+		OperationCommands,
+		ClientCommands,
+		Contributions,
+		HasLayout
+	>,
+	code: NoInfer<
+		ClientPluginCode<
+			M,
+			Views,
+			OperationCommands,
+			ClientCommands,
+			Contributions,
+			HasLayout
+		>
+	> &
+		ClientPluginCodeShape,
 ): ClientPlugin {
 	return {
 		messages: catalog.messages,
