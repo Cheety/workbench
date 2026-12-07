@@ -350,6 +350,64 @@ describe("loadConfig", () => {
 		},
 	);
 
+	test("loads the built-in sources from dist/sources and unpacks them into dist/plugin-cache in the repository when the directories are not set", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL, SECRETS_KEY },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.builtInSources).toEqual({
+			sourcesDirectory: join(
+				import.meta.dir,
+				"..",
+				"..",
+				"..",
+				"dist",
+				"sources",
+			),
+			cacheDirectory: join(
+				import.meta.dir,
+				"..",
+				"..",
+				"..",
+				"dist",
+				"plugin-cache",
+			),
+		});
+	});
+
+	test("reads the built-in sources and the plugin cache from the absolute paths in BUILT_IN_SOURCES_DIRECTORY and PLUGIN_CACHE_DIRECTORY", () => {
+		const config = loadConfig({
+			env: {
+				DATABASE_URL,
+				SECRETS_KEY,
+				BUILT_IN_SOURCES_DIRECTORY: "/srv/workbench/sources",
+				PLUGIN_CACHE_DIRECTORY: "/tmp/workbench-plugins",
+			},
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.builtInSources).toEqual({
+			sourcesDirectory: "/srv/workbench/sources",
+			cacheDirectory: "/tmp/workbench-plugins",
+		});
+	});
+
+	test.each(["BUILT_IN_SOURCES_DIRECTORY", "PLUGIN_CACHE_DIRECTORY"])(
+		"rejects a relative %s",
+		(variable) => {
+			const error = captureInvalidConfig({
+				DATABASE_URL,
+				SECRETS_KEY,
+				[variable]: "dist/sources",
+			});
+
+			expect(error.issues).toEqual([
+				{ variable, problem: "must be an absolute path" },
+			]);
+		},
+	);
+
 	test("enables no plugins when PLUGINS is not set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
@@ -779,6 +837,43 @@ describe("loadClientBuildConfig", () => {
 		expect(config.clientDirectory).toBe(
 			join(import.meta.dir, "..", "..", "..", "dist", "client"),
 		);
+	});
+
+	test("builds the built-in source into BUILT_IN_SOURCES_DIRECTORY", () => {
+		const config = loadClientBuildConfig({
+			env: { BUILT_IN_SOURCES_DIRECTORY: "/srv/workbench/sources" },
+		});
+
+		expect(config.builtInSourcesDirectory).toBe("/srv/workbench/sources");
+	});
+
+	test("builds the built-in source into dist/sources in the repository when BUILT_IN_SOURCES_DIRECTORY is not set", () => {
+		const config = loadClientBuildConfig({ env: {} });
+
+		expect(config.builtInSourcesDirectory).toBe(
+			join(import.meta.dir, "..", "..", "..", "dist", "sources"),
+		);
+	});
+
+	test("rejects a relative BUILT_IN_SOURCES_DIRECTORY and names it", () => {
+		let thrown: unknown;
+		try {
+			loadClientBuildConfig({
+				env: { BUILT_IN_SOURCES_DIRECTORY: "dist/sources" },
+			});
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(InvalidConfigError);
+		expect(thrown).toMatchObject({
+			issues: [
+				{
+					variable: "BUILT_IN_SOURCES_DIRECTORY",
+					problem: "must be an absolute path",
+				},
+			],
+		});
 	});
 
 	test("rejects a relative CLIENT_DIRECTORY and names it", () => {

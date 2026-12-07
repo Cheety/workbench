@@ -293,7 +293,7 @@ const PLUGIN_LISTING: OpenApiListing = {
 	responses: {
 		"200": {
 			description:
-				"the active plugins in the order of their activation; a plugin with a client part in the built client carries its catalog and the chunk of its code, which the shell loads on demand",
+				"the active plugins in the order of their activation; a plugin with a client part in its artifact carries its catalog, the chunk of its code, which the shell loads on demand, and its stylesheet",
 			headers: RESPONSE_HEADERS,
 			content: { [JSON_CONTENT_TYPE]: { schema: PLUGIN_LIST_SCHEMA } },
 		},
@@ -696,10 +696,14 @@ async function operationsOf(
 	packages: readonly PluginPackage[],
 	setTimer: SetTimer,
 ): Promise<readonly RegisteredOperation[]> {
-	const catalog = catalogPlugins(packages, [DATABASE_CAPABILITY], {
-		ms: LOAD_TIMEOUT_MS,
-		setTimer,
-	});
+	const catalog = catalogPlugins(
+		{ packages, rejected: [] },
+		[DATABASE_CAPABILITY],
+		{
+			ms: LOAD_TIMEOUT_MS,
+			setTimer,
+		},
+	);
 	const plugins: ValidPlugin[] = [];
 	for (const { pluginId } of packages) {
 		const load = await catalog.load(pluginId);

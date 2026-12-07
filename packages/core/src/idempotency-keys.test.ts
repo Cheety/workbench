@@ -460,7 +460,11 @@ async function startLedgerPipeline(
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
 	const plugins = await startPlugins({
-		discover: async () => ({ packages: [ledger], unreadable: [] }),
+		discover: async () => ({
+			packages: [ledger],
+			unreadable: [],
+			rejected: [],
+		}),
 		enabledPlugins: ["acme/ledger"],
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),

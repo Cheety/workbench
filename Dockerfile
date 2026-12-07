@@ -12,13 +12,15 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY packages packages
 RUN bun install --frozen-lockfile --production --ignore-scripts \
-	&& rm -rf packages/architecture packages/core/src/testing \
+	&& rm -rf packages/architecture packages/build packages/plugin-* packages/core/src/testing \
 	&& find packages -name '*.test.ts' -delete
-COPY --from=client /app/dist dist
+COPY --from=client /app/dist/client dist/client
+COPY --from=client /app/dist/sources dist/sources
 
 FROM ${BUN_IMAGE}
 WORKDIR /app
 COPY --from=build /app /app
+ENV PLUGIN_CACHE_DIRECTORY=/tmp/workbench-plugin-cache
 USER 1000:1000
 EXPOSE 3000
 CMD ["bun", "packages/core/src/main.ts"]

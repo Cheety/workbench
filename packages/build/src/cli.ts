@@ -1,14 +1,11 @@
 #!/usr/bin/env bun
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import {
-	ArtifactBuildError,
-	buildArtifacts,
-	SOURCE_FILE,
-} from "./artifact-build.ts";
+import { SOURCE_FILE } from "@workbench/core/artifact-format";
+import { ArtifactBuildError, buildArtifacts } from "./artifact-build.ts";
 
 const USAGE =
-	"usage: workbench-build --output <directory> --base-url <url> [--repository <directory>]";
+	"usage: workbench-build --output <directory> --base-url <url> [--repository <directory>] [--publisher <name>]";
 
 const EXIT_PROBLEMS = 1;
 const EXIT_USAGE = 2;
@@ -24,6 +21,7 @@ type CliOptions = {
 	readonly repository: string;
 	readonly outputDirectory: string;
 	readonly baseUrl: URL;
+	readonly publisher: string | null;
 };
 
 function optionsOf(args: readonly string[]): CliOptions {
@@ -31,6 +29,7 @@ function optionsOf(args: readonly string[]): CliOptions {
 		repository?: string;
 		output?: string;
 		"base-url"?: string;
+		publisher?: string;
 	};
 	try {
 		({ values } = parseArgs({
@@ -39,6 +38,7 @@ function optionsOf(args: readonly string[]): CliOptions {
 				repository: { type: "string", default: "." },
 				output: { type: "string" },
 				"base-url": { type: "string" },
+				publisher: { type: "string" },
 			},
 			strict: true,
 		}));
@@ -54,6 +54,7 @@ function optionsOf(args: readonly string[]): CliOptions {
 		repository: resolve(values.repository ?? "."),
 		outputDirectory: resolve(values.output),
 		baseUrl: baseUrlOf(values["base-url"]),
+		publisher: values.publisher ?? null,
 	};
 }
 

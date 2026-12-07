@@ -1,4 +1,8 @@
-import { SHELL_CACHE_PREFIX, type ShellRelease } from "./shell-release.ts";
+import {
+	PLUGIN_FILES_PATH_PREFIX,
+	SHELL_CACHE_PREFIX,
+	type ShellRelease,
+} from "./shell-release.ts";
 
 export type ExtendableEvent = {
 	waitUntil(promise: Promise<unknown>): void;
@@ -43,7 +47,6 @@ export function serveShell(
 ): void {
 	const pages: ReadonlySet<string> = new Set(release.pages);
 	const files: ReadonlySet<string> = new Set(release.files);
-	const pluginFiles: ReadonlySet<string> = new Set(release.pluginFiles);
 
 	scope.addEventListener("install", (event) => {
 		event.waitUntil(
@@ -71,7 +74,7 @@ export function serveShell(
 			event.respondWith(page(scope, release.cache, request, url.pathname));
 		else if (files.has(url.pathname))
 			event.respondWith(releaseFile(scope, release.cache, request));
-		else if (pluginFiles.has(url.pathname))
+		else if (url.pathname.startsWith(PLUGIN_FILES_PATH_PREFIX))
 			event.respondWith(pluginFile(scope, release.cache, request));
 	});
 }

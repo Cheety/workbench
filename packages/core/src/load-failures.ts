@@ -4,6 +4,8 @@ import type { Logger } from "./logger.ts";
 export type LoadFailureReason =
 	| "invalid_manifest"
 	| "invalid_plugin_id"
+	| "invalid_artifact"
+	| "unsafe_artifact"
 	| "load_timed_out"
 	| "unknown_plugin"
 	| "duplicate_plugin"

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import axe from "axe-core";
@@ -11,12 +11,16 @@ import {
 	type Page,
 } from "playwright";
 import { z } from "zod";
-import type { ShellRelease } from "./client/shell-release.ts";
+import { buildBuiltInSource } from "./built-in-source-build.ts";
+import {
+	PLUGIN_FILES_PATH_PREFIX,
+	type ShellRelease,
+} from "./client/shell-release.ts";
 import { buildClient } from "./client-build.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
-const PACKAGES_DIRECTORY = new URL("../../", import.meta.url).pathname;
+const REPOSITORY = new URL("../../../", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
 
@@ -71,6 +75,7 @@ const temporaryDirectories: string[] = [];
 const instances: Instance[] = [];
 let browser: Browser | undefined;
 let releaseDirectory = "";
+let sourcesDirectory = "";
 let release: ShellRelease | undefined;
 let shellUrl = "";
 
@@ -115,6 +120,10 @@ async function startInstance(
 			PORT: String(port),
 			PLUGINS: "workbench/default-layout,workbench/reference",
 			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+			PLUGIN_CACHE_DIRECTORY: await temporaryDirectory(
+				"workbench-plugin-cache-",
+			),
 		},
 		stdin: "ignore",
 		stdout: "pipe",
@@ -153,6 +162,25 @@ async function stopInstance(instance: Instance): Promise<void> {
 
 function precachedPaths({ pages, files }: ShellRelease): string[] {
 	return [...pages, ...files].sort();
+}
+
+function pluginFilesOf(paths: Iterable<string>): string[] {
+	return [...paths].filter((path) => path.startsWith(PLUGIN_FILES_PATH_PREFIX));
+}
+
+async function nextReleaseOf(
+	directory: string,
+	current: ShellRelease,
+): Promise<{ readonly directory: string; readonly release: ShellRelease }> {
+	const next = await temporaryDirectory("workbench-client-");
+	await cp(directory, next, { recursive: true });
+	const serviceWorker = join(next, "service-worker.js");
+	const code = await Bun.file(serviceWorker).text();
+	if (!code.includes(current.cache))
+		throw new Error(`the service worker does not name ${current.cache}`);
+	const cache = `${current.cache}next`;
+	await Bun.write(serviceWorker, code.replaceAll(current.cache, cache));
+	return { directory: next, release: { ...current, cache } };
 }
 
 function recordRequestedPaths(page: Page): ReadonlySet<string> {
@@ -210,10 +238,9 @@ async function wcagViolations(page: Page): Promise<unknown> {
 beforeAll(async () => {
 	database = await createFreshDatabase();
 	releaseDirectory = await temporaryDirectory("workbench-client-");
-	release = await buildClient({
-		packagesDirectory: PACKAGES_DIRECTORY,
-		outputDirectory: releaseDirectory,
-	});
+	release = await buildClient({ outputDirectory: releaseDirectory });
+	sourcesDirectory = await temporaryDirectory("workbench-sources-");
+	await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
 	await runToSuccess(
 		[process.execPath, CREATE_USER, "--name", USER.name],
 		{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
@@ -335,16 +362,13 @@ describe("the shell as a progressive web app", () => {
 		"caches the shell up front and a plugin file once the shell fetched it, no answers of the API",
 		async () => {
 			if (release === undefined) throw new Error("the release is missing");
-			const { pluginFiles } = release;
 			const context = await openContext();
 			const page = await context.newPage();
 			const requested = recordRequestedPaths(page);
 			await page.goto(shellUrl);
 			await page.evaluate(UNTIL_CONTROLLED);
 			await logIn(page);
-			const fetchedPluginFiles = pluginFiles.filter((path) =>
-				requested.has(path),
-			);
+			const fetchedPluginFiles = pluginFilesOf(requested);
 
 			const paths = await cachedPaths(page);
 
@@ -360,23 +384,16 @@ describe("the shell as a progressive web app", () => {
 	test(
 		"replaces the cached shell and plugin files with the files of a new release",
 		async () => {
-			const nextRelease = await temporaryDirectory("workbench-client-");
-			const noPlugins = await temporaryDirectory("workbench-packages-");
-			const next = await buildClient({
-				packagesDirectory: noPlugins,
-				outputDirectory: nextRelease,
-			});
+			if (release === undefined) throw new Error("the release is missing");
+			const next = await nextReleaseOf(releaseDirectory, release);
 			const first = await startInstance(releaseDirectory, 0);
 			const context = await openContext();
 			const page = await openControlledShell(context, first.url);
 			await logIn(page);
-			const cachedBefore = await cachedPaths(page);
-			expect(
-				release?.pluginFiles.some((path) => cachedBefore.includes(path)),
-			).toBe(true);
+			expect(pluginFilesOf(await cachedPaths(page))).not.toEqual([]);
 			await stopInstance(first.instance);
-			await startInstance(nextRelease, Number(new URL(first.url).port));
-			const expected = precachedPaths(next);
+			await startInstance(next.directory, Number(new URL(first.url).port));
+			const expected = precachedPaths(next.release);
 
 			await page.evaluate(UPDATE_SERVICE_WORKER);
 

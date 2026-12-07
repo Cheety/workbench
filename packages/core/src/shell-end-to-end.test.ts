@@ -130,6 +130,13 @@ const violationsSchema = z.array(
 	z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
 );
 
+const importMapSchema = z.record(z.string(), z.string());
+
+const REACT_ITSELF =
+	"React.Children.only expected to receive a single React element child.";
+
+const REFERENCE_VIEW_DESCRIPTION = "This view of the reference plugin";
+
 const focusSchema = z.object({
 	tag: z.string(),
 	text: z.string(),
@@ -139,6 +146,8 @@ const focusSchema = z.object({
 
 let database: FreshDatabase | undefined;
 let clientDirectory: string | undefined;
+let sourcesDirectory: string | undefined;
+let pluginCacheDirectory: string | undefined;
 let instance: Subprocess<"ignore", "pipe", "pipe"> | undefined;
 let instanceWithoutReference: Subprocess<"ignore", "pipe", "pipe"> | undefined;
 let browser: Browser | undefined;
@@ -212,9 +221,16 @@ async function createShellUser(user: ShellUser): Promise<string> {
 beforeAll(async () => {
 	database = await createFreshDatabase();
 	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+	sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-sources-"));
+	pluginCacheDirectory = await mkdtemp(
+		join(tmpdir(), "workbench-plugin-cache-"),
+	);
 	await runToSuccess(
 		[process.execPath, BUILD_CLIENT],
-		{ CLIENT_DIRECTORY: clientDirectory },
+		{
+			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+		},
 		"",
 	);
 	await runToSuccess(
@@ -279,13 +295,25 @@ afterAll(async () => {
 		await started?.exited;
 	}
 	await database?.drop();
-	if (clientDirectory !== undefined)
-		await rm(clientDirectory, { recursive: true, force: true });
+	for (const directory of [
+		clientDirectory,
+		sourcesDirectory,
+		pluginCacheDirectory,
+	])
+		if (directory !== undefined)
+			await rm(directory, { recursive: true, force: true });
 });
 
 function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
-	if (database === undefined || clientDirectory === undefined)
-		throw new Error("the database or the client is missing");
+	if (
+		database === undefined ||
+		clientDirectory === undefined ||
+		sourcesDirectory === undefined ||
+		pluginCacheDirectory === undefined
+	)
+		throw new Error(
+			"the database, the client or the built-in source is missing",
+		);
 	return Bun.spawn([process.execPath, MAIN], {
 		env: {
 			PATH: process.env.PATH ?? "",
@@ -294,6 +322,8 @@ function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
 			PORT: "0",
 			PLUGINS: plugins,
 			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+			PLUGIN_CACHE_DIRECTORY: pluginCacheDirectory,
 			INSTANCE_ADMIN_USERS: instanceAdminId,
 		},
 		stdin: "ignore",
@@ -376,6 +406,18 @@ function recordSavedRegions(page: Page): (readonly string[])[] {
 		);
 	});
 	return saved;
+}
+
+type FetchedScript = { readonly path: string; readonly source: string };
+
+function recordScripts(page: Page): Promise<FetchedScript>[] {
+	const scripts: Promise<FetchedScript>[] = [];
+	page.on("response", (response) => {
+		if (response.request().resourceType() !== "script") return;
+		const path = new URL(response.url()).pathname;
+		scripts.push(response.text().then((source) => ({ path, source })));
+	});
+	return scripts;
 }
 
 async function wcagViolations(page: Page): Promise<unknown> {
@@ -574,6 +616,71 @@ describe("the shell in a browser", () => {
 				USER.name,
 			);
 			expect(await wcagViolations(page)).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"styles a view of the reference plugin with the stylesheet from its artifact",
+		async () => {
+			const page = await openShell("en-US");
+			await logInByKeyboard(page);
+
+			await page
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+
+			const fontSize = await page.evaluate(`(() => {
+				const heading = [...document.querySelectorAll("main h2")].find(
+					(element) => element.textContent === "Reference",
+				);
+				return heading === undefined ? null : getComputedStyle(heading).fontSize;
+			})()`);
+
+			expect(fontSize).toBe("24px");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"loads a view of the reference plugin from its chunk below /plugins/ and renders it with the React of the shell",
+		async () => {
+			if (browser === undefined) throw new Error("the browser did not start");
+			const page = await (
+				await browser.newContext({ locale: "en-US" })
+			).newPage();
+			const scripts = recordScripts(page);
+			await page.goto(shellUrl);
+			await logInByKeyboard(page);
+
+			await page
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+
+			const fetched = await Promise.all(scripts);
+			const imports = importMapSchema.parse(
+				await page.evaluate(
+					`JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports`,
+				),
+			);
+			const referenceChunk = fetched.find(({ source }) =>
+				source.includes(REFERENCE_VIEW_DESCRIPTION),
+			);
+			const reactCopies = fetched
+				.filter(({ source }) => source.includes(REACT_ITSELF))
+				.map(({ path }) => path);
+			const reactOfImportMap = fetched.find(
+				({ path }) => path === imports.react,
+			);
+			expect(referenceChunk?.path).toMatch(
+				/^\/plugins\/[0-9a-f]{16}\/[^/]+\.js$/,
+			);
+			expect(reactCopies).toEqual([expect.stringMatching(/^\/assets\/shell-/)]);
+			expect(reactOfImportMap?.source).toContain(
+				`"./${reactCopies[0]?.slice("/assets/".length)}"`,
+			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

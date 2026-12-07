@@ -85,3 +85,5 @@ Neben den Artefakten schreibt das Werkzeug `workbench-source.json`, die Beschrei
 ## Folgen
 
 Mit dem Installieren aus einer Quelle (#81) wird ADR-0032 abgelöst: Die Instanz bündelt dann keine Client-Teile mehr beim eigenen Build, sondern lädt Artefakte, und die Shell stellt den Chunks React, `@workbench/ui` und `@workbench/sdk/client` bereit. Bis dahin gilt ADR-0032 mit ADR-0056 weiter; das Werkzeug ändert am Build der Instanz nichts.
+
+Überholt durch ADR-0059: Schon vor #81 kommen die eingebauten Plugins als Artefakte aus einer eingebauten Quelle, die `bun run build` mit dem Werkzeug baut; ADR-0032 ist abgelöst, und die Shell stellt den Chunks die geteilten Module über eine Import Map bereit.

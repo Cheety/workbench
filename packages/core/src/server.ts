@@ -1,4 +1,9 @@
-import { type ClientAssets, clientResponse } from "./client-assets.ts";
+import {
+	type ClientAssets,
+	clientResponse,
+	type PluginFiles,
+	pluginFileResponse,
+} from "./client-assets.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { API_PATH_PREFIX, answerApiRequest, type HttpApi } from "./http-api.ts";
 import type { Logger } from "./logger.ts";
@@ -50,6 +55,7 @@ export type ServerOptions = {
 	readonly startupStatus: () => StartupStatus;
 	readonly api: HttpApi;
 	readonly client: ClientAssets | null;
+	readonly pluginFiles: PluginFiles;
 };
 
 export type RunningServer = {
@@ -126,11 +132,14 @@ async function route(
 			return answerRealtimeRequest(options.api, incoming, upgrade);
 		return answerApiRequest(options.api, incoming);
 	}
-	const shell =
-		options.client !== null && READ_METHODS.has(request.method)
-			? clientResponse(options.client, path)
-			: undefined;
-	if (shell !== undefined) return shell;
+	if (!READ_METHODS.has(request.method))
+		return problemResponse(REQUEST_PROBLEMS.route_not_found, correlationId);
+	const file =
+		pluginFileResponse(options.pluginFiles, path) ??
+		(options.client === null
+			? undefined
+			: clientResponse(options.client, path));
+	if (file !== undefined) return file;
 	return problemResponse(REQUEST_PROBLEMS.route_not_found, correlationId);
 }
 

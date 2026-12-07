@@ -17,6 +17,8 @@ Der **Code** ist der Client-Teil in `workbench.plugin.client`. Er exportiert `de
 
 `bun run build` importiert jedes Katalog-Modul, prüft es gegen das Schema aus `packages/core/src/client/client-catalog.ts` und schreibt die Kataloge aller Plugin-Pakete als JSON nach `catalogs.json` neben `index.html`, je Plugin mit dem Pfad des Chunks seines Codes. Texte, die der Katalog nicht nennt, lässt es weg; der Code bringt seine Texte selbst mit. Ein ungültiger Katalog lässt den Build scheitern (`ClientBuildError`). Die Instanz liest `catalogs.json` beim Start mit den übrigen Dateien des Clients und hängt in `GET /api/plugins` an jedes aktive Plugin mit Client-Teil `client: { catalog, chunk }` an; sie führt dafür keinen Code eines Plugins aus. Fehlt die Datei, gilt der Client wie bisher als unvollständig (`client bundle missing`).
 
+Überholt durch ADR-0059: `catalogs.json` entfällt. Der Katalog liegt als `catalog.json` im Artefakt jedes Plugins; die Instanz prüft ihn beim Lesen der eingebauten Quellen und nennt in `GET /api/plugins` Katalog, Chunk und Stylesheet aus dem Artefakt.
+
 Erwogen wurden:
 
 - **(a) den Katalog beim Build aus `defineClientPlugin` zu ziehen**, Komponenten weiter in derselben Definition. Der Build müsste dann den ganzen Code des Client-Teils unter Bun ausführen, mit React, `@workbench/ui` und allem, was ein Modul beim Import tut; ein Zugriff auf `window` oder `document` auf oberster Ebene ließe den Build scheitern. Der Katalog wäre ein Nebenprodukt des Codes, und ein Herausgeber, der später sein Artefakt selbst baut (#81), müsste denselben Extraktor mitbringen.

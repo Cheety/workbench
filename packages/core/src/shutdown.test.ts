@@ -75,6 +75,7 @@ function startedPlugins(
 				loadDefinition: async () => definition,
 			})),
 			unreadable: [],
+			rejected: [],
 		}),
 		enabledPlugins: definitions.map((definition) => definition.manifest.name),
 		capabilityProviders: {},

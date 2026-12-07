@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BuiltInSourceBuildError } from "./built-in-source-build.ts";
 import { ClientBuildError } from "./client-build.ts";
 import {
 	type DevelopmentMode,
@@ -14,6 +15,8 @@ const SETTLE_MS = 100;
 const PACKAGES_DIRECTORY = "/workbench/packages";
 
 const CLIENT_DIRECTORY = "/workbench/packages/core/dist/client";
+
+const BUILT_IN_SOURCES_DIRECTORY = "/workbench/packages/core/dist/sources";
 
 type HeldBuild = {
 	readonly started: Promise<void>;
@@ -58,6 +61,7 @@ async function startWorkbench(): Promise<Workbench> {
 	const mode = await startDevelopmentMode({
 		packagesDirectory: PACKAGES_DIRECTORY,
 		clientDirectory: CLIENT_DIRECTORY,
+		builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 		watchPackages: (listener) => {
 			onChange = listener;
 			return () => {};
@@ -73,6 +77,7 @@ async function startWorkbench(): Promise<Workbench> {
 			if (crash !== undefined) throw crash;
 			if (failure !== undefined) throw new ClientBuildError(failure);
 		},
+		buildBuiltInSource: async () => {},
 		startInstance: () => {
 			const crash = instanceStartCrash;
 			instanceStartCrash = undefined;
@@ -137,10 +142,12 @@ describe("starting the development mode", () => {
 		await startDevelopmentMode({
 			packagesDirectory: PACKAGES_DIRECTORY,
 			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: () => () => {},
 			buildClient: async () => {
 				throw new ClientBuildError(["index.tsx: unexpected end of file"]);
 			},
+			buildBuiltInSource: async () => {},
 			startInstance: () => {
 				steps.push("instance started");
 				return { stop: async () => {} };
@@ -159,6 +166,76 @@ describe("starting the development mode", () => {
 		);
 	});
 
+	test("builds the built-in source before it starts the instance", async () => {
+		const steps: string[] = [];
+		const { logger, entries } = recordingLogger();
+		const builtInSourceBuild = Promise.withResolvers<void>();
+		const builtInSourceBuildStarted = Promise.withResolvers<void>();
+		const starting = startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
+			watchPackages: () => () => {},
+			buildClient: async () => {},
+			buildBuiltInSource: async () => {
+				builtInSourceBuildStarted.resolve();
+				await builtInSourceBuild.promise;
+				steps.push("built-in source built");
+			},
+			startInstance: () => {
+				steps.push("instance started");
+				return { stop: async () => {} };
+			},
+			settle: { ms: SETTLE_MS, setTimer: () => () => {} },
+			logger,
+		});
+		await builtInSourceBuildStarted.promise;
+		builtInSourceBuild.resolve();
+
+		await starting;
+
+		expect(steps).toEqual(["built-in source built", "instance started"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "info",
+				message: "built-in source built",
+			}),
+		);
+	});
+
+	test("starts the instance even when the built-in source does not build, and logs why", async () => {
+		const steps: string[] = [];
+		const { logger, entries } = recordingLogger();
+
+		await startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
+			watchPackages: () => () => {},
+			buildClient: async () => {},
+			buildBuiltInSource: async () => {
+				throw new BuiltInSourceBuildError([
+					"plugin-notes: the catalog is invalid",
+				]);
+			},
+			startInstance: () => {
+				steps.push("instance started");
+				return { stop: async () => {} };
+			},
+			settle: { ms: SETTLE_MS, setTimer: () => () => {} },
+			logger,
+		});
+
+		expect(steps).toEqual(["instance started"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "built-in source build failed",
+				problems: ["plugin-notes: the catalog is invalid"],
+			}),
+		);
+	});
+
 	test("restarts the instance after it has started when a source file changes during the first build", async () => {
 		const steps: string[] = [];
 		const { logger, entries } = recordingLogger();
@@ -169,6 +246,7 @@ describe("starting the development mode", () => {
 		const starting = startDevelopmentMode({
 			packagesDirectory: PACKAGES_DIRECTORY,
 			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: (listener) => {
 				onChange = listener;
 				return () => {};
@@ -178,6 +256,7 @@ describe("starting the development mode", () => {
 				steps.push("client built");
 				if (builds === 1) await firstBuild.promise;
 			},
+			buildBuiltInSource: async () => {},
 			startInstance: () => {
 				steps.push("instance started");
 				return {
@@ -243,6 +322,65 @@ describe("a change to a source file", () => {
 				],
 			}),
 		);
+	});
+
+	test("rebuilds the built-in source before it restarts the instance", async () => {
+		const steps: string[] = [];
+		const { logger } = recordingLogger();
+		const rebuild = Promise.withResolvers<void>();
+		const rebuildStarted = Promise.withResolvers<void>();
+		let builtInSourceBuilds = 0;
+		let onChange: (path: string) => void = () => {};
+		let settle: () => void = () => {};
+		const mode = await startDevelopmentMode({
+			packagesDirectory: PACKAGES_DIRECTORY,
+			clientDirectory: CLIENT_DIRECTORY,
+			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
+			watchPackages: (listener) => {
+				onChange = listener;
+				return () => {};
+			},
+			buildClient: async () => {},
+			buildBuiltInSource: async () => {
+				builtInSourceBuilds++;
+				if (builtInSourceBuilds === 2) {
+					rebuildStarted.resolve();
+					await rebuild.promise;
+				}
+				steps.push("built-in source built");
+			},
+			startInstance: () => {
+				steps.push("instance started");
+				return {
+					stop: async () => {
+						steps.push("instance stopped");
+					},
+				};
+			},
+			settle: {
+				ms: SETTLE_MS,
+				setTimer: (expire) => {
+					settle = expire;
+					return () => {};
+				},
+			},
+			logger,
+		});
+		onChange("plugin-reference/src/plugin.ts");
+		settle();
+		await rebuildStarted.promise;
+		rebuild.resolve();
+
+		await mode.stop();
+
+		expect(steps).toEqual([
+			"built-in source built",
+			"instance started",
+			"built-in source built",
+			"instance stopped",
+			"instance started",
+			"instance stopped",
+		]);
 	});
 
 	test("waits until no change follows within the settle time", async () => {
@@ -431,6 +569,10 @@ describe("changes the development mode ignores", () => {
 		["an installed dependency", "core/node_modules/react/index.js"],
 		["the built client", "core/dist/client/assets/index-3f2a.js"],
 		["the client directory itself", "core/dist/client"],
+		[
+			"the built built-in source",
+			"core/dist/sources/workbench/workbench-source.json",
+		],
 	])(
 		"leaves client and instance alone after a change to %s",
 		async (_, path) => {

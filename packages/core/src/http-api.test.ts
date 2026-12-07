@@ -1243,7 +1243,7 @@ describe("the active plugins listed over HTTP", () => {
 		});
 	});
 
-	test("carry the catalog and chunk of the client part only for active plugins in the built client", async () => {
+	test("carry the catalog, chunk and stylesheet of the client part only for active plugins with one", async () => {
 		const ledgerClient: PluginClient = {
 			catalog: {
 				messages: { en: { ledger: "Ledger" }, de: { ledger: "Hauptbuch" } },
@@ -1253,13 +1253,17 @@ describe("the active plugins listed over HTTP", () => {
 				settings: [],
 				layout: false,
 			},
-			chunk: "/assets/ledger-5e6f.js",
+			chunk: "/plugins/5e6f/client/index-5e6f.js",
+			stylesheet: "/plugins/5e6f/client/index-5e6f.css",
 		};
 		const api = await startApiInstance([ledger, tally], {
 			oidcFetch: null,
 			pluginClients: new Map([
 				["acme/ledger", ledgerClient],
-				["acme/absent", { ...ledgerClient, chunk: "/assets/absent-7a8b.js" }],
+				[
+					"acme/absent",
+					{ ...ledgerClient, chunk: "/plugins/7a8b/client/index-7a8b.js" },
+				],
 			]),
 		});
 		instances.push(api);

@@ -2,6 +2,7 @@ import { isShortcut, type Shortcut, shortcut } from "@workbench/sdk";
 import { LOCALES, REGION_PLACES, REGIONS } from "@workbench/sdk/client";
 import { z } from "zod";
 import { CAMEL_CASE } from "../command-name.ts";
+import { PLUGIN_FILES_PATH_PREFIX } from "./shell-release.ts";
 
 const commandBase = {
 	id: z.string().regex(CAMEL_CASE),
@@ -74,7 +75,8 @@ export type ClientCatalogData = z.infer<typeof clientCatalogSchema>;
 
 export const pluginClientSchema = z.object({
 	catalog: clientCatalogSchema,
-	chunk: z.string().startsWith("/assets/"),
+	chunk: z.string().startsWith(PLUGIN_FILES_PATH_PREFIX),
+	stylesheet: z.string().startsWith(PLUGIN_FILES_PATH_PREFIX),
 });
 
 export type PluginClient = z.infer<typeof pluginClientSchema>;

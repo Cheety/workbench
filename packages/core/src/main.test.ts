@@ -1,9 +1,19 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+} from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Glob, type Subprocess, type TCPSocketListener } from "bun";
 import { z } from "zod";
+import { SOURCE_FILE } from "./artifact-format.ts";
+import { buildBuiltInSource } from "./built-in-source-build.ts";
 import { grantMembership } from "./memberships.ts";
 import { roleName } from "./role-name.ts";
 import { CORE_MIGRATIONS_DIRECTORY } from "./schema-migrations.ts";
@@ -18,6 +28,7 @@ import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
+const REPOSITORY = new URL("../../../", import.meta.url).pathname;
 const CREATE_SERVICE_ACCOUNT = new URL(
 	"./create-service-account.ts",
 	import.meta.url,
@@ -41,8 +52,18 @@ const databases: FreshDatabase[] = [];
 let occupiedPort: TCPSocketListener | undefined;
 let openGate: PostgresGate | undefined;
 const temporaryDirectories: string[] = [];
+let sourcesDirectory = "";
 
 const mcp = mcpTestbed();
+
+beforeAll(async () => {
+	sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-sources-"));
+	await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+});
+
+afterAll(async () => {
+	await rm(sourcesDirectory, { recursive: true, force: true });
+});
 
 afterEach(async () => {
 	await mcp.tearDown();
@@ -66,8 +87,15 @@ async function freshDatabase(): Promise<FreshDatabase> {
 }
 
 function spawnInstance(env: Record<string, string>) {
+	const cacheDirectory = mkdtempSync(join(tmpdir(), "workbench-plugin-cache-"));
+	temporaryDirectories.push(cacheDirectory);
 	const instance = Bun.spawn([process.execPath, MAIN], {
-		env: { PATH: process.env.PATH ?? "", ...env },
+		env: {
+			PATH: process.env.PATH ?? "",
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+			PLUGIN_CACHE_DIRECTORY: cacheDirectory,
+			...env,
+		},
 		stdout: "pipe",
 		stderr: "pipe",
 	});
@@ -301,6 +329,75 @@ describe("the client bundle of an instance", () => {
 	});
 });
 
+const offeredSourceSchema = z.object({
+	plugins: z.array(z.object({ artifact: z.object({ url: z.string() }) })),
+});
+
+async function artifactsOffered(directory: string): Promise<string[]> {
+	const source = offeredSourceSchema.parse(
+		await Bun.file(join(directory, SOURCE_FILE)).json(),
+	);
+	return source.plugins.map(
+		({ artifact }) => new URL(artifact.url).pathname.split("/").at(-1) ?? "",
+	);
+}
+
+describe("built-in sources of an instance", () => {
+	test("are reported missing for an absent BUILT_IN_SOURCES_DIRECTORY, while the API runs", async () => {
+		const database = await freshDatabase();
+		const absent = join(tmpdir(), `workbench-absent-${crypto.randomUUID()}`);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+			BUILT_IN_SOURCES_DIRECTORY: absent,
+		});
+
+		const entries = await readLog(instance.stdout).until("instance started");
+		const live = await fetch(
+			`http://127.0.0.1:${serverStarted(entries).port}/health/live`,
+		);
+
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "built-in sources missing",
+				directory: absent,
+			}),
+		);
+		expect(live.status).toBe(200);
+	});
+
+	test("abort the start when the plugin cache cannot be written", async () => {
+		const database = await freshDatabase();
+		const directory = await mkdtemp(join(tmpdir(), "workbench-cache-"));
+		temporaryDirectories.push(directory);
+		const notADirectory = join(directory, "file");
+		await writeFile(notADirectory, "");
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+			PLUGIN_CACHE_DIRECTORY: notADirectory,
+		});
+
+		const exitCode = await instance.exited;
+		const entries = await readLog(instance.stdout).rest();
+
+		expect(exitCode).toBe(1);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "built-in sources unreadable",
+				directory: sourcesDirectory,
+				cacheDirectory: notADirectory,
+				reason: "EEXIST",
+				error: expect.objectContaining({ name: "Error" }),
+			}),
+		);
+	});
+});
+
 describe("plugins of an instance", () => {
 	test("activates the reference plugin the instance config enables and deactivates it on shutdown", async () => {
 		const database = await freshDatabase();
@@ -337,8 +434,9 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
-	test("discovers the plugins of the repository but leaves them inactive when the instance config does not enable them", async () => {
+	test("discovers the plugins of the built-in source but leaves them inactive when the instance config does not enable them", async () => {
 		const database = await freshDatabase();
+		const offered = await artifactsOffered(join(sourcesDirectory, "workbench"));
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
@@ -350,18 +448,13 @@ describe("plugins of an instance", () => {
 		const discovered = startup.find(
 			(entry) => entry.message === "plugins discovered",
 		);
-		expect(discovered?.packages).toEqual(
+		expect(discovered?.packages).toEqual(offered);
+		expect(offered).toEqual(
 			expect.arrayContaining([
-				"@workbench/plugin-default-layout",
-				"@workbench/plugin-reference",
+				"workbench-default-layout-0.1.0.tar.gz",
+				"workbench-reference-0.1.0.tar.gz",
 			]),
 		);
-		expect(discovered?.packages).not.toContainAnyValues([
-			"@workbench/core",
-			"@workbench/sdk",
-			"@workbench/ui",
-			"@workbench/architecture",
-		]);
 		expect(startup.map((entry) => entry.message)).not.toContain(
 			"plugin activated",
 		);

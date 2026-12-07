@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "bun";
 import { type Browser, chromium, type Page, type Request } from "playwright";
+import { buildBuiltInSource } from "./built-in-source-build.ts";
+import { type BuiltInPlugins, loadBuiltInSources } from "./built-in-sources.ts";
 import {
 	type ClientAssets,
 	clientResponse,
 	loadClientAssets,
+	pluginFileResponse,
 } from "./client-assets.ts";
 import { buildClient } from "./client-build.ts";
 
@@ -43,6 +46,7 @@ type ClientPartTemplate = {
 
 const temporaryDirectories: string[] = [];
 let browser: Browser | undefined;
+let client: ClientAssets | null = null;
 let startWithLayoutOnly: StartRequests = {
 	scripts: [],
 	all: [],
@@ -154,6 +158,10 @@ async function writePluginPackage(
 	{ declaration, files }: ClientPartTemplate,
 ): Promise<void> {
 	const directory = join(packagesDirectory, pluginId.replace("/", "--"));
+	const server = `import { definePlugin } from "@workbench/sdk";
+
+export default definePlugin({ manifest: { name: ${JSON.stringify(pluginId)} } });
+`;
 	const packageJson = {
 		name: `@${pluginId}`,
 		version: "0.1.0",
@@ -164,6 +172,7 @@ async function writePluginPackage(
 		},
 	};
 	await Bun.write(join(directory, "package.json"), JSON.stringify(packageJson));
+	await Bun.write(join(directory, "src", "plugin.ts"), server);
 	for (const [path, content] of Object.entries(files))
 		await Bun.write(join(directory, path), content);
 }
@@ -177,7 +186,7 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 function instanceAnswer(
 	path: string,
 	activePlugins: readonly string[],
-	pluginClients: ClientAssets["catalogs"],
+	pluginClients: BuiltInPlugins["clients"],
 ): Response {
 	const answers: Readonly<Record<string, unknown>> = {
 		"/api/session": { user: { name: "alice" }, csrfToken: "budget" },
@@ -222,7 +231,8 @@ async function writePluginPackages(
 }
 
 function serveBuiltClient(
-	client: ClientAssets,
+	shell: ClientAssets,
+	builtIn: BuiltInPlugins,
 	activePlugins: readonly string[],
 ): Server<undefined> {
 	return Bun.serve({
@@ -230,18 +240,19 @@ function serveBuiltClient(
 		fetch: (request) => {
 			const { pathname } = new URL(request.url);
 			return (
-				clientResponse(client, pathname) ??
-				instanceAnswer(pathname, activePlugins, client.catalogs)
+				clientResponse(shell, pathname) ??
+				pluginFileResponse(builtIn.files, pathname) ??
+				instanceAnswer(pathname, activePlugins, builtIn.clients)
 			);
 		},
 	});
 }
 
 function chunksOfPluginsBesideLayout(
-	client: ClientAssets,
+	builtIn: BuiltInPlugins,
 ): ReadonlySet<string> {
 	return new Set(
-		[...client.catalogs]
+		[...builtIn.clients]
 			.filter(([plugin]) => plugin !== LAYOUT_PLUGIN)
 			.map(([, { chunk }]) => chunk),
 	);
@@ -304,25 +315,38 @@ async function requestsAtStart(
 async function measureStart(
 	measuredPluginCount: number,
 ): Promise<StartRequests> {
+	if (client === null) throw new Error("the client build is incomplete");
 	const root = await temporaryDirectory("workbench-start-budget-");
 	const packagesDirectory = join(root, "packages");
-	const outputDirectory = join(root, "client");
+	const sourcesDirectory = join(root, "sources");
 	await mkdir(packagesDirectory);
+	await Bun.write(
+		join(root, "package.json"),
+		JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+	);
 	await symlink(CORE_DEPENDENCIES, join(root, "node_modules"), "dir");
 	const measuredPlugins = Array.from(
 		{ length: measuredPluginCount },
 		(_, index) => measuredPluginId(index + 1),
 	);
 	await writePluginPackages(packagesDirectory, measuredPlugins);
-	await buildClient({ packagesDirectory, outputDirectory });
-	const client = await loadClientAssets(outputDirectory);
-	if (client === null) throw new Error("the client build is incomplete");
-	const server = serveBuiltClient(client, [LAYOUT_PLUGIN, ...measuredPlugins]);
+	await buildBuiltInSource({ repository: root, sourcesDirectory });
+	const loaded = await loadBuiltInSources({
+		sourcesDirectory,
+		cacheDirectory: join(root, "plugin-cache"),
+	});
+	if (loaded.kind === "missing")
+		throw new Error("the built-in source is missing");
+	const builtIn = loaded.plugins;
+	const server = serveBuiltClient(client, builtIn, [
+		LAYOUT_PLUGIN,
+		...measuredPlugins,
+	]);
 	try {
 		return await requestsAtStart(
 			server.url,
 			measuredPluginCount,
-			chunksOfPluginsBesideLayout(client),
+			chunksOfPluginsBesideLayout(builtIn),
 		);
 	} finally {
 		await server.stop(true);
@@ -334,6 +358,9 @@ function sumOf(bytes: readonly number[]): number {
 }
 
 beforeAll(async () => {
+	const clientDirectory = await temporaryDirectory("workbench-client-");
+	await buildClient({ outputDirectory: clientDirectory });
+	client = await loadClientAssets(clientDirectory);
 	browser = await chromium.launch();
 	startWithLayoutOnly = await measureStart(0);
 	startWithAllPlugins = await measureStart(PLUGIN_COUNT);

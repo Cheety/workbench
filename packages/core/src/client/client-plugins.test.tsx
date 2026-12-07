@@ -97,7 +97,11 @@ const CHUNKS = {
 function active(name: string, catalog: unknown, chunk: string): ActivePlugin {
 	return {
 		name,
-		client: { catalog: clientCatalogSchema.parse(catalog), chunk },
+		client: {
+			catalog: clientCatalogSchema.parse(catalog),
+			chunk,
+			stylesheet: chunk.replace(/\.js$/, ".css"),
+		},
 	};
 }
 

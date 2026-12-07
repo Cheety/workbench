@@ -514,6 +514,57 @@ describe("a plugin package the build rejects", () => {
 	);
 
 	test(
+		"builds only the plugins of the publisher that --publisher names",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": tasksPlugin({
+					manifestName: "globex/chores",
+					pluginId: "globex/chores",
+					packageName: "@globex/plugin-chores",
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli([
+				...buildArguments(root, output),
+				"--publisher",
+				"globex",
+			]);
+
+			expect(run.exitCode).toBe(0);
+			expect((await readdir(output)).toSorted()).toEqual([
+				"globex-chores-0.3.1.tar.gz",
+				"workbench-source.json",
+			]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build when no plugin package belongs to the publisher that --publisher names",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli([
+				...buildArguments(root, output),
+				"--publisher",
+				"globex",
+			]);
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				`no plugin package of the publisher "globex" found in ${root}`,
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
 		"stops the build when the monorepo has no plugin package",
 		async () => {
 			const root = await writeMonorepo({});

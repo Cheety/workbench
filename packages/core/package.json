@@ -5,7 +5,9 @@
 	"type": "module",
 	"exports": {
 		"./testing": "./src/testing/operation-harness.ts",
-		"./plugin-package-check": "./src/plugin-package-check.ts"
+		"./artifact-format": "./src/artifact-format.ts",
+		"./plugin-package-check": "./src/plugin-package-check.ts",
+		"./shared-client-modules": "./src/client/shared-modules.ts"
 	},
 	"scripts": {
 		"start": "bun src/main.ts"
