@@ -29,6 +29,8 @@ const TEST_FILE = /\.test\.tsx?$/;
 
 const RELEASE_TAG = /^([a-z]+)-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
+const PUBLISHED_ALIAS = /^npm:(@cheety\/workbench-[a-z]+)@\^(.+)$/;
+
 /**
  * How a package reaches its users: as TypeScript sources that the instance and
  * the build tool bundle with Bun, or as a CLI bundled together with the
@@ -79,6 +81,22 @@ export type PackageRelease = {
 	readonly name: PublishedPackageName;
 	readonly version: string;
 };
+
+/** Where published packages are looked up; `timeoutMs` bounds each request. */
+export type PackageRegistry = {
+	readonly url: string;
+	readonly token: string | undefined;
+	readonly timeoutMs: number;
+};
+
+const packedManifestSchema = z.object({
+	name: z.string(),
+	dependencies: dependencyMapSchema.optional(),
+});
+
+const packumentSchema = z.object({
+	versions: z.record(z.string(), z.unknown()),
+});
 
 export class PackError extends Error {
 	constructor(message: string) {
@@ -157,6 +175,71 @@ export async function packPublishedPackage(
 	} finally {
 		await rm(staging, { recursive: true, force: true });
 	}
+}
+
+/**
+ * Checks that the registry offers every version of a published package that
+ * the packed `tarball` depends on through an alias. Throws a {@link PackError}
+ * naming the first version it lacks, or if the registry does not answer
+ * within the timeout or answers with an error.
+ */
+export async function checkDependenciesPublished(
+	tarball: string,
+	registry: PackageRegistry,
+): Promise<void> {
+	const manifest = await packedManifestOf(tarball);
+	for (const range of Object.values(manifest.dependencies ?? {})) {
+		const [, dependency, version] = PUBLISHED_ALIAS.exec(range) ?? [];
+		if (dependency === undefined || version === undefined) continue;
+		const offered = await offeredVersionsOf(dependency, registry);
+		if (!offered.has(version))
+			throw new PackError(
+				`${manifest.name} depends on ${dependency} ${version}, which ${registry.url} does not offer; publish it first`,
+			);
+	}
+}
+
+async function packedManifestOf(
+	tarball: string,
+): Promise<z.infer<typeof packedManifestSchema>> {
+	const files = await new Bun.Archive(await Bun.file(tarball).bytes()).files();
+	const packageJson = files.get("package/package.json");
+	if (packageJson === undefined)
+		throw new PackError(`${tarball} contains no package/package.json`);
+	return packedManifestSchema.parse(JSON.parse(await packageJson.text()));
+}
+
+async function offeredVersionsOf(
+	dependency: string,
+	registry: PackageRegistry,
+): Promise<ReadonlySet<string>> {
+	const url = new URL(dependency.replace("/", "%2f"), registry.url);
+	let response: Response;
+	try {
+		response = await fetch(url, {
+			headers: {
+				accept: "application/json",
+				...(registry.token === undefined
+					? {}
+					: { authorization: `Bearer ${registry.token}` }),
+			},
+			signal: AbortSignal.timeout(registry.timeoutMs),
+		});
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "TimeoutError")
+			throw new PackError(
+				`${registry.url} did not answer within ${registry.timeoutMs} ms for ${dependency}`,
+			);
+		throw error;
+	}
+	if (response.status === 404) return new Set();
+	if (!response.ok)
+		throw new PackError(
+			`${registry.url} answered ${response.status} for ${dependency}`,
+		);
+	return new Set(
+		Object.keys(packumentSchema.parse(await response.json()).versions),
+	);
 }
 
 async function stagePackage(

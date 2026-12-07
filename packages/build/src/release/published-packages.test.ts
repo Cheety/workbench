@@ -3,11 +3,14 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { reproducibleTarball } from "../tarball.ts";
 import {
 	buildExampleMonorepo,
 	type ExampleMonorepo,
 } from "./example-monorepo.ts";
+import { type LocalRegistry, startLocalRegistry } from "./local-registry.ts";
 import {
+	checkDependenciesPublished,
 	PackError,
 	packPublishedPackage,
 	releaseOfTag,
@@ -15,6 +18,10 @@ import {
 } from "./published-packages.ts";
 
 const INSTALL_TIMEOUT_MS = 300_000;
+
+const WORKSPACE_ROOT = join(import.meta.dir, "..", "..", "..", "..");
+
+const REGISTRY_TIMEOUT_MS = 10_000;
 
 const sourceSchema = z.object({
 	publisher: z.string(),
@@ -156,5 +163,117 @@ describe("the pack command", () => {
 				stderr: expect.stringContaining("names version 99.0.0"),
 			},
 		);
+	});
+});
+
+describe("the dependencies of a packed package on the registry", () => {
+	let scratch: string | undefined;
+	let ui: string | undefined;
+	let sdk: string | undefined;
+	let otherSdk: string | undefined;
+	let registry: LocalRegistry | undefined;
+
+	beforeAll(async () => {
+		scratch = await mkdtemp(join(tmpdir(), "workbench-dependencies-"));
+		ui = (await packPublishedPackage("ui", scratch)).file;
+		sdk = (await packPublishedPackage("sdk", scratch)).file;
+		otherSdk = join(scratch, "other-sdk.tgz");
+		await Bun.write(
+			otherSdk,
+			reproducibleTarball(
+				new Map([
+					[
+						"package/package.json",
+						new TextEncoder().encode(
+							JSON.stringify({
+								name: "@cheety/workbench-sdk",
+								version: "0.0.1",
+							}),
+						),
+					],
+				]),
+			),
+		);
+	});
+
+	afterAll(async () => {
+		await registry?.stop();
+		if (scratch !== undefined)
+			await rm(scratch, { recursive: true, force: true });
+	});
+
+	function file(path: string | undefined): string {
+		if (path === undefined) throw new Error("the packed package is missing");
+		return path;
+	}
+
+	async function registryOffering(
+		tarballs: readonly (string | undefined)[],
+	): Promise<string> {
+		await registry?.stop();
+		registry = await startLocalRegistry({
+			workspaceRoot: WORKSPACE_ROOT,
+			tarballs: tarballs.map(file),
+		});
+		return registry.url;
+	}
+
+	test("are accepted when the registry offers the versions the package aliases", async () => {
+		const url = await registryOffering([sdk]);
+
+		await expect(
+			checkDependenciesPublished(file(ui), {
+				url,
+				token: undefined,
+				timeoutMs: REGISTRY_TIMEOUT_MS,
+			}),
+		).resolves.toBeUndefined();
+	});
+
+	test.each([
+		["the package is missing", () => []],
+		["only another version is offered", () => [otherSdk]],
+	] as const)(
+		"are rejected naming the missing version when %s",
+		async (_case, offered) => {
+			const url = await registryOffering(offered());
+			const version = await workspaceVersionOf("sdk");
+
+			await expect(
+				checkDependenciesPublished(file(ui), {
+					url,
+					token: undefined,
+					timeoutMs: REGISTRY_TIMEOUT_MS,
+				}),
+			).rejects.toThrow(
+				new PackError(
+					`@cheety/workbench-ui depends on @cheety/workbench-sdk ${version}, which ${url} does not offer; publish it first`,
+				),
+			);
+		},
+	);
+
+	test("end the check command with exit code 1 when a version is missing", async () => {
+		const url = await registryOffering([]);
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				join(import.meta.dir, "check-dependencies.ts"),
+				"--tarball",
+				file(ui),
+				"--registry",
+				url,
+			],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		const [exitCode, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stderr).text(),
+		]);
+
+		expect({ exitCode, stderr }).toEqual({
+			exitCode: 1,
+			stderr: expect.stringContaining("depends on @cheety/workbench-sdk"),
+		});
 	});
 });

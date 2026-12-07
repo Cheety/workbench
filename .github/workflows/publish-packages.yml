@@ -42,6 +42,11 @@ jobs:
         run: |
           tarball="$(bun packages/build/src/release/pack.ts --tag "$GITHUB_REF_NAME" --output "$RUNNER_TEMP/packages")"
           echo "tarball=$tarball" >>"$GITHUB_OUTPUT"
+      - name: Check that GitHub Packages offers the Workbench packages it depends on
+        env:
+          NPM_CONFIG_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: bun packages/build/src/release/check-dependencies.ts --tarball "$TARBALL" --registry https://npm.pkg.github.com
       - name: Install the build tool into an example monorepo and build its plugins
         if: startsWith(github.ref_name, 'build-v')
         env:
