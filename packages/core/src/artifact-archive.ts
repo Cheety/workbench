@@ -1,10 +1,15 @@
 const BLOCK = 512;
 
+/** The fields of a ustar header as [offset, end) byte ranges. */
+const NAME = [0, 100] as const;
+
+const SIZE = [124, 136] as const;
+
+const CHECKSUM = [148, 156] as const;
+
 const TYPE_FLAG_OFFSET = 156;
 
-const CHECKSUM_OFFSET = 148;
-
-const CHECKSUM_LENGTH = 8;
+const PREFIX = [345, 500] as const;
 
 export type ArtifactEntryKind =
 	| "file"
@@ -91,7 +96,7 @@ export function readArtifactArchive(
 			return files;
 		}
 		checkChecksum(header);
-		const size = octal(header.subarray(124, 136));
+		const size = octal(header.subarray(...SIZE));
 		const start = offset + BLOCK;
 		if (start + size > archive.length)
 			throw new InvalidArtifactError("the archive ends inside an entry");
@@ -139,16 +144,15 @@ function gunzip(bytes: Uint8Array<ArrayBuffer>): Uint8Array {
 	}
 }
 
+/** The checksum counts its own field as spaces. */
+const SPACE = 0x20;
+
 function checkChecksum(header: Uint8Array): void {
-	const recorded = octal(
-		header.subarray(CHECKSUM_OFFSET, CHECKSUM_OFFSET + CHECKSUM_LENGTH),
-	);
+	const [checksumStart, checksumEnd] = CHECKSUM;
+	const recorded = octal(header.subarray(checksumStart, checksumEnd));
 	let sum = 0;
 	for (const [index, byte] of header.entries())
-		sum +=
-			index >= CHECKSUM_OFFSET && index < CHECKSUM_OFFSET + CHECKSUM_LENGTH
-				? 0x20
-				: byte;
+		sum += index >= checksumStart && index < checksumEnd ? SPACE : byte;
 	if (sum !== recorded)
 		throw new InvalidArtifactError("an entry header has a wrong checksum");
 }
@@ -166,8 +170,8 @@ function text(field: Uint8Array): string {
 }
 
 function ustarPath(header: Uint8Array): string {
-	const name = text(header.subarray(0, 100));
-	const prefix = text(header.subarray(345, 500));
+	const name = text(header.subarray(...NAME));
+	const prefix = text(header.subarray(...PREFIX));
 	return prefix === "" ? name : `${prefix}/${name}`;
 }
 
