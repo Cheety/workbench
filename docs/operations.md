@@ -97,18 +97,20 @@ Beispiel: Mandant `firma` unter `firma.example.org`.
 
 ## Backup
 
-Zu sichern sind je Mandant die Datenbank, das Verzeichnis `secrets` und, mit Caddy-Profil, das Volume `caddy-data`. Ohne `secrets/secrets_key` sind die [Secrets](../README.md#secrets) im Dump nicht mehr zu entschlüsseln; der Betreiber bewahrt ihn getrennt vom Dump auf. Als `wb-firma` im Verzeichnis des Mandanten, während er läuft:
+Zu sichern sind je Mandant die Datenbank, das Verzeichnis `secrets` und, mit Caddy-Profil, das Volume `caddy-data`. Ohne `secrets/secrets_key` sind die [Secrets](../README.md#secrets) im Dump nicht mehr zu entschlüsseln; mit ihm entschlüsselt sie jeder, der den Dump hat. Deshalb landet `secrets_key` nicht in `~/backup`, sondern in `~/backup-key`. Als `wb-firma` im Verzeichnis des Mandanten, während er läuft:
 
 ```sh
-mkdir -p ~/backup
+mkdir -p ~/backup ~/backup-key
 docker compose exec -T postgres pg_dump --username workbench --dbname workbench --format custom > ~/backup/workbench.dump
 docker compose run --rm --no-deps -T --entrypoint tar caddy -C /data -cf - . > ~/backup/caddy-data.tar
-cp -a secrets ~/backup/secrets
+tar -C secrets --exclude secrets_key -cf ~/backup/secrets.tar .
+cp secrets/secrets_key ~/backup-key/secrets_key
 ```
 
 - `pg_dump` liefert einen konsistenten Stand der laufenden Datenbank, mit allen Schemas von Core und Plugins; das Volume `postgres-data` wird nicht als Dateien kopiert, weil eine Kopie eines laufenden Postgres nicht konsistent ist.
 - Der zweite Befehl startet einen kurzlebigen Container aus dem Caddy-Image, der `caddy-data` als Tar auf die Standardausgabe schreibt; ohne Caddy-Profil entfällt er. `caddy-config` braucht kein Backup, Caddy schreibt es beim Start neu.
-- Die Dateien liegen danach auf dem Host des Mandanten; der Betreiber bringt sie auf ein anderes System und hält eine Aufbewahrungsfrist ein.
+- `secrets.tar` enthält die übrigen Secrets (`postgres_password`, `database_url`, gegebenenfalls `oidc_client_secret`), aber nicht `secrets_key`.
+- Die Dateien liegen danach auf dem Host des Mandanten; der Betreiber bringt sie auf ein anderes System und hält eine Aufbewahrungsfrist ein. `~/backup-key` kommt auf einen anderen Speicher als `~/backup`, auf den nicht dieselben Zugänge führen; wer nur eines der beiden Backups erbeutet, liest keine Secrets.
 
 ## Restore
 
@@ -117,14 +119,18 @@ Ein Restore geht in eine frische Instanz: ein Compose-Projekt mit leeren Volumes
 Mit `compose.yaml`, `Caddyfile` und `.env` des Mandanten (Schritte 4 und 5 oben) im Verzeichnis:
 
 ```sh
-cp -a ~/backup/secrets secrets
+mkdir -m 700 secrets
+tar -C secrets -xf ~/backup/secrets.tar
+cp ~/backup-key/secrets_key secrets/secrets_key
 docker compose up --detach --wait postgres
 docker compose exec -T postgres pg_restore --username workbench --dbname workbench --no-owner --exit-on-error --single-transaction < ~/backup/workbench.dump
 docker compose run --rm --no-deps -T --entrypoint tar caddy -C /data -xf - < ~/backup/caddy-data.tar
 docker compose up --detach --wait
 ```
 
-- Die Secrets kommen aus dem Backup: `secrets_key` entschlüsselt die gespeicherten Secrets, `postgres_password` und `database_url` setzen das Passwort der frischen Datenbank.
+Dafür liegen `~/backup` und `~/backup-key` wieder auf dem Host.
+
+- Die Secrets kommen aus dem Backup, `secrets_key` aus seinem getrennten Speicher: `secrets_key` entschlüsselt die gespeicherten Secrets, `postgres_password` und `database_url` setzen das Passwort der frischen Datenbank.
 - Erst startet nur Postgres, damit die Instanz nicht vor dem Restore ein leeres Schema migriert. `pg_restore` spielt den Dump in einer Transaktion ein und bricht beim ersten Fehler ohne Teilstand ab.
 - Danach startet die Instanz, wendet Migrationen an, die das Image mitbringt und der Dump noch nicht kennt, und ist mit denselben Nutzern, Tokens, Workspaces und Objekten bereit wie beim Backup.
 

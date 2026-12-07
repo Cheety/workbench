@@ -218,13 +218,18 @@ done
 
 # Backup and restore exactly as docs/operations.md describes them, into a fresh project with its own volumes.
 backup="$work/backup"
-mkdir -p "$backup"
+backup_key="$work/backup-key"
+mkdir -p "$backup" "$backup_key"
 compose "${projects[0]}" exec -T postgres pg_dump --username workbench --dbname workbench --format custom > "$backup/workbench.dump"
 compose "${projects[0]}" run --rm --no-deps -T --entrypoint tar caddy -C /data -cf - . > "$backup/caddy-data.tar"
-cp -a "$work/${projects[0]}/secrets" "$backup/secrets"
+tar -C "$work/${projects[0]}/secrets" --exclude secrets_key -cf "$backup/secrets.tar" .
+cp "$work/${projects[0]}/secrets/secrets_key" "$backup_key/secrets_key"
+if tar -tf "$backup/secrets.tar" | grep -q secrets_key; then fail "the backup of the secrets contains secrets_key"; fi
 
 mkdir -p "$work/$restored"
-cp -a "$backup/secrets" "$work/$restored/secrets"
+mkdir -m 700 "$work/$restored/secrets"
+tar -C "$work/$restored/secrets" -xf "$backup/secrets.tar"
+cp "$backup_key/secrets_key" "$work/$restored/secrets/secrets_key"
 write_env "$restored" "$restored_port"
 enable_caddy "$restored" "${http_ports[1]}" "${https_ports[1]}"
 compose "$restored" up --detach --wait --wait-timeout 180 postgres
