@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "bun";
-import { type Browser, chromium, type Request } from "playwright";
+import { type Browser, chromium, type Page, type Request } from "playwright";
 import {
 	type ClientAssets,
 	clientResponse,
@@ -57,6 +57,9 @@ const MAX_BYTES_FOR_ALL_PLUGINS = 120_000;
 
 const SETUP_TIMEOUT_MS = 300_000;
 
+const UNTIL_IDLE =
+	"new Promise((resolve) => requestIdleCallback(() => resolve(true)))";
+
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
 
 /** Core's dependencies, where the generated plugins find the SDK, the design system and React. */
@@ -72,14 +75,27 @@ type ClientPartTemplate = {
 const temporaryDirectories: string[] = [];
 let browser: Browser | undefined;
 /** What the shell requests at start with the layout as its only plugin. */
-let startWithLayoutOnly: StartRequests = { scripts: [], all: [] };
+let startWithLayoutOnly: StartRequests = {
+	scripts: [],
+	all: [],
+	pluginChunks: [],
+};
 /** What the shell requests at start with all plugins. */
-let startWithAllPlugins: StartRequests = { scripts: [], all: [] };
+let startWithAllPlugins: StartRequests = {
+	scripts: [],
+	all: [],
+	pluginChunks: [],
+};
 
-/** The transferred bytes of each request at start: scripts alone and all requests. */
+/**
+ * The transferred bytes of each request at start, scripts alone and all
+ * requests, and the paths of the requested chunks of plugins other than the
+ * active layout.
+ */
 type StartRequests = {
 	readonly scripts: readonly number[];
 	readonly all: readonly number[];
+	readonly pluginChunks: readonly string[];
 };
 
 function measuredPluginId(index: number): string {
@@ -254,12 +270,10 @@ async function writePluginPackages(
 		);
 }
 
-async function serveBuiltClient(
-	outputDirectory: string,
+function serveBuiltClient(
+	client: ClientAssets,
 	activePlugins: readonly string[],
-): Promise<Server<undefined>> {
-	const client = await loadClientAssets(outputDirectory);
-	if (client === null) throw new Error("the client build is incomplete");
+): Server<undefined> {
 	return Bun.serve({
 		port: 0,
 		fetch: (request) => {
@@ -272,10 +286,36 @@ async function serveBuiltClient(
 	});
 }
 
-/** The requests of the shell until its navigation lists the views of all active plugins. */
+function chunksOfPluginsBesideLayout(
+	client: ClientAssets,
+): ReadonlySet<string> {
+	return new Set(
+		[...client.catalogs]
+			.filter(([plugin]) => plugin !== LAYOUT_PLUGIN)
+			.map(([, { chunk }]) => chunk),
+	);
+}
+
+async function untilSettled(
+	page: Page,
+	requests: readonly Request[],
+): Promise<void> {
+	let settled = -1;
+	while (settled !== requests.length) {
+		settled = requests.length;
+		await page.evaluate(UNTIL_IDLE);
+		await Promise.all(requests.map((request) => request.sizes()));
+	}
+}
+
+/**
+ * The requests of the shell until its navigation lists the views of all
+ * active plugins and the start has settled.
+ */
 async function requestsAtStart(
 	url: URL,
 	measuredPluginCount: number,
+	foreignChunks: ReadonlySet<string>,
 ): Promise<StartRequests> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const context = await browser.newContext({
@@ -298,12 +338,16 @@ async function requestsAtStart(
 			throw new Error(
 				`the navigation lists ${listed} views instead of ${measuredPluginCount}`,
 			);
+		await untilSettled(page, requests);
 		const scripts = requests.filter(
 			(request) => request.resourceType() === "script",
 		);
 		return {
 			scripts: await Promise.all(scripts.map(transferredBytesOf)),
 			all: await Promise.all(requests.map(transferredBytesOf)),
+			pluginChunks: requests
+				.map((request) => new URL(request.url()).pathname)
+				.filter((path) => foreignChunks.has(path)),
 		};
 	} finally {
 		await context.close();
@@ -324,12 +368,15 @@ async function measureStart(
 	);
 	await writePluginPackages(packagesDirectory, measuredPlugins);
 	await buildClient({ packagesDirectory, outputDirectory });
-	const server = await serveBuiltClient(outputDirectory, [
-		LAYOUT_PLUGIN,
-		...measuredPlugins,
-	]);
+	const client = await loadClientAssets(outputDirectory);
+	if (client === null) throw new Error("the client build is incomplete");
+	const server = serveBuiltClient(client, [LAYOUT_PLUGIN, ...measuredPlugins]);
 	try {
-		return await requestsAtStart(server.url, measuredPluginCount);
+		return await requestsAtStart(
+			server.url,
+			measuredPluginCount,
+			chunksOfPluginsBesideLayout(client),
+		);
 	} finally {
 		await server.stop(true);
 	}
@@ -352,6 +399,14 @@ afterAll(async () => {
 });
 
 describe(`the start of the shell with ${PLUGIN_COUNT} active plugins`, () => {
+	test(
+		"loads the chunk of no plugin but the active layout",
+		() => {
+			expect(startWithAllPlugins.pluginChunks).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
 	test(
 		"requests only the scripts of the shell and the active layout",
 		() => {
