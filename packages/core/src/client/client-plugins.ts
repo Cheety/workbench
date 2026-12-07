@@ -1,9 +1,12 @@
 import type { Shortcut } from "@workbench/sdk";
 import type {
+	ClientCommandCode,
 	ClientPlugin,
 	CommandContext,
 	LayoutProps,
 	Locale,
+	Messages,
+	OperationCommandCode,
 	Region,
 	RegionPlace,
 	SettingChoice,
@@ -177,15 +180,11 @@ function actionOf(
 				kind: "operation",
 				operation: `${plugin}.${command.operation}`,
 				input: async () => {
-					const { code, commandCode } = await loadCode(chunks, chunk, {
-						id: command.id,
-						of: (code) => {
-							const found = ownCode(code.commands, command.id);
-							return found !== undefined && "input" in found
-								? found
-								: undefined;
-						},
-					});
+					const { code, commandCode } = await loadCode(
+						chunks,
+						chunk,
+						commandCodeOf(command.id, isOperationCommandCode),
+					);
 					return commandCode.input(code.messages[locale]);
 				},
 			};
@@ -193,19 +192,43 @@ function actionOf(
 			return {
 				kind: "client",
 				run: async (shell) => {
-					const { commandCode } = await loadCode(chunks, chunk, {
-						id: command.id,
-						of: (code) => {
-							const found = ownCode(code.commands, command.id);
-							return found !== undefined && "run" in found ? found : undefined;
-						},
-					});
+					const { commandCode } = await loadCode(
+						chunks,
+						chunk,
+						commandCodeOf(command.id, isClientCommandCode),
+					);
 					commandCode.run({
 						openView: (viewId) => shell.openView(`${plugin}.${viewId}`),
 					});
 				},
 			};
 	}
+}
+
+type CommandCode = ClientPlugin["commands"][string];
+
+function isOperationCommandCode(
+	code: CommandCode,
+): code is OperationCommandCode<Messages> {
+	return "input" in code;
+}
+
+function isClientCommandCode(code: CommandCode): code is ClientCommandCode {
+	return "run" in code;
+}
+
+/** The code of the command `id`, if the loaded code has it and it is of the kind `isKind` accepts. */
+function commandCodeOf<Code extends CommandCode>(
+	id: string,
+	isKind: (code: CommandCode) => code is Code,
+): PartCode<Code> {
+	return {
+		id,
+		of: (code) => {
+			const found = ownCode(code.commands, id);
+			return found !== undefined && isKind(found) ? found : undefined;
+		},
+	};
 }
 
 /** Running a command is a new need for its chunk, so it retries a failed load. */
