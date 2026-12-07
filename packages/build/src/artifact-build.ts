@@ -84,12 +84,17 @@ export type ArtifactBuildOptions = {
 	readonly repository: string;
 	readonly outputDirectory: string;
 	readonly baseUrl: URL;
+	/** Builds only the plugins of this publisher; null builds all, which must then share one. */
+	readonly publisher: string | null;
 };
 
 export async function buildArtifacts(
 	options: ArtifactBuildOptions,
 ): Promise<WorkbenchSource> {
-	const plugins = await checkedPluginsOf(options.repository);
+	const plugins = ofPublisher(
+		await checkedPluginsOf(options.repository),
+		options,
+	);
 	const publisher = publisherOf(plugins);
 	const staging = await mkdtemp(join(tmpdir(), "workbench-artifacts-"));
 	try {
@@ -192,6 +197,19 @@ function workspacePatternsOf(packageJson: unknown): readonly string[] {
 					typeof pattern === "string" && !pattern.startsWith("!"),
 			)
 		: [];
+}
+
+function ofPublisher(
+	plugins: readonly CheckedPluginPackage[],
+	{ repository, publisher }: ArtifactBuildOptions,
+): readonly CheckedPluginPackage[] {
+	if (publisher === null) return plugins;
+	const own = plugins.filter((plugin) => plugin.publisher === publisher);
+	if (own.length === 0)
+		throw new ArtifactBuildError([
+			`no plugin package of the publisher ${JSON.stringify(publisher)} found in ${repository}`,
+		]);
+	return own;
 }
 
 function publisherOf(plugins: readonly CheckedPluginPackage[]): string {
