@@ -154,7 +154,7 @@ export function CommandCenter({
 				defaultShortcut: null,
 				action: {
 					kind: "client",
-					run: () => shortcutsDialog.current?.showModal(),
+					run: async () => shortcutsDialog.current?.showModal(),
 				},
 			},
 			...(workspace === null
@@ -166,7 +166,7 @@ export function CommandCenter({
 							defaultShortcut: null,
 							action: {
 								kind: "client",
-								run: () => linksDialog.current?.showModal(),
+								run: async () => linksDialog.current?.showModal(),
 							},
 						} satisfies ShellCommand,
 					]),

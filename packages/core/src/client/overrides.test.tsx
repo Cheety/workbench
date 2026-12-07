@@ -1,9 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { shortcut } from "@workbench/sdk";
-import type { ShellView } from "@workbench/sdk/client";
+import {
+	defineClientCatalog,
+	defineClientPlugin,
+	type ShellView,
+} from "@workbench/sdk/client";
+import { LocaleProvider } from "@workbench/ui";
+import { renderToReadableStream } from "react-dom/server";
 import { commandName } from "../command-name.ts";
-import type { ClientPlugins, ShellCommand } from "./client-plugins.ts";
+import { clientCatalogSchema } from "./client-catalog.ts";
+import {
+	type ClientPlugins,
+	clientPluginsOf,
+	type ShellCommand,
+} from "./client-plugins.ts";
 import { applyOverrides, type ListedOverride } from "./overrides.ts";
+import { PluginChunks } from "./plugin-chunks.ts";
 
 const NotesList = () => null;
 
@@ -23,9 +35,9 @@ const BOARD_CARDS: ShellView = {
 	regions: ["sidebar"],
 };
 
-const createNote = (): unknown => ({ title: "Note" });
+const createNote = async (): Promise<unknown> => ({ title: "Note" });
 
-const createCard = (): unknown => ({ title: "Card" });
+const createCard = async (): Promise<unknown> => ({ title: "Card" });
 
 const CREATE_NOTE: ShellCommand = {
 	id: commandName("acme/notes.createNote"),
@@ -116,6 +128,65 @@ describe("an override the instance admin approved", () => {
 		]);
 
 		expect(views).toEqual(PLUGINS.views);
+	});
+});
+
+describe("an override of a view whose code is not loaded yet", () => {
+	test("loads the chunk of the replacing plugin, not that of the replaced one, once the view renders", async () => {
+		const notesCatalog = defineClientCatalog({
+			messages: { en: { notes: "Notes" }, de: { notes: "Notizen" } },
+			views: [{ id: "list", title: "notes", regions: ["main"] }],
+		});
+		const boardCatalog = defineClientCatalog({
+			messages: { en: { cards: "Cards" }, de: { cards: "Karten" } },
+			views: [{ id: "cards", title: "cards", regions: ["main"] }],
+		});
+		const served: Record<string, unknown> = {
+			"/assets/board.js": defineClientPlugin(boardCatalog, {
+				views: { cards: () => <p>The cards</p> },
+			}),
+		};
+		const requested: string[] = [];
+		const chunks = new PluginChunks(async (chunk) => {
+			requested.push(chunk);
+			return { default: served[chunk] };
+		});
+		const plugins = clientPluginsOf(
+			[
+				{
+					name: "acme/notes",
+					client: {
+						catalog: clientCatalogSchema.parse(notesCatalog),
+						chunk: "/assets/notes.js",
+					},
+				},
+				{
+					name: "acme/board",
+					client: {
+						catalog: clientCatalogSchema.parse(boardCatalog),
+						chunk: "/assets/board.js",
+					},
+				},
+			],
+			chunks,
+			"en",
+		);
+		const [List] = applyOverrides(plugins, [LIST_BY_CARDS]).views.map(
+			({ component }) => component,
+		);
+
+		const stream = await renderToReadableStream(
+			<LocaleProvider locale="en">
+				{List === undefined ? null : <List />}
+			</LocaleProvider>,
+		);
+		await stream.allReady;
+		const markup = await new Response(stream).text();
+
+		expect({ markup, requested }).toEqual({
+			markup: expect.stringContaining("The cards"),
+			requested: ["/assets/board.js"],
+		});
 	});
 });
 

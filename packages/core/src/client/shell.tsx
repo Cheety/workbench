@@ -8,7 +8,6 @@ import { LocaleProvider, useMessages } from "@workbench/ui";
 import { ShellWorkspaceProvider } from "@workbench/ui/shell";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-	ClientPluginLoaders,
 	ClientPlugins,
 	LayoutPlugin,
 	ShellCommand,
@@ -26,7 +25,9 @@ import { latestRequest } from "./latest-request.ts";
 import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
+import { Notice } from "./notice.tsx";
 import { listOverrides, loadShellPlugins } from "./overrides.ts";
+import { type LoadChunk, PluginChunks } from "./plugin-chunks.ts";
 import { browserChannels, type RealtimeChannels } from "./realtime-channels.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
@@ -78,20 +79,21 @@ type ShellState =
 	| { readonly kind: "failed" };
 
 export type ShellProps = {
-	readonly loaders: ClientPluginLoaders;
+	readonly loadChunk: LoadChunk;
 	readonly locale: Locale;
 };
 
-export function Shell({ loaders, locale }: ShellProps) {
+export function Shell({ loadChunk, locale }: ShellProps) {
 	return (
 		<LocaleProvider locale={locale}>
-			<ShellContent loaders={loaders} locale={locale} />
+			<ShellContent loadChunk={loadChunk} locale={locale} />
 		</LocaleProvider>
 	);
 }
 
-function ShellContent({ loaders, locale }: ShellProps) {
+function ShellContent({ loadChunk, locale }: ShellProps) {
 	const messages = useMessages(SHELL_MESSAGES);
+	const chunks = useMemo(() => new PluginChunks(loadChunk), [loadChunk]);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
 
@@ -129,13 +131,13 @@ function ShellContent({ loaders, locale }: ShellProps) {
 				activePlugins: listActivePlugins,
 				overrides: () => listOverrides(session),
 			},
-			loaders,
+			chunks,
 			locale,
 		).then(
 			(plugins) => setState({ kind: "ready", session, plugins }),
 			() => setState({ kind: "failed" }),
 		);
-	}, [session, loaders, locale]);
+	}, [session, chunks, locale]);
 
 	if (!isOnline && state.kind !== "ready")
 		return <Notice text={messages.offline} />;
@@ -316,7 +318,7 @@ function ReadyShell({
 				id: RESET_LAYOUT_COMMAND,
 				title: messages.resetLayout,
 				defaultShortcut: null,
-				action: { kind: "client", run: () => workspaceLayout.reset() },
+				action: { kind: "client", run: async () => workspaceLayout.reset() },
 			},
 			...plugins.commands,
 		],
@@ -435,13 +437,5 @@ function ArrangedLayout({
 				}}
 			/>
 		</DockingProvider>
-	);
-}
-
-function Notice({ text }: { readonly text: string }) {
-	return (
-		<main className="flex min-h-screen items-center justify-center p-4">
-			<p role="status">{text}</p>
-		</main>
 	);
 }

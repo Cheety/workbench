@@ -1,24 +1,30 @@
-import { isShortcut, type Shortcut, shortcut } from "@workbench/sdk";
-import {
-	type CommandContext,
-	type LayoutProps,
-	LOCALES,
-	type Locale,
-	REGION_PLACES,
-	REGIONS,
-	type Region,
-	type RegionPlace,
-	type SettingChoice,
-	type ShellView,
+import type { Shortcut } from "@workbench/sdk";
+import type {
+	ClientPlugin,
+	CommandContext,
+	LayoutProps,
+	Locale,
+	Region,
+	RegionPlace,
+	SettingChoice,
+	ShellView,
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
-import { z } from "zod";
-import { CAMEL_CASE, type CommandName, commandName } from "../command-name.ts";
-import { isRecord } from "../is-record.ts";
+import { type CommandName, commandName } from "../command-name.ts";
+import type { ClientCatalogData, PluginClient } from "./client-catalog.ts";
+import type { PluginChunks } from "./plugin-chunks.ts";
+import {
+	lazyLayout,
+	lazyPart,
+	MissingPluginCodeError,
+	type PartCode,
+} from "./plugin-parts.tsx";
 
-export type ClientPluginLoaders = Readonly<
-	Record<string, () => Promise<unknown>>
->;
+/** An active plugin as `GET /api/plugins` lists it, with its client part if it has one. */
+export type ActivePlugin = {
+	readonly name: string;
+	readonly client: PluginClient | null;
+};
 
 export type LayoutPlugin = {
 	readonly plugin: string;
@@ -37,15 +43,19 @@ export type SettingLabels = {
 /** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
 export type SettingLabelCatalog = ReadonlyMap<string, SettingLabels>;
 
+/**
+ * What a command does. Both kinds load the code of their plugin first and
+ * reject if it cannot be loaded or lacks the code of the command.
+ */
 export type CommandAction =
 	| {
 			readonly kind: "operation";
 			readonly operation: string;
-			readonly input: () => unknown;
+			readonly input: () => Promise<unknown>;
 	  }
 	| {
 			readonly kind: "client";
-			readonly run: (shell: CommandContext) => void;
+			readonly run: (shell: CommandContext) => Promise<void>;
 	  };
 
 export type ShellCommand = {
@@ -70,62 +80,69 @@ export type ClientPlugins = {
 	readonly contributions: readonly RegionContribution[];
 };
 
-export class InvalidClientPluginError extends Error {
-	constructor(plugin: string) {
-		super(`the client part of plugin "${plugin}" exports no client plugin`);
-		this.name = "InvalidClientPluginError";
-	}
-}
+type CatalogedPlugin = {
+	readonly plugin: string;
+	readonly catalog: ClientCatalogData;
+	readonly chunk: string;
+};
 
-export async function loadClientPlugins(
-	loaders: ClientPluginLoaders,
-	activePlugins: readonly string[],
+/**
+ * The views, commands, layouts, region contributions and setting labels of
+ * the active plugins, from their catalogs alone: the code of a plugin is
+ * loaded from its chunk only once one of them renders or runs.
+ */
+export function clientPluginsOf(
+	active: readonly ActivePlugin[],
+	chunks: PluginChunks,
 	locale: Locale,
-): Promise<ClientPlugins> {
-	const loaded = await Promise.all(
-		activePlugins.flatMap((plugin) => {
-			const load = Object.hasOwn(loaders, plugin) ? loaders[plugin] : undefined;
-			return load === undefined ? [] : [loadClientPlugin(plugin, load)];
-		}),
+): ClientPlugins {
+	const cataloged = active.flatMap(({ name, client }) =>
+		client === null ? [] : [{ plugin: name, ...client }],
 	);
 	return {
-		layouts: loaded.flatMap(({ plugin, definition }) =>
-			definition.layout === undefined
-				? []
-				: [{ plugin, component: definition.layout }],
+		layouts: cataloged.flatMap(({ plugin, catalog, chunk }) =>
+			catalog.layout ? [{ plugin, component: lazyLayout(chunks, chunk) }] : [],
 		),
-		views: loaded.flatMap(({ plugin, definition }) =>
-			(definition.views ?? []).map((view) => ({
+		views: cataloged.flatMap(({ plugin, catalog, chunk }) =>
+			catalog.views.map((view) => ({
 				id: `${plugin}.${view.id}`,
-				title: definition.messages[locale][view.title] ?? view.title,
-				component: view.component,
+				title: translatorOf(catalog, locale)(view.title),
+				component: lazyPart(chunks, chunk, {
+					id: view.id,
+					of: (code) => ownCode(code.views, view.id),
+				}),
 				regions: view.regions,
 			})),
 		),
-		commands: loaded.flatMap(({ plugin, definition }) => {
-			const messages = definition.messages[locale];
-			return (definition.commands ?? []).map((command) => ({
-				id: commandName(`${plugin}.${command.id}`),
-				title: translatorOf(messages)(command.title),
+		commands: cataloged.flatMap((cataloged) =>
+			cataloged.catalog.commands.map((command) => ({
+				id: commandName(`${cataloged.plugin}.${command.id}`),
+				title: translatorOf(cataloged.catalog, locale)(command.title),
 				defaultShortcut: command.shortcut ?? null,
-				action: actionOf(plugin, command, messages),
-			}));
-		}),
-		contributions: loaded
-			.flatMap(({ plugin, definition }) =>
-				(definition.contributions ?? []).map(
-					({ id, region, place, order, component }) => ({
-						order,
-						contribution: { id: `${plugin}.${id}`, region, place, component },
-					}),
-				),
+				action: actionOf(cataloged, command, chunks, locale),
+			})),
+		),
+		contributions: cataloged
+			.flatMap(({ plugin, catalog, chunk }) =>
+				catalog.contributions.map(({ id, region, place, order }) => ({
+					order,
+					contribution: {
+						id: `${plugin}.${id}`,
+						region,
+						place,
+						component: lazyPart(chunks, chunk, {
+							id,
+							of: (code) => ownCode(code.contributions, id),
+						}),
+					},
+				})),
 			)
 			.toSorted(byOrderThenName)
 			.map(({ contribution }) => contribution),
 		settingLabels: new Map(
-			loaded.flatMap(({ plugin, definition }) => {
-				const translated = translatorOf(definition.messages[locale]);
-				return (definition.settings ?? []).map(
+			cataloged.flatMap(({ plugin, catalog }) => {
+				const translated = translatorOf(catalog, locale);
+				return catalog.settings.map(
 					(setting) =>
 						[
 							`${plugin}.${setting.key}`,
@@ -134,7 +151,7 @@ export async function loadClientPlugins(
 									setting.label === undefined
 										? null
 										: translated(setting.label),
-								choices: (setting.choices ?? []).map((choice) => ({
+								choices: setting.choices.map((choice) => ({
 									value: choice.value,
 									label: translated(choice.label),
 								})),
@@ -146,27 +163,71 @@ export async function loadClientPlugins(
 	};
 }
 
+type CatalogedCommand = ClientCatalogData["commands"][number];
+
 function actionOf(
-	plugin: string,
-	command: DeclaredCommand,
-	messages: Readonly<Record<string, string>>,
+	{ plugin, chunk }: CatalogedPlugin,
+	command: CatalogedCommand,
+	chunks: PluginChunks,
+	locale: Locale,
 ): CommandAction {
 	switch (command.kind) {
 		case "operation":
 			return {
 				kind: "operation",
 				operation: `${plugin}.${command.operation}`,
-				input: () => command.input(messages),
+				input: async () => {
+					const { code, commandCode } = await loadCode(chunks, chunk, {
+						id: command.id,
+						of: (code) => {
+							const found = ownCode(code.commands, command.id);
+							return found !== undefined && "input" in found
+								? found
+								: undefined;
+						},
+					});
+					return commandCode.input(code.messages[locale]);
+				},
 			};
 		case "client":
 			return {
 				kind: "client",
-				run: (shell) =>
-					command.run({
+				run: async (shell) => {
+					const { commandCode } = await loadCode(chunks, chunk, {
+						id: command.id,
+						of: (code) => {
+							const found = ownCode(code.commands, command.id);
+							return found !== undefined && "run" in found ? found : undefined;
+						},
+					});
+					commandCode.run({
 						openView: (viewId) => shell.openView(`${plugin}.${viewId}`),
-					}),
+					});
+				},
 			};
 	}
+}
+
+/** Running a command is a new need for its chunk, so it retries a failed load. */
+async function loadCode<Code>(
+	chunks: PluginChunks,
+	chunk: string,
+	part: PartCode<Code>,
+): Promise<{ readonly code: ClientPlugin; readonly commandCode: Code }> {
+	chunks.forgetFailure(chunk);
+	const loaded = await chunks.load(chunk);
+	if (loaded.kind === "failed") throw loaded.error;
+	const commandCode = part.of(loaded.code);
+	if (commandCode === undefined)
+		throw new MissingPluginCodeError(chunk, part.id);
+	return { code: loaded.code, commandCode };
+}
+
+function ownCode<Code>(
+	codeById: Readonly<Record<string, Code>>,
+	id: string,
+): Code | undefined {
+	return Object.hasOwn(codeById, id) ? codeById[id] : undefined;
 }
 
 type OrderedContribution = {
@@ -186,110 +247,9 @@ function byOrderThenName(
 }
 
 function translatorOf(
-	messages: Readonly<Record<string, string>>,
+	catalog: ClientCatalogData,
+	locale: Locale,
 ): (key: string) => string {
-	return (key) => messages[key] ?? key;
-}
-
-function isComponent(value: unknown): boolean {
-	return (
-		typeof value === "function" || (isRecord(value) && "$$typeof" in value)
-	);
-}
-
-function component<Props>() {
-	return z.custom<ComponentType<Props>>(isComponent);
-}
-
-const commandBase = {
-	id: z.string().regex(CAMEL_CASE),
-	title: z.string(),
-	shortcut: z.string().refine(isShortcut).transform(shortcut).optional(),
-};
-
-const commandSchema = z.discriminatedUnion("kind", [
-	z.object({
-		...commandBase,
-		kind: z.literal("operation"),
-		operation: z.string().regex(CAMEL_CASE),
-		input: z.custom<(messages: Readonly<Record<string, string>>) => unknown>(
-			(value) => typeof value === "function",
-		),
-	}),
-	z.object({
-		...commandBase,
-		kind: z.literal("client"),
-		run: z.custom<(context: CommandContext) => void>(
-			(value) => typeof value === "function",
-		),
-	}),
-]);
-
-type DeclaredCommand = z.infer<typeof commandSchema>;
-
-const clientPluginSchema = z.object({
-	messages: z.record(z.enum(LOCALES), z.record(z.string(), z.string())),
-	views: z
-		.array(
-			z.object({
-				id: z.string(),
-				title: z.string(),
-				component: component<Record<string, never>>(),
-				regions: z.tuple([z.enum(REGIONS)], z.enum(REGIONS)),
-			}),
-		)
-		.optional(),
-	layout: component<LayoutProps>().optional(),
-	commands: z.array(commandSchema).optional(),
-	contributions: z
-		.array(
-			z.object({
-				id: z.string().regex(CAMEL_CASE),
-				region: z.enum(REGIONS),
-				place: z.enum(REGION_PLACES),
-				order: z.number().int().default(0),
-				component: component<Record<string, never>>(),
-			}),
-		)
-		.refine(
-			(contributions) =>
-				new Set(contributions.map(({ id }) => id)).size ===
-				contributions.length,
-		)
-		.optional(),
-	settings: z
-		.array(
-			z.object({
-				key: z.string(),
-				label: z.string().optional(),
-				choices: z
-					.array(
-						z.object({
-							value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
-							label: z.string(),
-						}),
-					)
-					.optional(),
-			}),
-		)
-		.optional(),
-});
-
-type ClientPluginDefinition = z.infer<typeof clientPluginSchema>;
-
-type LoadedClientPlugin = {
-	readonly plugin: string;
-	readonly definition: ClientPluginDefinition;
-};
-
-async function loadClientPlugin(
-	plugin: string,
-	load: () => Promise<unknown>,
-): Promise<LoadedClientPlugin> {
-	const module = await load();
-	const definition = clientPluginSchema.safeParse(
-		isRecord(module) ? module.default : undefined,
-	);
-	if (!definition.success) throw new InvalidClientPluginError(plugin);
-	return { plugin, definition: definition.data };
+	const messages = catalog.messages[locale];
+	return (key) => messages?.[key] ?? key;
 }

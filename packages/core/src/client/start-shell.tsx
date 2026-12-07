@@ -1,12 +1,14 @@
 import { negotiateLocale } from "@workbench/sdk/client";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import type { ClientPluginLoaders } from "./client-plugins.ts";
 import { registerServiceWorker } from "./installable-shell.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
+import type { LoadChunk } from "./plugin-chunks.ts";
 import { Shell } from "./shell.tsx";
 
 const ROOT_ELEMENT_ID = "root";
+
+const loadChunk: LoadChunk = (chunk) => import(chunk);
 
 export class MissingRootElementError extends Error {
 	constructor() {
@@ -15,7 +17,7 @@ export class MissingRootElementError extends Error {
 	}
 }
 
-export function startShell(loaders: ClientPluginLoaders): void {
+export function startShell(): void {
 	const root = document.getElementById(ROOT_ELEMENT_ID);
 	if (root === null) throw new MissingRootElementError();
 	const locale = negotiateLocale(navigator.languages);
@@ -24,7 +26,7 @@ export function startShell(loaders: ClientPluginLoaders): void {
 	registerServiceWorker(navigator);
 	createRoot(root).render(
 		<StrictMode>
-			<Shell loaders={loaders} locale={locale} />
+			<Shell loadChunk={loadChunk} locale={locale} />
 		</StrictMode>,
 	);
 }

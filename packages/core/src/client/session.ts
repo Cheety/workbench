@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { pluginClientSchema } from "./client-catalog.ts";
+import type { ActivePlugin } from "./client-plugins.ts";
 
 const SESSION_PATH = "/api/session";
 
@@ -16,7 +18,9 @@ const sessionSchema = z.object({
 const problemSchema = z.object({ code: z.string() });
 
 const pluginListSchema = z.object({
-	plugins: z.array(z.object({ name: z.string() })),
+	plugins: z.array(
+		z.object({ name: z.string(), client: pluginClientSchema.optional() }),
+	),
 });
 
 export type Session = {
@@ -141,11 +145,12 @@ export async function callOperation(
 	return response.json();
 }
 
-export async function listActivePlugins(): Promise<readonly string[]> {
+/** The active plugins, each with the catalog and chunk of its client part if it has one. */
+export async function listActivePlugins(): Promise<readonly ActivePlugin[]> {
 	const response = await fetch(PLUGIN_LIST_PATH);
 	if (!response.ok)
 		throw new UnexpectedResponseError(PLUGIN_LIST_PATH, response.status, null);
 	return pluginListSchema
 		.parse(await response.json())
-		.plugins.map(({ name }) => name);
+		.plugins.map(({ name, client }) => ({ name, client: client ?? null }));
 }
