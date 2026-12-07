@@ -78,3 +78,33 @@ export const pluginClientSchema = z.object({
 });
 
 export type PluginClient = z.infer<typeof pluginClientSchema>;
+
+export type ShellCatalog =
+	| { readonly catalog: ClientCatalogData; readonly problem?: undefined }
+	| { readonly catalog?: undefined; readonly problem: string };
+
+export function shellCatalogOf(catalog: unknown): ShellCatalog {
+	const parsed = clientCatalogSchema.safeParse(catalog);
+	return parsed.success
+		? { catalog: withNamedTextsOnly(parsed.data) }
+		: { problem: z.prettifyError(parsed.error) };
+}
+
+function withNamedTextsOnly(catalog: ClientCatalogData): ClientCatalogData {
+	const named = new Set([
+		...catalog.views.map(({ title }) => title),
+		...catalog.commands.map(({ title }) => title),
+		...catalog.settings.flatMap(({ label, choices }) => [
+			...(label === undefined ? [] : [label]),
+			...choices.map((choice) => choice.label),
+		]),
+	]);
+	const namedOnly = (texts: Readonly<Record<string, string>>) =>
+		Object.fromEntries(Object.entries(texts).filter(([key]) => named.has(key)));
+	const messages = clientCatalogSchema.shape.messages.parse(
+		Object.fromEntries(
+			LOCALES.map((locale) => [locale, namedOnly(catalog.messages[locale])]),
+		),
+	);
+	return { ...catalog, messages };
+}

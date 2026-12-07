@@ -38,7 +38,7 @@ import {
 	type PluginPackage,
 } from "./plugin-catalog.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
-import type { ValidPlugin } from "./plugin-manifest.ts";
+import { BUILT_IN_CAPABILITIES, type ValidPlugin } from "./plugin-manifest.ts";
 import { catalogRegistrations } from "./plugin-registrations.ts";
 import { dependencyNotLoaded, resolvePlugins } from "./plugin-resolution.ts";
 import { quote } from "./quote.ts";
@@ -183,11 +183,7 @@ async function activateEnabledPlugins(
 	const { valid, activationOrder } = await resolvePlugins(
 		catalogPlugins(
 			packages,
-			[
-				DATABASE_CAPABILITY,
-				SECRETS_CAPABILITY,
-				...Object.keys(options.capabilityProviders),
-			],
+			[...BUILT_IN_CAPABILITIES, ...Object.keys(options.capabilityProviders)],
 			options.hookTimeout,
 		),
 		options.enabledPlugins,

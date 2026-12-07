@@ -2,12 +2,10 @@ import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { LOCALES } from "@workbench/sdk/client";
-import { z } from "zod";
 import {
 	type ClientCatalogData,
-	clientCatalogSchema,
 	type PluginClient,
+	shellCatalogOf,
 } from "./client/client-catalog.ts";
 import { POPOUT_PATH } from "./client/docking/popout.ts";
 import { SHELL_MESSAGES } from "./client/messages.ts";
@@ -204,17 +202,6 @@ async function readCatalogs(
 	return catalogs;
 }
 
-export type ShellCatalog =
-	| { readonly catalog: ClientCatalogData; readonly problem?: undefined }
-	| { readonly catalog?: undefined; readonly problem: string };
-
-export function shellCatalogOf(catalog: unknown): ShellCatalog {
-	const parsed = clientCatalogSchema.safeParse(catalog);
-	return parsed.success
-		? { catalog: withNamedTextsOnly(parsed.data) }
-		: { problem: z.prettifyError(parsed.error) };
-}
-
 type ReadCatalog =
 	| { readonly catalog: unknown; readonly problem?: undefined }
 	| { readonly catalog?: undefined; readonly problem: string };
@@ -230,25 +217,6 @@ async function readCatalog(bundle: string): Promise<ReadCatalog> {
 
 function catalogProblem({ plugin, catalog }: ClientPart, problem: string) {
 	return `the catalog of the plugin ${quote(plugin)} in ${catalog} is invalid: ${problem}`;
-}
-
-function withNamedTextsOnly(catalog: ClientCatalogData): ClientCatalogData {
-	const named = new Set([
-		...catalog.views.map(({ title }) => title),
-		...catalog.commands.map(({ title }) => title),
-		...catalog.settings.flatMap(({ label, choices }) => [
-			...(label === undefined ? [] : [label]),
-			...choices.map((choice) => choice.label),
-		]),
-	]);
-	const namedOnly = (texts: Readonly<Record<string, string>>) =>
-		Object.fromEntries(Object.entries(texts).filter(([key]) => named.has(key)));
-	const messages = clientCatalogSchema.shape.messages.parse(
-		Object.fromEntries(
-			LOCALES.map((locale) => [locale, namedOnly(catalog.messages[locale])]),
-		),
-	);
-	return { ...catalog, messages };
 }
 
 function servedCatalogs(

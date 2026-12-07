@@ -1,4 +1,8 @@
-import { DATABASE_CAPABILITY, type PluginContext } from "@workbench/sdk";
+import {
+	DATABASE_CAPABILITY,
+	type PluginContext,
+	SECRETS_CAPABILITY,
+} from "@workbench/sdk";
 import { isExecCapability } from "./binaries.ts";
 import {
 	type DeclaredContribution,
@@ -41,6 +45,12 @@ const SEMVER_RANGE = new RegExp(
 	String.raw`^\s*${COMPARATOR_SET}(?:\s*\|\|\s*${COMPARATOR_SET})*\s*$`,
 );
 const MAX_SEMVER_RANGE_LENGTH = 256;
+
+/** The capabilities every instance offers, before any capability provider. */
+export const BUILT_IN_CAPABILITIES: readonly string[] = [
+	DATABASE_CAPABILITY,
+	SECRETS_CAPABILITY,
+];
 
 export type ValidPlugin = {
 	readonly name: string;

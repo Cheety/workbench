@@ -1,6 +1,6 @@
+import { shellCatalogOf } from "../client/client-catalog.ts";
 import type { ActivePlugin } from "../client/client-plugins.ts";
 import { PluginChunks } from "../client/plugin-chunks.ts";
-import { shellCatalogOf } from "../client-build.ts";
 import type { PluginPackage } from "../kernel.ts";
 
 function chunkOf({ pluginId }: PluginPackage): string {
