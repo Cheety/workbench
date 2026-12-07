@@ -235,6 +235,7 @@ describe("plugin discovery", () => {
 						'workbench.plugin "entry" must be a relative path to a file inside the package',
 				},
 			],
+			rejected: [],
 		});
 	});
 
@@ -261,7 +262,7 @@ describe("plugin discovery", () => {
 
 		const discovery = await discoverPluginPackages(directory)();
 
-		expect(discovery).toEqual({ packages: [], unreadable: [] });
+		expect(discovery).toEqual({ packages: [], unreadable: [], rejected: [] });
 	});
 
 	test("fails when the directory cannot be read", async () => {
@@ -355,6 +356,7 @@ describe("plugin discovery", () => {
 							'workbench.plugin "migrations" must be a relative path to a directory inside the package',
 					},
 				],
+				rejected: [],
 			});
 		},
 	);
@@ -418,6 +420,7 @@ describe("plugin discovery", () => {
 						'workbench.plugin "client" must be a relative path to a file inside the package',
 				},
 			],
+			rejected: [],
 		});
 	});
 
@@ -444,6 +447,7 @@ describe("plugin discovery", () => {
 						'workbench.plugin "catalog" must be a relative path to a file inside the package',
 				},
 			],
+			rejected: [],
 		});
 	});
 
@@ -472,6 +476,7 @@ describe("plugin discovery", () => {
 						'workbench.plugin must declare both "client" and "catalog" for a client part, or neither',
 				},
 			],
+			rejected: [],
 		});
 	});
 });

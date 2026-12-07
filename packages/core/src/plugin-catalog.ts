@@ -29,6 +29,8 @@ export type UnreadablePackage = {
 export type PluginDiscovery = {
 	readonly packages: readonly PluginPackage[];
 	readonly unreadable: readonly UnreadablePackage[];
+	/** Plugins a source offers whose artifact the instance refused, by the failure to report if enabled. */
+	readonly rejected: readonly LoadFailure[];
 };
 
 export type PluginLoad =
@@ -41,7 +43,7 @@ export type PluginCatalog = {
 };
 
 export function catalogPlugins(
-	packages: readonly PluginPackage[],
+	{ packages, rejected }: Pick<PluginDiscovery, "packages" | "rejected">,
 	offeredCapabilities: readonly string[],
 	loadTimeout: HookTimeout,
 ): PluginCatalog {
@@ -56,7 +58,11 @@ export function catalogPlugins(
 			if (problem !== undefined)
 				return notLoaded(invalidEnabledId(name, problem));
 			const [pluginPackage, ...others] = declaring.get(name) ?? [];
-			if (pluginPackage === undefined) return notLoaded(unknownPlugin(name));
+			if (pluginPackage === undefined)
+				return notLoaded(
+					rejected.find((failure) => failure.plugin === name) ??
+						unknownPlugin(name),
+				);
 			if (others.length > 0)
 				return notLoaded(duplicatePlugin(name, [pluginPackage, ...others]));
 			return loadPlugin(pluginPackage, offeredCapabilities, loadTimeout);

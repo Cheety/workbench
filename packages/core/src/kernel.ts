@@ -32,11 +32,7 @@ import {
 	registerOperations,
 } from "./operation-registry.ts";
 import { catalogOverrides } from "./overrides.ts";
-import {
-	catalogPlugins,
-	type PluginDiscovery,
-	type PluginPackage,
-} from "./plugin-catalog.ts";
+import { catalogPlugins, type PluginDiscovery } from "./plugin-catalog.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { BUILT_IN_CAPABILITIES, type ValidPlugin } from "./plugin-manifest.ts";
 import { catalogRegistrations } from "./plugin-registrations.ts";
@@ -97,9 +93,9 @@ export async function startPlugins(
 	const failures = new LoadFailures(logger);
 	const declaredByCore = await coreSettings();
 
-	const packages = await discoverPackages(options);
+	const discovered = await discoverPackages(options);
 	const { active, notActive } = await activateEnabledPlugins(
-		packages,
+		discovered,
 		options,
 		failures,
 	);
@@ -168,7 +164,7 @@ type EnabledPlugins = {
 };
 
 async function activateEnabledPlugins(
-	packages: readonly PluginPackage[],
+	discovered: DiscoveredPackages,
 	options: KernelOptions,
 	failures: LoadFailures,
 ): Promise<EnabledPlugins> {
@@ -182,7 +178,7 @@ async function activateEnabledPlugins(
 	}
 	const { valid, activationOrder } = await resolvePlugins(
 		catalogPlugins(
-			packages,
+			discovered,
 			[...BUILT_IN_CAPABILITIES, ...Object.keys(options.capabilityProviders)],
 			options.hookTimeout,
 		),
@@ -282,17 +278,19 @@ function migrationFailed(
 	return error === undefined ? failure : { ...failure, error };
 }
 
+type DiscoveredPackages = Pick<PluginDiscovery, "packages" | "rejected">;
+
 async function discoverPackages(
 	options: KernelOptions,
-): Promise<readonly PluginPackage[]> {
+): Promise<DiscoveredPackages> {
 	try {
-		const { packages, unreadable } = await options.discover();
+		const { packages, unreadable, rejected } = await options.discover();
 		for (const unreadablePackage of unreadable)
 			options.logger.error("plugin package ignored", unreadablePackage);
 		options.logger.info("plugins discovered", {
 			packages: packages.map((pluginPackage) => pluginPackage.packageName),
 		});
-		return packages;
+		return { packages, rejected };
 	} catch (error) {
 		const reason = systemFailureReason(error);
 		options.logger.error(
@@ -301,7 +299,7 @@ async function discoverPackages(
 				? { reason, error: describeThrown(error) }
 				: { reason },
 		);
-		return [];
+		return { packages: [], rejected: [] };
 	}
 }
 

@@ -31,7 +31,7 @@ export async function startInstancePlugins(
 		{
 			startPlugins: () =>
 				startPlugins({
-					discover: async () => ({ packages, unreadable: [] }),
+					discover: async () => ({ packages, unreadable: [], rejected: [] }),
 					enabledPlugins: packages.map((plugin) => plugin.pluginId),
 					capabilityProviders: {},
 					migrateSchemas: (schemas) =>

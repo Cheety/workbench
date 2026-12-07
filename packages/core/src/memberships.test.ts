@@ -101,7 +101,11 @@ async function startBellPipeline(
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
 	const plugins = await startPlugins({
-		discover: async () => ({ packages: [plugin], unreadable: [] }),
+		discover: async () => ({
+			packages: [plugin],
+			unreadable: [],
+			rejected: [],
+		}),
 		enabledPlugins: ["acme/bell"],
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),

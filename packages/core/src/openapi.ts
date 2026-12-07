@@ -696,10 +696,14 @@ async function operationsOf(
 	packages: readonly PluginPackage[],
 	setTimer: SetTimer,
 ): Promise<readonly RegisteredOperation[]> {
-	const catalog = catalogPlugins(packages, [DATABASE_CAPABILITY], {
-		ms: LOAD_TIMEOUT_MS,
-		setTimer,
-	});
+	const catalog = catalogPlugins(
+		{ packages, rejected: [] },
+		[DATABASE_CAPABILITY],
+		{
+			ms: LOAD_TIMEOUT_MS,
+			setTimer,
+		},
+	);
 	const plugins: ValidPlugin[] = [];
 	for (const { pluginId } of packages) {
 		const load = await catalog.load(pluginId);

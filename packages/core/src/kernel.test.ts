@@ -123,6 +123,7 @@ const BROKEN_CREATE_NOTES: Migration = {
 type Scenario = {
 	readonly packages: readonly PluginPackage[];
 	readonly unreadable?: readonly UnreadablePackage[];
+	readonly rejected?: readonly LoadFailure[];
 	readonly enabledPlugins: readonly string[];
 	readonly capabilityProviders?: CapabilityProviders;
 	readonly migrateSchemas?: MigrateSchemas;
@@ -150,6 +151,7 @@ async function start(scenario: Scenario) {
 		discover: async () => ({
 			packages: scenario.packages,
 			unreadable: scenario.unreadable ?? [],
+			rejected: scenario.rejected ?? [],
 		}),
 		enabledPlugins: scenario.enabledPlugins,
 		capabilityProviders: scenario.capabilityProviders ?? {},
@@ -762,6 +764,43 @@ describe("plugin kernel", () => {
 			},
 		]);
 		expect(plugins.active).toEqual(["acme/notes"]);
+	});
+
+	test("reports an enabled plugin whose artifact was rejected with the reason of the rejection", async () => {
+		const rejection: LoadFailure = {
+			plugin: "acme/notes",
+			reason: "unsafe_artifact",
+			detail:
+				'the artifact "acme-notes-1.0.0.tar.gz" of the plugin "acme/notes" is unsafe: the entry "server/plugin.js" is a symlink',
+		};
+
+		const { plugins, entries } = await start({
+			packages: [packageOf(definePlugin({ manifest: { name: "acme/board" } }))],
+			rejected: [rejection],
+			enabledPlugins: ["acme/notes", "acme/board"],
+		});
+
+		expect(plugins.failures).toEqual([rejection]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "plugin not loaded",
+				...rejection,
+			}),
+		);
+		expect(plugins.active).toEqual(["acme/board"]);
+	});
+
+	test("ignores a rejected artifact of a plugin the instance config does not enable", async () => {
+		const { plugins } = await start({
+			packages: [],
+			rejected: [
+				{ plugin: "acme/notes", reason: "invalid_artifact", detail: "broken" },
+			],
+			enabledPlugins: [],
+		});
+
+		expect(plugins.failures).toEqual([]);
 	});
 
 	test.each([

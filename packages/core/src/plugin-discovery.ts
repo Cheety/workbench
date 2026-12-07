@@ -9,7 +9,11 @@ import { systemFailureReason } from "./system-error.ts";
 
 const PACKAGE_JSON = "package.json";
 
-const NOTHING: PluginDiscovery = { packages: [], unreadable: [] };
+const NOTHING: PluginDiscovery = {
+	packages: [],
+	unreadable: [],
+	rejected: [],
+};
 
 const NONE: PluginDeclarationRead = { kind: "none" };
 
@@ -30,6 +34,7 @@ export function discoverPluginPackages(
 		return {
 			packages: found.flatMap(({ packages }) => packages),
 			unreadable: found.flatMap(({ unreadable }) => unreadable),
+			rejected: [],
 		};
 	};
 }
@@ -45,9 +50,14 @@ export async function readPluginPackage(
 			return {
 				packages: [],
 				unreadable: [{ directory: root, problem: read.problem }],
+				rejected: [],
 			};
 		case "declared":
-			return { packages: [pluginPackageOf(read.declaration)], unreadable: [] };
+			return {
+				packages: [pluginPackageOf(read.declaration)],
+				unreadable: [],
+				rejected: [],
+			};
 	}
 }
 
