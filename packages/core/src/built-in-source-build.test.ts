@@ -137,6 +137,34 @@ describe("building the built-in source", () => {
 		expect(await readdir(sourcesDirectory)).toEqual(["acme"]);
 	});
 
+	test("keeps the last built source of each publisher when a rebuild fails", async () => {
+		const repository = await monorepoWith(["acme/tasks", "globex/chores"]);
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		await buildBuiltInSource({ repository, sourcesDirectory });
+		const built = {
+			acme: (await readdir(join(sourcesDirectory, "acme"))).toSorted(),
+			globex: (await readdir(join(sourcesDirectory, "globex"))).toSorted(),
+		};
+		await writeFile(
+			join(repository, "packages", "plugin-acme--tasks", "package.json"),
+			'{ "name": "@acme/plugin-tasks", ',
+		);
+
+		const rebuilding = buildBuiltInSource({ repository, sourcesDirectory });
+
+		await expect(rebuilding).rejects.toBeInstanceOf(BuiltInSourceBuildError);
+		expect((await readdir(sourcesDirectory)).toSorted()).toEqual([
+			"acme",
+			"globex",
+		]);
+		expect((await readdir(join(sourcesDirectory, "acme"))).toSorted()).toEqual(
+			built.acme,
+		);
+		expect(
+			(await readdir(join(sourcesDirectory, "globex"))).toSorted(),
+		).toEqual(built.globex);
+	});
+
 	test("replaces the artifacts of an earlier build", async () => {
 		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
 		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });

@@ -535,7 +535,7 @@ Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock`
 curl -s -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" http://127.0.0.1:3123/api/plugins | jq -r '.plugins[] | select(.name == "acme/time-tracking") | .client.chunk' | xargs -I{} curl -s "http://127.0.0.1:3123{}" | grep -c 'mein neuer Text'
 ```
 
-Ein Syntaxfehler im Client-Teil ergibt `built-in source build failed` mit `problems`, und nach dem Neustart fehlen alle Plugins, auch die anderer Herausgeber (`plugin not loaded` mit `unknown_plugin`), weil der Build jedes Plugin-Paket des Repositorys prüft; nach der Korrektur baut der nächste Neustart wieder. Ctrl-C im Terminal entspricht `SIGINT` an die Prozessgruppe, `setsid` gibt `bun dev` eine eigene, deren ID die PID ist:
+Ein Syntaxfehler im Client-Teil ergibt `built-in source build failed` mit `problems`, weil der Build jedes Plugin-Paket des Repositorys prüft, scheitern die Quellen aller Herausgeber; nach dem Neustart lädt die Instanz die zuletzt gebauten Quellen, also alle Plugins im Stand vor dem Fehler. Nach der Korrektur baut der nächste Neustart wieder. Ctrl-C im Terminal entspricht `SIGINT` an die Prozessgruppe, `setsid` gibt `bun dev` eine eigene, deren ID die PID ist:
 
 ```sh
 kill -INT -- "-$(cat /tmp/workbench-verify-dev.pid)"

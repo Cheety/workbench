@@ -1,4 +1,4 @@
-import { readdir, rm } from "node:fs/promises";
+import { readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SOURCE_FILE } from "./artifact-format.ts";
 import { readPluginDeclaration } from "./plugin-discovery.ts";
@@ -38,10 +38,13 @@ export type BuiltInSourceBuildOptions = {
 /**
  * Builds the plugin packages of the repository into one source per
  * publisher, `<sourcesDirectory>/<publisher>/` with the artifacts and their
- * `workbench-source.json`, replacing the sources of an earlier build. A
- * source has one publisher, and a plugin package a developer creates in the
- * repository never has the publisher of the built-in plugins.
- * Throws BuiltInSourceBuildError with the problems the build reports.
+ * `workbench-source.json`. A source has one publisher, and a plugin package
+ * a developer creates in the repository never has the publisher of the
+ * built-in plugins. Each source replaces the one of an earlier build only once
+ * it is built, so a failed build keeps the last built source of its publisher;
+ * the sources of publishers without a plugin package are removed only when
+ * every source was built.
+ * Throws BuiltInSourceBuildError with the problems of all failed builds.
  */
 export async function buildBuiltInSource({
 	repository,
@@ -52,9 +55,17 @@ export async function buildBuiltInSource({
 		throw new BuiltInSourceBuildError([
 			`no plugin package found in ${repository}`,
 		]);
-	await removeBuiltSources(sourcesDirectory);
-	for (const publisher of publishers)
-		await buildSource(repository, join(sourcesDirectory, publisher), publisher);
+	const problems: string[] = [];
+	for (const publisher of publishers) {
+		try {
+			await buildSource(repository, sourcesDirectory, publisher);
+		} catch (error) {
+			if (!(error instanceof BuiltInSourceBuildError)) throw error;
+			problems.push(...error.problems);
+		}
+	}
+	if (problems.length > 0) throw new BuiltInSourceBuildError(problems);
+	await removeSourcesOfOtherPublishers(sourcesDirectory, publishers);
 }
 
 async function publishersIn(
@@ -73,9 +84,18 @@ async function publishersIn(
 }
 
 /** Only directories with a `workbench-source.json` are sources a build wrote; anything else stays. */
-async function removeBuiltSources(sourcesDirectory: string): Promise<void> {
+async function removeSourcesOfOtherPublishers(
+	sourcesDirectory: string,
+	publishers: readonly string[],
+): Promise<void> {
+	const kept = new Set(
+		publishers.map((publisher) => join(sourcesDirectory, publisher)),
+	);
 	for (const directory of await subdirectoriesOf(sourcesDirectory))
-		if (await Bun.file(join(directory, SOURCE_FILE)).exists())
+		if (
+			!kept.has(directory) &&
+			(await Bun.file(join(directory, SOURCE_FILE)).exists())
+		)
 			await rm(directory, { recursive: true, force: true });
 }
 
@@ -91,7 +111,29 @@ async function subdirectoriesOf(directory: string): Promise<readonly string[]> {
 	}
 }
 
+/**
+ * The staging directory lies next to the source because a rename to another
+ * file system fails. The loader takes every directory below the sources
+ * directory as a source, so what a crashed build left there goes first.
+ */
 async function buildSource(
+	repository: string,
+	sourcesDirectory: string,
+	publisher: string,
+): Promise<void> {
+	const source = join(sourcesDirectory, publisher);
+	const staging = join(sourcesDirectory, `.${publisher}.staging`);
+	await rm(staging, { recursive: true, force: true });
+	try {
+		await runBuild(repository, staging, publisher);
+		await rm(source, { recursive: true, force: true });
+		await rename(staging, source);
+	} finally {
+		await rm(staging, { recursive: true, force: true });
+	}
+}
+
+async function runBuild(
 	repository: string,
 	outputDirectory: string,
 	publisher: string,
