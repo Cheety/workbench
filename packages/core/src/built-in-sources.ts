@@ -470,11 +470,11 @@ async function writeOnce(
 ): Promise<void> {
 	if (await isDirectory(extracted)) return;
 	const staging = await mkdtemp(join(dirname(extracted), EXTRACTING_PREFIX));
-	for (const [path, bytes] of archive) {
-		await mkdir(dirname(join(staging, path)), { recursive: true });
-		await Bun.write(join(staging, path), bytes);
-	}
 	try {
+		for (const [path, bytes] of archive) {
+			await mkdir(dirname(join(staging, path)), { recursive: true });
+			await Bun.write(join(staging, path), bytes);
+		}
 		await rename(staging, extracted);
 	} catch (error) {
 		await rm(staging, { recursive: true, force: true });

@@ -138,6 +138,25 @@ describe("reading an artifact archive", () => {
 		);
 	});
 
+	test.each([
+		[
+			"a file is the directory of the file after it",
+			["server", "server/plugin.js"],
+		],
+		[
+			"a file is the directory of the file before it",
+			["server/plugin.js", "server"],
+		],
+		[
+			"a file is a directory further up",
+			["client/chunks", "client/chunks/a/b.js"],
+		],
+	])("rejects an archive in which %s as invalid", (_, paths) => {
+		const archive = tarball(paths.map((path) => ({ path, content: "x" })));
+
+		expect(() => readArtifactArchive(archive)).toThrow(InvalidArtifactError);
+	});
+
 	test("rejects bytes that are not gzip as invalid", () => {
 		expect(() => readArtifactArchive(tarArchive([]))).toThrow(
 			InvalidArtifactError,

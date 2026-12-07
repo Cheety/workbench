@@ -75,7 +75,8 @@ const decoder = new TextDecoder();
 /**
  * Reads a gzip-compressed ustar archive into its files by path. Throws
  * `UnsafeArtifactError` for an entry the path rule rejects or a path that
- * appears twice, `InvalidArtifactError` for anything that is no such archive.
+ * appears twice, `InvalidArtifactError` for anything that is no such archive
+ * or a file that another file lies below.
  */
 export function readArtifactArchive(
 	bytes: Uint8Array<ArrayBuffer>,
@@ -85,7 +86,10 @@ export function readArtifactArchive(
 	let paxPath: string | undefined;
 	for (let offset = 0; offset + BLOCK <= archive.length; ) {
 		const header = archive.subarray(offset, offset + BLOCK);
-		if (header.every((byte) => byte === 0)) return files;
+		if (header.every((byte) => byte === 0)) {
+			checkNoFileIsADirectory(files.keys());
+			return files;
+		}
 		checkChecksum(header);
 		const size = octal(header.subarray(124, 136));
 		const start = offset + BLOCK;
@@ -110,6 +114,21 @@ export function readArtifactArchive(
 		files.set(path, content.slice());
 	}
 	throw new InvalidArtifactError("the archive has no end marker");
+}
+
+/** Extracting a file below another file fails, so the archive is no extractable artifact. */
+function checkNoFileIsADirectory(paths: Iterable<string>): void {
+	const files = new Set(paths);
+	for (const path of files) {
+		const segments = path.split("/");
+		for (let end = 1; end < segments.length; end++) {
+			const directory = segments.slice(0, end).join("/");
+			if (files.has(directory))
+				throw new InvalidArtifactError(
+					`the path ${JSON.stringify(directory)} is a file and the directory of ${JSON.stringify(path)}`,
+				);
+		}
+	}
 }
 
 function gunzip(bytes: Uint8Array<ArrayBuffer>): Uint8Array {
