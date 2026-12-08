@@ -81,8 +81,8 @@ export const createNote = defineOperation({
 	output: note,
 	execute: async ({ title }, ctx) => {
 		const [row] = await ctx.sql`
-			INSERT INTO notes (id, workspace_id, title, created_at, holder_kind, holder_id)
-			VALUES (${ctx.newId()}, ${ctx.workspace}, ${title}, ${ctx.now()}, ${ctx.actor.kind}, ${ctx.actor.id})
+			INSERT INTO notes (id, workspace_id, title, created_at, holder_kind, holder_id, has_document)
+			VALUES (${ctx.newId()}, ${ctx.workspace}, ${title}, ${ctx.now()}, ${ctx.actor.kind}, ${ctx.actor.id}, true)
 			RETURNING id, title, created_at`;
 		const created = noteOf(noteRow.parse(row));
 		await ctx.objects.register([

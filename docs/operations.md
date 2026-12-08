@@ -150,3 +150,5 @@ docker compose up --detach --wait
 ```
 
 Beim Start wendet die Instanz die Migrationen des neuen Images an; `up --wait` kehrt zurück, wenn sie bereit ist. Folgt `WORKBENCH_IMAGE` einem wandernden Tag wie `1.2` oder `latest`, reicht es, die beiden Befehle auszuführen. Ändern sich `compose.yaml` oder `Caddyfile` mit der Version, holt der Betreiber sie wie in Schritt 4. Ein Downgrade gibt es nicht, weil Migrationen nur vorwärts laufen; zurück geht es per [Restore](#restore) des Backups in eine frische Instanz mit dem alten Image.
+
+Nach dem Upgrade auf eine Version mit `0005_record_document_of_notes.sql` des Referenz-Plugins ruft je Workspace ein `owner` einmal `workbench/reference.bindNoteDocuments` auf (Eingabe `{}`), damit ältere Notizen ein Kollaborations-Dokument bekommen und in der Suche stehen; den Rest erledigt ein Job.

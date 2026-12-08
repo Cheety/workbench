@@ -336,6 +336,7 @@ const REFERENCE_INSTANCE_OPERATIONS = [
 	["core.setUserSetting", "mutation"],
 	["core.setWorkspaceSetting", "mutation"],
 	["core.unlockSetting", "mutation"],
+	["workbench/reference.bindNoteDocuments", "mutation"],
 	["workbench/reference.createNote", "mutation"],
 	["workbench/reference.listNoteTemplates", "query"],
 	["workbench/reference.listNotes", "query"],

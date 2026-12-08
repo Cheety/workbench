@@ -1,0 +1,223 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import {
+	type OperationHarness,
+	type OperationResult,
+	pluginPackageAt,
+	startOperationHarness,
+} from "@workbench/core/testing";
+import type { Actor } from "@workbench/sdk";
+import { z } from "zod";
+import {
+	NOTE_BODY_TEXT,
+	NOTE_OBJECT_TYPE,
+	REFERENCE_PLUGIN,
+} from "./contract/index.ts";
+
+const OWEN: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-0000000000e1",
+};
+
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-f000-00000000a11c",
+};
+
+const BIND_NOTE_DOCUMENTS = `${REFERENCE_PLUGIN}.bindNoteDocuments`;
+
+const OLD_NOTE_CREATED_AT = new Date("2026-01-05T09:00:00.000Z");
+
+const noteBodies = z.array(z.object({ body: z.string() }));
+
+const counted = z.array(z.object({ count: z.coerce.number() }));
+
+let harness: OperationHarness | undefined;
+
+afterEach(async () => {
+	await harness?.stop();
+	harness = undefined;
+});
+
+type Team = {
+	readonly harness: OperationHarness;
+	readonly workspace: string;
+};
+
+async function startTeam(): Promise<Team> {
+	harness = await startOperationHarness({
+		plugins: [await pluginPackageAt(join(import.meta.dir, ".."))],
+	});
+	await harness.createUser({ id: OWEN.id, name: "owen" });
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	const workspace = await harness.createWorkspace("Team", [
+		{ actor: OWEN, role: "owner" },
+		{ actor: ALICE, role: "editor" },
+	]);
+	return { harness, workspace };
+}
+
+function oldNoteId(index: number): string {
+	return `00000000-0000-4000-9000-${index.toString().padStart(12, "0")}`;
+}
+
+async function insertOldNotes(
+	harness: OperationHarness,
+	workspace: string,
+	numbers: { readonly from: number; readonly to: number },
+): Promise<void> {
+	await harness.sql`
+		INSERT INTO plugin_workbench__reference.notes (id, workspace_id, title, created_at)
+		SELECT ('00000000-0000-4000-9000-' || lpad(n::text, 12, '0'))::uuid,
+			${workspace}, 'Old note ' || n, ${OLD_NOTE_CREATED_AT}
+		FROM generate_series(${numbers.from}::int, ${numbers.to}::int) AS n`;
+}
+
+function noteObject(noteId: string) {
+	return { plugin: REFERENCE_PLUGIN, type: NOTE_OBJECT_TYPE, id: noteId };
+}
+
+async function bodyOf(harness: OperationHarness, noteId: string) {
+	const rows = await harness.sql`
+		SELECT body FROM plugin_workbench__reference.notes WHERE id = ${noteId}`;
+	return noteBodies.parse(rows).map(({ body }) => body);
+}
+
+async function documentsIn(
+	harness: OperationHarness,
+	workspace: string,
+): Promise<number> {
+	const rows = await harness.sql`
+		SELECT count(*) FROM core.collab_documents
+		WHERE plugin = ${REFERENCE_PLUGIN} AND workspace_id = ${workspace}`;
+	const [row] = counted.parse(rows);
+	return row?.count ?? 0;
+}
+
+async function registeredNotesIn(
+	harness: OperationHarness,
+	workspace: string,
+): Promise<number> {
+	const rows = await harness.sql`
+		SELECT count(*) FROM core.objects
+		WHERE plugin = ${REFERENCE_PLUGIN} AND type = ${NOTE_OBJECT_TYPE}
+			AND workspace_id = ${workspace}`;
+	const [row] = counted.parse(rows);
+	return row?.count ?? 0;
+}
+
+function bindNoteDocumentsAsOwner(
+	harness: OperationHarness,
+	workspace: string,
+): Promise<OperationResult> {
+	return harness.call({
+		actor: OWEN,
+		workspace,
+		operation: BIND_NOTE_DOCUMENTS,
+		input: {},
+	});
+}
+
+describe("binding documents to the notes of a workspace", () => {
+	test("lets a member edit an old note that had no document, and projects its body", async () => {
+		const { harness, workspace } = await startTeam();
+		const noteId = oldNoteId(1);
+		await insertOldNotes(harness, workspace, { from: 1, to: 1 });
+
+		await harness.call({
+			actor: OWEN,
+			workspace,
+			operation: BIND_NOTE_DOCUMENTS,
+			input: {},
+		});
+		await harness.runJobs();
+		const aliceClient = harness.connectClient(ALICE);
+		const alice = await aliceClient.openDocument(workspace, noteObject(noteId));
+		alice.doc.getText(NOTE_BODY_TEXT).insert(0, "Written before");
+		await aliceClient.settled();
+		await harness.deliverEvents();
+
+		expect(alice.frame).toMatchObject({
+			type: "document_opened",
+			editable: true,
+		});
+		expect(await bodyOf(harness, noteId)).toEqual(["Written before"]);
+	});
+
+	test("binds a document to every note without one, in as many batches as it takes", async () => {
+		const { harness, workspace } = await startTeam();
+		await insertOldNotes(harness, workspace, { from: 1, to: 250 });
+
+		await harness.call({
+			actor: OWEN,
+			workspace,
+			operation: BIND_NOTE_DOCUMENTS,
+			input: {},
+		});
+		await harness.runJobs();
+
+		expect(await documentsIn(harness, workspace)).toBe(250);
+		expect(await registeredNotesIn(harness, workspace)).toBe(250);
+	});
+
+	test("binds nothing again once every note has a document, and keeps what members wrote", async () => {
+		const { harness, workspace } = await startTeam();
+		const noteId = oldNoteId(1);
+		await insertOldNotes(harness, workspace, { from: 1, to: 1 });
+		await bindNoteDocumentsAsOwner(harness, workspace);
+		const aliceClient = harness.connectClient(ALICE);
+		const written = await aliceClient.openDocument(
+			workspace,
+			noteObject(noteId),
+		);
+		written.doc.getText(NOTE_BODY_TEXT).insert(0, "Keep me");
+		await aliceClient.settled();
+		written.close();
+
+		const again = await bindNoteDocumentsAsOwner(harness, workspace);
+		await harness.runJobs();
+		const reopened = await harness
+			.connectClient(ALICE)
+			.openDocument(workspace, noteObject(noteId));
+
+		expect(again).toEqual({
+			ok: true,
+			output: { bound: 0, continuing: false },
+		});
+		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe("Keep me");
+	});
+
+	test("refuses an editor, whose role lacks the right to bind documents", async () => {
+		const { harness, workspace } = await startTeam();
+		await insertOldNotes(harness, workspace, { from: 1, to: 1 });
+
+		const refused = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: BIND_NOTE_DOCUMENTS,
+			input: {},
+		});
+		await harness.runJobs();
+
+		expect(refused).toMatchObject({
+			ok: false,
+			failure: { code: "missing_right", kind: "forbidden" },
+		});
+		expect(await documentsIn(harness, workspace)).toBe(0);
+	});
+
+	test("leaves the notes of other workspaces without a document", async () => {
+		const { harness, workspace } = await startTeam();
+		const other = await harness.createWorkspace("Other", [
+			{ actor: OWEN, role: "owner" },
+		]);
+		await insertOldNotes(harness, workspace, { from: 1, to: 150 });
+		await insertOldNotes(harness, other, { from: 151, to: 160 });
+
+		await bindNoteDocumentsAsOwner(harness, workspace);
+		await harness.runJobs();
+
+		expect(await documentsIn(harness, other)).toBe(0);
+		expect(await registeredNotesIn(harness, other)).toBe(0);
+	});
+});
