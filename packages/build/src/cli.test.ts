@@ -10,6 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+	manualTimer,
+	sourcesClientOf,
+	startFakeSource,
+} from "@workbench/core/testing";
 import { z } from "zod";
 
 const BUILD_TIMEOUT_MS = 120_000;
@@ -445,6 +450,60 @@ describe("building the plugins of a monorepo", () => {
 			],
 			signature: null,
 		});
+	});
+
+	test("serves its output as a source the instance fetches byte for byte", async () => {
+		const source = startFakeSource();
+		await source.serveDirectory(output);
+		const client = sourcesClientOf({
+			fetch: (url, init) => fetch(url, init),
+			setTimer: manualTimer().setTimer,
+		});
+		const sha256 = (bytes: Uint8Array) =>
+			new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+		const bytesAt = async (url: URL) =>
+			new Uint8Array(await (await fetch(url)).arrayBuffer());
+		try {
+			const fetched = await client.fetchSource(
+				source.urlOf("workbench-source.json"),
+			);
+			const served: readonly Uint8Array[] = [
+				await bytesAt(source.urlOf("acme-notes-1.2.0.tar.gz")),
+				await bytesAt(source.urlOf("acme-tasks-0.3.1.tar.gz")),
+			];
+
+			expect(fetched).toEqual({
+				kind: "fetched",
+				source: {
+					publisher: "acme",
+					plugins: [
+						{
+							id: "acme/notes",
+							version: "1.2.0",
+							description: "Notes with a title and a body",
+							requires: {},
+							artifact: {
+								url: `${BASE_URL}acme-notes-1.2.0.tar.gz`,
+								sha256: sha256(notes.bytes),
+							},
+						},
+						{
+							id: "acme/tasks",
+							version: "0.3.1",
+							description: null,
+							requires: { "acme/notes": "^1.2.0" },
+							artifact: {
+								url: `${BASE_URL}acme-tasks-0.3.1.tar.gz`,
+								sha256: sha256(tasks.bytes),
+							},
+						},
+					],
+				},
+			});
+			expect(served).toEqual([notes.bytes, tasks.bytes]);
+		} finally {
+			await source.stop();
+		}
 	});
 
 	test("packs no build time into an artifact", async () => {
