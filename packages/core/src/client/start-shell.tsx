@@ -3,7 +3,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { registerServiceWorker } from "./installable-shell.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
-import type { LoadChunk } from "./plugin-chunks.ts";
+import {
+	type LoadChunk,
+	requestChunkStatusFromInstance,
+} from "./plugin-chunks.ts";
 import { Shell } from "./shell.tsx";
 
 const ROOT_ELEMENT_ID = "root";
@@ -26,7 +29,11 @@ export function startShell(): void {
 	registerServiceWorker(navigator);
 	createRoot(root).render(
 		<StrictMode>
-			<Shell loadChunk={loadChunk} locale={locale} />
+			<Shell
+				loadChunk={loadChunk}
+				requestChunkStatus={requestChunkStatusFromInstance}
+				locale={locale}
+			/>
 		</StrictMode>,
 	);
 }

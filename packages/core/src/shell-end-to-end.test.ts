@@ -428,6 +428,40 @@ function recordScripts(page: Page): Promise<FetchedScript>[] {
 	return scripts;
 }
 
+const ACTIVE_PLUGINS = /\/api\/plugins$/;
+
+const activePluginsSchema = z.looseObject({
+	plugins: z.array(
+		z.looseObject({
+			name: z.string(),
+			client: z.looseObject({ chunk: z.string() }).optional(),
+		}),
+	),
+});
+
+type ActivePlugins = z.infer<typeof activePluginsSchema>;
+
+/** The active plugins as a tab still open from an earlier release knows them: `plugin` with a chunk the instance no longer serves. */
+function withChunkOfAnEarlierRelease(
+	active: ActivePlugins,
+	plugin: string,
+): ActivePlugins {
+	return {
+		...active,
+		plugins: active.plugins.map((listed) =>
+			listed.name === plugin && listed.client !== undefined
+				? {
+						...listed,
+						client: {
+							...listed.client,
+							chunk: "/plugins/0000000000000000/index-earlier.js",
+						},
+					}
+				: listed,
+		),
+	};
+}
+
 async function wcagViolations(page: Page): Promise<unknown> {
 	await page.evaluate(axe.source);
 	const violations = await page.evaluate(
@@ -689,6 +723,49 @@ describe("the shell in a browser", () => {
 			expect(reactOfImportMap?.source).toContain(
 				`"./${reactCopies[0]?.slice("/assets/".length)}"`,
 			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"offers to reload in place of a view whose chunk the instance dropped with a new release, and shows the view after the reload",
+		async () => {
+			const page = await openShell("en-US");
+			await page.route(ACTIVE_PLUGINS, async (route) => {
+				const response = await route.fetch();
+				await route.fulfill({
+					response,
+					json: withChunkOfAnEarlierRelease(
+						activePluginsSchema.parse(await response.json()),
+						"workbench/reference",
+					),
+				});
+			});
+			await logInByKeyboard(page);
+			const main = page.getByRole("main");
+			const reload = main.getByRole("button", { name: "Reload" }).first();
+			await main
+				.getByText(
+					"The Workbench was updated. Reload the page to load this plugin.",
+				)
+				.first()
+				.waitFor();
+			const violations = await wcagViolations(page);
+			const notLoaded = await page
+				.getByText("The plugin could not be loaded.")
+				.count();
+			await page.unroute(ACTIVE_PLUGINS);
+			await reload.focus();
+
+			await page.keyboard.press("Enter");
+
+			await main
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			expect({ violations, notLoaded }).toEqual({
+				violations: [],
+				notLoaded: 0,
+			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

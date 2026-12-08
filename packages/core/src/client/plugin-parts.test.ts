@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type Browser, chromium, type Page } from "playwright";
+import axe from "axe-core";
+import { type Browser, chromium, type Page, type Route } from "playwright";
 
 const PAGE_ENTRY = new URL("./testing/failing-part-page.tsx", import.meta.url)
 	.pathname;
@@ -13,6 +14,13 @@ const PAGE_SCRIPT_URL = `${ORIGIN}/page.js`;
 const CHUNK_URL = `${ORIGIN}/assets/failing-1a2b.js`;
 
 const NOTICE = "The plugin could not be loaded.";
+
+const RELOAD_NOTICE =
+	"The Workbench was updated. Reload the page to load this plugin.";
+
+const RELOAD = "Reload";
+
+const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const OVERVIEW = "Overview of the plugin";
 
@@ -49,35 +57,64 @@ async function bundledPageScript(): Promise<string> {
 type PageWithFailedView = {
 	readonly page: Page;
 	readonly chunkRequests: () => number;
+	readonly pageLoads: () => number;
 };
 
-async function pageWithFailedView(): Promise<PageWithFailedView> {
+type ChunkAnswer = (route: Route) => Promise<void>;
+
+async function pageAnsweringChunk(
+	answer: ChunkAnswer,
+): Promise<PageWithFailedView> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const page = await browser.newPage();
 	let requests = 0;
+	let loads = 0;
 	page.on("request", (request) => {
-		if (request.url() === CHUNK_URL) requests += 1;
+		if (request.url() === CHUNK_URL && request.method() === "GET")
+			requests += 1;
 	});
-	await page.route(PAGE_URL, (route) =>
-		route.fulfill({
+	await page.route(PAGE_URL, (route) => {
+		loads += 1;
+		return route.fulfill({
 			contentType: "text/html",
-			body: `<div id="root"></div><script type="module" src="${PAGE_SCRIPT_URL}"></script>`,
-		}),
-	);
+			body: `<!doctype html><html lang="en"><title>Failing part</title><div id="root"></div><script type="module" src="${PAGE_SCRIPT_URL}"></script>`,
+		});
+	});
 	await page.route(PAGE_SCRIPT_URL, (route) =>
 		route.fulfill({ contentType: "text/javascript", body: pageScript }),
 	);
+	await page.route(CHUNK_URL, answer);
+	await page.goto(PAGE_URL);
+	return { page, chunkRequests: () => requests, pageLoads: () => loads };
+}
+
+async function pageWithFailedView(): Promise<PageWithFailedView> {
 	let chunkResponses = 0;
-	await page.route(CHUNK_URL, (route) => {
+	const opened = await pageAnsweringChunk((route) => {
+		if (route.request().method() !== "GET")
+			return route.fulfill({ status: 503 });
 		chunkResponses += 1;
 		return chunkResponses === 1
 			? route.fulfill({ status: 503, body: "Service Unavailable" })
 			: route.fulfill({ contentType: "text/javascript", body: PLUGIN_CHUNK });
 	});
-	await page.goto(PAGE_URL);
-	await page.getByText(NOTICE).waitFor();
-	await untilReportedErrors(page, 1);
-	return { page, chunkRequests: () => requests };
+	await opened.page.getByText(NOTICE).waitFor();
+	await untilReportedErrors(opened.page, 1);
+	return opened;
+}
+
+const chunkGoneAfterRelease: ChunkAnswer = (route) =>
+	route.fulfill({
+		status: 404,
+		contentType: "application/problem+json",
+		body: JSON.stringify({ code: "route_not_found" }),
+	});
+
+async function violationsOf(page: Page): Promise<unknown> {
+	await page.evaluate(axe.source);
+	return page.evaluate(
+		`axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(WCAG_2_2_AA)} } }).then((results) => results.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target }) => target) })))`,
+	);
 }
 
 function untilReportedErrors(page: Page, count: number): Promise<unknown> {
@@ -135,6 +172,79 @@ describe("a view whose chunk fails to load", () => {
 				reportedErrors: await reportedErrorsOf(page),
 				notices: await page.getByText(NOTICE).count(),
 			}).toEqual({ chunkRequests: 2, reportedErrors: "1", notices: 0 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+describe("a view whose chunk the instance no longer has after a release", () => {
+	test(
+		"offers to reload the page instead of the plugin-not-loaded notice",
+		async () => {
+			const { page } = await pageAnsweringChunk(chunkGoneAfterRelease);
+			await page.getByText(RELOAD_NOTICE).waitFor({ timeout: VIEW_TIMEOUT_MS });
+
+			expect({
+				reloads: await page.getByRole("button", { name: RELOAD }).count(),
+				notices: await page.getByText(NOTICE).count(),
+				reportedErrors: await reportedErrorsOf(page),
+				violations: await violationsOf(page),
+			}).toEqual({
+				reloads: 1,
+				notices: 0,
+				reportedErrors: "0",
+				violations: [],
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"reloads the page when its reload is chosen with the keyboard",
+		async () => {
+			const { page, pageLoads } = await pageAnsweringChunk(
+				chunkGoneAfterRelease,
+			);
+			const reload = page.getByRole("button", { name: RELOAD });
+			await reload.waitFor({ timeout: VIEW_TIMEOUT_MS });
+			while (
+				!(await reload.evaluate((button) => button === document.activeElement))
+			)
+				await page.keyboard.press("Tab");
+
+			await Promise.all([
+				page.waitForEvent("load"),
+				page.keyboard.press("Enter"),
+			]);
+
+			expect(pageLoads()).toBe(2);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+describe("a view whose chunk fails for another reason than a release", () => {
+	test.each<[string, ChunkAnswer]>([
+		["the network fails", (route) => route.abort("internetdisconnected")],
+		[
+			"the code of the chunk throws",
+			(route) =>
+				route.fulfill({
+					contentType: "text/javascript",
+					body: 'throw new Error("the chunk is broken");',
+				}),
+		],
+	])(
+		"shows the plugin-not-loaded notice without a reload when %s",
+		async (_case, answer) => {
+			const { page } = await pageAnsweringChunk(answer);
+			await page.getByText(NOTICE).waitFor();
+			await untilReportedErrors(page, 1);
+
+			expect({
+				reloads: await page.getByRole("button", { name: RELOAD }).count(),
+				reloadNotices: await page.getByText(RELOAD_NOTICE).count(),
+			}).toEqual({ reloads: 0, reloadNotices: 0 });
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

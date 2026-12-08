@@ -227,7 +227,7 @@ async function loadCode<Code>(
 ): Promise<{ readonly code: ClientPlugin; readonly commandCode: Code }> {
 	chunks.forgetFailure(chunk);
 	const loaded = await chunks.load(chunk);
-	if (loaded.kind === "failed") throw loaded.error;
+	if (loaded.kind !== "loaded") throw loaded.error;
 	const commandCode = part.of(loaded.code);
 	if (commandCode === undefined)
 		throw new MissingPluginCodeError(chunk, part.id);

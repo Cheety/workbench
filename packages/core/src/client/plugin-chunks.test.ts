@@ -14,21 +14,47 @@ const NOTES = defineClientPlugin(
 
 const CHUNK = "/assets/notes-1a2b.js";
 
+const OK = 200;
+
+const NOT_FOUND = 404;
+
 function chunksAnswering(...answers: (() => Promise<unknown>)[]) {
+	return chunksWithStatus(OK, ...answers);
+}
+
+function chunksWithStatus(
+	status: number | Error,
+	...answers: (() => Promise<unknown>)[]
+) {
 	const requested: string[] = [];
-	const chunks = new PluginChunks((chunk) => {
-		requested.push(chunk);
-		const answer = answers[requested.length - 1];
-		return answer === undefined
-			? Promise.reject(new Error(`no answer for request ${requested.length}`))
-			: answer();
-	});
+	let loads = 0;
+	const chunks = new PluginChunks(
+		(chunk) => {
+			requested.push(chunk);
+			const answer = answers[loads];
+			loads += 1;
+			return answer === undefined
+				? Promise.reject(new Error(`no answer for load ${loads}`))
+				: answer();
+		},
+		(chunk) => {
+			requested.push(`status of ${chunk}`);
+			return status instanceof Error
+				? Promise.reject(status)
+				: Promise.resolve(status);
+		},
+		() => {},
+	);
 	return { chunks, requested };
 }
 
 const exporting = (code: unknown) => () => Promise.resolve({ default: code });
 
-const failing = () => Promise.reject(new TypeError("failed to fetch"));
+const FETCH_FAILURE = new TypeError("failed to fetch");
+
+const failing = () => Promise.reject(FETCH_FAILURE);
+
+const BUG = new ReferenceError("notes is not defined");
 
 describe("the chunks of the client parts", () => {
 	test("requests a chunk once while it loads and keeps its code", async () => {
@@ -78,7 +104,7 @@ describe("the chunks of the client parts", () => {
 			requested,
 		}).toEqual({
 			kinds: ["failed", "failed", "loaded"],
-			requested: [CHUNK, CHUNK],
+			requested: [CHUNK, `status of ${CHUNK}`, CHUNK],
 		});
 	});
 
@@ -90,5 +116,48 @@ describe("the chunks of the client parts", () => {
 		await chunks.load(CHUNK);
 
 		expect(requested).toEqual([CHUNK]);
+	});
+
+	test("reports a chunk the instance no longer has as missing", async () => {
+		const { chunks, requested } = chunksWithStatus(NOT_FOUND, failing);
+
+		const loaded = await chunks.load(CHUNK);
+
+		expect({ loaded, requested }).toEqual({
+			loaded: { kind: "missing", error: FETCH_FAILURE },
+			requested: [CHUNK, `status of ${CHUNK}`],
+		});
+	});
+
+	test.each([
+		["the instance still has the chunk", OK, failing, FETCH_FAILURE],
+		["the network fails", FETCH_FAILURE, failing, FETCH_FAILURE],
+		["the code of the chunk throws", OK, () => Promise.reject(BUG), BUG],
+	])(
+		"reports the chunk as failed, not missing, when %s",
+		async (_case, status, answer, error) => {
+			const { chunks } = chunksWithStatus(status, answer);
+
+			const loaded = await chunks.load(CHUNK);
+
+			expect(loaded).toEqual({ kind: "failed", error });
+		},
+	);
+
+	test("requests a missing chunk again once its failure is forgotten", async () => {
+		const { chunks, requested } = chunksWithStatus(
+			NOT_FOUND,
+			failing,
+			exporting(NOTES),
+		);
+
+		const first = await chunks.load(CHUNK);
+		chunks.forgetFailure(CHUNK);
+		const second = await chunks.load(CHUNK);
+
+		expect({ kinds: [first.kind, second.kind], requested }).toEqual({
+			kinds: ["missing", "loaded"],
+			requested: [CHUNK, `status of ${CHUNK}`, CHUNK],
+		});
 	});
 });

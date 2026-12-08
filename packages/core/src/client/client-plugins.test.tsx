@@ -119,12 +119,18 @@ const OTHER_LAYOUT = active(
 
 function chunksServing(served: Readonly<Record<string, ClientPlugin>>) {
 	const requested: string[] = [];
-	const chunks = new PluginChunks(async (chunk) => {
-		requested.push(chunk);
-		const code = served[chunk];
-		if (code === undefined) throw new TypeError(`failed to fetch ${chunk}`);
-		return { default: code };
-	});
+	const chunks = new PluginChunks(
+		async (chunk) => {
+			requested.push(chunk);
+			const code = served[chunk];
+			if (code === undefined) throw new TypeError(`failed to fetch ${chunk}`);
+			return { default: code };
+		},
+		async (chunk) => {
+			throw new TypeError(`failed to fetch ${chunk}`);
+		},
+		() => {},
+	);
 	return { chunks, requested };
 }
 

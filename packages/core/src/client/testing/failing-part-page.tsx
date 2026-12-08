@@ -1,7 +1,11 @@
 import { LocaleProvider } from "@workbench/ui";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type LoadChunk, PluginChunks } from "../plugin-chunks.ts";
+import {
+	type LoadChunk,
+	PluginChunks,
+	requestChunkStatusFromInstance,
+} from "../plugin-chunks.ts";
 import { lazyPart } from "../plugin-parts.tsx";
 
 const CHUNK = "/assets/failing-1a2b.js";
@@ -16,10 +20,16 @@ window.addEventListener("error", (event) => {
 
 const loadChunk: LoadChunk = (chunk) => import(chunk);
 
-const View = lazyPart(new PluginChunks(loadChunk), CHUNK, {
-	id: "overview",
-	of: (code) => code.views.overview,
-});
+const View = lazyPart(
+	new PluginChunks(loadChunk, requestChunkStatusFromInstance, () =>
+		window.location.reload(),
+	),
+	CHUNK,
+	{
+		id: "overview",
+		of: (code) => code.views.overview,
+	},
+);
 
 function Page() {
 	const [renders, setRenders] = useState(0);
