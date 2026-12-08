@@ -504,6 +504,26 @@ describe("an artifact the built-in sources refuse", () => {
 			},
 			"client/catalog.json",
 		],
+		[
+			"a requirement that names no plugin ID",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					requires: { board: "^1.0.0" },
+				}),
+			},
+			"requires",
+		],
+		[
+			"a requirement without a SemVer range",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					requires: { "acme/board": "latest" },
+				}),
+			},
+			"requires",
+		],
 		["bytes that are no archive", { bytes: new Uint8Array([1, 2, 3]) }, "gzip"],
 	])("is invalid with %s", async (_, change, named) => {
 		const sources = await temporaryDirectory("workbench-sources-");
