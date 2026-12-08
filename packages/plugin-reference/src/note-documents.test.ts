@@ -32,6 +32,11 @@ const noteBodies = z.array(z.object({ body: z.string() }));
 
 const counted = z.array(z.object({ count: z.coerce.number() }));
 
+const createdNote = z.object({
+	ok: z.literal(true),
+	output: z.object({ id: z.string() }),
+});
+
 let harness: OperationHarness | undefined;
 
 afterEach(async () => {
@@ -118,6 +123,19 @@ function bindNoteDocumentsAsOwner(
 	});
 }
 
+async function createNoteAsAlice(
+	harness: OperationHarness,
+	workspace: string,
+): Promise<string> {
+	const created = await harness.call({
+		actor: ALICE,
+		workspace,
+		operation: `${REFERENCE_PLUGIN}.createNote`,
+		input: { title: "Plan" },
+	});
+	return createdNote.parse(created).output.id;
+}
+
 describe("binding documents to the notes of a workspace", () => {
 	test("lets a member edit an old note that had no document, and projects its body", async () => {
 		const { harness, workspace } = await startTeam();
@@ -175,6 +193,35 @@ describe("binding documents to the notes of a workspace", () => {
 			output: { bound: 0, continuing: false },
 		});
 		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe("Keep me");
+	});
+
+	test("binds a note again that has a document but is not marked so, and keeps what members wrote", async () => {
+		const { harness, workspace } = await startTeam();
+		const noteId = await createNoteAsAlice(harness, workspace);
+		const aliceClient = harness.connectClient(ALICE);
+		const written = await aliceClient.openDocument(
+			workspace,
+			noteObject(noteId),
+		);
+		written.doc.getText(NOTE_BODY_TEXT).insert(0, "Written in between");
+		await aliceClient.settled();
+		written.close();
+		await harness.sql`
+			UPDATE plugin_workbench__reference.notes SET has_document = false
+			WHERE id = ${noteId}`;
+
+		const bound = await bindNoteDocumentsAsOwner(harness, workspace);
+		const reopened = await harness
+			.connectClient(ALICE)
+			.openDocument(workspace, noteObject(noteId));
+
+		expect(bound).toEqual({
+			ok: true,
+			output: { bound: 1, continuing: false },
+		});
+		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe(
+			"Written in between",
+		);
 	});
 
 	test("binds a document to an old note whose title is only blank, and to the notes after it", async () => {
