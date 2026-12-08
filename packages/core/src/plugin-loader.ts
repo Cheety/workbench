@@ -36,16 +36,16 @@ export type PluginLoad =
 	| { readonly loaded: true; readonly plugin: ValidPlugin }
 	| { readonly loaded: false; readonly failure: LoadFailure };
 
-export type PluginCatalog = {
+export type PluginLoader = {
 	isDiscovered(name: string): boolean;
 	load(name: string): Promise<PluginLoad>;
 };
 
-export function catalogPlugins(
+export function pluginLoaderOf(
 	{ packages, rejected }: Pick<PluginDiscovery, "packages" | "rejected">,
 	offeredCapabilities: readonly string[],
 	loadTimeout: HookTimeout,
-): PluginCatalog {
+): PluginLoader {
 	const declaring = Map.groupBy(
 		packages,
 		(pluginPackage) => pluginPackage.pluginId,

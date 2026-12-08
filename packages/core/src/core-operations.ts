@@ -40,7 +40,7 @@ import {
 	withoutIdempotencyKey,
 } from "./operation-registry.ts";
 import {
-	type OverrideCatalog,
+	type DeclaredOverrides,
 	overrideAdminister,
 	overrideOperationsOf,
 	overrideRead,
@@ -54,8 +54,8 @@ import {
 	restartInstanceOperation,
 } from "./plugin-administration.ts";
 import {
+	type ActiveRegistrations,
 	listPluginRegistrationsOf,
-	type RegistrationCatalog,
 	registrationRead,
 } from "./plugin-registrations.ts";
 import { readRights } from "./rights.ts";
@@ -81,7 +81,7 @@ import {
 	settingOperationsOf,
 	settingRead,
 } from "./setting-operations.ts";
-import type { SettingCatalog } from "./settings.ts";
+import type { DeclaredSettings } from "./settings.ts";
 import {
 	clearShortcutOperation,
 	listShortcutsOperation,
@@ -128,11 +128,11 @@ const EVERY_ACTOR = { by: "every_actor" } as const;
  * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
  * the core itself is invalid.
  */
-export type CoreCatalogs = {
-	readonly settings: SettingCatalog;
+export type ActiveDeclarations = {
+	readonly settings: DeclaredSettings;
 	readonly linkTypes: ReadonlySet<string>;
-	readonly overrides: OverrideCatalog;
-	readonly registrations: RegistrationCatalog;
+	readonly overrides: DeclaredOverrides;
+	readonly registrations: ActiveRegistrations;
 	readonly loaded: LoadedPlugins;
 };
 
@@ -142,7 +142,7 @@ export function coreOperations({
 	overrides,
 	registrations,
 	loaded,
-}: CoreCatalogs): readonly RegisteredOperation[] {
+}: ActiveDeclarations): readonly RegisteredOperation[] {
 	const plugin = pluginAdministrationOperationsOf(loaded);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);

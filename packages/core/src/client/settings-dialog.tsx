@@ -1,6 +1,6 @@
 import { Button, useMessages } from "@workbench/ui";
 import { useId, useMemo, useRef, useState } from "react";
-import type { SettingLabelCatalog } from "./client-plugins.ts";
+import type { SettingLabelsByName } from "./client-plugins.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import type { Session } from "./session.ts";
 import {
@@ -20,7 +20,7 @@ import { SettingsPanel } from "./settings-panel.tsx";
 export type SettingsDialogProps = {
 	readonly session: Session;
 	readonly workspace: string | null;
-	readonly labels: SettingLabelCatalog;
+	readonly labels: SettingLabelsByName;
 	/**
 	 * Receives the settings of the workspace, or without one the personal
 	 * settings, each time the dialog lists them, as after a change.

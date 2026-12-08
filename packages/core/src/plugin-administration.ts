@@ -20,9 +20,7 @@ export type LoadedPlugins = readonly LoadedPlugin[];
 
 export const NO_LOADED_PLUGINS: LoadedPlugins = [];
 
-export function catalogLoadedPlugins(
-	active: readonly ValidPlugin[],
-): LoadedPlugins {
+export function loadedPluginsOf(active: readonly ValidPlugin[]): LoadedPlugins {
 	return active.map((plugin) => ({
 		plugin: plugin.name,
 		requires: [...plugin.requires.keys()],

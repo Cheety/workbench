@@ -1,5 +1,5 @@
 import type { LoadFailure, LoadFailures } from "./load-failures.ts";
-import type { PluginCatalog, PluginLoad } from "./plugin-catalog.ts";
+import type { PluginLoad, PluginLoader } from "./plugin-loader.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 
@@ -9,13 +9,13 @@ export type PluginResolution = {
 };
 
 export async function resolvePlugins(
-	catalog: PluginCatalog,
+	loader: PluginLoader,
 	enabledPlugins: readonly string[],
 	failures: LoadFailures,
 ): Promise<PluginResolution> {
 	const loads = new Map<string, PluginLoad>();
 	for (const name of new Set(enabledPlugins))
-		loads.set(name, await catalog.load(name));
+		loads.set(name, await loader.load(name));
 	const cycles = findDependencyCycles(loads);
 	const activationOrder: ValidPlugin[] = [];
 	const resolved = new Map<string, ValidPlugin>();
@@ -31,7 +31,7 @@ export async function resolvePlugins(
 		if (plugin !== undefined) return { loaded: true, plugin };
 		const known = failures.find(name);
 		if (known !== undefined) return { loaded: false, failure: known };
-		const load = loads.get(name) ?? (await catalog.load(name));
+		const load = loads.get(name) ?? (await loader.load(name));
 		if (!load.loaded) return rejected(load.failure);
 		const failure = await firstRequirementFailure(load.plugin);
 		if (failure !== undefined) return rejected(failure);
@@ -65,7 +65,7 @@ export async function resolvePlugins(
 		if (cycle !== undefined && resolving.includes(required))
 			return dependencyCycle(plugin, cycle);
 		if (!loads.has(required)) {
-			const state = catalog.isDiscovered(required)
+			const state = loader.isDiscovered(required)
 				? "is not marked active"
 				: "no plugin package provides";
 			return {

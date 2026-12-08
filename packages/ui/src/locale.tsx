@@ -1,8 +1,8 @@
 import {
-	type Catalog,
 	DEFAULT_LOCALE,
 	type Locale,
 	type Messages,
+	type Translations,
 } from "@workbench/sdk/client";
 import { createContext, type ReactNode, useContext } from "react";
 
@@ -22,6 +22,8 @@ export function useLocale(): Locale {
 	return useContext(LocaleContext);
 }
 
-export function useMessages<M extends Messages>(catalog: Catalog<M>): M {
-	return catalog[useLocale()];
+export function useMessages<M extends Messages>(
+	translations: Translations<M>,
+): M {
+	return translations[useLocale()];
 }

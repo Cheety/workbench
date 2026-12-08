@@ -17,7 +17,7 @@ import {
 	prepareArtifactCache,
 	type StoredArtifact,
 } from "./plugin-artifacts.ts";
-import type { PluginPackage } from "./plugin-catalog.ts";
+import type { PluginPackage } from "./plugin-loader.ts";
 import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
 

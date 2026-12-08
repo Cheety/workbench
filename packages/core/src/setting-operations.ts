@@ -15,10 +15,10 @@ import { quote } from "./quote.ts";
 import {
 	countingValues,
 	type DeclaredSetting,
+	type DeclaredSettings,
 	effectiveValue,
 	findSetting,
 	type JsonValue,
-	type SettingCatalog,
 	type SettingLookup,
 	type SettingValue,
 } from "./settings.ts";
@@ -84,7 +84,7 @@ const settingPageRequest = z.object({
 	cursor: z.string().max(MAX_SETTING_CURSOR_LENGTH).nullable().default(null),
 });
 
-/** The settings in the order of their names, which the catalog keeps. */
+/** The settings in the order of their names, which DeclaredSettings keeps. */
 const settingsByName: Keyset<string, string> = {
 	list: "the settings",
 	row: z.string(),
@@ -93,21 +93,21 @@ const settingsByName: Keyset<string, string> = {
 	encode: (name) => name,
 };
 
-/** The page of the catalog the request asks for. */
+/** The page of the declared settings the request asks for. */
 async function settingPageOf(
-	catalog: SettingCatalog,
+	declared: DeclaredSettings,
 	request: PageRequest,
 ): Promise<{
 	readonly settings: readonly DeclaredSetting[];
 	readonly nextCursor: string | null;
 }> {
 	const page = await pageOf(settingsByName, request, async (after, upTo) =>
-		[...catalog.keys()]
+		[...declared.keys()]
 			.filter((name) => after === null || name > after)
 			.slice(0, upTo),
 	);
 	return {
-		settings: page.rows.map((name) => getSetting(catalog, name)),
+		settings: page.rows.map((name) => getSetting(declared, name)),
 		nextCursor: page.nextCursor,
 	};
 }
@@ -195,8 +195,8 @@ async function listSettingsOf(
 	return settings;
 }
 
-function getSetting(catalog: SettingCatalog, name: string): DeclaredSetting {
-	const setting = findSetting(catalog, name);
+function getSetting(declared: DeclaredSettings, name: string): DeclaredSetting {
+	const setting = findSetting(declared, name);
 	if (setting === undefined)
 		throw new OperationError(
 			"not_found",
@@ -264,12 +264,12 @@ type ValueOwner =
 
 /** Sets the value of the owner, replacing the one it had. */
 async function setValue(
-	catalog: SettingCatalog,
+	declared: DeclaredSettings,
 	ctx: Pick<OperationContext, "sql" | "now">,
 	owner: ValueOwner,
 	input: z.infer<typeof settingWithValue>,
 ): Promise<z.infer<typeof changedValue>> {
-	const setting = getSetting(catalog, input.setting);
+	const setting = getSetting(declared, input.setting);
 	const value = await writableValue(ctx.sql, setting, {
 		level: owner.level,
 		value: input.value,
@@ -408,7 +408,7 @@ export function settingAuditSubject(output: unknown): AuditSubject {
 }
 
 /** The operations on the settings that the active plugins declare. */
-export function settingOperationsOf(catalog: SettingCatalog) {
+export function settingOperationsOf(declared: DeclaredSettings) {
 	const listSettings = defineOperation({
 		name: "listSettings",
 		kind: "query",
@@ -417,7 +417,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: settingPageRequest,
 		output: listedSettings,
 		execute: async (request, ctx) => {
-			const page = await settingPageOf(catalog, request);
+			const page = await settingPageOf(declared, request);
 			return {
 				settings: await listSettingsOf(
 					page.settings,
@@ -447,7 +447,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		output: changedValue,
 		execute: (input, ctx) =>
 			setValue(
-				catalog,
+				declared,
 				ctx,
 				{ level: "workspace", workspace: ctx.workspace },
 				input,
@@ -462,7 +462,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: namedSetting,
 		output: clearedValue,
 		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
+			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
 				DELETE FROM core.workspace_setting_values
 				WHERE workspace_id = ${ctx.workspace} AND setting = ${setting.name}`;
@@ -477,7 +477,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: settingPageRequest,
 		output: listedSettings,
 		execute: async (request, ctx) => {
-			const page = await settingPageOf(catalog, request);
+			const page = await settingPageOf(declared, request);
 			return {
 				settings: await listSettingsOf(
 					page.settings,
@@ -493,8 +493,10 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		},
 	});
 
-	const independentOfWorkspaces: SettingCatalog = new Map(
-		[...catalog].filter(([, setting]) => !setting.levels.includes("workspace")),
+	const independentOfWorkspaces: DeclaredSettings = new Map(
+		[...declared].filter(
+			([, setting]) => !setting.levels.includes("workspace"),
+		),
 	);
 
 	/**
@@ -532,7 +534,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: settingWithValue,
 		output: changedValue,
 		execute: (input, ctx) =>
-			setValue(catalog, ctx, { level: "instance" }, input),
+			setValue(declared, ctx, { level: "instance" }, input),
 		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
@@ -543,7 +545,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: namedSetting,
 		output: clearedValue,
 		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
+			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
 				DELETE FROM core.instance_setting_values WHERE setting = ${setting.name}`;
 			return { setting: setting.name, level: "instance" as const };
@@ -558,7 +560,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: namedSetting,
 		output: lockState,
 		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
+			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
 				INSERT INTO core.setting_locks (setting, locked_at)
 				VALUES (${setting.name}, ${ctx.now()})
@@ -575,7 +577,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: namedSetting,
 		output: lockState,
 		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
+			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
 				DELETE FROM core.setting_locks WHERE setting = ${setting.name}`;
 			return { setting: setting.name, isLocked: false };
@@ -590,7 +592,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: settingWithValue,
 		output: changedValue,
 		execute: (input, ctx) =>
-			setValue(catalog, ctx, { level: "user", actor: ctx.actor }, input),
+			setValue(declared, ctx, { level: "user", actor: ctx.actor }, input),
 		auditSubject: (_input, output) => settingAuditSubject(output),
 	});
 
@@ -601,7 +603,7 @@ export function settingOperationsOf(catalog: SettingCatalog) {
 		input: namedSetting,
 		output: clearedValue,
 		execute: async (input, ctx) => {
-			const setting = getSetting(catalog, input.setting);
+			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
 				DELETE FROM core.user_setting_values
 				WHERE actor_kind = ${ctx.actor.kind} AND actor_id = ${ctx.actor.id}

@@ -71,7 +71,7 @@ export const clientCatalogSchema = z.object({
 	layout: z.boolean().default(false),
 });
 
-export type ClientCatalogData = z.infer<typeof clientCatalogSchema>;
+export type ValidClientCatalog = z.infer<typeof clientCatalogSchema>;
 
 export const pluginClientSchema = z.object({
 	catalog: clientCatalogSchema,
@@ -81,18 +81,18 @@ export const pluginClientSchema = z.object({
 
 export type PluginClient = z.infer<typeof pluginClientSchema>;
 
-export type ShellCatalog =
-	| { readonly catalog: ClientCatalogData; readonly problem?: undefined }
+export type ClientCatalogCheck =
+	| { readonly catalog: ValidClientCatalog; readonly problem?: undefined }
 	| { readonly catalog?: undefined; readonly problem: string };
 
-export function shellCatalogOf(catalog: unknown): ShellCatalog {
+export function checkClientCatalog(catalog: unknown): ClientCatalogCheck {
 	const parsed = clientCatalogSchema.safeParse(catalog);
 	return parsed.success
 		? { catalog: withNamedTextsOnly(parsed.data) }
 		: { problem: z.prettifyError(parsed.error) };
 }
 
-function withNamedTextsOnly(catalog: ClientCatalogData): ClientCatalogData {
+function withNamedTextsOnly(catalog: ValidClientCatalog): ValidClientCatalog {
 	const named = new Set([
 		...catalog.views.map(({ title }) => title),
 		...catalog.commands.map(({ title }) => title),

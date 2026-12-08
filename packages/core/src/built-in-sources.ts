@@ -17,8 +17,8 @@ import {
 	sha256Of,
 	verifyArtifact,
 } from "./plugin-artifacts.ts";
-import type { UnreadablePackage } from "./plugin-catalog.ts";
 import { isPluginId } from "./plugin-id.ts";
+import type { UnreadablePackage } from "./plugin-loader.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
 

@@ -31,12 +31,12 @@ import {
 	type OperationRegistry,
 	registerOperations,
 } from "./operation-registry.ts";
-import { catalogOverrides } from "./overrides.ts";
-import { catalogLoadedPlugins } from "./plugin-administration.ts";
-import { catalogPlugins, type PluginDiscovery } from "./plugin-catalog.ts";
+import { declaredOverridesOf } from "./overrides.ts";
+import { loadedPluginsOf } from "./plugin-administration.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
+import { type PluginDiscovery, pluginLoaderOf } from "./plugin-loader.ts";
 import { BUILT_IN_CAPABILITIES, type ValidPlugin } from "./plugin-manifest.ts";
-import { catalogRegistrations } from "./plugin-registrations.ts";
+import { activeRegistrationsOf } from "./plugin-registrations.ts";
 import { dependencyNotLoaded, resolvePlugins } from "./plugin-resolution.ts";
 import { quote } from "./quote.ts";
 import type {
@@ -46,7 +46,7 @@ import type {
 } from "./schema-migrations.ts";
 import type { SchemaName } from "./schema-name.ts";
 import { registerServices, type ServiceRegistry } from "./service-registry.ts";
-import { catalogSettings, type SettingCatalog } from "./settings.ts";
+import { type DeclaredSettings, declaredSettingsOf } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export type { HookTimeout } from "./hook-timeout.ts";
@@ -55,7 +55,7 @@ export type {
 	PluginDiscovery,
 	PluginPackage,
 	UnreadablePackage,
-} from "./plugin-catalog.ts";
+} from "./plugin-loader.ts";
 
 export type CapabilityProviders = Readonly<Record<string, () => unknown>>;
 
@@ -79,7 +79,7 @@ export type RunningPlugins = {
 	readonly active: readonly string[];
 	readonly failures: readonly LoadFailure[];
 	readonly operations: OperationRegistry;
-	readonly settings: SettingCatalog;
+	readonly settings: DeclaredSettings;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
 	readonly services: ServiceRegistry;
@@ -116,7 +116,7 @@ export async function startPlugins(
 		notLoaded: failures.all.map((failure) => failure.plugin),
 	});
 
-	const settings = catalogSettings([
+	const settings = declaredSettingsOf([
 		...declaredByCore,
 		...active.flatMap((plugin) => plugin.settings),
 	]);
@@ -128,11 +128,11 @@ export async function startPlugins(
 			...coreOperations({
 				settings,
 				linkTypes: new Set(active.flatMap((plugin) => plugin.linkTypes)),
-				overrides: catalogOverrides(
+				overrides: declaredOverridesOf(
 					active.flatMap((plugin) => plugin.overrides),
 				),
-				registrations: catalogRegistrations(active, acceptedContributions),
-				loaded: catalogLoadedPlugins(active),
+				registrations: activeRegistrationsOf(active, acceptedContributions),
+				loaded: loadedPluginsOf(active),
 			}),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
@@ -181,7 +181,7 @@ async function activateEnabledPlugins(
 		return { active, notActive: [] };
 	}
 	const { valid, activationOrder } = await resolvePlugins(
-		catalogPlugins(
+		pluginLoaderOf(
 			discovered,
 			[...BUILT_IN_CAPABILITIES, ...Object.keys(options.capabilityProviders)],
 			options.hookTimeout,

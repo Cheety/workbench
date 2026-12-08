@@ -24,9 +24,9 @@ import {
 	type OperationScope,
 	type RegisteredOperation,
 } from "./operation-registry.ts";
-import { catalogOverrides } from "./overrides.ts";
+import { declaredOverridesOf } from "./overrides.ts";
 import { NO_LOADED_PLUGINS } from "./plugin-administration.ts";
-import { catalogPlugins } from "./plugin-catalog.ts";
+import { pluginLoaderOf } from "./plugin-loader.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
 import {
@@ -43,7 +43,7 @@ import {
 	SESSION_COOKIE,
 	SESSION_PATH,
 } from "./session-api.ts";
-import { catalogSettings } from "./settings.ts";
+import { declaredSettingsOf } from "./settings.ts";
 
 export const OPENAPI_DOCUMENT_PATH = fileURLToPath(
 	new URL("../../../docs/openapi.json", import.meta.url),
@@ -697,7 +697,7 @@ async function operationsOf(
 	packages: readonly PluginPackage[],
 	setTimer: SetTimer,
 ): Promise<readonly RegisteredOperation[]> {
-	const catalog = catalogPlugins(
+	const catalog = pluginLoaderOf(
 		{ packages, rejected: [] },
 		[DATABASE_CAPABILITY],
 		{
@@ -713,9 +713,11 @@ async function operationsOf(
 	}
 	return [
 		...coreOperations({
-			settings: catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
+			settings: declaredSettingsOf(
+				plugins.flatMap((plugin) => plugin.settings),
+			),
 			linkTypes: new Set(plugins.flatMap((plugin) => plugin.linkTypes)),
-			overrides: catalogOverrides(
+			overrides: declaredOverridesOf(
 				plugins.flatMap((plugin) => plugin.overrides),
 			),
 			registrations: NO_REGISTRATIONS,

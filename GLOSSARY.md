@@ -241,8 +241,12 @@ Der Teil eines Plugin-Pakets, der in der Shell läuft, mit seinen Texten, Views 
 _Avoid_: Frontend-Plugin, Client-Plugin (außer als Bezeichner im Code), Bundle
 
 **Katalog**:
-Was ein Client-Teil als Daten über sich sagt, ohne Code: Texte je Sprache, Views, Commands, Region-Beiträge, Beschriftungen seiner Settings und ob er ein Layout stellt; sein Code bedient jede ID daraus. Der Build schreibt die Kataloge aller Client-Teile nach `catalogs.json`, die Instanz liefert sie mit `GET /api/plugins` aus (ADR-0056).
+Was ein Client-Teil als Daten über sich sagt, ohne Code: Übersetzungen, Views, Commands, Region-Beiträge, Beschriftungen seiner Settings und ob er ein Layout stellt; sein Code bedient jede ID daraus. Der Build schreibt die Kataloge aller Client-Teile nach `catalogs.json`, die Instanz liefert sie mit `GET /api/plugins` aus (ADR-0056). Im Code heißt nur dies `catalog`: im SDK `ClientCatalog`, in der Shell nach der Prüfung `ValidClientCatalog`. Die deklarierten Settings, Overrides und Registrierungen der aktiven Plugins sind keine Kataloge.
 _Avoid_: Manifest (das ist die Selbstbeschreibung eines Plugins auf dem Server), Registry, Metadaten
+
+**Übersetzungen**:
+Die Texte eines Client-Teils oder der Shell je Sprache, für jede Sprache mit denselben Schlüsseln. Im Code `Translations<M>`; der Katalog eines Client-Teils enthält sie unter `messages`.
+_Avoid_: Katalog, Messages (das sind die Texte einer Sprache)
 
 **Theme**:
 Ein Satz von Werten der Design-Tokens von `@workbench/ui`, der die Farben der Shell und aller Views bestimmt, etwa `light` oder `dark`; gewählt wird es über das Setting `core.theme`.
