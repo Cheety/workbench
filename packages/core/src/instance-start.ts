@@ -87,9 +87,7 @@ export type InstanceStart = {
 	readonly contributions: ContributionRegistry;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
-	/** The client parts of the started plugins; none until they started. */
 	readonly pluginClients: PluginClients;
-	/** The served client files of the started plugins, by path; none until they started. */
 	readonly pluginFiles: PluginFiles;
 	run(): Promise<StartedPlugins>;
 	stop(): void;

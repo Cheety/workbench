@@ -44,7 +44,6 @@ const EXTRACTING_PREFIX = ".extracting-";
 
 const SDK_PACKAGE = "@workbench/sdk";
 
-/** An artifact as the instance keeps it: the archive bytes and the SHA-256 digest they had when it was installed. */
 export type StoredArtifact = {
 	readonly pluginId: string;
 	readonly version: string;
@@ -52,7 +51,6 @@ export type StoredArtifact = {
 	readonly bytes: Uint8Array;
 };
 
-/** The plugins of loaded artifacts, offered to the kernel, the shell and the file server. */
 export type LoadedPlugins = {
 	readonly discovery: PluginDiscovery;
 	readonly clients: ReadonlyMap<string, PluginClient>;
@@ -81,32 +79,19 @@ export function sha256Of(bytes: Uint8Array): string {
 	return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
-/** The file name an artifact of the plugin in the version carries, such as "acme-sample-1.2.0.tar.gz". */
 export function artifactName(pluginId: string, version: string): string {
 	return `${pluginId.replace("/", "-")}-${version}.tar.gz`;
 }
 
-/**
- * Reads the archive and its description and checks that it describes the plugin in the version.
- *
- * @throws {UnsafeArtifactError} when an entry could escape the directory it is extracted to
- * @throws {InvalidArtifactError} when the archive, its description or its catalog is not usable
- */
 export function verifyArtifact(
 	bytes: Uint8Array,
 	expected: { readonly pluginId: string; readonly version: string },
 ): VerifiedArtifact {
-	// Bytes read from Postgres need not be backed by a plain ArrayBuffer, which the archive reader takes.
 	const archive = readArtifactArchive(Uint8Array.from(bytes));
 	const description = describedArtifact(archive, expected);
 	return { description, archive, catalog: catalogOf(archive, description) };
 }
 
-/**
- * Creates the cache directory and links the SDK the server parts of extracted artifacts import.
- *
- * @throws when the directory cannot be created or written
- */
 export async function prepareArtifactCache(
 	cacheDirectory: string,
 ): Promise<void> {
@@ -117,12 +102,6 @@ export async function prepareArtifactCache(
 	await symlink(await sdkPackageRoot(), link, "dir");
 }
 
-/**
- * Extracts each artifact below its digest in the prepared cache, reusing an earlier extraction,
- * and drops every extraction whose digest is neither loaded nor among the retained ones, but
- * not one another instance sharing the cache is still writing. An artifact whose bytes no
- * longer match its digest, or that fails verification, is rejected; the others still load.
- */
 export async function loadArtifacts(
 	cacheDirectory: string,
 	artifacts: readonly StoredArtifact[],

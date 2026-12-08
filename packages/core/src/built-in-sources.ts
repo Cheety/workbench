@@ -22,7 +22,6 @@ import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
 
-/** A verified artifact a built-in source offers, with the essential mark of its description. */
 export type OfferedArtifact = StoredArtifact & { readonly essential: boolean };
 
 export type BuiltInSourcesRead =
@@ -62,12 +61,6 @@ type SourceRead =
 	| { readonly kind: "read"; readonly artifacts: readonly ArtifactRead[] }
 	| { readonly kind: "unreadable"; readonly unreadable: UnreadablePackage };
 
-/**
- * Reads the source in each subdirectory of the directory and verifies the artifacts it offers.
- * An artifact that fails verification is rejected; the others are still offered.
- *
- * @throws when the directory exists but cannot be listed
- */
 export async function readBuiltInSources(
 	sourcesDirectory: string,
 ): Promise<BuiltInSourcesRead> {

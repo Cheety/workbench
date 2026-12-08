@@ -6,11 +6,6 @@ import {
 	prepareArtifactCache,
 } from "../plugin-artifacts.ts";
 
-/**
- * Loads every plugin the built-in sources offer, as an instance would after installing all of
- * them and marking them active. Unreadable sources and the artifacts the sources or the loading
- * reject end up in the discovery.
- */
 export async function loadEveryOfferedPlugin({
 	sourcesDirectory,
 	cacheDirectory,

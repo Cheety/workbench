@@ -54,10 +54,6 @@ const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
 
 const now = (): Date => new Date();
 
-/**
- * How a start brings the built-in plugins into the database: a running instance installs them
- * once, a development instance stores what was just rebuilt on every start.
- */
 export type BuiltInPluginsPolicy =
 	| "install_on_first_start"
 	| "refresh_on_start";
@@ -115,7 +111,6 @@ async function prepareArtifactCacheOrExit(
 	}
 }
 
-/** Starts the instance from the environment and runs it until SIGTERM or SIGINT. */
 export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 	process.stdout.on("error", (error) => {
 		if (systemFailureReason(error) !== CLOSED_PIPE) throw error;

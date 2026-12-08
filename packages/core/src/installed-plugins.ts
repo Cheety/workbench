@@ -16,21 +16,11 @@ export type BuiltInInstallation = {
 	readonly logger: Logger;
 };
 
-/** The plugins marked active, loaded from the artifacts stored with them. */
 export type ActivePlugins = {
 	readonly active: readonly string[];
 	readonly plugins: LoadedPlugins;
 };
 
-/**
- * Installs every plugin the built-in sources offer when no plugin is installed yet, marking
- * active exactly those whose artifact describes them as essential. While a built-in source
- * cannot be read or rejects an artifact it installs none, so a later start installs them all.
- * Once any plugin is installed it neither reads the built-in sources nor changes a plugin.
- * Instances starting against the same empty database install once.
- *
- * @throws when the sources directory exists but cannot be listed, or the database fails
- */
 export async function installBuiltInPluginsOnFirstStart(
 	sql: SQL,
 	installation: BuiltInInstallation,
@@ -48,13 +38,6 @@ export async function installBuiltInPluginsOnFirstStart(
 	if (installed) reportInstalled(offered, installation.logger);
 }
 
-/**
- * Stores the artifact the built-in sources offer now for each built-in plugin, keeping whether
- * it is marked active, and installs the ones not installed yet by their essential mark. Lets a
- * development instance run what was just rebuilt.
- *
- * @throws when the sources directory exists but cannot be listed, or the database fails
- */
 export async function refreshBuiltInPlugins(
 	sql: SQL,
 	installation: BuiltInInstallation,
@@ -82,11 +65,6 @@ const activeRows = z.array(
 
 const digestRows = z.array(z.object({ digest: z.string() }));
 
-/**
- * Loads the plugins marked active from their stored artifacts into the prepared cache. Keeps the
- * extraction of every installed artifact, since an instance started earlier with another active
- * set may share the cache and still serve it.
- */
 export async function loadActivePlugins(
 	sql: SQL,
 	cacheDirectory: string,
