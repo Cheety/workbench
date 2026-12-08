@@ -28,6 +28,24 @@ export type ActivePlugin = {
 	readonly client: PluginClient | null;
 };
 
+/**
+ * Whether two lists of active plugins name the same plugins in the same order
+ * with the same client code, so that a shell that loaded one shows the other.
+ */
+export function isSamePluginSet(
+	loaded: readonly ActivePlugin[],
+	active: readonly ActivePlugin[],
+): boolean {
+	return (
+		loaded.length === active.length &&
+		loaded.every(
+			(plugin, index) =>
+				plugin.name === active[index]?.name &&
+				plugin.client?.chunk === active[index]?.client?.chunk,
+		)
+	);
+}
+
 export type LayoutPlugin = {
 	readonly plugin: string;
 	readonly component: ComponentType<LayoutProps>;

@@ -14,10 +14,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type {
-	ClientPlugins,
-	LayoutPlugin,
-	ShellCommand,
+import {
+	type ActivePlugin,
+	type ClientPlugins,
+	isSamePluginSet,
+	type LayoutPlugin,
+	type ShellCommand,
 } from "./client-plugins.ts";
 import { CommandCenter } from "./command-center.tsx";
 import { RESET_LAYOUT_COMMAND } from "./commands.ts";
@@ -34,6 +36,7 @@ import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
 import { listOverrides, loadShellPlugins } from "./overrides.ts";
+import { PluginAdministrationPage } from "./plugin-administration-page.tsx";
 import { type LoadChunk, PluginChunks } from "./plugin-chunks.ts";
 import { PluginStylesheets } from "./plugin-stylesheets.ts";
 import { browserChannels, type RealtimeChannels } from "./realtime-channels.ts";
@@ -49,6 +52,8 @@ import { type ListedSetting, listPersonalSettings } from "./settings-api.ts";
 import { SettingsDialog } from "./settings-dialog.tsx";
 import {
 	addressShowing,
+	isPluginAdministrationAddress,
+	PLUGIN_ADMINISTRATION_ADDRESS,
 	readAddress,
 	type ShownAddress,
 } from "./shell-address.ts";
@@ -79,12 +84,25 @@ type ShellState =
 	| { readonly kind: "checking_session" }
 	| { readonly kind: "logged_out" }
 	| { readonly kind: "loading_plugins"; readonly session: Session }
+	| { readonly kind: "administering_plugins"; readonly session: Session }
 	| {
 			readonly kind: "ready";
 			readonly session: Session;
+			readonly active: readonly ActivePlugin[];
 			readonly plugins: ClientPlugins;
 	  }
 	| { readonly kind: "failed" };
+
+/**
+ * The shell opens the plugin administration in place of the plugins, so that
+ * the instance admin reaches it even when no layout is active or loads.
+ */
+function stateOfSession(session: Session): ShellState {
+	return session.isInstanceAdmin &&
+		isPluginAdministrationAddress(window.location.search)
+		? { kind: "administering_plugins", session }
+		: { kind: "loading_plugins", session };
+}
 
 export type ShellProps = {
 	readonly loadChunk: LoadChunk;
@@ -122,9 +140,7 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 		findSession().then(
 			(session) =>
 				setState(
-					session === null
-						? { kind: "logged_out" }
-						: { kind: "loading_plugins", session },
+					session === null ? { kind: "logged_out" } : stateOfSession(session),
 				),
 			() => setState({ kind: "failed" }),
 		);
@@ -145,10 +161,11 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 	const session = state.kind === "loading_plugins" ? state.session : null;
 	useEffect(() => {
 		if (session === null) return;
+		let active: readonly ActivePlugin[] = [];
 		loadShellPlugins(
 			{
 				activePlugins: async () => {
-					const active = await listActivePlugins();
+					active = await listActivePlugins();
 					stylesheets.offer(active);
 					return active;
 				},
@@ -157,7 +174,7 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 			chunks,
 			locale,
 		).then(
-			(plugins) => setState({ kind: "ready", session, plugins }),
+			(plugins) => setState({ kind: "ready", session, active, plugins }),
 			() => setState({ kind: "failed" }),
 		);
 	}, [session, chunks, stylesheets, locale]);
@@ -172,16 +189,15 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 			return <Notice text={messages.loadFailed} />;
 		case "logged_out":
 			return (
-				<LoginForm
-					onLoggedIn={(opened) =>
-						setState({ kind: "loading_plugins", session: opened })
-					}
-				/>
+				<LoginForm onLoggedIn={(opened) => setState(stateOfSession(opened))} />
 			);
+		case "administering_plugins":
+			return <AdministeringPlugins session={state.session} />;
 		case "ready":
 			return (
 				<>
 					<ReadyShell
+						active={state.active}
 						plugins={state.plugins}
 						session={state.session}
 						onLoggedOut={() => setState({ kind: "logged_out" })}
@@ -285,12 +301,63 @@ function useTheme(
 	);
 }
 
+function useChannels(): RealtimeChannels | null {
+	const [channels, setChannels] = useState<RealtimeChannels | null>(null);
+	useEffect(() => {
+		const opened = browserChannels();
+		setChannels(opened);
+		return () => opened.close();
+	}, []);
+	return channels;
+}
+
+/**
+ * Reloads the page once the instance is back after a restart with other
+ * plugins than the shell loaded, so that it shows their client parts.
+ */
+function useReloadOnOtherPlugins(
+	channels: RealtimeChannels | null,
+	loaded: readonly ActivePlugin[],
+): void {
+	useEffect(
+		() =>
+			channels?.watchReconnects(() => {
+				listActivePlugins().then(
+					(active) => {
+						if (!isSamePluginSet(loaded, active)) window.location.reload();
+					},
+					(error: unknown) => reportDefect(error, reportError),
+				);
+			}),
+		[channels, loaded],
+	);
+}
+
+function AdministeringPlugins({ session }: { readonly session: Session }) {
+	useTheme(session);
+	const channels = useChannels();
+	return channels === null ? null : (
+		<PluginAdministrationPage session={session} channels={channels} />
+	);
+}
+
+function PluginAdministrationLink({ session }: { readonly session: Session }) {
+	const messages = useMessages(SHELL_MESSAGES);
+	return session.isInstanceAdmin ? (
+		<a href={PLUGIN_ADMINISTRATION_ADDRESS} className="underline">
+			{messages.openPluginAdministration}
+		</a>
+	) : null;
+}
+
 function ReadyShell({
+	active,
 	plugins,
 	session,
 	onLoggedOut,
 	onFailed,
 }: {
+	readonly active: readonly ActivePlugin[];
 	readonly plugins: ClientPlugins;
 	readonly session: Session;
 	readonly onLoggedOut: () => void;
@@ -314,12 +381,8 @@ function ReadyShell({
 	useEffect(() => {
 		if (isFailed) onFailed();
 	}, [isFailed, onFailed]);
-	const [channels, setChannels] = useState<RealtimeChannels | null>(null);
-	useEffect(() => {
-		const opened = browserChannels();
-		setChannels(opened);
-		return () => opened.close();
-	}, []);
+	const channels = useChannels();
+	useReloadOnOtherPlugins(channels, active);
 	const shownWorkspace = state.kind === "shown" ? state.workspace : null;
 	const workspace = useMemo(
 		() =>
@@ -353,7 +416,12 @@ function ReadyShell({
 		case "failed":
 			return <Notice text={messages.loading} />;
 		case "no_layout":
-			return <Notice text={messages.noLayout} />;
+			return (
+				<main className="flex min-h-screen flex-col items-center justify-center gap-2 p-4">
+					<p role="status">{messages.noLayout}</p>
+					<PluginAdministrationLink session={session} />
+				</main>
+			);
 		case "shown":
 			return (
 				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto_auto]">
@@ -409,6 +477,7 @@ function ReadyShell({
 							shell={shell}
 						/>
 						<DevPanelDialog session={session} plugins={plugins} />
+						<PluginAdministrationLink session={session} />
 					</div>
 				</div>
 			);

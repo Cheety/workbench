@@ -1,0 +1,426 @@
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+} from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import axe from "axe-core";
+import type { Subprocess } from "bun";
+import { type Browser, chromium, type Page } from "playwright";
+import { z } from "zod";
+import { markActivePlugins } from "./testing/installed-plugins.ts";
+import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
+
+const BUILD_CLIENT = new URL("./build-client.ts", import.meta.url).pathname;
+const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
+const MAIN = new URL("./main.ts", import.meta.url).pathname;
+
+type ShellUser = { readonly name: string; readonly password: string };
+
+const INSTANCE_ADMIN: ShellUser = {
+	name: "dave",
+	password: "correct staple battery horse",
+};
+
+const USER: ShellUser = {
+	name: "alice",
+	password: "correct horse battery staple",
+};
+
+const LAYOUT = "workbench/default-layout";
+
+const REFERENCE = "workbench/reference";
+
+const PLUGIN_ADMINISTRATION = "?page=plugins";
+
+const PLUGIN_FILES = /\/plugins\//;
+
+const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+const SETUP_TIMEOUT_MS = 120_000;
+
+const BROWSER_TEST_TIMEOUT_MS = 60_000;
+
+const RESTART_TIMEOUT_MS = 30_000;
+
+const logEntrySchema = z.looseObject({ message: z.string() });
+
+const createdUserSchema = z.object({ user: z.string() });
+
+const violationsSchema = z.array(
+	z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
+);
+
+type RunningInstance = {
+	readonly database: FreshDatabase;
+	readonly instanceAdminId: string;
+	readonly port: number;
+	readonly url: string;
+	process: Subprocess<"ignore", "pipe", "pipe">;
+};
+
+let clientDirectory: string | undefined;
+let sourcesDirectory: string | undefined;
+let pluginCacheDirectory: string | undefined;
+let browser: Browser | undefined;
+const instances: RunningInstance[] = [];
+
+async function runToSuccess(
+	command: readonly string[],
+	env: Record<string, string>,
+	stdin: string,
+): Promise<string> {
+	const run = Bun.spawn([...command], {
+		env: { PATH: process.env.PATH ?? "", ...env },
+		stdin: new Blob([stdin]),
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [exitCode, stdout, stderr] = await Promise.all([
+		run.exited,
+		new Response(run.stdout).text(),
+		new Response(run.stderr).text(),
+	]);
+	if (exitCode !== 0)
+		throw new Error(
+			`${command.join(" ")} exited with ${exitCode}: ${stdout}${stderr}`,
+		);
+	return stdout;
+}
+
+async function untilInstanceStarted(
+	stream: ReadableStream<Uint8Array>,
+): Promise<number> {
+	const decoder = new TextDecoder();
+	let buffered = "";
+	let port: number | undefined;
+	for await (const chunk of stream) {
+		buffered += decoder.decode(chunk, { stream: true });
+		const lines = buffered.split("\n");
+		buffered = lines.pop() ?? "";
+		for (const line of lines) {
+			const entry = logEntrySchema.parse(JSON.parse(line));
+			if (entry.message === "server started")
+				port = z.number().int().parse(entry.port);
+			if (entry.message === "instance started" && port !== undefined)
+				return port;
+		}
+	}
+	throw new Error(`the log ended before "instance started": ${buffered}`);
+}
+
+async function createUserIn(
+	database: FreshDatabase,
+	user: ShellUser,
+): Promise<string> {
+	return createdUserSchema.parse(
+		JSON.parse(
+			await runToSuccess(
+				[process.execPath, CREATE_USER, "--name", user.name],
+				{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },
+				`${user.password}\n`,
+			),
+		),
+	).user;
+}
+
+function spawnInstance(
+	database: FreshDatabase,
+	instanceAdminId: string,
+	port: number,
+): Subprocess<"ignore", "pipe", "pipe"> {
+	if (
+		clientDirectory === undefined ||
+		sourcesDirectory === undefined ||
+		pluginCacheDirectory === undefined
+	)
+		throw new Error("the client or the built-in sources are missing");
+	return Bun.spawn([process.execPath, MAIN], {
+		env: {
+			PATH: process.env.PATH ?? "",
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: String(port),
+			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+			PLUGIN_CACHE_DIRECTORY: pluginCacheDirectory,
+			INSTANCE_ADMIN_USERS: instanceAdminId,
+		},
+		stdin: "ignore",
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+}
+
+/** Starts an instance on its own database, with an instance admin and a user. */
+async function startInstance(
+	active: readonly string[],
+): Promise<RunningInstance> {
+	if (sourcesDirectory === undefined)
+		throw new Error("the built-in sources are missing");
+	const database = await createFreshDatabase();
+	const instanceAdminId = await createUserIn(database, INSTANCE_ADMIN);
+	await createUserIn(database, USER);
+	await markActivePlugins(database, sourcesDirectory, active);
+	const started = spawnInstance(database, instanceAdminId, 0);
+	const port = await untilInstanceStarted(started.stdout);
+	const instance: RunningInstance = {
+		database,
+		instanceAdminId,
+		port,
+		url: `http://localhost:${port}/`,
+		process: started,
+	};
+	instances.push(instance);
+	return instance;
+}
+
+/** Starts the instance again on its port once it ended, as a restart policy does. */
+async function startAgainOnceEnded(instance: RunningInstance): Promise<void> {
+	expect(await instance.process.exited).toBe(0);
+	instance.process = spawnInstance(
+		instance.database,
+		instance.instanceAdminId,
+		instance.port,
+	);
+	await untilInstanceStarted(instance.process.stdout);
+}
+
+beforeAll(async () => {
+	clientDirectory = await mkdtemp(join(tmpdir(), "workbench-client-"));
+	sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-sources-"));
+	pluginCacheDirectory = await mkdtemp(
+		join(tmpdir(), "workbench-plugin-cache-"),
+	);
+	await runToSuccess(
+		[process.execPath, BUILD_CLIENT],
+		{
+			CLIENT_DIRECTORY: clientDirectory,
+			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
+		},
+		"",
+	);
+	browser = await chromium.launch();
+}, SETUP_TIMEOUT_MS);
+
+afterEach(async () => {
+	for (const instance of instances.splice(0)) {
+		instance.process.kill("SIGKILL");
+		await instance.process.exited;
+		await instance.database.drop();
+	}
+});
+
+afterAll(async () => {
+	await browser?.close();
+	for (const directory of [
+		clientDirectory,
+		sourcesDirectory,
+		pluginCacheDirectory,
+	])
+		if (directory !== undefined)
+			await rm(directory, { recursive: true, force: true });
+});
+
+async function openPage(url: string): Promise<Page> {
+	if (browser === undefined) throw new Error("the browser did not start");
+	const context = await browser.newContext({ locale: "en-US" });
+	const page = await context.newPage();
+	await page.goto(url);
+	return page;
+}
+
+/** Opens a page whose plugin files never load; the service worker would fetch them past the route. */
+async function openPageWithoutPluginFiles(url: string): Promise<Page> {
+	if (browser === undefined) throw new Error("the browser did not start");
+	const context = await browser.newContext({
+		locale: "en-US",
+		serviceWorkers: "block",
+	});
+	await context.route(PLUGIN_FILES, (route) => route.abort());
+	const page = await context.newPage();
+	await page.goto(url);
+	return page;
+}
+
+async function logInByKeyboard(page: Page, user: ShellUser): Promise<void> {
+	await page
+		.getByRole("heading", { name: "Log in to the Workbench" })
+		.waitFor();
+	await page.keyboard.press("Tab");
+	await page.keyboard.type(user.name);
+	await page.keyboard.press("Tab");
+	await page.keyboard.type(user.password);
+	await page.keyboard.press("Enter");
+}
+
+async function untilShellShown(page: Page): Promise<void> {
+	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
+}
+
+async function untilPluginsListed(page: Page): Promise<void> {
+	await page.getByRole("table", { name: "Installed plugins" }).waitFor();
+}
+
+async function followByKeyboard(page: Page, link: string): Promise<void> {
+	await page.getByRole("link", { name: link }).focus();
+	await page.keyboard.press("Enter");
+}
+
+function stateOf(page: Page, plugin: string) {
+	const [publisher = "", name = ""] = plugin.split("/");
+	return page
+		.getByRole("row")
+		.filter({ has: page.getByRole("cell", { name: publisher, exact: true }) })
+		.filter({ has: page.getByRole("cell", { name, exact: true }) })
+		.getByRole("cell")
+		.nth(3);
+}
+
+async function focusedName(page: Page): Promise<string> {
+	return z
+		.string()
+		.parse(
+			await page.evaluate(
+				`document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent.trim()`,
+			),
+		);
+}
+
+async function wcagViolations(page: Page): Promise<unknown> {
+	await page.evaluate(axe.source);
+	const violations = await page.evaluate(
+		`axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(WCAG_2_2_AA)} } }).then((results) => results.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target }) => target) })))`,
+	);
+	return violationsSchema.parse(violations);
+}
+
+describe("the plugin administration in a browser", () => {
+	test(
+		"lets the instance admin deactivate a plugin by keyboard, shows the pending restart and restarts the instance, after which an open shell reloads without the plugin",
+		async () => {
+			const instance = await startInstance([LAYOUT, REFERENCE]);
+			const shell = await openPage(instance.url);
+			await logInByKeyboard(shell, INSTANCE_ADMIN);
+			await untilShellShown(shell);
+			await shell
+				.getByRole("main")
+				.getByRole("tab", { name: "Reference", exact: true })
+				.waitFor();
+			const administration = await openPage(
+				`${instance.url}${PLUGIN_ADMINISTRATION}`,
+			);
+			await logInByKeyboard(administration, INSTANCE_ADMIN);
+			await untilPluginsListed(administration);
+			const status = administration.getByRole("status");
+			await status.getByText("No restart is pending.").waitFor();
+			const initialStates = await Promise.all(
+				[LAYOUT, REFERENCE].map((plugin) =>
+					stateOf(administration, plugin).textContent(),
+				),
+			);
+
+			await administration
+				.getByRole("button", { name: `Deactivate ${REFERENCE}` })
+				.focus();
+			await administration.keyboard.press("Enter");
+			await stateOf(administration, REFERENCE)
+				.getByText("Inactive after the restart")
+				.waitFor();
+			const focusAfterDeactivating = await focusedName(administration);
+			await status.getByText("A restart is pending").waitFor();
+			const violations = await wcagViolations(administration);
+			await administration
+				.getByRole("button", { name: "Restart the instance" })
+				.focus();
+			const shellReloaded = shell.waitForEvent("load", {
+				timeout: RESTART_TIMEOUT_MS,
+			});
+			await administration.keyboard.press("Enter");
+			await startAgainOnceEnded(instance);
+			await shellReloaded;
+			await untilShellShown(shell);
+			await status.getByText("No restart is pending.").waitFor({
+				timeout: RESTART_TIMEOUT_MS,
+			});
+
+			expect({
+				initialStates,
+				focusAfterDeactivating,
+				violations,
+				referenceTabs: await shell
+					.getByRole("tab", { name: "Reference", exact: true })
+					.count(),
+				referenceState: await stateOf(administration, REFERENCE).textContent(),
+			}).toEqual({
+				initialStates: ["Active", "Active"],
+				focusAfterDeactivating: `Activate ${REFERENCE}`,
+				violations: [],
+				referenceTabs: 0,
+				referenceState: "Inactive",
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is reachable by keyboard when no active plugin provides a layout",
+		async () => {
+			const instance = await startInstance([REFERENCE]);
+			const page = await openPage(instance.url);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await page.getByText("No active plugin provides a layout.").waitFor();
+			const violations = await wcagViolations(page);
+
+			await followByKeyboard(page, "Manage plugins");
+
+			await untilPluginsListed(page);
+			expect({
+				violations,
+				layoutState: await stateOf(page, LAYOUT).textContent(),
+			}).toEqual({ violations: [], layoutState: "Inactive" });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is reachable by keyboard when the layout does not load",
+		async () => {
+			const instance = await startInstance([LAYOUT, REFERENCE]);
+			const page = await openPageWithoutPluginFiles(instance.url);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await page.getByText("The plugin could not be loaded.").waitFor();
+
+			await followByKeyboard(page, "Manage plugins");
+
+			await untilPluginsListed(page);
+			expect(await stateOf(page, LAYOUT).textContent()).toBe("Active");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is neither offered nor shown to a user who is not the instance admin",
+		async () => {
+			const instance = await startInstance([LAYOUT, REFERENCE]);
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+
+			await logInByKeyboard(page, USER);
+
+			await untilShellShown(page);
+			expect({
+				links: await page.getByRole("link", { name: "Manage plugins" }).count(),
+				tables: await page
+					.getByRole("table", { name: "Installed plugins" })
+					.count(),
+			}).toEqual({ links: 0, tables: 0 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});

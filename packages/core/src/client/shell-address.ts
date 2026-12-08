@@ -11,6 +11,23 @@ const WORKSPACE_PARAMETER = "workspace";
 
 const WORKSPACE_LAYOUT_PARAMETER = "layout";
 
+const PAGE_PARAMETER = "page";
+
+const PLUGIN_ADMINISTRATION_PAGE = "plugins";
+
+/** The query that opens the plugin administration, relative to the shell. */
+export const PLUGIN_ADMINISTRATION_ADDRESS = `?${new URLSearchParams({
+	[PAGE_PARAMETER]: PLUGIN_ADMINISTRATION_PAGE,
+})}`;
+
+/** Whether the query of an address opens the plugin administration. */
+export function isPluginAdministrationAddress(search: string): boolean {
+	return (
+		new URLSearchParams(search).get(PAGE_PARAMETER) ===
+		PLUGIN_ADMINISTRATION_PAGE
+	);
+}
+
 /** Reads the workspace and the workspace layout from the query of an address. */
 export function readAddress(search: string): Address {
 	const parameters = new URLSearchParams(search);

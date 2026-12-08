@@ -12,7 +12,11 @@ import type { ComponentType, ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { commandName } from "../command-name.ts";
 import { clientCatalogSchema } from "./client-catalog.ts";
-import { type ActivePlugin, clientPluginsOf } from "./client-plugins.ts";
+import {
+	type ActivePlugin,
+	clientPluginsOf,
+	isSamePluginSet,
+} from "./client-plugins.ts";
 import { PluginChunks } from "./plugin-chunks.ts";
 
 const NOTES_CATALOG = defineClientCatalog({
@@ -459,5 +463,26 @@ describe("the code of a client part", () => {
 		await Promise.allSettled([run()]);
 
 		expect(requested).toEqual([CHUNKS.notes, CHUNKS.notes]);
+	});
+});
+
+describe("the plugin set a shell loaded", () => {
+	test.each([
+		["the same plugins in the same order", [NOTES, LAYOUT], true],
+		["one plugin more", [NOTES, LAYOUT, CLOCK], false],
+		["one plugin less", [LAYOUT], false],
+		["another plugin instead of one", [CLOCK, LAYOUT], false],
+		[
+			"a plugin with another client chunk",
+			[active("acme/notes", NOTES_CATALOG, "/assets/notes-9f9f.js"), LAYOUT],
+			false,
+		],
+		[
+			"a plugin without its client part",
+			[{ name: "acme/notes", client: null }, LAYOUT],
+			false,
+		],
+	])("compared with %s is the same: %p", (_case, active, isSame) => {
+		expect(isSamePluginSet([NOTES, LAYOUT], active)).toBe(isSame);
 	});
 });
