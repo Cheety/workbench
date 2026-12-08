@@ -685,6 +685,35 @@ describe("a plugin package the build rejects", () => {
 	);
 
 	test(
+		"builds the plugins of the publisher that --publisher names although a plugin package of another publisher declares its entry outside the package",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": {
+					"package.json": packageJson("@globex/plugin-chores", "0.3.1", {
+						name: "globex/chores",
+						entry: "../plugin.ts",
+					}),
+				},
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli([
+				...buildArguments(root, output),
+				"--publisher",
+				"acme",
+			]);
+
+			expect(run.exitCode).toBe(0);
+			expect((await readdir(output)).toSorted()).toEqual([
+				"acme-tasks-0.3.1.tar.gz",
+				"workbench-source.json",
+			]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
 		"builds the plugins of the publisher that --publisher names although two plugin packages of another publisher declare the same plugin",
 		async () => {
 			const root = await writeMonorepo({
