@@ -231,6 +231,7 @@ async function startedApiInstance(
 				return new Secret(`wbs_test-session-${issuedSessions}`);
 			},
 		}),
+		isInstanceAdmin,
 		oidc:
 			options.oidcFetch === null ? null : testOidcLogInSetup(options.oidcFetch),
 		pipeline: createOperationPipeline({

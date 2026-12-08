@@ -5,6 +5,11 @@ import { wcagViolations } from "../testing/wcag-violations.ts";
 const PAGE_ENTRY = new URL("./testing/failing-part-page.tsx", import.meta.url)
 	.pathname;
 
+const THROWING_LAYOUT_PAGE_ENTRY = new URL(
+	"./testing/throwing-layout-page.tsx",
+	import.meta.url,
+).pathname;
+
 const ORIGIN = "http://workbench.test";
 
 const PAGE_PATH = "/";
@@ -12,6 +17,8 @@ const PAGE_PATH = "/";
 const PAGE_SCRIPT_URL = `${ORIGIN}/page.js`;
 
 const CHUNK_URL = `${ORIGIN}/assets/failing-1a2b.js`;
+
+const THROWING_LAYOUT_CHUNK_URL = `${ORIGIN}/assets/throwing-3c4d.js`;
 
 const NOTICE = "The plugin could not be loaded.";
 
@@ -31,6 +38,17 @@ const PLUGIN_CHUNK = `export default {
 };
 `;
 
+const THROWING_LAYOUT_CHUNK = `export default {
+	messages: { en: {}, de: {} },
+	views: {},
+	commands: {},
+	contributions: {},
+	layout: () => {
+		throw new Error("the layout failed to render");
+	},
+};
+`;
+
 const SETUP_TIMEOUT_MS = 60_000;
 
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
@@ -39,10 +57,11 @@ const VIEW_TIMEOUT_MS = 10_000;
 
 let browser: Browser | undefined;
 let pageScript = "";
+let throwingLayoutPageScript = "";
 
-async function bundledPageScript(): Promise<string> {
+async function bundledPageScript(entry: string): Promise<string> {
 	const build = await Bun.build({
-		entrypoints: [PAGE_ENTRY],
+		entrypoints: [entry],
 		target: "browser",
 		format: "esm",
 		define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -114,6 +133,31 @@ const chunkGoneAfterRelease: ChunkAnswer = (route) =>
 		body: JSON.stringify({ code: "route_not_found" }),
 	});
 
+async function pageWithThrowingLayout(): Promise<Page> {
+	if (browser === undefined) throw new Error("the browser did not start");
+	const page = await browser.newPage();
+	await page.route(`${ORIGIN}${PAGE_PATH}`, (route) =>
+		route.fulfill({
+			contentType: "text/html",
+			body: `<div id="root"></div><script type="module" src="${PAGE_SCRIPT_URL}"></script>`,
+		}),
+	);
+	await page.route(PAGE_SCRIPT_URL, (route) =>
+		route.fulfill({
+			contentType: "text/javascript",
+			body: throwingLayoutPageScript,
+		}),
+	);
+	await page.route(THROWING_LAYOUT_CHUNK_URL, (route) =>
+		route.fulfill({
+			contentType: "text/javascript",
+			body: THROWING_LAYOUT_CHUNK,
+		}),
+	);
+	await page.goto(`${ORIGIN}${PAGE_PATH}`);
+	return page;
+}
+
 function untilReportedErrors(page: Page, count: number): Promise<unknown> {
 	return page.waitForFunction(
 		(count) =>
@@ -127,7 +171,10 @@ function reportedErrorsOf(page: Page): Promise<string | undefined> {
 }
 
 beforeAll(async () => {
-	pageScript = await bundledPageScript();
+	pageScript = await bundledPageScript(PAGE_ENTRY);
+	throwingLayoutPageScript = await bundledPageScript(
+		THROWING_LAYOUT_PAGE_ENTRY,
+	);
 	browser = await chromium.launch();
 }, SETUP_TIMEOUT_MS);
 
@@ -169,6 +216,23 @@ describe("a view whose chunk fails to load", () => {
 				reportedErrors: await reportedErrorsOf(page),
 				notices: await page.getByText(NOTICE).count(),
 			}).toEqual({ chunkRequests: 2, reportedErrors: "1", notices: 0 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+});
+
+describe("a layout that throws while it renders", () => {
+	test(
+		"shows that the plugin could not be loaded and reports the error",
+		async () => {
+			const page = await pageWithThrowingLayout();
+
+			await untilReportedErrors(page, 1);
+
+			expect({
+				reportedErrors: await reportedErrorsOf(page),
+				notices: await page.getByText(NOTICE).count(),
+			}).toEqual({ reportedErrors: "1", notices: 1 });
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

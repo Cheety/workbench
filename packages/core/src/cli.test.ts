@@ -302,6 +302,7 @@ const REFERENCE_INSTANCE_OPERATIONS = [
 	["core.listApiTokens", "query"],
 	["core.listAuditEntries", "query"],
 	["core.listBacklinks", "query"],
+	["core.listInstalledPlugins", "query"],
 	["core.listInstanceAuditEntries", "query"],
 	["core.listInstanceSettings", "query"],
 	["core.listInvitations", "query"],

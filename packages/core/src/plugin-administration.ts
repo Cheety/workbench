@@ -5,6 +5,7 @@ import {
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import type { LoadFailure } from "./load-failures.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { verifyArtifact } from "./plugin-artifacts.ts";
 import {
@@ -23,17 +24,27 @@ export type LoadedPlugin = {
 	readonly requires: Requirements;
 };
 
-export type LoadedPlugins = readonly LoadedPlugin[];
+export type AttemptedPlugins = {
+	readonly loaded: readonly LoadedPlugin[];
+	readonly rejected: readonly LoadFailure[];
+};
 
-export const NO_LOADED_PLUGINS: LoadedPlugins = [];
+export const NO_ATTEMPTED_PLUGINS: AttemptedPlugins = {
+	loaded: [],
+	rejected: [],
+};
 
-export function catalogLoadedPlugins(
+export function catalogAttemptedPlugins(
 	active: readonly ValidPlugin[],
-): LoadedPlugins {
-	return active.map((plugin) => ({
-		plugin: plugin.name,
-		requires: Object.fromEntries(plugin.requires),
-	}));
+	rejected: readonly LoadFailure[],
+): AttemptedPlugins {
+	return {
+		loaded: active.map((plugin) => ({
+			plugin: plugin.name,
+			requires: Object.fromEntries(plugin.requires),
+		})),
+		rejected,
+	};
 }
 
 export const pluginManage = defineRight({
@@ -75,6 +86,29 @@ type ArtifactRow = z.infer<typeof artifactRow>;
 
 const NO_REQUIREMENTS: Requirements = {};
 
+const listedRow = z.object({
+	publisher: z.string(),
+	name: z.string(),
+	version: z.string(),
+	active: z.boolean(),
+});
+
+const installedPlugin = z.object({
+	plugin: z.string(),
+	publisher: z.string(),
+	name: z.string(),
+	version: z.string(),
+	isMarkedActive: z.boolean(),
+	isLoaded: z.boolean(),
+	isRestartPending: z.boolean(),
+	loadFailure: z.object({ reason: z.string() }).nullable(),
+});
+
+const installedPlugins = z.object({
+	isRestartPending: z.boolean(),
+	plugins: z.array(installedPlugin),
+});
+
 const markedPluginAudit = (
 	_input: unknown,
 	{ plugin, version, digest }: MarkedPlugin,
@@ -83,9 +117,16 @@ const markedPluginAudit = (
 	plugin: { plugin, version, digest },
 });
 
-export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
+export function pluginAdministrationOperationsOf({
+	loaded,
+	rejected,
+}: AttemptedPlugins) {
 	const isLoaded = (plugin: string): boolean =>
 		loaded.some((running) => running.plugin === plugin);
+	const findLoadFailure = (plugin: string): LoadFailure | undefined =>
+		rejected.find((failure) => failure.plugin === plugin);
+	const wasAttempted = (plugin: string): boolean =>
+		isLoaded(plugin) || findLoadFailure(plugin) !== undefined;
 	const requirementsOf = (row: ArtifactRow): Requirements => {
 		const described = describedRequirements(row);
 		if (described !== undefined) return described;
@@ -120,7 +161,7 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 			plugin,
 			...marked,
 			isMarkedActive,
-			isRestartPending: isMarkedActive !== isLoaded(plugin),
+			isRestartPending: isMarkedActive !== wasAttempted(plugin),
 		};
 	};
 	const unmetRequirements = async (
@@ -176,6 +217,44 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 			.toSorted(comparePluginIds);
 	};
 	return {
+		listInstalledPlugins: defineInstanceOperation({
+			name: "listInstalledPlugins",
+			kind: "query",
+			right: pluginManage.name,
+			input: z.object({}),
+			output: installedPlugins,
+			execute: async (_input, ctx) => {
+				const plugins = z
+					.array(listedRow)
+					.parse(
+						await ctx.sql`SELECT publisher, name, version, active FROM core.plugins`,
+					)
+					.map(({ publisher, name, version, active }) => {
+						const plugin = `${publisher}/${name}`;
+						const loadFailure = findLoadFailure(plugin);
+						return {
+							plugin,
+							publisher,
+							name,
+							version,
+							isMarkedActive: active,
+							isLoaded: isLoaded(plugin),
+							isRestartPending: active !== wasAttempted(plugin),
+							loadFailure:
+								loadFailure === undefined
+									? null
+									: { reason: loadFailure.reason },
+						};
+					})
+					.toSorted((left, right) =>
+						comparePluginIds(left.plugin, right.plugin),
+					);
+				return {
+					isRestartPending: plugins.some((plugin) => plugin.isRestartPending),
+					plugins,
+				};
+			},
+		}),
 		activatePlugin: defineInstanceOperation({
 			name: "activatePlugin",
 			kind: "mutation",

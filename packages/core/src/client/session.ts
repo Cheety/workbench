@@ -13,6 +13,7 @@ const UNAUTHENTICATED_STATUS = 401;
 
 const sessionSchema = z.object({
 	user: z.object({ name: z.string() }),
+	isInstanceAdmin: z.boolean(),
 	csrfToken: z.string(),
 });
 
@@ -26,6 +27,7 @@ const pluginListSchema = z.object({
 
 export type Session = {
 	readonly user: { readonly name: string };
+	readonly isInstanceAdmin: boolean;
 	readonly csrfToken: string;
 };
 
