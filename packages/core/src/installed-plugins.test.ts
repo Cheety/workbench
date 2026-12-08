@@ -161,6 +161,19 @@ function installing(sourcesDirectory: string, now: Date = INSTALLED_AT) {
 	};
 }
 
+const waitingRow = z.tuple([z.object({ waiting: z.number() })]);
+
+async function untilSessionsWaitForALock(count: number): Promise<void> {
+	for (;;) {
+		const [{ waiting }] = waitingRow.parse([
+			...(await database.sql`
+				SELECT count(*)::integer AS waiting FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`),
+		]);
+		if (waiting >= count) return;
+	}
+}
+
 function logged(entries: readonly LogEntry[], message: string): LogEntry[] {
 	return entries.filter((entry) => entry.message === message);
 }
@@ -235,27 +248,58 @@ describe("installing the built-in plugins on the first start", () => {
 		expect(entries).toEqual([]);
 	});
 
-	test("installs only once when two instances start against the same empty database", async () => {
-		const sources = await temporaryDirectory("workbench-sources-");
-		await writeSource(sources, "acme", [{ id: "acme/notes" }]);
-		const other = new SQL(database.url, { max: 1 });
-
+	test("installs the offer of exactly one of two instances that start against the same empty database", async () => {
+		const sourcesOfOne = await temporaryDirectory("workbench-sources-");
+		const sourcesOfOther = await temporaryDirectory("workbench-sources-");
+		await writeSource(sourcesOfOne, "acme", [
+			{ id: "acme/board" },
+			{ id: "acme/notes" },
+		]);
+		await writeSource(sourcesOfOther, "acme", [
+			{ id: "acme/layout", version: "1.1.0" },
+			{ id: "acme/notes", version: "1.1.0" },
+		]);
+		const one = installing(sourcesOfOne);
+		const other = installing(sourcesOfOther, REFRESHED_AT);
+		const oneSql = new SQL(database.url, { max: 1 });
+		const otherSql = new SQL(database.url, { max: 1 });
+		const blockerSql = new SQL(database.url, { max: 1 });
 		try {
-			await Promise.all([
-				installBuiltInPluginsOnFirstStart(
-					database.sql,
-					installing(sources).installation,
-				),
-				installBuiltInPluginsOnFirstStart(
-					other,
-					installing(sources, REFRESHED_AT).installation,
-				),
+			await blockerSql`BEGIN`;
+			await blockerSql`LOCK TABLE core.plugins IN ACCESS EXCLUSIVE MODE`;
+			const installs = Promise.all([
+				installBuiltInPluginsOnFirstStart(oneSql, one.installation),
+				installBuiltInPluginsOnFirstStart(otherSql, other.installation),
 			]);
+			await untilSessionsWaitForALock(2);
+			await blockerSql`COMMIT`;
+
+			await installs;
 		} finally {
-			await other.close();
+			await Promise.all([oneSql.close(), otherSql.close(), blockerSql.close()]);
 		}
 
-		expect((await installedRows()).map(({ name }) => name)).toEqual(["notes"]);
+		expect([
+			[
+				{ name: "board", version: "1.0.0", installed_at: INSTALLED_AT },
+				{ name: "notes", version: "1.0.0", installed_at: INSTALLED_AT },
+			],
+			[
+				{ name: "layout", version: "1.1.0", installed_at: REFRESHED_AT },
+				{ name: "notes", version: "1.1.0", installed_at: REFRESHED_AT },
+			],
+		]).toContainEqual(
+			(await installedRows()).map(({ name, version, installed_at }) => ({
+				name,
+				version,
+				installed_at,
+			})),
+		);
+		expect(
+			[...one.entries, ...other.entries].filter(
+				({ message }) => message === "plugins installed",
+			),
+		).toHaveLength(1);
 	});
 
 	test("installs nothing while the built-in sources reject an artifact, reports it as not installed, and installs all on the first start they offer all", async () => {

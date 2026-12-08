@@ -414,13 +414,14 @@ describe("built-in sources of an instance", () => {
 });
 
 describe("plugins of an instance", () => {
-	test("are installed from the built-in source on the first start, with exactly the essential ones active", async () => {
+	test("are installed from the built-in source on the first start, with exactly the essential ones active whatever PLUGINS names", async () => {
 		const database = await freshDatabase();
 		const offered = await pluginsOffered();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
+			PLUGINS: "workbench/reference",
 		});
 
 		const startup = await readLog(instance.stdout).until("plugins started");
