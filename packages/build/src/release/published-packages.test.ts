@@ -134,7 +134,7 @@ describe("the tag of a package release", () => {
 		expect(await releaseOfTag(`ui-v${version}`)).toEqual({
 			name: "ui",
 			version,
-			distTag: "latest",
+			distTag: distTagOf(version),
 		});
 	});
 
@@ -186,7 +186,7 @@ describe("the pack command", () => {
 
 			expect({ exitCode, stdout }).toEqual({
 				exitCode: 0,
-				stdout: `tarball=${join(output, `cheety-workbench-sdk-${version}.tgz`)}\ndist-tag=latest\n`,
+				stdout: `tarball=${join(output, `cheety-workbench-sdk-${version}.tgz`)}\ndist-tag=${distTagOf(version)}\n`,
 			});
 		} finally {
 			await rm(output, { recursive: true, force: true });
