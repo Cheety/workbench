@@ -34,6 +34,14 @@ export const requestChunkStatusFromInstance: RequestChunkStatus = async (
 	chunk,
 ) => (await fetch(chunk, { method: "HEAD", cache: "no-store" })).status;
 
+/** The instance no longer has the chunk, as after a release; no defect, a reload helps. */
+export class MissingChunkError extends Error {
+	constructor(chunk: string, cause: unknown) {
+		super(`the instance no longer has the chunk ${chunk}`, { cause });
+		this.name = "MissingChunkError";
+	}
+}
+
 export class InvalidClientPluginError extends Error {
 	constructor(chunk: string) {
 		super(`the chunk ${chunk} exports no client plugin`);
