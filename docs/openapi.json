@@ -513,6 +513,10 @@
 											"required": ["id", "name"],
 											"additionalProperties": false
 										},
+										"isInstanceAdmin": {
+											"type": "boolean",
+											"description": "Whether the user is an instance admin; the shell offers the plugin administration only then."
+										},
 										"csrfToken": { "type": "string" },
 										"expiresAt": {
 											"type": "string",
@@ -520,7 +524,12 @@
 											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 										}
 									},
-									"required": ["user", "csrfToken", "expiresAt"],
+									"required": [
+										"user",
+										"isInstanceAdmin",
+										"csrfToken",
+										"expiresAt"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -615,6 +624,10 @@
 											"required": ["id", "name"],
 											"additionalProperties": false
 										},
+										"isInstanceAdmin": {
+											"type": "boolean",
+											"description": "Whether the user is an instance admin; the shell offers the plugin administration only then."
+										},
 										"csrfToken": { "type": "string" },
 										"expiresAt": {
 											"type": "string",
@@ -622,7 +635,12 @@
 											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 										}
 									},
-									"required": ["user", "csrfToken", "expiresAt"],
+									"required": [
+										"user",
+										"isInstanceAdmin",
+										"csrfToken",
+										"expiresAt"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -779,6 +797,10 @@
 											"required": ["id", "name"],
 											"additionalProperties": false
 										},
+										"isInstanceAdmin": {
+											"type": "boolean",
+											"description": "Whether the user is an instance admin; the shell offers the plugin administration only then."
+										},
 										"csrfToken": { "type": "string" },
 										"expiresAt": {
 											"type": "string",
@@ -786,7 +808,12 @@
 											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 										}
 									},
-									"required": ["user", "csrfToken", "expiresAt"],
+									"required": [
+										"user",
+										"isInstanceAdmin",
+										"csrfToken",
+										"expiresAt"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -4934,6 +4961,130 @@
 											"properties": {
 												"code": {
 													"enum": ["workspace_not_found", "object_not_found"]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/operations/core.listInstalledPlugins": {
+			"post": {
+				"operationId": "core.listInstalledPlugins",
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": { "type": "object", "properties": {} }
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"isRestartPending": { "type": "boolean" },
+										"plugins": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"plugin": { "type": "string" },
+													"publisher": { "type": "string" },
+													"name": { "type": "string" },
+													"version": { "type": "string" },
+													"isMarkedActive": { "type": "boolean" },
+													"isLoaded": { "type": "boolean" },
+													"isRestartPending": { "type": "boolean" }
+												},
+												"required": [
+													"plugin",
+													"publisher",
+													"name",
+													"version",
+													"isMarkedActive",
+													"isLoaded",
+													"isRestartPending"
+												],
+												"additionalProperties": false
+											}
+										}
+									},
+									"required": ["isRestartPending", "plugins"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"not_instance_admin",
+														"instance_outside_token_scope",
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
+													]
 												}
 											}
 										}

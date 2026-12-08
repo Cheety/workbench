@@ -54,6 +54,28 @@ const markedRow = z.object({ version: z.string(), digest: z.string() });
 
 const requiringRow = z.object({ plugin: z.string() });
 
+const installedRow = z.object({
+	publisher: z.string(),
+	name: z.string(),
+	version: z.string(),
+	active: z.boolean(),
+});
+
+const installedPlugin = z.object({
+	plugin: z.string(),
+	publisher: z.string(),
+	name: z.string(),
+	version: z.string(),
+	isMarkedActive: z.boolean(),
+	isLoaded: z.boolean(),
+	isRestartPending: z.boolean(),
+});
+
+const installedPlugins = z.object({
+	isRestartPending: z.boolean(),
+	plugins: z.array(installedPlugin),
+});
+
 const markedPluginAudit = (
 	_input: unknown,
 	{ plugin, version, digest }: MarkedPlugin,
@@ -113,6 +135,40 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 		return rows.map((row) => row.plugin).toSorted(comparePluginIds);
 	};
 	return {
+		listInstalledPlugins: defineInstanceOperation({
+			name: "listInstalledPlugins",
+			kind: "query",
+			right: pluginManage.name,
+			input: z.object({}),
+			output: installedPlugins,
+			execute: async (_input, ctx) => {
+				const plugins = z
+					.array(installedRow)
+					.parse(
+						await ctx.sql`SELECT publisher, name, version, active FROM core.plugins`,
+					)
+					.map(({ publisher, name, version, active }) => {
+						const plugin = `${publisher}/${name}`;
+						const isLoadedNow = isLoaded(plugin);
+						return {
+							plugin,
+							publisher,
+							name,
+							version,
+							isMarkedActive: active,
+							isLoaded: isLoadedNow,
+							isRestartPending: active !== isLoadedNow,
+						};
+					})
+					.toSorted((left, right) =>
+						comparePluginIds(left.plugin, right.plugin),
+					);
+				return {
+					isRestartPending: plugins.some((plugin) => plugin.isRestartPending),
+					plugins,
+				};
+			},
+		}),
 		activatePlugin: defineInstanceOperation({
 			name: "activatePlugin",
 			kind: "mutation",

@@ -379,3 +379,118 @@ describe("restarting the instance", () => {
 		});
 	});
 });
+
+describe("listing the installed plugins", () => {
+	test("names each with publisher, name, version and state, by plugin ID", async () => {
+		const harness = await startInstance();
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toEqual({
+			isRestartPending: false,
+			plugins: [
+				{
+					plugin: "acme/board",
+					publisher: "acme",
+					name: "board",
+					version: "1.0.0",
+					isMarkedActive: true,
+					isLoaded: true,
+					isRestartPending: false,
+				},
+				{
+					plugin: "acme/kanban",
+					publisher: "acme",
+					name: "kanban",
+					version: "1.0.0",
+					isMarkedActive: true,
+					isLoaded: true,
+					isRestartPending: false,
+				},
+				{
+					plugin: "acme/notes",
+					publisher: "acme",
+					name: "notes",
+					version: "1.0.0",
+					isMarkedActive: true,
+					isLoaded: true,
+					isRestartPending: false,
+				},
+				{
+					plugin: "acme/weather",
+					publisher: "acme",
+					name: "weather",
+					version: "2.1.0",
+					isMarkedActive: false,
+					isLoaded: false,
+					isRestartPending: false,
+				},
+			],
+		});
+	});
+
+	test("reports the restart that a deactivated plugin waits for", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/kanban" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toMatchObject({
+			isRestartPending: true,
+			plugins: [
+				{ plugin: "acme/board", isRestartPending: false },
+				{
+					plugin: "acme/kanban",
+					isMarkedActive: false,
+					isLoaded: true,
+					isRestartPending: true,
+				},
+				{ plugin: "acme/notes", isRestartPending: false },
+				{ plugin: "acme/weather", isRestartPending: false },
+			],
+		});
+	});
+
+	test("reports the restart that an activated plugin waits for", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toMatchObject({
+			isRestartPending: true,
+			plugins: [
+				{ plugin: "acme/board" },
+				{ plugin: "acme/kanban" },
+				{ plugin: "acme/notes" },
+				{
+					plugin: "acme/weather",
+					isMarkedActive: true,
+					isLoaded: false,
+					isRestartPending: true,
+				},
+			],
+		});
+	});
+
+	test("is denied to an actor who is not an instance admin", async () => {
+		const harness = await startInstance();
+
+		const result = await call(harness, ALICE, "core.listInstalledPlugins", {});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "not_instance_admin" },
+		});
+	});
+});

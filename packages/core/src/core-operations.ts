@@ -284,6 +284,11 @@ export function coreOperations({
 		instanceOperationOf(CORE_OWNER, override.approveOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.revokeOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.listOverrides, EVERY_ACTOR),
+		instanceOperationOf(
+			CORE_OWNER,
+			plugin.listInstalledPlugins,
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(CORE_OWNER, plugin.activatePlugin, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, plugin.deactivatePlugin, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, restartInstanceOperation, INSTANCE_ADMIN),
