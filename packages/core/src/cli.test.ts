@@ -12,13 +12,7 @@ import {
 import { z } from "zod";
 import { type Fetch, runCommandLine } from "./cli.ts";
 import { Secret } from "./config.ts";
-import { coreOperations } from "./core-operations.ts";
 import type { PluginPackage } from "./kernel.ts";
-import { NO_LINK_TYPES } from "./link-types.ts";
-import { NO_OVERRIDES } from "./overrides.ts";
-import { NO_LOADED_PLUGINS } from "./plugin-administration.ts";
-import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
-import { NO_SETTINGS } from "./settings.ts";
 import {
 	API_INSTANCE_WORKSPACE,
 	type ApiInstance,
@@ -282,6 +276,72 @@ async function overHttp(
 	return answer.parse(await response.json());
 }
 
+const REFERENCE_INSTANCE_OPERATIONS = [
+	["core.activatePlugin", "mutation"],
+	["core.adoptWorkspaceLayout", "mutation"],
+	["core.approveOverride", "mutation"],
+	["core.clearInstanceSetting", "mutation"],
+	["core.clearShortcut", "mutation"],
+	["core.clearUserSetting", "mutation"],
+	["core.clearWorkspaceSetting", "mutation"],
+	["core.createApiToken", "mutation"],
+	["core.createInvitation", "mutation"],
+	["core.createServiceAccount", "mutation"],
+	["core.createServiceAccountApiToken", "mutation"],
+	["core.createWorkspace", "mutation"],
+	["core.deactivatePlugin", "mutation"],
+	["core.deactivateServiceAccount", "mutation"],
+	["core.deactivateUser", "mutation"],
+	["core.defineRole", "mutation"],
+	["core.deleteUser", "mutation"],
+	["core.deleteWorkspace", "mutation"],
+	["core.findLayout", "query"],
+	["core.getWorkspaceLayout", "query"],
+	["core.grantMembership", "mutation"],
+	["core.linkObjects", "mutation"],
+	["core.listApiTokens", "query"],
+	["core.listAuditEntries", "query"],
+	["core.listBacklinks", "query"],
+	["core.listInstanceAuditEntries", "query"],
+	["core.listInstanceSettings", "query"],
+	["core.listInvitations", "query"],
+	["core.listLinks", "query"],
+	["core.listOverrides", "query"],
+	["core.listPersonalSecrets", "query"],
+	["core.listPersonalSettings", "query"],
+	["core.listPluginRegistrations", "query"],
+	["core.listServiceAccountApiTokens", "query"],
+	["core.listServiceAccounts", "query"],
+	["core.listSettings", "query"],
+	["core.listShortcuts", "query"],
+	["core.listUsers", "query"],
+	["core.listWorkspaceLayouts", "query"],
+	["core.listWorkspaces", "query"],
+	["core.lockSetting", "mutation"],
+	["core.publishLayout", "mutation"],
+	["core.removePersonalSecret", "mutation"],
+	["core.renameServiceAccount", "mutation"],
+	["core.restartInstance", "mutation"],
+	["core.restoreWorkspace", "mutation"],
+	["core.revokeApiToken", "mutation"],
+	["core.revokeInvitation", "mutation"],
+	["core.revokeMembership", "mutation"],
+	["core.revokeOverride", "mutation"],
+	["core.revokeServiceAccountApiToken", "mutation"],
+	["core.saveLayout", "mutation"],
+	["core.searchObjects", "query"],
+	["core.setInstanceSetting", "mutation"],
+	["core.setPersonalSecret", "mutation"],
+	["core.setShortcut", "mutation"],
+	["core.setUserSetting", "mutation"],
+	["core.setWorkspaceSetting", "mutation"],
+	["core.unlockSetting", "mutation"],
+	["workbench/reference.createNote", "mutation"],
+	["workbench/reference.listNoteTemplates", "query"],
+	["workbench/reference.listNotes", "query"],
+	["workbench/reference.renameNote", "mutation"],
+];
+
 describe("the command line listing the operations", () => {
 	test("names the command, the operation and the kind of every operation of the instance", async () => {
 		const api = await startReferenceInstance();
@@ -293,33 +353,7 @@ describe("the command line listing the operations", () => {
 		expect(run.stderr).toBe("");
 		expect(lines.at(-1)).toBe("");
 		const listed = lines.slice(0, -1).map((line) => line.split("\t").slice(1));
-		expect(listed).toHaveLength(
-			coreOperations({
-				settings: NO_SETTINGS,
-				linkTypes: NO_LINK_TYPES,
-				overrides: NO_OVERRIDES,
-				registrations: NO_REGISTRATIONS,
-				loaded: NO_LOADED_PLUGINS,
-			}).length + 4,
-		);
-		expect(listed).toEqual(
-			expect.arrayContaining([
-				...coreOperations({
-					settings: NO_SETTINGS,
-					linkTypes: NO_LINK_TYPES,
-					overrides: NO_OVERRIDES,
-					registrations: NO_REGISTRATIONS,
-					loaded: NO_LOADED_PLUGINS,
-				}).map(({ name, kind }) => [name, kind]),
-				["workbench/reference.createNote", "mutation"],
-				["workbench/reference.listNoteTemplates", "query"],
-				["workbench/reference.listNotes", "query"],
-				["workbench/reference.renameNote", "mutation"],
-			]),
-		);
-		expect(listed.map(([name]) => name)).toEqual(
-			listed.map(([name]) => name).toSorted(),
-		);
+		expect(listed).toEqual(REFERENCE_INSTANCE_OPERATIONS);
 		expect(lines).toContain(
 			"workbench/reference create-note\tworkbench/reference.createNote\tmutation",
 		);
