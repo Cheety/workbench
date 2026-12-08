@@ -51,7 +51,6 @@ const LAYOUT_PROPS: LayoutProps = {
 	layout: { Region: () => null, openView: () => {} },
 };
 
-/** The part of the plugin that `?part=` names: `view` (the default), `contribution` or `layout`. */
 function partOf(search: string): ComponentType {
 	const part = new URLSearchParams(search).get("part") ?? "view";
 	const [view] = plugins.views;

@@ -34,11 +34,6 @@ function withChunkOfAnEarlierRelease(
 	};
 }
 
-/**
- * Lets `page` know the active plugins as a tab still open from an earlier release does:
- * `plugin` with a chunk the instance no longer serves. The returned function ends that,
- * so the next load of the page sees the plugins of the instance again.
- */
 export async function knowChunkOfAnEarlierRelease(
 	page: Page,
 	plugin: string,

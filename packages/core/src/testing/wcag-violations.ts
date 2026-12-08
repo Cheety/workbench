@@ -10,7 +10,6 @@ const violationsSchema = z.array(
 
 export type WcagViolations = z.infer<typeof violationsSchema>;
 
-/** Runs axe-core on the page against WCAG 2.2 AA; an accessible page has none. */
 export async function wcagViolations(page: Page): Promise<WcagViolations> {
 	await page.evaluate(axe.source);
 	const violations = await page.evaluate(

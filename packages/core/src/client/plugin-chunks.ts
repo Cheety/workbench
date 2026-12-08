@@ -12,17 +12,10 @@ import { isRecord } from "../is-record.ts";
 
 export type LoadChunk = (chunk: string) => Promise<unknown>;
 
-/** Answers with the HTTP status the instance gives for the chunk now, bypassing every cache. */
 export type RequestChunkStatus = (chunk: string) => Promise<number>;
 
-/** Loads the page anew, and with it the chunks of the current release. */
 export type ReloadPage = () => void;
 
-/**
- * `missing`: the instance answers 404 for the chunk, as for a tab left open
- * over a new release whose plugins have other chunks; only a reload helps.
- * `failed`: any other failure, such as the network or the code of the chunk.
- */
 export type LoadedChunk =
 	| { readonly kind: "loaded"; readonly code: ClientPlugin }
 	| { readonly kind: "missing"; readonly error: unknown }
@@ -34,7 +27,6 @@ export const requestChunkStatusFromInstance: RequestChunkStatus = async (
 	chunk,
 ) => (await fetch(chunk, { method: "HEAD", cache: "no-store" })).status;
 
-/** The instance no longer has the chunk, as after a release; no defect, a reload helps. */
 export class MissingChunkError extends Error {
 	constructor(chunk: string, cause: unknown) {
 		super(`the instance no longer has the chunk ${chunk}`, { cause });
@@ -132,7 +124,6 @@ export class PluginChunks {
 		try {
 			return (await this.#requestStatus(chunk)) === NOT_FOUND;
 		} catch {
-			// Only a 404 proves the chunk missing; a failed check leaves the import error as the failure.
 			return false;
 		}
 	}
