@@ -4,6 +4,7 @@ import {
 	mkdtemp,
 	readdir,
 	readFile,
+	rename,
 	rm,
 	writeFile,
 } from "node:fs/promises";
@@ -343,6 +344,46 @@ describe("the built-in sources of an instance", () => {
 		expect(discovery.packages.map(({ pluginId }) => pluginId).sort()).toEqual([
 			"acme/notes",
 			"globex/notes",
+		]);
+	});
+
+	test("skip the staging directory a crashed build left with part of a source", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		await writeSource(sources, "acme", [
+			{ id: "acme/notes", bytes: notesArtifact() },
+		]);
+		await mkdir(join(sources, ".globex.staging"));
+		await Bun.write(
+			join(sources, ".globex.staging", "globex-notes-1.2.0.tar.gz"),
+			notesArtifact({ ...NOTES_DESCRIPTION, plugin: "globex/notes" }),
+		);
+
+		const { discovery } = await load(sources);
+
+		expect(discovery).toEqual({
+			packages: [expect.objectContaining({ pluginId: "acme/notes" })],
+			unreadable: [],
+			rejected: [],
+		});
+	});
+
+	test("skip the staging directory a crashed build left with a complete source", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		await writeSource(sources, "acme", [
+			{ id: "acme/notes", bytes: notesArtifact() },
+		]);
+		const built = await writeSource(sources, "globex", [
+			{
+				id: "globex/notes",
+				bytes: notesArtifact({ ...NOTES_DESCRIPTION, plugin: "globex/notes" }),
+			},
+		]);
+		await rename(built, join(sources, ".globex.staging"));
+
+		const { discovery } = await load(sources);
+
+		expect(discovery.packages.map(({ pluginId }) => pluginId)).toEqual([
+			"acme/notes",
 		]);
 	});
 
