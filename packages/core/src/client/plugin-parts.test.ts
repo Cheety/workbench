@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import axe from "axe-core";
 import { type Browser, chromium, type Page, type Route } from "playwright";
+import { wcagViolations } from "../testing/wcag-violations.ts";
 
 const PAGE_ENTRY = new URL("./testing/failing-part-page.tsx", import.meta.url)
 	.pathname;
@@ -19,8 +19,6 @@ const RELOAD_NOTICE =
 	"The Workbench was updated. Reload the page to load this plugin.";
 
 const RELOAD = "Reload";
-
-const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const OVERVIEW = "Overview of the plugin";
 
@@ -110,13 +108,6 @@ const chunkGoneAfterRelease: ChunkAnswer = (route) =>
 		body: JSON.stringify({ code: "route_not_found" }),
 	});
 
-async function violationsOf(page: Page): Promise<unknown> {
-	await page.evaluate(axe.source);
-	return page.evaluate(
-		`axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(WCAG_2_2_AA)} } }).then((results) => results.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target }) => target) })))`,
-	);
-}
-
 function untilReportedErrors(page: Page, count: number): Promise<unknown> {
 	return page.waitForFunction(
 		(count) =>
@@ -188,7 +179,7 @@ describe("a view whose chunk the instance no longer has after a release", () => 
 				reloads: await page.getByRole("button", { name: RELOAD }).count(),
 				notices: await page.getByText(NOTICE).count(),
 				reportedErrors: await reportedErrorsOf(page),
-				violations: await violationsOf(page),
+				violations: await wcagViolations(page),
 			}).toEqual({
 				reloads: 1,
 				notices: 0,

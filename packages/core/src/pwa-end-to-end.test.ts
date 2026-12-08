@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import axe from "axe-core";
 import type { Subprocess } from "bun";
 import {
 	type Browser,
@@ -20,6 +19,7 @@ import { buildClient } from "./client-build.ts";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
+import { wcagViolations } from "./testing/wcag-violations.ts";
 
 const REPOSITORY = new URL("../../../", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
@@ -29,8 +29,6 @@ const USER = { name: "alice", password: "correct horse battery staple" };
 
 const OFFLINE_HINT =
 	"You are offline. The Workbench works again once the connection is back.";
-
-const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const SETUP_TIMEOUT_MS = 120_000;
 
@@ -64,10 +62,6 @@ const logEntrySchema = z.looseObject({ message: z.string() });
 const installabilitySchema = z.object({
 	installabilityErrors: z.array(z.object({ errorId: z.string() })),
 });
-
-const violationsSchema = z.array(
-	z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
-);
 
 type Instance = Subprocess<"ignore", "pipe", "pipe">;
 
@@ -229,14 +223,6 @@ async function popOut(page: Page, view: string): Promise<void> {
 
 async function cachedPaths(page: Page): Promise<string[]> {
 	return z.array(z.string()).parse(await page.evaluate(CACHED_PATHS));
-}
-
-async function wcagViolations(page: Page): Promise<unknown> {
-	await page.evaluate(axe.source);
-	const violations = await page.evaluate(
-		`axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(WCAG_2_2_AA)} } }).then((results) => results.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target }) => target) })))`,
-	);
-	return violationsSchema.parse(violations);
 }
 
 beforeAll(async () => {

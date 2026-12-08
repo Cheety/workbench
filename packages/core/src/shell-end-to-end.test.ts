@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Region } from "@workbench/sdk/client";
 import { THEMES, type Theme } from "@workbench/ui/themes";
-import axe from "axe-core";
 import type { Subprocess } from "bun";
 import {
 	type Browser,
@@ -17,6 +16,7 @@ import { z } from "zod";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
+import { wcagViolations } from "./testing/wcag-violations.ts";
 
 const BUILD_CLIENT = new URL("./build-client.ts", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
@@ -108,8 +108,6 @@ const THEME_CHOICES: Readonly<Record<Theme, string>> = {
 	dark: "Dark",
 };
 
-const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
 
 const SETUP_TIMEOUT_MS = 120_000;
@@ -126,10 +124,6 @@ const savedLayoutSchema = z.object({
 		z.looseObject({ panels: z.record(z.string(), z.unknown()) }),
 	),
 });
-
-const violationsSchema = z.array(
-	z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
-);
 
 const importMapSchema = z.record(z.string(), z.string());
 
@@ -460,14 +454,6 @@ function withChunkOfAnEarlierRelease(
 				: listed,
 		),
 	};
-}
-
-async function wcagViolations(page: Page): Promise<unknown> {
-	await page.evaluate(axe.source);
-	const violations = await page.evaluate(
-		`axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(WCAG_2_2_AA)} } }).then((results) => results.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target }) => target) })))`,
-	);
-	return violationsSchema.parse(violations);
 }
 
 async function focused(page: Page): Promise<z.infer<typeof focusSchema>> {
