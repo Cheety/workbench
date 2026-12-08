@@ -45,24 +45,45 @@ bun test packages/core/src/kernel.test.ts -t "activates required plugins first"
 
 ```sh
 bun run build
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/reference bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
-`bun run build` baut Shell und eingebaute Quelle nach `dist/`; die Instanz lädt Plugins nur aus deren Artefakten, ohne den Build startet sie mit `built-in sources missing` und ohne Plugins. Nach einer Änderung an einem Plugin-Paket erneut bauen. `SECRETS_KEY` ist der Schlüssel, mit dem die Instanz Secrets verschlüsselt; die Rezepte nutzen alle denselben festen, damit gespeicherte Secrets einen Neustart überstehen. Ohne ihn endet der Start mit `invalid configuration, not starting` (siehe [Ungültige Konfiguration](#ungültige-konfiguration)). Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, endet das Log mit diesen Einträgen (eine JSON-Zeile je Eintrag, hier gekürzt):
+`bun run build` baut Shell und eingebaute Quelle nach `dist/`. Der erste Start gegen eine leere Datenbank installiert alle eingebauten Plugins in `core.plugins` und markiert nur `workbench/default-layout` als aktiv; ohne den Build startet er mit `built-in sources missing` und ohne Plugins. Jeder spätere Start lädt die aktiven Plugins aus ihren Artefakten in der Datenbank und liest `dist/sources/` nicht mehr; nach einer Änderung an einem Plugin-Paket deshalb `bun dev` nehmen oder die Datenbank neu anlegen. `SECRETS_KEY` ist der Schlüssel, mit dem die Instanz Secrets verschlüsselt; die Rezepte nutzen alle denselben festen, damit gespeicherte Secrets einen Neustart überstehen. Ohne ihn endet der Start mit `invalid configuration, not starting` (siehe [Ungültige Konfiguration](#ungültige-konfiguration)). Der Server läuft im Hintergrund, bis er gestoppt wird. Ist der Start fertig, endet das Log mit diesen Einträgen (eine JSON-Zeile je Eintrag, hier gekürzt):
 
 ```json
 {"level":"info","message":"server started","port":3123}
 {"level":"info","message":"migration applied","schema":"core","migration":"0001_create_workspaces.sql"}
-{"level":"info","message":"plugins discovered","packages":["workbench-default-layout-0.1.0.tar.gz","workbench-reference-0.1.0.tar.gz","workbench-tasks-0.1.0.tar.gz"]}
-{"level":"info","message":"plugins resolved","activationOrder":["workbench/reference"]}
-{"level":"info","message":"migration applied","schema":"plugin_workbench__reference","migration":"0001_create_notes.sql"}
-{"level":"info","message":"migration applied","schema":"plugin_workbench__reference","migration":"0002_add_workspace_to_notes.sql"}
-{"level":"info","message":"plugin activated","plugin":"workbench/reference","version":"0.1.0"}
-{"level":"info","message":"plugins started","active":["workbench/reference"],"notLoaded":[]}
+{"level":"info","message":"plugins installed","plugins":["workbench/default-layout","workbench/reference","workbench/tasks"],"active":["workbench/default-layout"]}
+{"level":"info","message":"plugins discovered","packages":["workbench-default-layout-0.1.0.tar.gz"]}
+{"level":"info","message":"plugins resolved","activationOrder":["workbench/default-layout"]}
+{"level":"info","message":"plugin activated","plugin":"workbench/default-layout","version":"0.1.0"}
+{"level":"info","message":"plugins started","active":["workbench/default-layout"],"notLoaded":[]}
 {"level":"info","message":"instance started"}
 ```
 
-`migration applied` erscheint nur beim ersten Start gegen eine Datenbank. Fehlt `instance started`, ist der Start noch nicht fertig oder gescheitert: das Log erneut lesen.
+`migration applied` und `plugins installed` erscheinen nur beim ersten Start gegen eine Datenbank. Fehlt `instance started`, ist der Start noch nicht fertig oder gescheitert: das Log erneut lesen. `SELECT publisher, name, version, source, active, octet_length(artifact) FROM core.plugins` nennt die drei eingebauten Plugins mit `built_in`, nur `default-layout` mit `active` `t`.
+
+### Ein Plugin aktivieren
+
+Bis die Plugin-Verwaltung kommt, aktiviert ein `UPDATE` ein installiertes Plugin; es wirkt mit dem nächsten Start. Die meisten Rezepte unten brauchen das Referenz-Plugin; es aktivieren und den Server stoppen:
+
+```sh
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "UPDATE core.plugins SET active = true WHERE publisher = 'workbench' AND name = 'reference'"
+kill $(cat /tmp/workbench-verify.pid)
+```
+
+Danach den Server wie oben starten. Das Log nennt kein `plugins installed`, migriert das Schema des Referenz-Plugins und endet mit diesen Einträgen:
+
+```json
+{"level":"info","message":"plugins discovered","packages":["workbench-default-layout-0.1.0.tar.gz","workbench-reference-0.1.0.tar.gz"]}
+{"level":"info","message":"plugins resolved","activationOrder":["workbench/default-layout","workbench/reference"]}
+{"level":"info","message":"migration applied","schema":"plugin_workbench__reference","migration":"0001_create_notes.sql"}
+{"level":"info","message":"plugin activated","plugin":"workbench/reference","version":"0.1.0"}
+{"level":"info","message":"plugins started","active":["workbench/default-layout","workbench/reference"],"notLoaded":[]}
+{"level":"info","message":"instance started"}
+```
+
+Dass dieser Start die eingebauten Quellen nicht liest, zeigt er auch mit `BUILT_IN_SOURCES_DIRECTORY` auf ein Verzeichnis, das es nicht gibt: Das Log nennt dann kein `built-in sources missing`. Deaktivieren geht ebenso mit `SET active = false`.
 
 ## Health prüfen
 
@@ -83,7 +104,7 @@ docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workben
 
 ## Ein Event in der Outbox ansehen
 
-Den Server wie oben mit `PLUGINS=workbench/reference` starten. Dann einen Workspace und ein API-Token anlegen und dem Service-Account des Tokens die Rolle `owner` im Workspace geben, das Token liegt danach in `/tmp/workbench-verify.token`:
+Den Server wie oben mit aktivem Referenz-Plugin starten (siehe [Ein Plugin aktivieren](#ein-plugin-aktivieren)). Dann einen Workspace und ein API-Token anlegen und dem Service-Account des Tokens die Rolle `owner` im Workspace geben, das Token liegt danach in `/tmp/workbench-verify.token`:
 
 ```sh
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "INSERT INTO core.workspaces (id, name, created_at) VALUES ('00000000-0000-4000-8000-00000000aaaa', 'Verify', now())"
@@ -101,7 +122,7 @@ curl -s -X POST http://127.0.0.1:3123/api/workspaces/00000000-0000-4000-8000-000
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c 'SELECT name, version, payload FROM core.events' -c 'TABLE core.event_deliveries'
 ```
 
-Die Migration `0007_index_events_by_occurred_at.sql` legt den Index `events_occurred_at_idx` an, über den der Core Events nach ihrer Aufbewahrungsfrist von 7 Tagen findet und löscht; `SELECT indexname FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'events'` nennt ihn. `core.events` nennt `workbench/reference.NoteCreated` in Version 1 mit der `noteId` der Antwort. `core.event_deliveries` bleibt leer, solange kein in `PLUGINS` aktiviertes Plugin das Event abonniert; mit einem abonnierenden Plugin steht dort je Plugin eine Zeile mit `attempts`, `delivered_at` und, für eine aufgegebene Zustellung im Dead-Letter, `dead_lettered_at` mit `failure_reason`, und mit `LOG_LEVEL=debug` meldet das Log `event delivered`, sonst nur `event not delivered`, nach dem 25. Versuch `event dead-lettered` und nach der Zustellfrist von 30 Tagen `event deliveries expired`, jeweils mit `reason`. Wie ein Handler ein Event erhält und eine gescheiterte Zustellung wiederholt wird, zeigen die Tests in `packages/core/src/events.test.ts`; wie sie im Dead-Letter landet und danach gelöscht wird, mit einer Uhr, die der Test stellt, die in `packages/core/src/event-outbox.test.ts`.
+Die Migration `0007_index_events_by_occurred_at.sql` legt den Index `events_occurred_at_idx` an, über den der Core Events nach ihrer Aufbewahrungsfrist von 7 Tagen findet und löscht; `SELECT indexname FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'events'` nennt ihn. `core.events` nennt `workbench/reference.NoteCreated` in Version 1 mit der `noteId` der Antwort. `core.event_deliveries` bleibt leer, solange kein aktives Plugin das Event abonniert; mit einem abonnierenden Plugin steht dort je Plugin eine Zeile mit `attempts`, `delivered_at` und, für eine aufgegebene Zustellung im Dead-Letter, `dead_lettered_at` mit `failure_reason`, und mit `LOG_LEVEL=debug` meldet das Log `event delivered`, sonst nur `event not delivered`, nach dem 25. Versuch `event dead-lettered` und nach der Zustellfrist von 30 Tagen `event deliveries expired`, jeweils mit `reason`. Wie ein Handler ein Event erhält und eine gescheiterte Zustellung wiederholt wird, zeigen die Tests in `packages/core/src/events.test.ts`; wie sie im Dead-Letter landet und danach gelöscht wird, mit einer Uhr, die der Test stellt, die in `packages/core/src/event-outbox.test.ts`.
 
 Die Migration `0008_dead_letter_event_deliveries.sql` ergänzt `core.event_deliveries` um die Spalten `dead_lettered_at` und `failure_reason` und ersetzt den partiellen Index `event_deliveries_pending_idx` durch `event_deliveries_open_idx`, der nur Zustellungen umfasst, die weder gelungen noch im Dead-Letter sind:
 
@@ -206,7 +227,7 @@ bun test packages/core/src/object-register-storage.test.ts
 
 ## Objekte verlinken
 
-Den Server wie unter [Server starten](#server-starten) starten, aber mit `PLUGINS=workbench/reference,workbench/tasks`, und den Workspace und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Eine Notiz und eine Aufgabe anlegen, die Aufgabe als `workbench/tasks.derived-from` mit der Notiz verlinken, einmal mit einem Link-Typ, den kein Plugin deklariert, die Backlinks der Notiz holen, die Aufgabe entfernen und die Backlinks erneut holen:
+Den Server wie unter [Server starten](#server-starten) starten, nachdem `workbench/reference` und `workbench/tasks` wie unter [Ein Plugin aktivieren](#ein-plugin-aktivieren) als aktiv markiert sind (für `workbench/tasks` mit `name = 'tasks'`), und den Workspace und das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen) anlegen. Eine Notiz und eine Aufgabe anlegen, die Aufgabe als `workbench/tasks.derived-from` mit der Notiz verlinken, einmal mit einem Link-Typ, den kein Plugin deklariert, die Backlinks der Notiz holen, die Aufgabe entfernen und die Backlinks erneut holen:
 
 ```sh
 export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
@@ -228,7 +249,7 @@ bun test packages/core/src/links-storage.test.ts
 
 ## Einen Service und einen Extension Point zwischen Plugins nutzen
 
-Den Server wie unter [Objekte verlinken](#objekte-verlinken) mit `PLUGINS=workbench/reference,workbench/tasks` starten und Workspace und Token anlegen. Die Vorlagen für Notizen des Referenz-Plugins listen, zu denen `workbench/tasks` beiträgt, und `workbench/tasks` einen Titel für eine Notiz vorschlagen lassen, den es über den Service `NoteTitles` des Referenz-Plugins bildet:
+Den Server wie unter [Objekte verlinken](#objekte-verlinken) mit aktivem `workbench/reference` und `workbench/tasks` starten und Workspace und Token anlegen. Die Vorlagen für Notizen des Referenz-Plugins listen, zu denen `workbench/tasks` beiträgt, und `workbench/tasks` einen Titel für eine Notiz vorschlagen lassen, den es über den Service `NoteTitles` des Referenz-Plugins bildet:
 
 ```sh
 export TOKEN="$(cat /tmp/workbench-verify.token)" WORKSPACE=00000000-0000-4000-8000-00000000aaaa
@@ -236,7 +257,7 @@ curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/work
 curl -s -X POST "http://127.0.0.1:3123/api/workspaces/$WORKSPACE/operations/workbench/tasks.suggestNoteTitle" -H "Authorization: Bearer $TOKEN" -d '{"taskTitle":"  Send   the minutes "}'; echo
 ```
 
-Die Vorlagen sind `{"templates":[{"plugin":"workbench/tasks","key":"task-list","title":"Open tasks"}]}`, der Vorschlag `{"title":"Send the minutes"}`. Den Server mit `PLUGINS=workbench/tasks` neu starten: `workbench/tasks` lädt, das Log nennt vor `plugins started` den Eintrag `contribution dropped` mit `"plugin":"workbench/tasks"`, `"extensionPoint":"workbench/reference.noteTemplates"` und `"reason":"plugin_not_active"`, und der Vorschlag ist `{"title":null}`. Dass ein schemawidriger Beitrag als `contribution rejected` abgelehnt wird, ohne das beitragende Plugin zu verwerfen, und dass mehrere Plugins denselben Service-Contract zugleich implementieren, zeigen die Tests mit Fixture-Plugins:
+Die Vorlagen sind `{"templates":[{"plugin":"workbench/tasks","key":"task-list","title":"Open tasks"}]}`, der Vorschlag `{"title":"Send the minutes"}`. `workbench/reference` mit `UPDATE core.plugins SET active = false WHERE publisher = 'workbench' AND name = 'reference'` deaktivieren und den Server neu starten: `workbench/tasks` lädt, das Log nennt vor `plugins started` den Eintrag `contribution dropped` mit `"plugin":"workbench/tasks"`, `"extensionPoint":"workbench/reference.noteTemplates"` und `"reason":"plugin_not_active"`, und der Vorschlag ist `{"title":null}`. Dass ein schemawidriger Beitrag als `contribution rejected` abgelehnt wird, ohne das beitragende Plugin zu verwerfen, und dass mehrere Plugins denselben Service-Contract zugleich implementieren, zeigen die Tests mit Fixture-Plugins:
 
 ```sh
 bun test packages/core/src/extension-points.test.ts packages/core/src/services.test.ts
@@ -249,7 +270,7 @@ Einen Service-Account als Instanz-Admin und einen zweiten als Mitglied anlegen, 
 ```sh
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun packages/core/src/create-service-account.ts --name admin --valid-days 1 > /tmp/workbench-verify-admin.json
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun packages/core/src/create-service-account.ts --name member --valid-days 1 > /tmp/workbench-verify-member.json
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_SERVICE_ACCOUNTS="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 INSTANCE_ADMIN_SERVICE_ACCOUNTS="$(sed -E 's/.*"serviceAccount":"([^"]+)".*/\1/' /tmp/workbench-verify-admin.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
 Der Admin legt einen Workspace an, definiert die Rolle `reader` mit nur `workbench/reference.note.read` und gibt sie dem Mitglied; die ID des Workspace liegt danach in `/tmp/workbench-verify.workspace`:
@@ -348,7 +369,7 @@ Einen Nutzer anlegen, das Passwort aus einer Datei, und den Server wie unter [Se
 ```sh
 printf 'correct horse battery staple\n' > /tmp/workbench-verify.password
 DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= bun run --silent create-user --name admin < /tmp/workbench-verify.password > /tmp/workbench-verify-user.json
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/reference INSTANCE_ADMIN_USERS="$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 INSTANCE_ADMIN_USERS="$(sed -E 's/.*"user":"([^"]+)".*/\1/' /tmp/workbench-verify-user.json)" bun packages/core/src/main.ts > /tmp/workbench-verify.log 2>&1 & echo $! > /tmp/workbench-verify.pid
 ```
 
 Anmelden; Cookie und CSRF-Token liegen danach in Dateien, weil `curl` ein `Secure`-Cookie nicht über `http://127.0.0.1` zurückschickt:
@@ -526,10 +547,10 @@ docker compose --env-file /tmp/workbench-compose/.env down --volumes && rm -rf /
 
 ```sh
 bun run create-plugin --name acme/time-tracking
-DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 PLUGINS=workbench/default-layout,workbench/reference,workbench/tasks,acme/time-tracking CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
+DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SECRETS_KEY=dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE= PORT=3123 CLIENT_DIRECTORY=/tmp/workbench-verify-client setsid bun dev > /tmp/workbench-verify-dev.log 2>&1 & echo $! > /tmp/workbench-verify-dev.pid
 ```
 
-Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built` und `built-in source built`, dann folgt das Log der Instanz bis `instance started` mit `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-acme--time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `built-in source built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` im Chunk des Plugins, den die Instanz unter `/plugins/` ausliefert; `GET /api/plugins` nennt seinen Pfad (das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen)):
+Der Generator meldet `plugin package created` und ruft `bun install`; `bun.lock` ist danach geändert. Das Log von `bun dev` beginnt mit `client built` und `built-in source built`, dann folgt das Log der Instanz bis `instance started`. Im Entwicklungsmodus übernimmt jeder Start die gerade gebauten Artefakte nach `core.plugins`; `acme/time-tracking` ist danach installiert, aber nicht aktiv. Es wie unter [Ein Plugin aktivieren](#ein-plugin-aktivieren) mit `publisher = 'acme' AND name = 'time-tracking'` aktivieren, ohne den Server zu stoppen; nach dem nächsten Neustart, den eine geänderte Datei auslöst, nennt das Log `plugin activated` für `acme/time-tracking`. Eine Datei unter `packages/plugin-acme--time-tracking/src/` ändern, etwa in `plugin.ts` `requires: { "workbench/reference": ">=99.0.0" }` ins Manifest setzen: Das Log nennt `sources changed, restarting` mit der Datei in `files`, `client built`, `built-in source built`, `shutting down` und nach dem Neustart `plugin not loaded` mit `reason` `version_mismatch`. Eine Änderung im Client-Teil, etwa ein Text in `src/client/index.tsx`, steht nach dem nächsten `instance started` im Chunk des Plugins, den die Instanz unter `/plugins/` ausliefert; `GET /api/plugins` nennt seinen Pfad (das Token wie unter [Ein Event in der Outbox ansehen](#ein-event-in-der-outbox-ansehen)):
 
 ```sh
 curl -s -H "Authorization: Bearer $(cat /tmp/workbench-verify.token)" http://127.0.0.1:3123/api/plugins | jq -r '.plugins[] | select(.name == "acme/time-tracking") | .client.chunk' | xargs -I{} curl -s "http://127.0.0.1:3123{}" | grep -c 'mein neuer Text'
@@ -545,13 +566,14 @@ Das Log endet mit `shutting down` (`"signal":"SIGTERM"`) und `plugin deactivated
 
 ## Einen Ladefehler auslösen
 
-Ein Plugin in `PLUGINS`, das kein Plugin-Paket bereitstellt, ist der schnellste Ladefehler. Den Server wie oben starten, aber mit `PLUGINS=workbench/reference,acme/missing`, dann:
+Ein Artefakt, dessen Bytes in der Datenbank nicht mehr zum Digest der Installation passen, ist der schnellste Ladefehler. Den Server stoppen, `workbench/tasks` aktivieren und dabei sein Artefakt um ein Byte verlängern, den Server wie oben starten, dann:
 
 ```sh
+docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "UPDATE core.plugins SET active = true, artifact = artifact || '\x00'::bytea WHERE publisher = 'workbench' AND name = 'tasks'"
 grep -E '"plugin not loaded"|"plugins started"' /tmp/workbench-verify.log
 ```
 
-Das Log nennt `"reason":"unknown_plugin"` mit `detail`, und `plugins started` führt `"notLoaded":["acme/missing"]`; `workbench/reference` ist trotzdem aktiv. Die übrigen Gründe und ihre Bedeutung stehen in der Tabelle der README. Einen Grund, für den es kein solches Rezept gibt, zeigt der Test im Kernel, der ihn auslöst.
+Das Log nennt `"reason":"invalid_artifact"` mit einem `detail`, das beide Digests nennt und mit `recorded when it was installed` endet, und `plugins started` führt `"notLoaded":["workbench/tasks"]`; `workbench/reference` ist trotzdem aktiv. Die Datenbank danach neu anlegen, denn das Artefakt bleibt beschädigt. Die übrigen Gründe und ihre Bedeutung stehen in der Tabelle der README. Einen Grund, für den es kein solches Rezept gibt, zeigt der Test im Kernel, der ihn auslöst.
 
 ## Ohne Datenbank starten
 
