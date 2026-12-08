@@ -6,7 +6,7 @@ Seit ADR-0060 bestimmt die Markierung in `core.plugins`, welche Plugins der Kern
 
 **Markieren statt laden.** `core.activatePlugin` und `core.deactivatePlugin` ändern nur `active` in `core.plugins`. Der Kernel lädt Plugins weiterhin ausschließlich beim Start; eine laufende Instanz lädt und entlädt nie. Jede Antwort nennt mit `isRestartPending`, ob die Markierung von dem abweicht, was seit dem Start läuft.
 
-**Abhängige Plugins.** Deaktivieren scheitert mit `core.plugin_required` (409), solange ein Plugin, das beim Start geladen wurde und noch als aktiv markiert ist, das Ziel per `requires` voraussetzt; die Meldung nennt diese Plugins. Die Voraussetzungen kennt die Instanz aus den Manifesten der geladenen Plugins. Die Prüfung liest deren Zeilen in `core.plugins` mit `FOR SHARE`, damit ein gleichzeitiges Aktivieren die Entscheidung nicht unterläuft.
+**Abhängige Plugins.** Deaktivieren scheitert mit `core.plugin_required` (409), solange ein Plugin, das beim Start geladen wurde und noch als aktiv markiert ist, das Ziel per `requires` voraussetzt; die Meldung nennt diese Plugins. Die Voraussetzungen kennt die Instanz aus den Manifesten der geladenen Plugins. Die Prüfung garantiert nicht, dass nach ihr kein aktives Plugin eine inaktive Voraussetzung hat: Ein Aktivieren, auch ein gleichzeitiges, kann ein solches Plugin wieder als aktiv markieren.
 
 **Neustart.** `core.restartInstance` fordert den Neustart im Kontext der Operation an; die Pipeline meldet ihn erst nach dem Commit, eine zurückgerollte Operation startet nichts neu. Der Prozess antwortet, wartet etwa 1 s, damit die Antwort den Client erreicht, und endet dann über denselben geordneten Shutdown wie bei `SIGTERM` mit Exit-Code 0. Den neuen Start übernimmt die Restart-Policy des Containers (`restart: unless-stopped` in `compose.yaml`).
 
@@ -23,6 +23,6 @@ Seit ADR-0060 bestimmt die Markierung in `core.plugins`, welche Plugins der Kern
 
 - Die Folge „per SQL aktivieren“ aus ADR-0060 ist abgelöst: Der Instanz-Admin markiert über HTTP, MCP oder die Kommandozeile.
 - Ein Plugin, das seit dem Start aktiviert wurde, wird beim Deaktivieren seiner Voraussetzungen nicht berücksichtigt; fehlt ihm nach dem Neustart eine, meldet der Kernel einen Ladefehler.
-- Aktivieren prüft nicht, ob die Voraussetzungen des Plugins aktiv sind; auch das zeigt erst der Ladefehler nach dem Neustart.
+- Aktivieren prüft nicht, ob die Voraussetzungen des Plugins aktiv sind; auch das zeigt erst der Ladefehler nach dem Neustart. Diese Prüfung beim Aktivieren ist Folgearbeit.
 - Ohne Restart-Policy, etwa unter `bun dev`, bleibt die Instanz nach `core.restartInstance` beendet.
 - Der Log-Eintrag `shutting down` trägt nach einem Neustart `"reason":"restart"` statt `signal`.
