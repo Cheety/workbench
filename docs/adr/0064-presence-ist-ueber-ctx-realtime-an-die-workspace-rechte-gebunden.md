@@ -19,7 +19,7 @@ Presence über `publish` auf einem Kanal des Plugins zu verteilen, scheitert zus
 Erwogen wurden:
 
 - ADR-0052 und ADR-0053 nebeneinander gelten zu lassen, ADR-0053 als Ergänzung. Dann bliebe in ADR-0052 eine Begründung stehen, die ADR-0053 widerlegt. Wer nur ADR-0052 liest, hielte `ctx.realtime` für frei von Presence und die Abweichung von #44 für gewollt.
-- ADR-0052 umzuschreiben. Eine ADR hält fest, was zu ihrer Zeit entschieden wurde. Für eine abgelöste Entscheidung steht in der alten ADR ein Vermerk „Abgelöst durch“ (wie in ADR-0007 und ADR-0032).
+- ADR-0052 umzuschreiben. Eine ADR hält fest, was zu ihrer Zeit entschieden wurde. Ändert eine neue ADR eine alte nur in einem Punkt, steht in der alten ein Vermerk „Überholt durch“ (wie in ADR-0040 und ADR-0056); „Abgelöst durch“ steht nur, wenn die neue sie ganz ersetzt (wie in ADR-0007).
 - Spec #44 an ADR-0052 anzupassen und `ctx.realtime` dort zu streichen. Der lesende Weg besteht mit #112 schon, und eine Operation braucht ihn, um zu erkennen, wer im Objekt arbeitet.
 - Auch das Schreiben über `ctx.realtime` anzubieten (`enter` und `leave` im Server), damit Presence ganz über `ctx.realtime` liefe. Das verwirft ADR-0053 aus denselben beiden Gründen wie oben: keine offene Verbindung, und Cursor und Auswahl entstehen im Client.
 
