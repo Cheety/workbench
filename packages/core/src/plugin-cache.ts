@@ -18,11 +18,6 @@ const RUN_NAME = /^run-(?<pid>\d+)-(?<host>.+)-[A-Za-z0-9]{6}$/;
 
 const PID_NAMESPACE_LINK = "/proc/self/ns/pid";
 
-/**
- * A process of an instance. `host` names the processes whose PIDs it can
- * see: the hostname, on Linux together with the PID namespace, since
- * containers may share a hostname without sharing their PIDs.
- */
 export type InstanceProcess = {
 	readonly host: string;
 	readonly pid: number;
@@ -37,13 +32,6 @@ export async function thisInstanceProcess(): Promise<InstanceProcess> {
 	};
 }
 
-/**
- * Creates the run directory of this start below `cacheDirectory`, with the
- * SDK of the instance linked for the server bundles, and first removes the
- * run directories of ended processes on the same `host`. Run directories of
- * other hosts stay, as does one this process may not remove. Throws the
- * system error when the cache cannot be created or written.
- */
 export async function prepareArtifactCache(
 	cacheDirectory: string,
 	owner: InstanceProcess,
