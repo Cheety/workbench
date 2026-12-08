@@ -32,11 +32,8 @@ import {
 	type ServerOptions,
 	startServer,
 } from "./server.ts";
-import {
-	type ExitCode,
-	reportFailedStart,
-	shutDownInstance,
-} from "./shutdown.ts";
+import { reportFailedStart, shutDownInstance } from "./shutdown.ts";
+import { shutDownOnce } from "./shutdown-trigger.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 
@@ -234,38 +231,31 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 
 	const plugins = reportFailedStart(instance.run(), logger);
 
-	let shutdown: Promise<ExitCode> | undefined;
-	const shutDown = (cause: ShutdownCause): void => {
-		if (shutdown !== undefined) return;
-		logger.info("shutting down", cause);
-		shutdown = shutDownInstance(
-			{
-				stopStartingPlugins: instance.stop,
-				server,
-				eventDelivery,
-				jobQueue,
-				realtime,
-				plugins,
-				database: {
-					close: async () => {
-						await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
-						await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+	shutDownOnce({
+		signals: process,
+		restartRequested: restart.promise,
+		restartDelay: { ms: RESTART_DELAY_MS, setTimer: setSystemTimer },
+		logger,
+		shutDown: () => {
+			void shutDownInstance(
+				{
+					stopStartingPlugins: instance.stop,
+					server,
+					eventDelivery,
+					jobQueue,
+					realtime,
+					plugins,
+					database: {
+						close: async () => {
+							await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+							await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+						},
 					},
 				},
-			},
-			logger,
-		);
-		void shutdown.then((exitCode) => process.exit(exitCode));
-	};
-	for (const signal of ["SIGTERM", "SIGINT"] as const)
-		process.once(signal, () => shutDown({ signal }));
-	void restart.promise.then(() =>
-		setSystemTimer(() => shutDown({ reason: "restart" }), RESTART_DELAY_MS),
-	);
+				logger,
+			).then((exitCode) => process.exit(exitCode));
+		},
+	});
 }
-
-type ShutdownCause =
-	| { readonly signal: "SIGTERM" | "SIGINT" }
-	| { readonly reason: "restart" };
 
 if (import.meta.main) await runInstance("install_on_first_start");
