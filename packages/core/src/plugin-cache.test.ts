@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import {
 	type LoadedPlugins,
@@ -149,6 +149,32 @@ describe("the plugin cache", () => {
 		await start(cache, THIS_PROCESS, [storedNotes()]);
 
 		expect(await Bun.file(stylesheetOf(ended)).exists()).toBeFalse();
+	});
+
+	test("removes what an instance on this host left when it ended in the middle of extracting", async () => {
+		const cache = await temporaryDirectory();
+		const crashed = await prepareArtifactCache(cache, {
+			...THIS_PROCESS,
+			pid: await endedProcess(),
+		});
+		const partial = join(
+			crashed.directory,
+			storedNotes().digest,
+			"server",
+			"plugin.js",
+		);
+		await mkdir(dirname(partial), { recursive: true });
+		await writeFile(
+			partial,
+			`import { definePlugin } from "@workbench/sdk";\nexport default definePlugin({ manif`,
+		);
+
+		const later = await start(cache, THIS_PROCESS, [storedNotes()]);
+
+		expect(await Bun.file(partial).exists()).toBeFalse();
+		expect(await later.discovery.packages[0]?.loadDefinition()).toMatchObject({
+			manifest: { name: "acme/notes" },
+		});
 	});
 
 	test("loads its plugins although it may not remove the files of an ended instance on this host", async () => {
