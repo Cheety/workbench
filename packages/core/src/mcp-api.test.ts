@@ -175,6 +175,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_listApiTokens",
 			"core_listAuditEntries",
 			"core_listBacklinks",
+			"core_listInstalledPlugins",
 			"core_listInstanceAuditEntries",
 			"core_listInstanceSettings",
 			"core_listInvitations",

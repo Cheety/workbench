@@ -6,6 +6,7 @@ import {
 } from "./built-in-sources.ts";
 import type { Logger } from "./logger.ts";
 import { type LoadedPlugins, loadArtifacts } from "./plugin-artifacts.ts";
+import type { ArtifactCache } from "./plugin-cache.ts";
 import { PLUGIN_ID_SEPARATOR, pluginId, pluginIdParts } from "./plugin-id.ts";
 
 const BUILT_IN_SOURCE = "built_in";
@@ -63,11 +64,9 @@ const activeRows = z.array(
 	}),
 );
 
-const digestRows = z.array(z.object({ digest: z.string() }));
-
 export async function loadActivePlugins(
 	sql: SQL,
-	cacheDirectory: string,
+	cache: ArtifactCache,
 ): Promise<ActivePlugins> {
 	const rows = activeRows.parse([
 		...(await sql`
@@ -75,9 +74,6 @@ export async function loadActivePlugins(
 			FROM core.plugins
 			WHERE active
 			ORDER BY publisher, name`),
-	]);
-	const installed = digestRows.parse([
-		...(await sql`SELECT digest FROM core.plugins`),
 	]);
 	const artifacts = rows.map((row) => ({
 		pluginId: pluginId(`${row.publisher}${PLUGIN_ID_SEPARATOR}${row.name}`),
@@ -87,11 +83,7 @@ export async function loadActivePlugins(
 	}));
 	return {
 		active: artifacts.map((artifact) => artifact.pluginId),
-		plugins: await loadArtifacts(
-			cacheDirectory,
-			artifacts,
-			new Set(installed.map(({ digest }) => digest)),
-		),
+		plugins: await loadArtifacts(cache, artifacts),
 	};
 }
 

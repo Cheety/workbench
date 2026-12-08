@@ -90,6 +90,7 @@ const STRUCTURED_FIELD_ESCAPE = /\\(["\\])/g;
 export type HttpApi = {
 	readonly authenticate: (token: string) => Promise<Authentication>;
 	readonly sessions: Sessions;
+	readonly isInstanceAdmin: (actor: Actor) => boolean;
 	readonly oidc: OidcLogInSetup | null;
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
@@ -167,13 +168,13 @@ export async function answerApiRequest(
 	{ request, path, correlationId, logger }: ApiRequest,
 ): Promise<Response> {
 	if (path === SESSION_PATH)
-		return answerSessionRequest(api.sessions, {
+		return answerSessionRequest(api, {
 			request,
 			correlationId,
 			logger,
 		});
 	if (path === INVITATION_PATH)
-		return answerInvitationRequest(api.sessions, {
+		return answerInvitationRequest(api, {
 			request,
 			correlationId,
 			logger,

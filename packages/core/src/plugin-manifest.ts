@@ -306,7 +306,7 @@ function hookProblems(
 		: [`${hook} must be a function`];
 }
 
-function isSemVerRange(value: unknown): value is string {
+export function isSemVerRange(value: unknown): value is string {
 	return (
 		typeof value === "string" &&
 		value.length <= MAX_SEMVER_RANGE_LENGTH &&

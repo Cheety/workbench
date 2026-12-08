@@ -190,7 +190,11 @@ function instanceAnswer(
 	pluginClients: LoadedPlugins["clients"],
 ): Response {
 	const answers: Readonly<Record<string, unknown>> = {
-		"/api/session": { user: { name: "alice" }, csrfToken: "budget" },
+		"/api/session": {
+			user: { name: "alice" },
+			csrfToken: "budget",
+			isInstanceAdmin: false,
+		},
 		"/api/plugins": {
 			plugins: activePlugins.map((name) => ({
 				name,

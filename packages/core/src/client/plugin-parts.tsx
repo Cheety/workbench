@@ -1,9 +1,17 @@
 import type { ClientPlugin, LayoutProps } from "@workbench/sdk/client";
-import { useMessages } from "@workbench/ui";
-import { type ComponentType, Suspense, use, useEffect, useState } from "react";
+import { Button, useMessages } from "@workbench/ui";
+import {
+	Component,
+	type ComponentType,
+	type ReactNode,
+	Suspense,
+	use,
+	useEffect,
+	useState,
+} from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
-import type { LoadedChunk, PluginChunks } from "./plugin-chunks.ts";
+import type { LoadedChunk, PluginChunks, ReloadPage } from "./plugin-chunks.ts";
 
 export class MissingPluginCodeError extends Error {
 	constructor(chunk: string, id: string) {
@@ -30,6 +38,49 @@ function LayoutNotLoaded() {
 	return <Notice text={useMessages(SHELL_MESSAGES).pluginNotLoaded} />;
 }
 
+class LayoutFailureBoundary extends Component<
+	{ readonly children: ReactNode },
+	{ readonly hasFailed: boolean }
+> {
+	override state = { hasFailed: false };
+
+	static getDerivedStateFromError(): { readonly hasFailed: boolean } {
+		return { hasFailed: true };
+	}
+
+	override componentDidCatch(error: unknown): void {
+		reportError(error);
+	}
+
+	override render(): ReactNode {
+		return this.state.hasFailed ? <LayoutNotLoaded /> : this.props.children;
+	}
+}
+
+function ReloadOffer({ reloadPage }: { readonly reloadPage: ReloadPage }) {
+	const messages = useMessages(SHELL_MESSAGES);
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-sm">
+			<p role="status">{messages.pluginChunkMissing}</p>
+			<Button size="sm" onClick={reloadPage}>
+				{messages.reloadPage}
+			</Button>
+		</div>
+	);
+}
+
+function LayoutChunkMissing({
+	reloadPage,
+}: {
+	readonly reloadPage: ReloadPage;
+}) {
+	return (
+		<main className="flex min-h-screen items-center justify-center p-4">
+			<ReloadOffer reloadPage={reloadPage} />
+		</main>
+	);
+}
+
 export function lazyPart(
 	chunks: PluginChunks,
 	chunk: string,
@@ -40,6 +91,7 @@ export function lazyPart(
 		chunk,
 		part,
 		NotLoadedNotice: PartNotLoaded,
+		ChunkMissingNotice: ReloadOffer,
 	};
 	return () => {
 		const [loading] = useState(() => {
@@ -63,11 +115,16 @@ export function lazyLayout(
 		chunk,
 		part: { id: "layout", of: (code) => code.layout ?? undefined },
 		NotLoadedNotice: LayoutNotLoaded,
+		ChunkMissingNotice: LayoutChunkMissing,
 	};
 	return (props) => {
 		const [loading] = useState(() => chunks.load(chunk));
 		useEffect(() => () => chunks.forgetFailure(chunk), []);
-		return <LoadedPart source={source} loading={loading} props={props} />;
+		return (
+			<LayoutFailureBoundary>
+				<LoadedPart source={source} loading={loading} props={props} />
+			</LayoutFailureBoundary>
+		);
 	};
 }
 
@@ -76,10 +133,13 @@ type LazySource<Props> = {
 	readonly chunk: string;
 	readonly part: PartCode<ComponentType<Props>>;
 	readonly NotLoadedNotice: ComponentType;
+	readonly ChunkMissingNotice: ComponentType<{
+		readonly reloadPage: ReloadPage;
+	}>;
 };
 
 function LoadedPart<Props extends object>({
-	source: { chunk, part, NotLoadedNotice },
+	source: { chunks, chunk, part, NotLoadedNotice, ChunkMissingNotice },
 	loading,
 	props,
 }: {
@@ -88,17 +148,32 @@ function LoadedPart<Props extends object>({
 	readonly props: Props;
 }) {
 	const loaded = use(loading);
-	const Part = loaded.kind === "loaded" ? part.of(loaded.code) : undefined;
-	if (Part === undefined)
-		return (
-			<NotLoaded
-				chunk={chunk}
-				error={loaded.kind === "failed" ? loaded.error : null}
-				id={part.id}
-				NotLoadedNotice={NotLoadedNotice}
-			/>
-		);
-	return <Part {...props} />;
+	switch (loaded.kind) {
+		case "missing":
+			return <ChunkMissingNotice reloadPage={chunks.reloadPage} />;
+		case "failed":
+			return (
+				<NotLoaded
+					chunk={chunk}
+					error={loaded.error}
+					id={part.id}
+					NotLoadedNotice={NotLoadedNotice}
+				/>
+			);
+		case "loaded": {
+			const Part = part.of(loaded.code);
+			if (Part === undefined)
+				return (
+					<NotLoaded
+						chunk={chunk}
+						error={null}
+						id={part.id}
+						NotLoadedNotice={NotLoadedNotice}
+					/>
+				);
+			return <Part {...props} />;
+		}
+	}
 }
 
 function NotLoaded({
