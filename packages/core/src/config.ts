@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
-import type { BuiltInSourcesConfig } from "./built-in-sources.ts";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
@@ -46,6 +45,11 @@ export const OIDC_LOGIN_PATH = "/api/session/oidc";
 
 export const OIDC_CALLBACK_PATH = `${OIDC_LOGIN_PATH}/callback`;
 
+export type BuiltInSourcesConfig = {
+	readonly sourcesDirectory: string;
+	readonly cacheDirectory: string;
+};
+
 export type Config = {
 	readonly databaseUrl: Secret;
 	readonly secretsKey: SecretsKey;
@@ -53,7 +57,6 @@ export type Config = {
 	readonly logLevel: LogLevel;
 	readonly readinessTimeoutMs: number;
 	readonly pluginHookTimeoutMs: number;
-	readonly enabledPlugins: readonly string[];
 	readonly instanceAdmins: readonly Actor[];
 	readonly oidc: OidcConfig | null;
 	readonly clientDirectory: string;
@@ -140,11 +143,6 @@ function integerExpectation(range: IntegerRange): string {
 	return `must be a decimal integer between ${range.min} and ${range.max}`;
 }
 
-const pluginIds = z
-	.string()
-	.transform((value) => value.split(",").map((name) => name.trim()))
-	.pipe(z.array(z.string().min(1)));
-
 const actorIds = z
 	.string()
 	.transform((value) =>
@@ -186,7 +184,6 @@ const schema = z.object({
 	PLUGIN_HOOK_TIMEOUT_MS: integerIn(PLUGIN_HOOK_TIMEOUT_MS_RANGE).default(
 		DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
 	),
-	PLUGINS: pluginIds.default([]),
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS: actorIds.default([]),
 	INSTANCE_ADMIN_USERS: actorIds.default([]),
 	OIDC_ISSUER: z
@@ -220,8 +217,6 @@ const EXPECTATIONS: Record<Variable, string> = {
 	LOG_LEVEL: `must be one of ${LOG_LEVELS.join(", ")}`,
 	READINESS_TIMEOUT_MS: integerExpectation(READINESS_TIMEOUT_MS_RANGE),
 	PLUGIN_HOOK_TIMEOUT_MS: integerExpectation(PLUGIN_HOOK_TIMEOUT_MS_RANGE),
-	PLUGINS:
-		"must be a comma-separated list of plugin IDs (publisher/name, each of lowercase letters and digits with single hyphens between them)",
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 		"must be a comma-separated list of service account IDs (UUIDs)",
 	INSTANCE_ADMIN_USERS: "must be a comma-separated list of user IDs (UUIDs)",
@@ -304,7 +299,6 @@ function resolveVariables(
 		LOG_LEVEL: resolvePlain(source, "LOG_LEVEL"),
 		READINESS_TIMEOUT_MS: resolvePlain(source, "READINESS_TIMEOUT_MS"),
 		PLUGIN_HOOK_TIMEOUT_MS: resolvePlain(source, "PLUGIN_HOOK_TIMEOUT_MS"),
-		PLUGINS: resolvePlain(source, "PLUGINS"),
 		INSTANCE_ADMIN_SERVICE_ACCOUNTS: resolvePlain(
 			source,
 			"INSTANCE_ADMIN_SERVICE_ACCOUNTS",
@@ -384,7 +378,6 @@ export function loadConfig(source: ConfigSource): Config {
 		logLevel: parsed.data.LOG_LEVEL,
 		readinessTimeoutMs: parsed.data.READINESS_TIMEOUT_MS,
 		pluginHookTimeoutMs: parsed.data.PLUGIN_HOOK_TIMEOUT_MS,
-		enabledPlugins: parsed.data.PLUGINS,
 		instanceAdmins: [
 			...parsed.data.INSTANCE_ADMIN_SERVICE_ACCOUNTS.map(
 				(id): Actor => ({ kind: "service_account", id }),

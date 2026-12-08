@@ -42,3 +42,5 @@ Ein Chunk eines Artefakts lässt `react`, `react/jsx-runtime`, `react-dom`, `@wo
 - Das Format von Artefakt und Quelle (Dateinamen, `format`, die Formen von `artifact.json` und `workbench-source.json`) steht einmal in `@workbench/core/artifact-format`; das Werkzeug schreibt danach, der Lader prüft sein Schema per `satisfies` dagegen. Wie die Prüfregeln bündelt das veröffentlichte Werkzeug es in seine CLI (ADR-0058).
 - `bun dev` baut nach jeder Änderung Shell und eingebaute Quelle neu; die Instanz entpackt beim Neustart nur Artefakte, deren Digest der Cache noch nicht kennt.
 - Eine weitere Quelle, die der Instanz-Admin hinzufügt (#81), nutzt denselben Lader; offen bleibt, die Artefakte über das Netz zu holen und in Postgres zu speichern.
+
+Überholt durch ADR-0060 und ADR-0061: Die Instanz liest die eingebauten Quellen nur noch beim ersten Start gegen eine leere Datenbank und im Entwicklungsmodus, speichert die Artefakte in `core.plugins` und lädt die aktiven Plugins von dort; `PLUGINS` entfällt.

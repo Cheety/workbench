@@ -54,6 +54,7 @@ export const BUILT_IN_CAPABILITIES: readonly string[] = [
 export type ValidPlugin = {
 	readonly name: string;
 	readonly version: string;
+	readonly essential: boolean;
 	readonly requires: ReadonlyMap<string, string>;
 	readonly capabilities: readonly string[];
 	readonly operations: readonly RegisteredOperation[];
@@ -109,6 +110,7 @@ export async function validatePlugin(
 			problems: [`manifest.name ${pluginIdProblem(definition.manifest.name)}`],
 		};
 	}
+	const essential = readEssential(definition.manifest);
 	const requires = readRequires(definition.manifest);
 	const capabilities = readCapabilities(
 		definition.manifest,
@@ -141,6 +143,7 @@ export async function validatePlugin(
 	const overrides = readOverrides(declaredId, definition.overrides);
 	const problems = [
 		...nameProblems(definition.manifest, declaredId),
+		...essential.problems,
 		...requires.problems,
 		...capabilities.problems,
 		...migrationProblems(loadMigrations, capabilities.value),
@@ -168,6 +171,7 @@ export async function validatePlugin(
 		plugin: {
 			name: declaredId,
 			version,
+			essential: essential.value,
 			requires: requires.value,
 			capabilities: capabilities.value,
 			operations: operations.value,
@@ -209,6 +213,17 @@ type Read<Value> = {
 	readonly value: Value;
 	readonly problems: readonly string[];
 };
+
+function readEssential(manifest: unknown): Read<boolean> {
+	const essential = isRecord(manifest) ? manifest.essential : undefined;
+	if (essential === undefined) return { value: false, problems: [] };
+	if (typeof essential !== "boolean")
+		return {
+			value: false,
+			problems: ["manifest.essential must be true or false"],
+		};
+	return { value: essential, problems: [] };
+}
 
 function readRequires(manifest: unknown): Read<ReadonlyMap<string, string>> {
 	const requires = isRecord(manifest) ? manifest.requires : undefined;

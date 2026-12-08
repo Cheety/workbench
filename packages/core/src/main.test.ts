@@ -17,6 +17,7 @@ import { buildBuiltInSource } from "./built-in-source-build.ts";
 import { grantMembership } from "./memberships.ts";
 import { roleName } from "./role-name.ts";
 import { CORE_MIGRATIONS_DIRECTORY } from "./schema-migrations.ts";
+import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { mcpTestbed } from "./testing/mcp-testbed.ts";
 import {
 	createFreshDatabase,
@@ -84,6 +85,23 @@ async function freshDatabase(): Promise<FreshDatabase> {
 	const database = await createFreshDatabase();
 	databases.push(database);
 	return database;
+}
+
+const installedPluginRows = z.array(
+	z.object({
+		plugin: z.string(),
+		digest: z.string(),
+		active: z.boolean(),
+		installed_at: z.date(),
+	}),
+);
+
+async function installedPlugins(database: FreshDatabase) {
+	return installedPluginRows.parse([
+		...(await database.sql`
+			SELECT publisher || '/' || name AS plugin, digest, active, installed_at
+			FROM core.plugins ORDER BY publisher, name`),
+	]);
 }
 
 function spawnInstance(env: Record<string, string>) {
@@ -330,16 +348,14 @@ describe("the client bundle of an instance", () => {
 });
 
 const offeredSourceSchema = z.object({
-	plugins: z.array(z.object({ artifact: z.object({ url: z.string() }) })),
+	plugins: z.array(z.object({ id: z.string() })),
 });
 
-async function artifactsOffered(directory: string): Promise<string[]> {
+async function pluginsOffered(): Promise<string[]> {
 	const source = offeredSourceSchema.parse(
-		await Bun.file(join(directory, SOURCE_FILE)).json(),
+		await Bun.file(join(sourcesDirectory, "workbench", SOURCE_FILE)).json(),
 	);
-	return source.plugins.map(
-		({ artifact }) => new URL(artifact.url).pathname.split("/").at(-1) ?? "",
-	);
+	return source.plugins.map(({ id }) => id).toSorted();
 }
 
 describe("built-in sources of an instance", () => {
@@ -388,8 +404,7 @@ describe("built-in sources of an instance", () => {
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
-				message: "built-in sources unreadable",
-				directory: sourcesDirectory,
+				message: "plugin cache unusable",
 				cacheDirectory: notADirectory,
 				reason: "EEXIST",
 				error: expect.objectContaining({ name: "Error" }),
@@ -399,32 +414,101 @@ describe("built-in sources of an instance", () => {
 });
 
 describe("plugins of an instance", () => {
-	test("activates the reference plugin the instance config enables and deactivates it on shutdown", async () => {
+	test("are installed from the built-in source on the first start, with exactly the essential ones active", async () => {
 		const database = await freshDatabase();
+		const offered = await pluginsOffered();
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		});
-		const log = readLog(instance.stdout);
 
-		const startup = await log.until("plugins started");
-		instance.kill("SIGTERM");
-		const exitCode = await instance.exited;
-		const shutdown = await log.rest();
+		const startup = await readLog(instance.stdout).until("plugins started");
 
+		const installed = await installedPlugins(database);
+		expect(offered).toEqual(
+			expect.arrayContaining([
+				"workbench/default-layout",
+				"workbench/reference",
+				"workbench/tasks",
+			]),
+		);
+		expect(installed.map(({ plugin }) => plugin)).toEqual(offered);
+		expect(
+			installed.filter(({ active }) => active).map(({ plugin }) => plugin),
+		).toEqual(["workbench/default-layout"]);
 		expect(startup).toContainEqual(
 			expect.objectContaining({
 				level: "info",
+				message: "plugins installed",
+				plugins: offered,
+				active: ["workbench/default-layout"],
+			}),
+		);
+		expect(startup.at(-1)).toMatchObject({
+			active: ["workbench/default-layout"],
+			notLoaded: [],
+		});
+	});
+
+	test("are not installed again on a later start, which activates the plugins marked active from their stored artifacts", async () => {
+		const database = await freshDatabase();
+		const env = {
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		};
+		const first = spawnInstance(env);
+		await readLog(first.stdout).until("plugins started");
+		first.kill("SIGTERM");
+		await first.exited;
+		await database.sql`
+			UPDATE core.plugins SET active = true
+			WHERE publisher = 'workbench' AND name = 'reference'`;
+		const installedBefore = await installedPlugins(database);
+		const second = spawnInstance({
+			...env,
+			BUILT_IN_SOURCES_DIRECTORY: join(
+				tmpdir(),
+				`workbench-absent-${crypto.randomUUID()}`,
+			),
+		});
+
+		const startup = await readLog(second.stdout).until("plugins started");
+
+		const messages = startup.map((entry) => entry.message);
+		expect(messages).not.toContain("plugins installed");
+		expect(messages).not.toContain("built-in sources missing");
+		expect(await installedPlugins(database)).toEqual(installedBefore);
+		expect(startup).toContainEqual(
+			expect.objectContaining({
 				message: "plugin activated",
 				plugin: "workbench/reference",
 			}),
 		);
 		expect(startup.at(-1)).toMatchObject({
-			active: ["workbench/reference"],
+			active: ["workbench/default-layout", "workbench/reference"],
 			notLoaded: [],
 		});
+	});
+
+	test("deactivate on shutdown", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		});
+		const log = readLog(instance.stdout);
+
+		await log.until("plugins started");
+		instance.kill("SIGTERM");
+		const exitCode = await instance.exited;
+		const shutdown = await log.rest();
+
 		expect(shutdown).toContainEqual(
 			expect.objectContaining({
 				message: "plugin deactivated",
@@ -434,40 +518,19 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
-	test("discovers the plugins of the built-in source but leaves them inactive when the instance config does not enable them", async () => {
+	test("keep running and tell the operator why a plugin marked active was not loaded", async () => {
 		const database = await freshDatabase();
-		const offered = await artifactsOffered(join(sourcesDirectory, "workbench"));
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+			"workbench/tasks",
+		]);
+		await database.sql`
+			UPDATE core.plugins SET artifact = artifact || '\\x00'::bytea
+			WHERE publisher = 'workbench' AND name = 'tasks'`;
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-		});
-
-		const startup = await readLog(instance.stdout).until("plugins started");
-
-		const discovered = startup.find(
-			(entry) => entry.message === "plugins discovered",
-		);
-		expect(discovered?.packages).toEqual(offered);
-		expect(offered).toEqual(
-			expect.arrayContaining([
-				"workbench-default-layout-0.1.0.tar.gz",
-				"workbench-reference-0.1.0.tar.gz",
-			]),
-		);
-		expect(startup.map((entry) => entry.message)).not.toContain(
-			"plugin activated",
-		);
-		expect(startup.at(-1)).toMatchObject({ active: [], notLoaded: [] });
-	});
-
-	test("keeps running and tells the operator why an enabled plugin was not loaded", async () => {
-		const database = await freshDatabase();
-		const instance = spawnInstance({
-			DATABASE_URL: database.url,
-			SECRETS_KEY: TEST_SECRETS_KEY,
-			PORT: "0",
-			PLUGINS: "acme/ghost,workbench/reference",
 		});
 
 		const startup = await readLog(instance.stdout).until("plugins started");
@@ -479,28 +542,29 @@ describe("plugins of an instance", () => {
 			expect.objectContaining({
 				level: "error",
 				message: "plugin not loaded",
-				plugin: "acme/ghost",
-				reason: "unknown_plugin",
-				detail:
-					'plugin "acme/ghost" is enabled in the instance config, but no plugin package provides it',
+				plugin: "workbench/tasks",
+				reason: "invalid_artifact",
+				detail: expect.stringContaining("recorded when it was installed"),
 			}),
 		);
 		expect(startup.at(-1)).toMatchObject({
 			active: ["workbench/reference"],
-			notLoaded: ["acme/ghost"],
+			notLoaded: ["workbench/tasks"],
 		});
 		expect(live.status).toBe(200);
 	});
 });
 
 describe("migrations at start", () => {
-	test("create the core schema and the tables of the reference plugin on a fresh database before reporting ready", async () => {
+	test("create the tables of the reference plugin before reporting ready", async () => {
 		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		});
 
 		const startup = await readLog(instance.stdout).until("instance started");
@@ -525,13 +589,12 @@ describe("migrations at start", () => {
 		).toContainEqual({ table_name: "migrations" });
 	});
 
-	test("apply each migration once when two instances start against the same fresh database", async () => {
+	test("apply each migration and install the built-in plugins once when two instances start against the same fresh database", async () => {
 		const database = await freshDatabase();
 		const env = {
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		};
 		const first = spawnInstance(env);
 		const second = spawnInstance(env);
@@ -541,8 +604,8 @@ describe("migrations at start", () => {
 			readLog(second.stdout).until("instance started"),
 		]);
 
-		const applied = startups
-			.flat()
+		const entries = startups.flat();
+		const applied = entries
 			.filter((entry) => entry.message === "migration applied")
 			.map(({ schema, migration }) => ({ schema, migration }));
 		const recorded = await database.sql<
@@ -551,28 +614,28 @@ describe("migrations at start", () => {
 		const coreOnDisk = await Array.fromAsync(
 			new Glob("*.sql").scan(CORE_MIGRATIONS_DIRECTORY),
 		);
-		const referenceOnDisk = await referenceMigrationsOnDisk();
-		expect(applied).not.toBeEmpty();
 		expect(applied).toHaveLength(recorded.length);
 		expect(applied).toEqual(expect.arrayContaining([...recorded]));
-		expect([...recorded]).toEqual([
-			...coreOnDisk
-				.toSorted()
-				.map((migration) => ({ schema: "core", migration })),
-			...referenceOnDisk.map((migration) => ({
-				schema: REFERENCE_SCHEMA,
-				migration,
-			})),
-		]);
+		expect([...recorded]).toEqual(
+			coreOnDisk.toSorted().map((migration) => ({ schema: "core", migration })),
+		);
+		expect(
+			entries.filter((entry) => entry.message === "plugins installed"),
+		).toHaveLength(1);
+		expect(await installedPlugins(database)).toHaveLength(
+			(await pluginsOffered()).length,
+		);
 	});
 
 	test("migrate nothing when the instance starts again", async () => {
 		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
 		const env = {
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		};
 		const first = spawnInstance(env);
 		const firstStartup = await readLog(first.stdout).until("instance started");
@@ -600,13 +663,15 @@ describe("migrations at start", () => {
 
 	test("wait for an unreachable database, then migrate and report ready", async () => {
 		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
 		const gate = PostgresGate.create(database.url);
 		openGate = gate;
 		const instance = spawnInstance({
 			DATABASE_URL: gate.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		});
 		const log = readLog(instance.stdout);
 		const waiting = await log.until("database unreachable, retrying");
@@ -626,6 +691,9 @@ describe("migrations at start", () => {
 
 	test("report not ready and log why when a migration fails", async () => {
 		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
 		const [firstMigration] = await referenceMigrationsOnDisk();
 		await database.sql.begin(async (transaction) => {
 			await transaction.unsafe(
@@ -641,7 +709,6 @@ describe("migrations at start", () => {
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		});
 
 		const startup = await readLog(instance.stdout).until(
@@ -674,12 +741,14 @@ describe("migrations at start", () => {
 describe("HTTP API of an instance", () => {
 	test("runs the mutation and the query of the reference plugin for a token the operator created", async () => {
 		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
 		const token = await operatorTokenOfOwner(database);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		});
 		const log = readLog(instance.stdout);
 		const started = serverStarted(await log.until("instance started"));
@@ -707,6 +776,9 @@ describe("HTTP API of an instance", () => {
 
 	test("lets the instance admin the instance config names define a role with a right of the reference plugin", async () => {
 		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
 		const command = Bun.spawn(
 			[
 				process.execPath,
@@ -733,7 +805,6 @@ describe("HTTP API of an instance", () => {
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 			INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
 		});
 		const started = serverStarted(
@@ -762,12 +833,14 @@ describe("HTTP API of an instance", () => {
 describe("MCP endpoint of an instance", () => {
 	test("lists the tools of the reference plugin and runs one for a token the operator created", async () => {
 		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
 		const token = await operatorTokenOfOwner(database);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: "workbench/reference",
 		});
 		const log = readLog(instance.stdout);
 		const started = serverStarted(await log.until("instance started"));

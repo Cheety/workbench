@@ -189,7 +189,7 @@ function naming(...facts: readonly string[]) {
 }
 
 describe("plugin kernel", () => {
-	test("activates a plugin the instance config enables and no other", async () => {
+	test("activates a plugin marked active and no other", async () => {
 		const journal: string[] = [];
 
 		const { plugins } = await start({
@@ -380,6 +380,12 @@ describe("plugin kernel", () => {
 			["manifest.capabilities", '"exec:-rf"', "does not offer"],
 		],
 		[
+			"an essential mark that is not true or false",
+			{ manifest: { name: "acme/board", essential: "yes" } },
+			"1.0.0",
+			["manifest.essential", "true or false"],
+		],
+		[
 			"a package version that is not SemVer",
 			{ manifest: { name: "acme/board" } },
 			"one",
@@ -416,7 +422,7 @@ describe("plugin kernel", () => {
 		},
 	);
 
-	test("does not load the entry of a plugin the instance config does not enable", async () => {
+	test("does not load the entry of a plugin not marked active", async () => {
 		const loaded: string[] = [];
 		const tracked = (name: string): PluginPackage => ({
 			...packageOf(definePlugin({ manifest: { name } })),
@@ -435,7 +441,7 @@ describe("plugin kernel", () => {
 		expect(plugins.active).toEqual(["acme/notes"]);
 	});
 
-	test("reports no load failure for a broken plugin the instance config does not enable", async () => {
+	test("reports no load failure for a broken plugin not marked active", async () => {
 		const { plugins, entries } = await start({
 			packages: [
 				packageOf(definePlugin({ manifest: { name: "acme/board" } }), "one"),
@@ -627,7 +633,7 @@ describe("plugin kernel", () => {
 		expect(journal).toEqual([]);
 	});
 
-	test("does not activate a required plugin the instance config leaves out", async () => {
+	test("does not activate a required plugin not marked active", async () => {
 		const journal: string[] = [];
 
 		const { plugins } = await start({
@@ -647,7 +653,12 @@ describe("plugin kernel", () => {
 			{
 				plugin: "acme/board",
 				reason: "missing_dependency",
-				detail: naming('"acme/board"', '"acme/notes"', "^1.0.0", "not enabled"),
+				detail: naming(
+					'"acme/board"',
+					'"acme/notes"',
+					"^1.0.0",
+					"not marked active",
+				),
 			},
 		]);
 		expect(journal).toEqual([]);
@@ -750,7 +761,7 @@ describe("plugin kernel", () => {
 		expect(plugins.active).toEqual([]);
 	});
 
-	test("reports an enabled plugin that no plugin package provides", async () => {
+	test("reports a plugin marked active that no plugin package provides", async () => {
 		const { plugins } = await start({
 			packages: [packageOf(definePlugin({ manifest: { name: "acme/notes" } }))],
 			enabledPlugins: ["acme/ghost", "acme/notes"],
@@ -760,13 +771,13 @@ describe("plugin kernel", () => {
 			{
 				plugin: "acme/ghost",
 				reason: "unknown_plugin",
-				detail: naming('"acme/ghost"', "no plugin package"),
+				detail: naming('"acme/ghost"', "marked active", "no plugin package"),
 			},
 		]);
 		expect(plugins.active).toEqual(["acme/notes"]);
 	});
 
-	test("reports an enabled plugin whose artifact was rejected with the reason of the rejection", async () => {
+	test("reports a plugin marked active whose artifact was rejected with the reason of the rejection", async () => {
 		const rejection: LoadFailure = {
 			plugin: "acme/notes",
 			reason: "unsafe_artifact",
@@ -791,7 +802,7 @@ describe("plugin kernel", () => {
 		expect(plugins.active).toEqual(["acme/board"]);
 	});
 
-	test("ignores a rejected artifact of a plugin the instance config does not enable", async () => {
+	test("ignores a rejected artifact of a plugin not marked active", async () => {
 		const { plugins } = await start({
 			packages: [],
 			rejected: [
@@ -808,7 +819,7 @@ describe("plugin kernel", () => {
 		["with an uppercase letter", "acme/Notes", "lowercase letters"],
 		["that is a package name", "@acme/plugin-notes", "a publisher and a name"],
 	])(
-		"reports an enabled plugin %s as an invalid plugin ID and loads the others",
+		"reports a plugin marked active %s as an invalid plugin ID and loads the others",
 		async (_case, enabled, fact) => {
 			const { plugins } = await start({
 				packages: [
@@ -821,7 +832,7 @@ describe("plugin kernel", () => {
 				{
 					plugin: enabled,
 					reason: "invalid_plugin_id",
-					detail: naming(JSON.stringify(enabled), "instance config", fact),
+					detail: naming(JSON.stringify(enabled), "marked active", fact),
 				},
 			]);
 			expect(plugins.active).toEqual(["acme/notes"]);
@@ -1017,7 +1028,7 @@ describe("plugin kernel", () => {
 		expect(journal).toEqual([]);
 	});
 
-	test("ignores plugin packages that declare the same plugin name while the instance config does not enable it", async () => {
+	test("ignores plugin packages that declare the same plugin name while it is not marked active", async () => {
 		const { plugins } = await start({
 			packages: [
 				packageOf(definePlugin({ manifest: { name: "acme/notes" } })),
@@ -2177,7 +2188,7 @@ describe("plugin schemas", () => {
 			{
 				plugin: name,
 				reason: "invalid_plugin_id",
-				detail: naming(`"${name}"`, "instance config", "63 bytes"),
+				detail: naming(`"${name}"`, "marked active", "63 bytes"),
 			},
 		]);
 		expect(await pluginSchemasIn(database)).toEqual([]);

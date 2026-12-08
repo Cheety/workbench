@@ -14,11 +14,9 @@ import {
 	BuiltInSourceBuildError,
 	buildBuiltInSource,
 } from "./built-in-source-build.ts";
-import {
-	type BuiltInPlugins,
-	type BuiltInSourcesConfig,
-	loadBuiltInSources,
-} from "./built-in-sources.ts";
+import type { BuiltInSourcesConfig } from "./config.ts";
+import type { LoadedPlugins } from "./plugin-artifacts.ts";
+import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 
 const REPOSITORY = join(import.meta.dir, "..", "..", "..");
 
@@ -70,10 +68,8 @@ async function monorepoWith(pluginIds: readonly string[]): Promise<string> {
 
 async function loadedPlugins(
 	config: BuiltInSourcesConfig,
-): Promise<BuiltInPlugins> {
-	const loaded = await loadBuiltInSources(config);
-	if (loaded.kind === "missing") throw new Error("the sources are missing");
-	return loaded.plugins;
+): Promise<LoadedPlugins> {
+	return loadEveryOfferedPlugin(config);
 }
 
 describe("building the built-in source", () => {

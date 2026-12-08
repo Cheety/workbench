@@ -14,6 +14,7 @@ import {
 	type Route,
 } from "playwright";
 import { z } from "zod";
+import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
@@ -282,7 +283,10 @@ beforeAll(async () => {
 		...Object.values(CONTRAST_CHECKERS),
 	])
 		themeChooserIds.set(chooser, await createShellUser(chooser));
-	instance = startInstance("workbench/default-layout,workbench/reference");
+	instance = await startInstance([
+		"workbench/default-layout",
+		"workbench/reference",
+	]);
 	const port = await untilInstanceStarted(instance.stdout);
 	shellUrl = `http://localhost:${port}/`;
 	browser = await chromium.launch();
@@ -304,7 +308,9 @@ afterAll(async () => {
 			await rm(directory, { recursive: true, force: true });
 });
 
-function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
+async function startInstance(
+	active: readonly string[],
+): Promise<Subprocess<"ignore", "pipe", "pipe">> {
 	if (
 		database === undefined ||
 		clientDirectory === undefined ||
@@ -314,13 +320,13 @@ function startInstance(plugins: string): Subprocess<"ignore", "pipe", "pipe"> {
 		throw new Error(
 			"the database, the client or the built-in source is missing",
 		);
+	await markActivePlugins(database, sourcesDirectory, active);
 	return Bun.spawn([process.execPath, MAIN], {
 		env: {
 			PATH: process.env.PATH ?? "",
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: "0",
-			PLUGINS: plugins,
 			CLIENT_DIRECTORY: clientDirectory,
 			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
 			PLUGIN_CACHE_DIRECTORY: pluginCacheDirectory,
@@ -366,7 +372,9 @@ let instanceWithoutReferenceStarted: Promise<string> | undefined;
 
 function instanceWithoutReferenceUrl(): Promise<string> {
 	instanceWithoutReferenceStarted ??= (async () => {
-		instanceWithoutReference = startInstance("workbench/default-layout");
+		instanceWithoutReference = await startInstance([
+			"workbench/default-layout",
+		]);
 		const port = await untilInstanceStarted(instanceWithoutReference.stdout);
 		return `http://localhost:${port}/`;
 	})();

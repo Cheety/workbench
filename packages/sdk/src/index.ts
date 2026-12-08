@@ -35,6 +35,11 @@ export type DatabaseCapability = {
 
 export type PluginManifest = {
 	readonly name: string;
+	/**
+	 * Marks a built-in plugin the instance activates when it installs it on its
+	 * first start. Has no effect for plugins from any other source.
+	 */
+	readonly essential?: boolean;
 	readonly requires?: Readonly<Record<string, string>>;
 	readonly capabilities?: readonly string[];
 };

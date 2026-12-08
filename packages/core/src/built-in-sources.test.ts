@@ -10,8 +10,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
-import { type BuiltInPlugins, loadBuiltInSources } from "./built-in-sources.ts";
+import { readBuiltInSources } from "./built-in-sources.ts";
+import {
+	type LoadedPlugins,
+	loadArtifacts,
+	prepareArtifactCache,
+} from "./plugin-artifacts.ts";
 import type { PluginPackage } from "./plugin-catalog.ts";
+import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
 
 const temporaryDirectories: string[] = [];
@@ -49,6 +55,7 @@ const NOTES_DESCRIPTION: ArtifactDescription = {
 	format: 1,
 	plugin: "acme/notes",
 	version: "1.2.0",
+	essential: false,
 	server: "server/plugin.js",
 	migrations: ["migrations/0001_notes.sql"],
 	client: NOTES_CLIENT,
@@ -120,18 +127,25 @@ async function writeSource(
 	return directory;
 }
 
-async function load(sourcesDirectory: string, cacheDirectory?: string) {
-	const loaded = await loadBuiltInSources({
+async function read(sourcesDirectory: string) {
+	const read = await readBuiltInSources(sourcesDirectory);
+	if (read.kind === "missing")
+		throw new Error("the sources directory is missing");
+	return read;
+}
+
+async function load(
+	sourcesDirectory: string,
+	cacheDirectory?: string,
+): Promise<LoadedPlugins> {
+	return loadEveryOfferedPlugin({
 		sourcesDirectory,
 		cacheDirectory:
 			cacheDirectory ?? (await temporaryDirectory("workbench-cache-")),
 	});
-	if (loaded.kind === "missing")
-		throw new Error("the sources directory is missing");
-	return loaded.plugins;
 }
 
-function onlyPackage(loaded: BuiltInPlugins): PluginPackage {
+function onlyPackage(loaded: LoadedPlugins): PluginPackage {
 	const [only, ...others] = loaded.discovery.packages;
 	if (only === undefined || others.length > 0)
 		throw new Error(`expected one package, got ${others.length + 1}`);
@@ -156,6 +170,35 @@ describe("the built-in sources of an instance", () => {
 		expect(definition).toMatchObject({
 			manifest: { name: "acme/notes", version: "1.2.0" },
 		});
+	});
+
+	test("offer each verified artifact with its digest and the essential mark of its description", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		const notes = notesArtifact({ ...NOTES_DESCRIPTION, essential: true });
+		const board = notesArtifact({ ...NOTES_DESCRIPTION, plugin: "acme/board" });
+		await writeSource(sources, "acme", [
+			{ id: "acme/notes", bytes: notes },
+			{ id: "acme/board", bytes: board },
+		]);
+
+		const { offered } = await read(sources);
+
+		expect(offered).toEqual([
+			{
+				pluginId: "acme/notes",
+				version: "1.2.0",
+				digest: sha256(notes),
+				essential: true,
+				bytes: notes,
+			},
+			{
+				pluginId: "acme/board",
+				version: "1.2.0",
+				digest: sha256(board),
+				essential: false,
+				bytes: board,
+			},
+		]);
 	});
 
 	test("offer the migrations the artifact lists", async () => {
@@ -295,12 +338,9 @@ describe("the built-in sources of an instance", () => {
 	test("are missing when their directory does not exist", async () => {
 		const parent = await temporaryDirectory("workbench-sources-");
 
-		const loaded = await loadBuiltInSources({
-			sourcesDirectory: join(parent, "absent"),
-			cacheDirectory: await temporaryDirectory("workbench-cache-"),
-		});
+		const read = await readBuiltInSources(join(parent, "absent"));
 
-		expect(loaded).toEqual({ kind: "missing" });
+		expect(read).toEqual({ kind: "missing" });
 	});
 
 	test("reuse the extracted artifact of an earlier start and drop the ones no source offers anymore", async () => {
@@ -561,5 +601,38 @@ describe("an artifact the built-in sources refuse", () => {
 			],
 			rejected: [],
 		});
+	});
+});
+
+describe("a stored artifact the instance loads", () => {
+	test("is invalid when its bytes no longer match the digest recorded at its installation", async () => {
+		const cache = await temporaryDirectory("workbench-cache-");
+		await prepareArtifactCache(cache);
+		const installed = notesArtifact();
+		const tampered = notesArtifact(NOTES_DESCRIPTION, [
+			{ path: "server/plugin.js", content: "export default {};" },
+		]);
+
+		const { discovery } = await loadArtifacts(
+			cache,
+			[
+				{
+					pluginId: "acme/notes",
+					version: "1.2.0",
+					digest: sha256(installed),
+					bytes: tampered,
+				},
+			],
+			new Set(),
+		);
+
+		expect(discovery.packages).toEqual([]);
+		expect(discovery.rejected).toEqual([
+			{
+				plugin: "acme/notes",
+				reason: "invalid_artifact",
+				detail: expect.stringContaining(sha256(installed)),
+			},
+		]);
 	});
 });

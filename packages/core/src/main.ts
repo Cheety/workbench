@@ -1,9 +1,4 @@
 import { SQL } from "bun";
-import {
-	type BuiltInPlugins,
-	type BuiltInSourcesConfig,
-	loadBuiltInSources,
-} from "./built-in-sources.ts";
 import { loadClientAssets } from "./client-assets.ts";
 import {
 	type Config,
@@ -13,10 +8,17 @@ import {
 import { fullJitterBackoff, untilDatabaseReachable } from "./database-wait.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
+import {
+	type BuiltInInstallation,
+	installBuiltInPluginsOnFirstStart,
+	loadActivePlugins,
+	refreshBuiltInPlugins,
+} from "./installed-plugins.ts";
 import { composeInstance } from "./instance-composition.ts";
 import { createInstanceStart } from "./instance-start.ts";
 import { startPlugins } from "./kernel.ts";
 import { createLogger, type Logger } from "./logger.ts";
+import { prepareArtifactCache } from "./plugin-artifacts.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
@@ -52,15 +54,21 @@ const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
 
 const now = (): Date => new Date();
 
-const NOTHING_BUILT_IN: BuiltInPlugins = {
-	discovery: { packages: [], unreadable: [], rejected: [] },
-	clients: new Map(),
-	files: new Map(),
-};
+/**
+ * How a start brings the built-in plugins into the database: a running instance installs them
+ * once, a development instance stores what was just rebuilt on every start.
+ */
+export type BuiltInPluginsPolicy =
+	| "install_on_first_start"
+	| "refresh_on_start";
 
-process.stdout.on("error", (error) => {
-	if (systemFailureReason(error) !== CLOSED_PIPE) throw error;
-});
+const BUILT_IN_POLICIES: Record<
+	BuiltInPluginsPolicy,
+	(sql: SQL, installation: BuiltInInstallation) => Promise<void>
+> = {
+	install_on_first_start: installBuiltInPluginsOnFirstStart,
+	refresh_on_start: refreshBuiltInPlugins,
+};
 
 function loadConfigOrExit(): Config {
 	try {
@@ -91,21 +99,15 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 	}
 }
 
-async function loadBuiltInSourcesOrExit(
-	sources: BuiltInSourcesConfig,
+async function prepareArtifactCacheOrExit(
+	cacheDirectory: string,
 	logger: Logger,
-): Promise<BuiltInPlugins> {
+): Promise<void> {
 	try {
-		const builtIn = await loadBuiltInSources(sources);
-		if (builtIn.kind === "loaded") return builtIn.plugins;
-		logger.warn("built-in sources missing", {
-			directory: sources.sourcesDirectory,
-		});
-		return NOTHING_BUILT_IN;
+		await prepareArtifactCache(cacheDirectory);
 	} catch (error) {
-		logger.error("built-in sources unreadable", {
-			directory: sources.sourcesDirectory,
-			cacheDirectory: sources.cacheDirectory,
+		logger.error("plugin cache unusable", {
+			cacheDirectory,
 			reason: systemFailureReason(error),
 			error: describeThrown(error),
 		});
@@ -113,124 +115,144 @@ async function loadBuiltInSourcesOrExit(
 	}
 }
 
-const config = loadConfigOrExit();
-const logger = createLogger({
-	level: config.logLevel,
-	now,
-	write: (line) => process.stdout.write(`${line}\n`),
-});
-const builtIn = await loadBuiltInSourcesOrExit(config.builtInSources, logger);
-const checkDatabase = createPostgresCheck({
-	url: config.databaseUrl,
-	timeoutMs: config.readinessTimeoutMs,
-	setTimer: setSystemTimer,
-});
-const migrationRunner: MigrationRunner = {
-	databaseUrl: config.databaseUrl,
-	connectionTimeoutMs: MIGRATION_CONNECTION_TIMEOUT_MS,
-	statementTimeoutMs: MIGRATION_STATEMENT_TIMEOUT_MS,
-	lockRetryDelayMs: fullJitterBackoff({
-		...MIGRATION_LOCK_RETRY,
-		random: Math.random,
-	}),
-	setTimer: setSystemTimer,
-	logger,
-};
-const instance = createInstanceStart(
-	{
-		waitForDatabase: (stopSignal) =>
-			untilDatabaseReachable({
-				check: checkDatabase,
-				retryDelayMs: fullJitterBackoff({
-					...DATABASE_RETRY,
-					random: Math.random,
-				}),
-				setTimer: setSystemTimer,
-				stopSignal,
-				logger,
-			}),
-		migrateCoreSchema: (stopSignal) =>
-			migrateCoreSchema(migrationRunner, CORE_MIGRATIONS_DIRECTORY, stopSignal),
-		startPlugins: (stopSignal) =>
-			startPlugins({
-				discover: async () => builtIn.discovery,
-				enabledPlugins: config.enabledPlugins,
-				capabilityProviders: {},
-				migrateSchemas: (schemas) =>
-					migrateSchemas(migrationRunner, schemas, stopSignal),
-				hookTimeout: {
-					ms: config.pluginHookTimeoutMs,
+/** Starts the instance from the environment and runs it until SIGTERM or SIGINT. */
+export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
+	process.stdout.on("error", (error) => {
+		if (systemFailureReason(error) !== CLOSED_PIPE) throw error;
+	});
+	const config = loadConfigOrExit();
+	const logger = createLogger({
+		level: config.logLevel,
+		now,
+		write: (line) => process.stdout.write(`${line}\n`),
+	});
+	const { sourcesDirectory, cacheDirectory } = config.builtInSources;
+	await prepareArtifactCacheOrExit(cacheDirectory, logger);
+	const checkDatabase = createPostgresCheck({
+		url: config.databaseUrl,
+		timeoutMs: config.readinessTimeoutMs,
+		setTimer: setSystemTimer,
+	});
+	const migrationRunner: MigrationRunner = {
+		databaseUrl: config.databaseUrl,
+		connectionTimeoutMs: MIGRATION_CONNECTION_TIMEOUT_MS,
+		statementTimeoutMs: MIGRATION_STATEMENT_TIMEOUT_MS,
+		lockRetryDelayMs: fullJitterBackoff({
+			...MIGRATION_LOCK_RETRY,
+			random: Math.random,
+		}),
+		setTimer: setSystemTimer,
+		logger,
+	};
+	const instance = createInstanceStart(
+		{
+			waitForDatabase: (stopSignal) =>
+				untilDatabaseReachable({
+					check: checkDatabase,
+					retryDelayMs: fullJitterBackoff({
+						...DATABASE_RETRY,
+						random: Math.random,
+					}),
 					setTimer: setSystemTimer,
-				},
-				stopSignal,
-				logger,
-			}),
-		providePluginServiceAccounts: (plugins) =>
-			providePluginServiceAccounts(sql, plugins, {
-				now,
-				newId: () => crypto.randomUUID(),
-			}),
-	},
-	logger,
-);
-const sql = new SQL(config.databaseUrl.reveal(), {
-	connectionTimeout: OPERATION_CONNECTION_TIMEOUT_S,
-	connection: { statement_timeout: OPERATION_STATEMENT_TIMEOUT_MS },
-});
-const cancellation = openStatementCancellation(
-	config.databaseUrl.reveal(),
-	OPERATION_STATEMENT_TIMEOUT_MS,
-);
-const client = await loadClientAssets(config.clientDirectory);
-const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
-	sql,
-	cancellation,
-	instance,
-	config,
-	pluginClients: builtIn.clients,
-	now,
-	newId: () => crypto.randomUUID(),
-	random: Math.random,
-	randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
-	oidcFetch: (url, init) => fetch(url, init),
-	setTimer: setSystemTimer,
-	logger,
-});
-const server = startServerOrExit({
-	port: config.port,
-	logger,
-	checkDatabase,
-	newCorrelationId: () => crypto.randomUUID(),
-	startupStatus: instance.status,
-	api,
-	client,
-	pluginFiles: builtIn.files,
-});
-logger.info("server started", { port: server.port });
-if (client === null)
-	logger.warn("client bundle missing", { directory: config.clientDirectory });
+					stopSignal,
+					logger,
+				}),
+			migrateCoreSchema: (stopSignal) =>
+				migrateCoreSchema(
+					migrationRunner,
+					CORE_MIGRATIONS_DIRECTORY,
+					stopSignal,
+				),
+			startPlugins: async (stopSignal) => {
+				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
+				const { active, plugins } = await loadActivePlugins(
+					sql,
+					cacheDirectory,
+				);
+				const running = await startPlugins({
+					discover: async () => plugins.discovery,
+					enabledPlugins: active,
+					capabilityProviders: {},
+					migrateSchemas: (schemas) =>
+						migrateSchemas(migrationRunner, schemas, stopSignal),
+					hookTimeout: {
+						ms: config.pluginHookTimeoutMs,
+						setTimer: setSystemTimer,
+					},
+					stopSignal,
+					logger,
+				});
+				return { ...running, clients: plugins.clients, files: plugins.files };
+			},
+			providePluginServiceAccounts: (plugins) =>
+				providePluginServiceAccounts(sql, plugins, {
+					now,
+					newId: () => crypto.randomUUID(),
+				}),
+		},
+		logger,
+	);
+	const sql = new SQL(config.databaseUrl.reveal(), {
+		connectionTimeout: OPERATION_CONNECTION_TIMEOUT_S,
+		connection: { statement_timeout: OPERATION_STATEMENT_TIMEOUT_MS },
+	});
+	const cancellation = openStatementCancellation(
+		config.databaseUrl.reveal(),
+		OPERATION_STATEMENT_TIMEOUT_MS,
+	);
+	const client = await loadClientAssets(config.clientDirectory);
+	const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
+		sql,
+		cancellation,
+		instance,
+		config,
+		pluginClients: instance.pluginClients,
+		now,
+		newId: () => crypto.randomUUID(),
+		random: Math.random,
+		randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+		oidcFetch: (url, init) => fetch(url, init),
+		setTimer: setSystemTimer,
+		logger,
+	});
+	const server = startServerOrExit({
+		port: config.port,
+		logger,
+		checkDatabase,
+		newCorrelationId: () => crypto.randomUUID(),
+		startupStatus: instance.status,
+		api,
+		client,
+		pluginFiles: instance.pluginFiles,
+	});
+	logger.info("server started", { port: server.port });
+	if (client === null)
+		logger.warn("client bundle missing", { directory: config.clientDirectory });
 
-const plugins = reportFailedStart(instance.run(), logger);
+	const plugins = reportFailedStart(instance.run(), logger);
 
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-	process.once(signal, () => {
-		logger.info("shutting down", { signal });
-		void shutDownInstance(
-			{
-				stopStartingPlugins: instance.stop,
-				server,
-				eventDelivery,
-				jobQueue,
-				realtime,
-				plugins,
-				database: {
-					close: async () => {
-						await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
-						await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+	for (const signal of ["SIGTERM", "SIGINT"] as const) {
+		process.once(signal, () => {
+			logger.info("shutting down", { signal });
+			void shutDownInstance(
+				{
+					stopStartingPlugins: instance.stop,
+					server,
+					eventDelivery,
+					jobQueue,
+					realtime,
+					plugins,
+					database: {
+						close: async () => {
+							await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+							await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+						},
 					},
 				},
-			},
-			logger,
-		).then((exitCode) => process.exit(exitCode));
-	});
+				logger,
+			).then((exitCode) => process.exit(exitCode));
+		});
+	}
 }
+
+if (import.meta.main) await runInstance("install_on_first_start");

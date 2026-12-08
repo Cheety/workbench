@@ -1,3 +1,6 @@
+import type { BunFile } from "bun";
+import type { PluginClient } from "./client/client-catalog.ts";
+import type { PluginFiles } from "./client-assets.ts";
 import {
 	type ContributionRegistry,
 	NO_CONTRIBUTIONS,
@@ -28,7 +31,12 @@ export type StartedPlugins = Pick<
 	| "events"
 	| "jobs"
 	| "deactivate"
->;
+> & {
+	readonly clients: ReadonlyMap<string, PluginClient>;
+	readonly files: ReadonlyMap<string, BunFile>;
+};
+
+export type PluginClients = Pick<ReadonlyMap<string, PluginClient>, "get">;
 
 export type PluginStartSteps<Plugins extends Pick<StartedPlugins, "active">> = {
 	readonly startPlugins: (stopSignal: AbortSignal) => Promise<Plugins>;
@@ -79,6 +87,10 @@ export type InstanceStart = {
 	readonly contributions: ContributionRegistry;
 	readonly events: EventRegistry;
 	readonly jobs: JobRegistry;
+	/** The client parts of the started plugins; none until they started. */
+	readonly pluginClients: PluginClients;
+	/** The served client files of the started plugins, by path; none until they started. */
+	readonly pluginFiles: PluginFiles;
 	run(): Promise<StartedPlugins>;
 	stop(): void;
 };
@@ -97,6 +109,8 @@ const NO_PLUGINS: StartedPlugins = {
 	contributions: NO_CONTRIBUTIONS,
 	events: registerEvents({ active: [], notActive: [] }),
 	jobs: registerJobs([]),
+	clients: new Map(),
+	files: new Map(),
 	deactivate: async () => "clean",
 };
 
@@ -113,6 +127,8 @@ export function createInstanceStart(
 	let contributions = NO_PLUGINS.contributions;
 	let events = NO_PLUGINS.events;
 	let jobs = NO_PLUGINS.jobs;
+	let clients = NO_PLUGINS.clients;
+	let files = NO_PLUGINS.files;
 	let activePlugins = NO_PLUGINS.active;
 	let running: Promise<StartedPlugins> | undefined;
 
@@ -151,6 +167,8 @@ export function createInstanceStart(
 		contributions = plugins.contributions;
 		events = plugins.events;
 		jobs = plugins.jobs;
+		clients = plugins.clients;
+		files = plugins.files;
 		activePlugins = plugins.active;
 		const unmigrated = plugins.failures
 			.filter((failure) => failure.reason === "migration_failed")
@@ -195,6 +213,8 @@ export function createInstanceStart(
 			names: () => jobs.names(),
 			cronJobs: () => jobs.cronJobs(),
 		},
+		pluginClients: { get: (name) => clients.get(name) },
+		pluginFiles: { get: (path) => files.get(path) },
 		run: () => {
 			running ??= start().catch((error: unknown) => {
 				status = "failed";

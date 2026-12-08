@@ -12,6 +12,7 @@ export type ArtifactDescription = {
 	readonly format: typeof ARTIFACT_FORMAT;
 	readonly plugin: string;
 	readonly version: string;
+	readonly essential: boolean;
 	readonly server: string;
 	readonly migrations: readonly string[];
 	readonly client: {

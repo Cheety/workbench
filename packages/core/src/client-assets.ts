@@ -59,7 +59,7 @@ export type ClientAssets = {
 	readonly assets: ReadonlyMap<string, BunFile>;
 };
 
-export type PluginFiles = ReadonlyMap<string, BunFile>;
+export type PluginFiles = Pick<ReadonlyMap<string, BunFile>, "get">;
 
 export async function loadClientAssets(
 	directory: string,
