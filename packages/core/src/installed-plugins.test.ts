@@ -7,7 +7,7 @@ import {
 	test,
 } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import { z } from "zod";
@@ -21,8 +21,8 @@ import {
 } from "./installed-plugins.ts";
 import {
 	type ArtifactCache,
-	type InstanceProcess,
 	prepareArtifactCache,
+	thisInstanceProcess,
 } from "./plugin-cache.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -38,10 +38,7 @@ const REFRESHED_AT = new Date("2026-12-02T09:00:00.000Z");
 
 const temporaryDirectories: string[] = [];
 
-const THIS_PROCESS: InstanceProcess = {
-	hostname: hostname(),
-	pid: process.pid,
-};
+const THIS_PROCESS = await thisInstanceProcess();
 
 afterAll(async () => {
 	for (const directory of temporaryDirectories)

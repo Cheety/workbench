@@ -6,7 +6,7 @@ Seit ADR-0061 entpackt die Instanz jedes Artefakt unter seinem Digest direkt in 
 
 **Ein Verzeichnis je Start.** Beim Start legt die Instanz in `PLUGIN_CACHE_DIRECTORY` ein eigenes Verzeichnis `run-<pid>-<host>-<zufall>` an, verlinkt darin `node_modules/@workbench/sdk` auf ihr SDK und entpackt jedes Artefakt der aktiven Plugins frisch unter seinem Digest dorthin. Nur diese Instanz schreibt in ihr Verzeichnis, und keine Entpackung eines früheren Starts wird wiederverwendet.
 
-**Aufräumen nach dem Ende einer Instanz.** Vor dem Anlegen entfernt der Start die Verzeichnisse anderer Starts auf demselben Host, deren Prozess nicht mehr läuft (`kill(pid, 0)` meldet `ESRCH`). Verzeichnisse anderer Hosts bleiben, weil ihr Prozess von hier aus nicht zu sehen ist. Ein Verzeichnis, dessen PID inzwischen ein anderer Prozess trägt, bleibt, bis auch dieser endet.
+**Aufräumen nach dem Ende einer Instanz.** Vor dem Anlegen entfernt der Start die Verzeichnisse anderer Starts auf demselben Host, deren Prozess nicht mehr läuft (`kill(pid, 0)` meldet `ESRCH`). Als Host gilt der Hostname, unter Linux zusammen mit dem PID-Namespace des Prozesses: Container können denselben Hostnamen tragen, ohne die PIDs des anderen zu sehen, und löschten sonst die Verzeichnisse laufender Instanzen. Verzeichnisse anderer Hosts bleiben, weil ihr Prozess von hier aus nicht zu sehen ist. Ein Verzeichnis, dessen PID inzwischen ein anderer Prozess trägt, bleibt, bis auch dieser endet.
 
 ## Erwogen und verworfen
 
@@ -18,6 +18,6 @@ Seit ADR-0061 entpackt die Instanz jedes Artefakt unter seinem Digest direkt in 
 
 - Ein Start entpackt alle aktiven Artefakte neu. Sie wiegen einige Kilobyte, höchstens 128 MiB (ADR-0059).
 - Instanzen mit demselben Cache stören sich nicht, auch mit verschiedenen Datenbanken oder SDK-Ständen.
-- Was eine beendete Instanz hinterlässt, auch nach `SIGKILL` mitten im Entpacken, entfernt der nächste Start auf demselben Host. Im Image liegt der Cache im `tmpfs` unter `/tmp`, dort leert ihn schon der Neustart des Containers.
+- Was eine beendete Instanz hinterlässt, auch nach `SIGKILL` mitten im Entpacken, entfernt der nächste Start auf demselben Host. Mit `compose.yaml` liegt der Cache des Images unter `/tmp`, einem `tmpfs`, den schon der Neustart des Containers leert. Liegt der Cache dagegen dauerhaft auf einem Volume und entsteht der Container neu, hat er einen neuen PID-Namespace; die Verzeichnisse des alten Containers zählen dann als anderer Host und bleiben liegen.
 - Einträge im Cache aus der Zeit vor dieser Entscheidung (Digest-Verzeichnisse, `node_modules`, `.extracting-…`) räumt kein Start weg. Sie liegen nur in Entwicklungs-Caches unter `dist/plugin-cache` und verschwinden mit diesem Verzeichnis.
 - ADR-0061 ist für das Entpacken und Aufräumen abgelöst. Speichern und Prüfen der Artefakte in Postgres gelten weiter.

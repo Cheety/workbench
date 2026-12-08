@@ -1,4 +1,3 @@
-import { hostname } from "node:os";
 import { SQL } from "bun";
 import { loadClientAssets } from "./client-assets.ts";
 import {
@@ -19,7 +18,11 @@ import { composeInstance } from "./instance-composition.ts";
 import { createInstanceStart } from "./instance-start.ts";
 import { startPlugins } from "./kernel.ts";
 import { createLogger, type Logger } from "./logger.ts";
-import { type ArtifactCache, prepareArtifactCache } from "./plugin-cache.ts";
+import {
+	type ArtifactCache,
+	prepareArtifactCache,
+	thisInstanceProcess,
+} from "./plugin-cache.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
@@ -107,10 +110,10 @@ async function prepareArtifactCacheOrExit(
 	logger: Logger,
 ): Promise<ArtifactCache> {
 	try {
-		return await prepareArtifactCache(cacheDirectory, {
-			hostname: hostname(),
-			pid: process.pid,
-		});
+		return await prepareArtifactCache(
+			cacheDirectory,
+			await thisInstanceProcess(),
+		);
 	} catch (error) {
 		logger.error("plugin cache unusable", {
 			cacheDirectory,

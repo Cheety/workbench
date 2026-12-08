@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { readBuiltInSources } from "./built-in-sources.ts";
 import { type LoadedPlugins, loadArtifacts } from "./plugin-artifacts.ts";
-import { prepareArtifactCache } from "./plugin-cache.ts";
+import { prepareArtifactCache, thisInstanceProcess } from "./plugin-cache.ts";
 import type { PluginPackage } from "./plugin-catalog.ts";
 import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
@@ -576,7 +576,7 @@ describe("a stored artifact the instance loads", () => {
 	test("is invalid when its bytes no longer match the digest recorded at its installation", async () => {
 		const cache = await prepareArtifactCache(
 			await temporaryDirectory("workbench-cache-"),
-			{ hostname: hostname(), pid: process.pid },
+			await thisInstanceProcess(),
 		);
 		const installed = notesArtifact();
 		const tampered = notesArtifact(NOTES_DESCRIPTION, [

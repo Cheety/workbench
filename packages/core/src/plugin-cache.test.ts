@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import {
@@ -8,7 +8,11 @@ import {
 	loadArtifacts,
 	type StoredArtifact,
 } from "./plugin-artifacts.ts";
-import { type InstanceProcess, prepareArtifactCache } from "./plugin-cache.ts";
+import {
+	type InstanceProcess,
+	prepareArtifactCache,
+	thisInstanceProcess,
+} from "./plugin-cache.ts";
 import { tarball } from "./testing/tarballs.ts";
 
 const temporaryDirectories: string[] = [];
@@ -65,10 +69,7 @@ function storedNotes(): StoredArtifact {
 	};
 }
 
-const THIS_PROCESS: InstanceProcess = {
-	hostname: hostname(),
-	pid: process.pid,
-};
+const THIS_PROCESS = await thisInstanceProcess();
 
 async function endedProcess(): Promise<number> {
 	const ended = Bun.spawn([process.execPath, "--version"], {
@@ -139,7 +140,7 @@ describe("the plugin cache", () => {
 		const cache = await temporaryDirectory();
 		const ended = await start(
 			cache,
-			{ hostname: hostname(), pid: await endedProcess() },
+			{ ...THIS_PROCESS, pid: await endedProcess() },
 			[storedNotes()],
 		);
 
@@ -152,7 +153,7 @@ describe("the plugin cache", () => {
 		const cache = await temporaryDirectory();
 		const elsewhere = await start(
 			cache,
-			{ hostname: `elsewhere-${hostname()}`, pid: await endedProcess() },
+			{ host: `elsewhere-${THIS_PROCESS.host}`, pid: await endedProcess() },
 			[storedNotes()],
 		);
 
