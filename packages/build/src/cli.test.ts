@@ -56,6 +56,8 @@ const sourceSchema = z.object({
 		z.object({
 			id: z.string(),
 			version: z.string(),
+			description: z.string().optional(),
+			requires: z.record(z.string(), z.string()),
 			artifact: z.object({ url: z.string(), sha256: z.string() }),
 		}),
 	),
@@ -130,15 +132,35 @@ function packageJson(
 	});
 }
 
+function describedPackageJson(
+	packageName: string,
+	version: string,
+	description: string,
+	plugin: Readonly<Record<string, string>>,
+): string {
+	return JSON.stringify({
+		name: packageName,
+		version,
+		description,
+		type: "module",
+		workbench: { plugin },
+	});
+}
+
 function notesPlugin(options: { readonly catalog: string }): PluginFiles {
 	return {
-		"package.json": packageJson("@acme/plugin-notes", "1.2.0", {
-			name: "acme/notes",
-			entry: "./src/plugin.ts",
-			migrations: "./migrations",
-			client: "./src/client/index.tsx",
-			catalog: "./src/client/catalog.ts",
-		}),
+		"package.json": describedPackageJson(
+			"@acme/plugin-notes",
+			"1.2.0",
+			"Notes with a title and a body",
+			{
+				name: "acme/notes",
+				entry: "./src/plugin.ts",
+				migrations: "./migrations",
+				client: "./src/client/index.tsx",
+				catalog: "./src/client/catalog.ts",
+			},
+		),
 		"migrations/0001_create_notes.sql": NOTES_MIGRATION,
 		"src/plugin.ts": `import { DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
 
@@ -391,7 +413,7 @@ describe("building the plugins of a monorepo", () => {
 		}
 	});
 
-	test("lists publisher, plugins, versions, artifact URLs and matching digests in the workbench-source.json", async () => {
+	test("lists publisher, plugins, versions, descriptions, requirements, artifact URLs and matching digests in the workbench-source.json", async () => {
 		const source = sourceSchema.parse(
 			await Bun.file(join(output, "workbench-source.json")).json(),
 		);
@@ -404,6 +426,8 @@ describe("building the plugins of a monorepo", () => {
 				{
 					id: "acme/notes",
 					version: "1.2.0",
+					description: "Notes with a title and a body",
+					requires: {},
 					artifact: {
 						url: `${BASE_URL}acme-notes-1.2.0.tar.gz`,
 						sha256: sha256(notes.bytes),
@@ -412,6 +436,7 @@ describe("building the plugins of a monorepo", () => {
 				{
 					id: "acme/tasks",
 					version: "0.3.1",
+					requires: { "acme/notes": "^1.2.0" },
 					artifact: {
 						url: `${BASE_URL}acme-tasks-0.3.1.tar.gz`,
 						sha256: sha256(tasks.bytes),

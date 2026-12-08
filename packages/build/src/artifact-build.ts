@@ -81,6 +81,10 @@ export async function buildArtifacts(
 			sourcePlugins.push({
 				id: plugin.pluginId,
 				version: plugin.version,
+				...(plugin.description === null
+					? {}
+					: { description: plugin.description }),
+				requires: plugin.requires,
 				artifact: {
 					url: new URL(fileName, options.baseUrl).href,
 					sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),

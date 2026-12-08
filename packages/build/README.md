@@ -83,6 +83,8 @@ Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus:
 		{
 			"id": "acme/notes",
 			"version": "1.2.0",
+			"description": "Notizen mit Titel und Text",
+			"requires": { "acme/tags": "^2.0.0" },
 			"artifact": {
 				"url": "https://github.com/acme/plugins/releases/download/v1.2.0/acme-notes-1.2.0.tar.gz",
 				"sha256": "<SHA-256 der Artefakt-Datei, Hex>"
@@ -93,7 +95,7 @@ Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus:
 }
 ```
 
-`plugins` ist nach ID sortiert. `signature` ist für eine Signatur der Quelle reserviert und bis dahin `null`.
+`plugins` ist nach ID sortiert. `description` ist die `description` der `package.json` des Plugin-Pakets und fehlt, wenn sie keine nennt; `requires` sind die Plugins, die das Manifest verlangt, mit ihrem Versionsbereich, `{}` für keine. Eine Instanz zeigt beides in der Liste der verfügbaren Plugins; fehlt `requires` in einer älteren Quelle, gilt das als keine Anforderung (ADR-0065). `signature` ist für eine Signatur der Quelle reserviert und bis dahin `null`.
 
 ## GitHub-Workflow
 

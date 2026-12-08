@@ -24,6 +24,7 @@ export type CheckedPluginPackage = {
 	readonly pluginId: string;
 	readonly publisher: string;
 	readonly version: string;
+	readonly description: string | null;
 	readonly essential: boolean;
 	readonly requires: Readonly<Record<string, string>>;
 	readonly entry: string;
@@ -76,6 +77,7 @@ async function checkDeclaredPlugin(
 			pluginId: declaration.pluginId,
 			publisher: pluginIdParts(pluginId(declaration.pluginId)).publisher,
 			version: manifest.plugin.version,
+			description: declaration.description,
 			essential: manifest.plugin.essential,
 			requires: Object.fromEntries(manifest.plugin.requires),
 			entry: declaration.entry,

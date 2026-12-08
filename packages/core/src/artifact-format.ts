@@ -33,6 +33,10 @@ export type WorkbenchSource = {
 export type SourcePlugin = {
 	readonly id: string;
 	readonly version: string;
+	/** The description of its package.json; absent when that names none. */
+	readonly description?: string;
+	/** Absent in sources built before it was listed, meaning no requirements. */
+	readonly requires?: Readonly<Record<string, string>>;
 	readonly artifact: {
 		readonly url: string;
 		readonly sha256: string;
