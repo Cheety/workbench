@@ -273,6 +273,55 @@ function serverStarted(entries: readonly LogEntry[]): LogEntry {
 	return entry;
 }
 
+function pluginsStarted(entries: readonly LogEntry[]): LogEntry {
+	const entry = entries.find(({ message }) => message === "plugins started");
+	if (entry === undefined)
+		throw new Error(`no "plugins started" in ${JSON.stringify(entries)}`);
+	return entry;
+}
+
+function instanceAdminEnvironment(
+	database: FreshDatabase,
+	admin: InstanceAdmin,
+): Record<string, string> {
+	return {
+		DATABASE_URL: database.url,
+		SECRETS_KEY: TEST_SECRETS_KEY,
+		PORT: "0",
+		INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
+	};
+}
+
+async function startInstance(env: Record<string, string>) {
+	const instance = spawnInstance(env);
+	const log = readLog(instance.stdout);
+	const startup = await log.until("instance started");
+	const url = `http://127.0.0.1:${serverStarted(startup).port}`;
+	return { instance, log, startup, url };
+}
+
+const pluginList = z.object({
+	plugins: z.array(z.object({ name: z.string() })),
+});
+
+async function loadedPlugins(url: string, token: string): Promise<string[]> {
+	const response = await fetch(`${url}/api/plugins`, {
+		headers: { Authorization: `Bearer ${token}` },
+	});
+	return pluginList
+		.parse(await response.json())
+		.plugins.map(({ name }) => name);
+}
+
+async function restartOverHttp(url: string, token: string): Promise<unknown> {
+	const response = await fetch(`${url}/api/operations/core.restartInstance`, {
+		method: "POST",
+		headers: { Authorization: `Bearer ${token}` },
+		body: JSON.stringify({}),
+	});
+	return response.json();
+}
+
 describe("instance start", () => {
 	test("aborts and names the variable when a required one is missing", async () => {
 		const instance = spawnInstance({});
@@ -577,22 +626,15 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
-	test("are not loaded after the instance admin deactivates one on the command line and restarts the instance over HTTP", async () => {
+	test("stay loaded after the instance admin deactivates one on the command line, until a restart over HTTP unloads it", async () => {
 		const database = await freshDatabase();
 		await markActivePlugins(database, sourcesDirectory, [
 			"workbench/default-layout",
 			"workbench/reference",
 		]);
 		const admin = await instanceAdmin(database);
-		const env = {
-			DATABASE_URL: database.url,
-			SECRETS_KEY: TEST_SECRETS_KEY,
-			PORT: "0",
-			INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
-		};
-		const first = spawnInstance(env);
-		const firstLog = readLog(first.stdout);
-		const started = serverStarted(await firstLog.until("instance started"));
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
 		const deactivated = await runCommandLine(
 			[
 				"core",
@@ -600,28 +642,24 @@ describe("plugins of an instance", () => {
 				"--input",
 				JSON.stringify({ plugin: "workbench/reference" }),
 			],
-			{ url: `http://127.0.0.1:${started.port}`, token: admin.token },
+			{ url: first.url, token: admin.token },
 		);
-		const restarted = await fetch(
-			`http://127.0.0.1:${started.port}/api/operations/core.restartInstance`,
-			{
-				method: "POST",
-				headers: { Authorization: `Bearer ${admin.token}` },
-				body: JSON.stringify({}),
-			},
-		);
-		const restartAnswer = await restarted.json();
-		const exitCode = await first.exited;
-		const shutdown = await firstLog.rest();
+		const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
+		const restartAnswer = await restartOverHttp(first.url, admin.token);
+		const exitCode = await first.instance.exited;
+		const shutdown = await first.log.rest();
 
-		const second = spawnInstance(env);
-		const secondStart = await readLog(second.stdout).until("plugins started");
+		const second = await startInstance(env);
 
 		expect(JSON.parse(deactivated)).toMatchObject({
 			plugin: "workbench/reference",
 			isMarkedActive: false,
 			isRestartPending: true,
 		});
+		expect(loadedBeforeRestart).toEqual([
+			"workbench/default-layout",
+			"workbench/reference",
+		]);
 		expect(restartAnswer).toEqual({});
 		expect(shutdown).toContainEqual(
 			expect.objectContaining({
@@ -630,10 +668,51 @@ describe("plugins of an instance", () => {
 			}),
 		);
 		expect(exitCode).toBe(0);
-		expect(secondStart.at(-1)).toMatchObject({
-			message: "plugins started",
+		expect(pluginsStarted(second.startup)).toMatchObject({
 			active: ["workbench/default-layout"],
 		});
+		expect(await loadedPlugins(second.url, admin.token)).toEqual([
+			"workbench/default-layout",
+		]);
+	});
+
+	test("are not loaded after the instance admin activates one over HTTP, until a restart loads it", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/default-layout",
+		]);
+		const admin = await instanceAdmin(database);
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
+		const activated = await fetch(
+			`${first.url}/api/operations/core.activatePlugin`,
+			{
+				method: "POST",
+				headers: { Authorization: `Bearer ${admin.token}` },
+				body: JSON.stringify({ plugin: "workbench/reference" }),
+			},
+		);
+		const activateAnswer = await activated.json();
+		const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
+		await restartOverHttp(first.url, admin.token);
+		await first.instance.exited;
+
+		const second = await startInstance(env);
+
+		expect(activateAnswer).toMatchObject({
+			plugin: "workbench/reference",
+			isMarkedActive: true,
+			isRestartPending: true,
+		});
+		expect(loadedBeforeRestart).toEqual(["workbench/default-layout"]);
+		expect(pluginsStarted(second.startup)).toMatchObject({
+			active: ["workbench/default-layout", "workbench/reference"],
+			notLoaded: [],
+		});
+		expect(await loadedPlugins(second.url, admin.token)).toEqual([
+			"workbench/default-layout",
+			"workbench/reference",
+		]);
 	});
 
 	test("keep running and tell the operator why a plugin marked active was not loaded", async () => {
