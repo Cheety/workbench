@@ -147,10 +147,14 @@ describe("an override of a view whose code is not loaded yet", () => {
 			}),
 		};
 		const requested: string[] = [];
-		const chunks = new PluginChunks(async (chunk) => {
-			requested.push(chunk);
-			return { default: served[chunk] };
-		});
+		const chunks = new PluginChunks(
+			async (chunk) => {
+				requested.push(chunk);
+				return { default: served[chunk] };
+			},
+			async () => 200,
+			() => {},
+		);
 		const plugins = clientPluginsOf(
 			[
 				{

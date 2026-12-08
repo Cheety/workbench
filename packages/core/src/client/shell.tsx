@@ -34,7 +34,11 @@ import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
 import { listOverrides, loadShellPlugins } from "./overrides.ts";
-import { type LoadChunk, PluginChunks } from "./plugin-chunks.ts";
+import {
+	type LoadChunk,
+	PluginChunks,
+	type RequestChunkStatus,
+} from "./plugin-chunks.ts";
 import { PluginStylesheets } from "./plugin-stylesheets.ts";
 import { browserChannels, type RealtimeChannels } from "./realtime-channels.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
@@ -88,30 +92,35 @@ type ShellState =
 
 export type ShellProps = {
 	readonly loadChunk: LoadChunk;
+	readonly requestChunkStatus: RequestChunkStatus;
 	readonly locale: Locale;
 };
 
-export function Shell({ loadChunk, locale }: ShellProps) {
+export function Shell(props: ShellProps) {
 	return (
-		<LocaleProvider locale={locale}>
-			<ShellContent loadChunk={loadChunk} locale={locale} />
+		<LocaleProvider locale={props.locale}>
+			<ShellContent {...props} />
 		</LocaleProvider>
 	);
 }
 
-function ShellContent({ loadChunk, locale }: ShellProps) {
+function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const stylesheets = useMemo(() => new PluginStylesheets(document), []);
 	const chunks = useMemo(
 		() =>
-			new PluginChunks(async (chunk) => {
-				const [code] = await Promise.all([
-					loadChunk(chunk),
-					stylesheets.linkFor(chunk),
-				]);
-				return code;
-			}),
-		[loadChunk, stylesheets],
+			new PluginChunks(
+				async (chunk) => {
+					const [code] = await Promise.all([
+						loadChunk(chunk),
+						stylesheets.linkFor(chunk),
+					]);
+					return code;
+				},
+				requestChunkStatus,
+				reloadShell,
+			),
+		[loadChunk, requestChunkStatus, stylesheets],
 	);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
@@ -198,6 +207,10 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 				</>
 			);
 	}
+}
+
+function reloadShell(): void {
+	window.location.reload();
 }
 
 function showInAddress(shown: ShownAddress): void {
