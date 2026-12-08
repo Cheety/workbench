@@ -123,9 +123,9 @@ export class PluginChunks {
 	async #isMissing(chunk: string): Promise<boolean> {
 		try {
 			return (await this.#requestStatus(chunk)) === NOT_FOUND;
-		} catch (error) {
-			if (error instanceof TypeError) return false;
-			throw error;
+		} catch {
+			// Only a 404 proves the chunk missing; a failed check leaves the import error as the failure.
+			return false;
 		}
 	}
 }

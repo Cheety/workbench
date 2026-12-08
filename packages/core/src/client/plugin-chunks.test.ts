@@ -132,6 +132,18 @@ describe("the chunks of the client parts", () => {
 	test.each([
 		["the instance still has the chunk", OK, failing, FETCH_FAILURE],
 		["the network fails", FETCH_FAILURE, failing, FETCH_FAILURE],
+		[
+			"the status check is aborted",
+			new DOMException("the request was aborted", "AbortError"),
+			failing,
+			FETCH_FAILURE,
+		],
+		[
+			"the status check fails otherwise",
+			new Error("the status check failed"),
+			failing,
+			FETCH_FAILURE,
+		],
 		["the code of the chunk throws", OK, () => Promise.reject(BUG), BUG],
 	])(
 		"reports the chunk as failed, not missing, when %s",
