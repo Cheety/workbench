@@ -441,6 +441,40 @@ describe("the plugin administration in a browser", () => {
 	);
 
 	test(
+		"keeps an open shell without reloading after a restart that left the active plugins unchanged",
+		async () => {
+			const instance = await startInstance([LAYOUT, REFERENCE]);
+			const shell = await openPage(instance.url);
+			await logInByKeyboard(shell, INSTANCE_ADMIN);
+			await untilShellShown(shell);
+			await shell.evaluate(
+				`window.isShellDocumentKept = true; navigation.addEventListener("navigate", () => { window.isShellDocumentKept = false; })`,
+			);
+			const administration = await openPage(
+				`${instance.url}${PLUGIN_ADMINISTRATION}`,
+			);
+			await logInByKeyboard(administration, INSTANCE_ADMIN);
+			await untilPluginsListed(administration);
+			const pluginsCheckedAgain = shell.waitForResponse(PLUGIN_LIST, {
+				timeout: RESTART_TIMEOUT_MS,
+			});
+
+			await administration
+				.getByRole("button", { name: "Restart the instance" })
+				.click();
+
+			await startAgainOnceEnded(instance);
+			await (await pluginsCheckedAgain).finished();
+			expect(
+				await shell.evaluate(
+					`fetch("/api/plugins").then(() => window.isShellDocumentKept === true)`,
+				),
+			).toBe(true);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"shows a plugin marked active whose dependency is missing as could not be loaded",
 		async () => {
 			const prepared = await prepareDatabase([LAYOUT]);
