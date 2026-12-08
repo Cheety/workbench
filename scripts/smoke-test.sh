@@ -64,7 +64,7 @@ for manifest in "$root"/packages/*/package.json; do
 done
 expected_migrations="$(LC_ALL=C sort <<<"$expected_migrations")"
 [[ " ${plugins[*]} " == *" workbench/reference "* ]] || fail "no plugin package provides the plugin workbench/reference"
-enabled_plugins="$(IFS=,; echo "${plugins[*]}")"
+all_active_plugins="$(printf '%s active\n' "${plugins[@]}" | LC_ALL=C sort)"
 
 prepare_secrets() {
 	local project=$1 password
@@ -84,7 +84,6 @@ write_env() {
 		WORKBENCH_IMAGE=$image
 		WORKBENCH_PORT=$port
 		SECRETS_DIRECTORY=$work/$project/secrets
-		PLUGINS=$enabled_plugins
 	EOF
 }
 
@@ -109,6 +108,10 @@ caddy_root_certificate() {
 
 psql_in() {
 	compose "$1" exec -T postgres psql --username workbench --dbname workbench --tuples-only --no-align --command "$2"
+}
+
+installed_plugins() {
+	psql_in "$1" "SELECT entry FROM (SELECT publisher || '/' || name || ' ' || CASE WHEN active THEN 'active' ELSE 'inactive' END AS entry FROM core.plugins) AS installed ORDER BY entry COLLATE \"C\""
 }
 
 create_owner_token() {
@@ -152,6 +155,11 @@ if grep -Eq '(^|/)\.env$|(^|/)secrets/' <<<"$files"; then fail "image contains a
 if grep -Eq '^app/packages/.*\.test\.ts$' <<<"$files"; then fail "image contains tests"; fi
 if grep -Eq '^app/packages/(plugin-[^/]+|build)/' <<<"$files"; then fail "image contains the sources of plugin packages"; fi
 grep -Eq '^app/dist/sources/workbench/workbench-source\.json$' <<<"$files" || fail "image lacks the built-in source"
+docker cp --quiet "$container:/app/dist/sources" "$work/sources"
+essential_plugins="$(for artifact in "$work"/sources/*/*.tar.gz; do tar -xzOf "$artifact" artifact.json | jq --raw-output 'select(.essential) | .plugin'; done)"
+first_start_plugins="$(for plugin in "${plugins[@]}"; do
+	if grep -qxF "$plugin" <<<"$essential_plugins"; then echo "$plugin active"; else echo "$plugin inactive"; fi
+done | LC_ALL=C sort)"
 
 for index in "${!projects[@]}"; do
 	prepare_secrets "${projects[$index]}"
@@ -160,6 +168,15 @@ done
 enable_caddy "${projects[0]}" "${http_ports[0]}" "${https_ports[0]}"
 for project in "${projects[@]}"; do
 	compose "$project" up --detach --wait --wait-timeout 180
+done
+for project in "${projects[@]}"; do
+	installed="$(installed_plugins "$project")"
+	[ "$installed" = "$first_start_plugins" ] || fail "$project installed on its first start $installed, expected $first_start_plugins"
+	psql_in "$project" "UPDATE core.plugins SET active = true" >/dev/null
+	compose "$project" restart workbench
+	compose "$project" up --detach --wait --wait-timeout 180
+	installed="$(installed_plugins "$project")"
+	[ "$installed" = "$all_active_plugins" ] || fail "$project holds the plugins $installed after activating all, expected $all_active_plugins"
 done
 
 caddy_root_certificate "${projects[0]}" "$work/caddy-root.crt"
@@ -243,6 +260,8 @@ compose "$restored" up --detach --wait --wait-timeout 180
 notes() {
 	psql_in "$1" "SELECT count(*) FROM plugin_workbench__reference.notes"
 }
+restored_plugins="$(installed_plugins "$restored")"
+[ "$restored_plugins" = "$all_active_plugins" ] || fail "$restored holds the plugins $restored_plugins, expected $all_active_plugins from the backup of ${projects[0]}"
 [ "$(notes "$restored")" = "$(notes "${projects[0]}")" ] || fail "$restored holds $(notes "$restored") notes, ${projects[0]} $(notes "${projects[0]}")"
 restored_note="$(create_note "$restored" "$restored_port" "${tokens[${projects[0]}]}")"
 [ "$restored_note" = 200 ] || fail "$restored answers the restored token of ${projects[0]} with $restored_note: $(cat "$work/$restored.note")"
