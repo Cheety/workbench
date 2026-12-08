@@ -58,6 +58,7 @@ import {
 	type RegistrationCatalog,
 	registrationRead,
 } from "./plugin-registrations.ts";
+import { pluginSourceOperations } from "./plugin-sources.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
@@ -292,6 +293,26 @@ export function coreOperations({
 		instanceOperationOf(CORE_OWNER, plugin.activatePlugin, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, plugin.deactivatePlugin, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, restartInstanceOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.listSources,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.addSource,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.changeSourceUrl,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.removeSource,
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(
 			CORE_OWNER,
 			listPluginRegistrationsOf(registrations),

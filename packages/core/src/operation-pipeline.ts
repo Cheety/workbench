@@ -62,6 +62,7 @@ import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import type { ServiceRegistry } from "./service-registry.ts";
 import { settingReaderOf } from "./setting-operations.ts";
 import type { SettingLookup } from "./settings.ts";
+import type { SourcesClient } from "./sources-client.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 
@@ -108,6 +109,7 @@ export type OperationPipelineOptions = {
 	readonly newApiToken: () => Secret;
 	readonly newInvitationToken: () => Secret;
 	readonly secretsKey: SecretsKey;
+	readonly sources: SourcesClient;
 	readonly execTimer: SetTimer;
 	readonly isInstanceAdmin: (actor: Actor) => boolean;
 	readonly presenceIn: PresenceLookup;
@@ -805,6 +807,7 @@ async function executeScoped(
 				secretsKey: options.secretsKey,
 				publish: publisher.publishInWorkspacesOf(transaction),
 				requestRestart: restart.request,
+				sources: options.sources,
 			});
 	}
 }

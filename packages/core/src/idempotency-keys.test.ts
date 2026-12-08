@@ -28,6 +28,7 @@ import {
 	migrateCoreSchema,
 	migrateSchemas,
 } from "./schema-migrations.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import {
 	type HarnessCall,
 	type OperationHarness,
@@ -518,6 +519,7 @@ async function startLedgerPipeline(
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
 		presenceIn: () => [],

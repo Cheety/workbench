@@ -39,8 +39,10 @@ import {
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "../schema-migrations.ts";
+import type { SourcesClient } from "../sources-client.ts";
 import { isDeactivatedOrMissingUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
+import { OFFLINE_SOURCES } from "./fake-source.ts";
 import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
 import { ReceivedFrames } from "./received-frames.ts";
@@ -64,6 +66,13 @@ export type {
 } from "@workbench/sdk";
 export type { ServerFrame } from "../realtime-frames.ts";
 export type { ValidationIssue } from "../schema-validation.ts";
+export type { SourcesClient } from "../sources-client.ts";
+export { sourcesClientOf } from "../sources-client.ts";
+export {
+	type FakeSource,
+	OFFLINE_SOURCES,
+	startFakeSource,
+} from "./fake-source.ts";
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
 export type OperationHarnessOptions = {
@@ -77,6 +86,8 @@ export type OperationHarnessOptions = {
 	readonly instanceAdmins?: readonly Actor[];
 	readonly connections?: number;
 	readonly execTimer?: SetTimer;
+	/** Defaults to a client that reports every source unreachable. */
+	readonly sources?: SourcesClient;
 };
 
 export type HarnessMember = {
@@ -294,6 +305,7 @@ function harnessOf(
 		newApiToken: sequentialTokens("wbt_harness-token"),
 		newInvitationToken: sequentialTokens("wbi_harness-token"),
 		secretsKey: testSecretsKey(),
+		sources: options.sources ?? OFFLINE_SOURCES,
 		execTimer: options.execTimer ?? setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf(options.instanceAdmins ?? []),
 		presenceIn: realtime.presenceIn,

@@ -23,6 +23,7 @@ import { quote } from "./quote.ts";
 import { type DeclaredRights, isRightOf } from "./rights.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
 import type { SecretsKey } from "./secrets-key.ts";
+import type { SourcesClient } from "./sources-client.ts";
 
 export type RoleGrant = {
 	readonly by: "role";
@@ -58,6 +59,7 @@ export type InstanceContext = {
 		workspaces: readonly string[],
 	): Promise<void>;
 	requestRestart(): void;
+	readonly sources: SourcesClient;
 };
 
 type DescribedOperation = {

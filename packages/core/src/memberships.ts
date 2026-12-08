@@ -167,6 +167,7 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 		setting: null,
 		override: null,
 		plugin: null,
+		source: null,
 	}),
 });
 
@@ -203,5 +204,6 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 		setting: null,
 		override: null,
 		plugin: null,
+		source: null,
 	}),
 });

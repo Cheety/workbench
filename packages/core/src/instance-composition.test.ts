@@ -31,6 +31,7 @@ import {
 	FAKE_OIDC_ISSUER,
 	startFakeOidcProvider,
 } from "./testing/fake-oidc-provider.ts";
+import { OFFLINE_SOURCE_FETCH } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
 import { PostgresGate } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
@@ -115,6 +116,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		random: () => 0.5,
 		randomBytes: countingRandomBytes(),
 		oidcFetch: composition.oidcFetch,
+		sourceFetch: OFFLINE_SOURCE_FETCH,
 		pluginClients: new Map(),
 		setTimer: composition.setTimer,
 		restartRequested: () => {},

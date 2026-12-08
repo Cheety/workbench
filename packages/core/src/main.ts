@@ -218,6 +218,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		random: Math.random,
 		randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
 		oidcFetch: (url, init) => fetch(url, init),
+		sourceFetch: (url, init) => fetch(url, init),
 		setTimer: setSystemTimer,
 		restartRequested: () => restart.resolve(),
 		logger,

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { SourceFetcher, SourcesClient } from "../sources-client.ts";
 
 const OVERSIZED_CHUNK_BYTES = 64 * 1024;
 
@@ -90,3 +91,16 @@ function endlessBody(): ReadableStream<Uint8Array> {
 		pull: (controller) => controller.enqueue(chunk),
 	});
 }
+
+/** A sources client for instances that never add a source in a test. */
+export const OFFLINE_SOURCES: SourcesClient = {
+	fetchSource: async (url) => ({
+		kind: "failed",
+		reason: "unreachable",
+		detail: `${url.href} cannot be fetched, since the test instance is offline`,
+	}),
+};
+
+/** A fetch for composed test instances that never add a source. */
+export const OFFLINE_SOURCE_FETCH: SourceFetcher = () =>
+	Promise.reject(new Error("the test instance is offline"));

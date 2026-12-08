@@ -19,6 +19,11 @@ export type AuditedPlugin = {
 	readonly digest: string;
 };
 
+export type AuditedSource = {
+	readonly publisher: string;
+	readonly url: string;
+};
+
 export type AuditSubject = {
 	readonly workspace: string | null;
 	readonly member: Actor | null;
@@ -30,6 +35,7 @@ export type AuditSubject = {
 	readonly setting: string | null;
 	readonly override: AuditedOverride | null;
 	readonly plugin: AuditedPlugin | null;
+	readonly source: AuditedSource | null;
 };
 
 export const NO_AUDIT_SUBJECT: AuditSubject = {
@@ -42,4 +48,5 @@ export const NO_AUDIT_SUBJECT: AuditSubject = {
 	setting: null,
 	override: null,
 	plugin: null,
+	source: null,
 };

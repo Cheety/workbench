@@ -29,6 +29,7 @@ import {
 import { NO_SERVICES } from "./service-registry.ts";
 import { createSessions } from "./sessions.ts";
 import { NO_SETTINGS } from "./settings.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -117,6 +118,7 @@ async function startTestServer(
 			newApiToken: () => new Secret("wbt_unused-token"),
 			newInvitationToken: () => new Secret("wbi_unused-token"),
 			secretsKey: testSecretsKey(),
+			sources: OFFLINE_SOURCES,
 			execTimer: setSystemTimer,
 			isInstanceAdmin: () => false,
 			presenceIn: () => [],

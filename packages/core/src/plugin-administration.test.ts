@@ -587,6 +587,7 @@ describe("listing the installed plugins", () => {
 					isLoaded: true,
 					isRestartPending: false,
 					loadFailure: null,
+					hasNoMoreUpdates: false,
 				},
 				{
 					plugin: "acme/kanban",
@@ -597,6 +598,7 @@ describe("listing the installed plugins", () => {
 					isLoaded: true,
 					isRestartPending: false,
 					loadFailure: null,
+					hasNoMoreUpdates: false,
 				},
 				{
 					plugin: "acme/notes",
@@ -607,6 +609,7 @@ describe("listing the installed plugins", () => {
 					isLoaded: true,
 					isRestartPending: false,
 					loadFailure: null,
+					hasNoMoreUpdates: false,
 				},
 				{
 					plugin: "acme/weather",
@@ -617,6 +620,7 @@ describe("listing the installed plugins", () => {
 					isLoaded: false,
 					isRestartPending: false,
 					loadFailure: null,
+					hasNoMoreUpdates: false,
 				},
 			],
 		});
