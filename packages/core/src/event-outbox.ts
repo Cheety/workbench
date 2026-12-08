@@ -495,28 +495,33 @@ async function attemptAndSettle(
 	{ now, options }: { readonly now: Date; readonly options: AttemptOptions },
 ): Promise<Attempt> {
 	const failed = { delivery: due, now, retryDelayMs: options.retryDelayMs };
+	let attempted: Attempt;
 	try {
-		return await options.sql.begin(async (transaction): Promise<Attempt> => {
-			const details = await claim(transaction, due);
-			if (details === undefined) return SETTLED_ELSEWHERE;
-			const failure = await handle(
-				{ transaction, calls },
-				subscription,
-				publishedEventOf(due, details),
-				options,
-			);
-			if (failure === undefined) {
-				await markDelivered(transaction, due, now);
-				return { outcome: "delivered" };
-			}
-			return settleFailed(transaction, failed, failure);
-		});
+		attempted = await options.sql.begin(
+			async (transaction): Promise<Attempt> => {
+				const details = await claim(transaction, due);
+				if (details === undefined) return SETTLED_ELSEWHERE;
+				const failure = await handle(
+					{ transaction, calls },
+					subscription,
+					publishedEventOf(due, details),
+					options,
+				);
+				if (failure === undefined) {
+					await markDelivered(transaction, due, now);
+					return { outcome: "delivered" };
+				}
+				return settleFailed(transaction, failed, failure);
+			},
+		);
 	} catch (error) {
 		return settleFailed(options.sql, failed, {
 			reason: "delivery_failed",
 			error: describeThrown(error),
 		});
 	}
+	if (attempted.outcome === "delivered") calls.committed();
+	return attempted;
 }
 
 type FailedAttempt = {
