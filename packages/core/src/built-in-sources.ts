@@ -65,11 +65,6 @@ const STAGING_PREFIX = ".";
 
 const STAGING_SUFFIX = ".staging";
 
-/**
- * The directory a build fills with the source of `publisher` before it
- * replaces that source. A reader never takes it for a source, so a build that
- * crashed while filling it leaves the built-in sources as they were.
- */
 export function stagingDirectoryOf(
 	sourcesDirectory: string,
 	publisher: string,

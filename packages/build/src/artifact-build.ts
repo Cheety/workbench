@@ -105,10 +105,6 @@ type OutputFile = {
 	readonly content: Uint8Array | string;
 };
 
-// Every file is written in full to a staging directory on the same file
-// system and only then renamed into place, so a failed build never leaves a
-// partial file under a final name. workbench-source.json comes last, so it
-// never names an artifact that is not in place.
 async function writeOutputFiles(
 	directory: string,
 	files: readonly OutputFile[],
@@ -181,8 +177,6 @@ async function pluginsToBuild({
 	);
 }
 
-// A package whose publisher cannot be read may be one of the publisher the
-// build narrows to, so it belongs to every build.
 function belongsToBuild(
 	packagePublisher: string | null,
 	builtPublisher: string | null,
