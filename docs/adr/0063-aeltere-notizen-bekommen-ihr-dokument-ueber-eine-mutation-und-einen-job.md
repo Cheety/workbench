@@ -21,4 +21,5 @@ Seit ADR-0054 bindet `createNote` jeder neuen Notiz ein Kollaborations-Dokument.
 
 - Ein `owner` ruft die Mutation nach dem Upgrade einmal je Workspace auf; die Instanz holt es nicht von selbst nach.
 - Notizen, die zwischen `0004` und `0005` angelegt wurden, haben schon ein Dokument, gelten aber als offen; der Aufruf bindet sie ohne Wirkung erneut.
-- Eine Notiz, deren Titel `register` ablehnt, etwa einer nur aus Leerraum, ließe jeden Batch mit ihr scheitern. `notes` erlaubt seit `0001` nur 1 bis 200 Zeichen, und `createNote` entfernt Leerraum am Rand; ob ältere Daten so einen Titel haben, ist nicht geprüft.
+- `notes` erlaubt einen Titel nur aus Leerraum, `register` lehnt ihn ab; eine solche Notiz ließe jeden Batch mit ihr scheitern. Die Mutation meldet sie deshalb mit ihrer ID als Titel an, bis ein Umbenennen ihr einen gültigen gibt.
+- Verliert der Aufrufer das Recht, bevor alle Batches gelaufen sind, landet der Job mit `access_denied` im Dead-Letter; ein anderer `owner` setzt mit einem neuen Aufruf fort.

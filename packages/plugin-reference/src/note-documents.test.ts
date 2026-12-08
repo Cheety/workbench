@@ -123,15 +123,10 @@ describe("binding documents to the notes of a workspace", () => {
 		const { harness, workspace } = await startTeam();
 		const noteId = oldNoteId(1);
 		await insertOldNotes(harness, workspace, { from: 1, to: 1 });
-
-		await harness.call({
-			actor: OWEN,
-			workspace,
-			operation: BIND_NOTE_DOCUMENTS,
-			input: {},
-		});
+		await bindNoteDocumentsAsOwner(harness, workspace);
 		await harness.runJobs();
 		const aliceClient = harness.connectClient(ALICE);
+
 		const alice = await aliceClient.openDocument(workspace, noteObject(noteId));
 		alice.doc.getText(NOTE_BODY_TEXT).insert(0, "Written before");
 		await aliceClient.settled();
@@ -148,12 +143,7 @@ describe("binding documents to the notes of a workspace", () => {
 		const { harness, workspace } = await startTeam();
 		await insertOldNotes(harness, workspace, { from: 1, to: 250 });
 
-		await harness.call({
-			actor: OWEN,
-			workspace,
-			operation: BIND_NOTE_DOCUMENTS,
-			input: {},
-		});
+		await bindNoteDocumentsAsOwner(harness, workspace);
 		await harness.runJobs();
 
 		expect(await documentsIn(harness, workspace)).toBe(250);
@@ -185,6 +175,22 @@ describe("binding documents to the notes of a workspace", () => {
 			output: { bound: 0, continuing: false },
 		});
 		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe("Keep me");
+	});
+
+	test("binds a document to an old note whose title is only blank, and to the notes after it", async () => {
+		const { harness, workspace } = await startTeam();
+		await harness.sql`
+			INSERT INTO plugin_workbench__reference.notes (id, workspace_id, title, created_at)
+			VALUES (${oldNoteId(1)}, ${workspace}, '   ', ${OLD_NOTE_CREATED_AT})`;
+		await insertOldNotes(harness, workspace, { from: 2, to: 2 });
+
+		const bound = await bindNoteDocumentsAsOwner(harness, workspace);
+
+		expect(bound).toEqual({
+			ok: true,
+			output: { bound: 2, continuing: false },
+		});
+		expect(await documentsIn(harness, workspace)).toBe(2);
 	});
 
 	test("refuses an editor, whose role lacks the right to bind documents", async () => {
