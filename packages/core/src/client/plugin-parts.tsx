@@ -117,19 +117,32 @@ function LoadedPart<Props extends object>({
 	readonly props: Props;
 }) {
 	const loaded = use(loading);
-	if (loaded.kind === "missing")
-		return <ChunkMissingNotice reloadPage={chunks.reloadPage} />;
-	const Part = loaded.kind === "loaded" ? part.of(loaded.code) : undefined;
-	if (Part === undefined)
-		return (
-			<NotLoaded
-				chunk={chunk}
-				error={loaded.kind === "failed" ? loaded.error : null}
-				id={part.id}
-				NotLoadedNotice={NotLoadedNotice}
-			/>
-		);
-	return <Part {...props} />;
+	switch (loaded.kind) {
+		case "missing":
+			return <ChunkMissingNotice reloadPage={chunks.reloadPage} />;
+		case "failed":
+			return (
+				<NotLoaded
+					chunk={chunk}
+					error={loaded.error}
+					id={part.id}
+					NotLoadedNotice={NotLoadedNotice}
+				/>
+			);
+		case "loaded": {
+			const Part = part.of(loaded.code);
+			if (Part === undefined)
+				return (
+					<NotLoaded
+						chunk={chunk}
+						error={null}
+						id={part.id}
+						NotLoadedNotice={NotLoadedNotice}
+					/>
+				);
+			return <Part {...props} />;
+		}
+	}
 }
 
 function NotLoaded({
