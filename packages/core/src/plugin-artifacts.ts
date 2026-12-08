@@ -1,12 +1,4 @@
-import {
-	mkdir,
-	mkdtemp,
-	readdir,
-	rename,
-	rm,
-	stat,
-	symlink,
-} from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { BunFile } from "bun";
 import { z } from "zod";
@@ -29,20 +21,14 @@ import {
 } from "./client/client-catalog.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { migrationsInOrder } from "./migration-files.ts";
+import type { ArtifactCache } from "./plugin-cache.ts";
 import type { PluginDiscovery, PluginPackage } from "./plugin-catalog.ts";
 import { importDefault } from "./plugin-discovery.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 import { servedDirectoryClaims, servedPathOf } from "./served-plugin-files.ts";
-import { systemFailureReason } from "./system-error.ts";
 
 const CLIENT_DIRECTORY = `${ARTIFACT_CLIENT_DIRECTORY}/`;
-
-const NODE_MODULES = "node_modules";
-
-const EXTRACTING_PREFIX = ".extracting-";
-
-const SDK_PACKAGE = "@workbench/sdk";
 
 export type StoredArtifact = {
 	readonly pluginId: string;
@@ -92,24 +78,13 @@ export function verifyArtifact(
 	return { description, archive, catalog: catalogOf(archive, description) };
 }
 
-export async function prepareArtifactCache(
-	cacheDirectory: string,
-): Promise<void> {
-	await mkdir(cacheDirectory, { recursive: true });
-	const link = join(cacheDirectory, NODE_MODULES, SDK_PACKAGE);
-	await mkdir(dirname(link), { recursive: true });
-	await rm(link, { recursive: true, force: true });
-	await symlink(await sdkPackageRoot(), link, "dir");
-}
-
 export async function loadArtifacts(
-	cacheDirectory: string,
+	cache: ArtifactCache,
 	artifacts: readonly StoredArtifact[],
-	retainedDigests: ReadonlySet<string>,
 ): Promise<LoadedPlugins> {
 	const reads: ArtifactRead[] = [];
 	for (const artifact of artifacts)
-		reads.push(await readStoredArtifact(cacheDirectory, artifact));
+		reads.push(await readStoredArtifact(cache, artifact));
 	const claims = servedDirectoryClaims(
 		reads.flatMap((read) =>
 			read.kind === "extracted"
@@ -124,10 +99,6 @@ export async function loadArtifacts(
 	);
 	const extracted = claims.flatMap((claim) =>
 		claim.kind === "claimed" ? [claim.artifact] : [],
-	);
-	await dropUnnamed(
-		cacheDirectory,
-		new Set([...retainedDigests, ...extracted.map(({ digest }) => digest)]),
 	);
 	return {
 		discovery: {
@@ -163,13 +134,13 @@ type ArtifactRead =
 	| { readonly kind: "rejected"; readonly failure: LoadFailure };
 
 async function readStoredArtifact(
-	cacheDirectory: string,
+	cache: ArtifactCache,
 	artifact: StoredArtifact,
 ): Promise<ArtifactRead> {
 	try {
 		return {
 			kind: "extracted",
-			artifact: await extractArtifact(cacheDirectory, artifact),
+			artifact: await extractArtifact(cache, artifact),
 		};
 	} catch (error) {
 		if (
@@ -189,7 +160,7 @@ async function readStoredArtifact(
 }
 
 async function extractArtifact(
-	cacheDirectory: string,
+	cache: ArtifactCache,
 	{ pluginId, version, digest, bytes }: StoredArtifact,
 ): Promise<ExtractedArtifact> {
 	const actual = sha256Of(bytes);
@@ -201,8 +172,8 @@ async function extractArtifact(
 		pluginId,
 		version,
 	});
-	const extracted = join(cacheDirectory, digest);
-	await writeOnce(extracted, archive);
+	const extracted = join(cache.directory, digest);
+	await writeArchive(extracted, archive);
 	return {
 		digest,
 		pluginPackage: {
@@ -241,17 +212,6 @@ function collisionFailure({
 		reason: error.reason,
 		detail: `the artifact ${quote(artifact.pluginPackage.packageName)}: ${error.message}`,
 	};
-}
-
-async function sdkPackageRoot(): Promise<string> {
-	let directory = dirname(Bun.resolveSync(SDK_PACKAGE, import.meta.dir));
-	while (!(await Bun.file(join(directory, "package.json")).exists())) {
-		const parent = dirname(directory);
-		if (parent === directory)
-			throw new Error(`the package root of ${SDK_PACKAGE} cannot be found`);
-		directory = parent;
-	}
-	return directory;
 }
 
 function describedArtifact(
@@ -384,42 +344,13 @@ function migrationsOf(
 	);
 }
 
-async function writeOnce(
+async function writeArchive(
 	extracted: string,
 	archive: ReadonlyMap<string, Uint8Array>,
 ): Promise<void> {
-	if (await isDirectory(extracted)) return;
-	const staging = await mkdtemp(join(dirname(extracted), EXTRACTING_PREFIX));
-	try {
-		for (const [path, bytes] of archive) {
-			await mkdir(dirname(join(staging, path)), { recursive: true });
-			await Bun.write(join(staging, path), bytes);
-		}
-		await rename(staging, extracted);
-	} catch (error) {
-		await rm(staging, { recursive: true, force: true });
-		if (!(await isDirectory(extracted))) throw error;
+	await rm(extracted, { recursive: true, force: true });
+	for (const [path, bytes] of archive) {
+		await mkdir(dirname(join(extracted, path)), { recursive: true });
+		await Bun.write(join(extracted, path), bytes);
 	}
-}
-
-async function isDirectory(path: string): Promise<boolean> {
-	try {
-		return (await stat(path)).isDirectory();
-	} catch (error) {
-		if (systemFailureReason(error) === "ENOENT") return false;
-		throw error;
-	}
-}
-
-async function dropUnnamed(
-	cacheDirectory: string,
-	kept: ReadonlySet<string>,
-): Promise<void> {
-	for (const entry of await readdir(cacheDirectory))
-		if (
-			entry !== NODE_MODULES &&
-			!entry.startsWith(EXTRACTING_PREFIX) &&
-			!kept.has(entry)
-		)
-			await rm(join(cacheDirectory, entry), { recursive: true, force: true });
 }

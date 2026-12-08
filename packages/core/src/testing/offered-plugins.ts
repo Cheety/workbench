@@ -1,10 +1,8 @@
+import { hostname } from "node:os";
 import { readBuiltInSources } from "../built-in-sources.ts";
 import type { BuiltInSourcesConfig } from "../config.ts";
-import {
-	type LoadedPlugins,
-	loadArtifacts,
-	prepareArtifactCache,
-} from "../plugin-artifacts.ts";
+import { type LoadedPlugins, loadArtifacts } from "../plugin-artifacts.ts";
+import { prepareArtifactCache } from "../plugin-cache.ts";
 
 export async function loadEveryOfferedPlugin({
 	sourcesDirectory,
@@ -13,8 +11,13 @@ export async function loadEveryOfferedPlugin({
 	const read = await readBuiltInSources(sourcesDirectory);
 	if (read.kind === "missing")
 		throw new Error(`the built-in sources in ${sourcesDirectory} are missing`);
-	await prepareArtifactCache(cacheDirectory);
-	const loaded = await loadArtifacts(cacheDirectory, read.offered, new Set());
+	const loaded = await loadArtifacts(
+		await prepareArtifactCache(cacheDirectory, {
+			hostname: hostname(),
+			pid: process.pid,
+		}),
+		read.offered,
+	);
 	return {
 		...loaded,
 		discovery: {
