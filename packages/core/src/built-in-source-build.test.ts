@@ -178,6 +178,36 @@ describe("building the built-in source", () => {
 		).toEqual(built.globex);
 	});
 
+	test("keeps the last built source of a publisher whose only package declares a path outside the package", async () => {
+		const repository = await monorepoWith(["acme/tasks", "globex/chores"]);
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		await buildBuiltInSource({ repository, sourcesDirectory });
+		const built = (await readdir(join(sourcesDirectory, "globex"))).toSorted();
+		await writeFile(
+			join(repository, "packages", "plugin-globex--chores", "package.json"),
+			JSON.stringify({
+				name: "@globex/plugin-chores",
+				version: "1.0.0",
+				type: "module",
+				workbench: { plugin: { name: "globex/chores", entry: "../x.ts" } },
+			}),
+		);
+
+		const rebuilding = buildBuiltInSource({ repository, sourcesDirectory });
+
+		await expect(rebuilding).rejects.toMatchObject({
+			name: "BuiltInSourceBuildError",
+			problems: [expect.stringContaining('"entry" must be a relative path')],
+		});
+		expect((await readdir(sourcesDirectory)).toSorted()).toEqual([
+			"acme",
+			"globex",
+		]);
+		expect(
+			(await readdir(join(sourcesDirectory, "globex"))).toSorted(),
+		).toEqual(built);
+	});
+
 	test("replaces the artifacts of an earlier build", async () => {
 		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
 		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
