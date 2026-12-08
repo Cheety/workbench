@@ -6,7 +6,7 @@ import {
 } from "./built-in-sources.ts";
 import type { Logger } from "./logger.ts";
 import { type LoadedPlugins, loadArtifacts } from "./plugin-artifacts.ts";
-import { pluginId, pluginIdParts } from "./plugin-id.ts";
+import { PLUGIN_ID_SEPARATOR, pluginId, pluginIdParts } from "./plugin-id.ts";
 
 const BUILT_IN_SOURCE = "built_in";
 
@@ -101,7 +101,7 @@ export async function loadActivePlugins(
 		...(await sql`SELECT digest FROM core.plugins`),
 	]);
 	const artifacts = rows.map((row) => ({
-		pluginId: `${row.publisher}/${row.name}`,
+		pluginId: pluginId(`${row.publisher}${PLUGIN_ID_SEPARATOR}${row.name}`),
 		version: row.version,
 		digest: row.digest,
 		bytes: row.artifact,
