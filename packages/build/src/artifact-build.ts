@@ -62,7 +62,7 @@ export type ArtifactBuildOptions = {
 export async function buildArtifacts(
 	options: ArtifactBuildOptions,
 ): Promise<WorkbenchSource> {
-	const plugins = ofPublisher(await checkedPluginsOf(options), options);
+	const plugins = await pluginsToBuild(options);
 	const publisher = publisherOf(plugins);
 	const staging = await mkdtemp(join(tmpdir(), "workbench-artifacts-"));
 	try {
@@ -144,7 +144,7 @@ async function writing<Result>(
 	}
 }
 
-async function checkedPluginsOf({
+async function pluginsToBuild({
 	repository,
 	publisher,
 }: ArtifactBuildOptions): Promise<readonly CheckedPluginPackage[]> {
@@ -154,12 +154,15 @@ async function checkedPluginsOf({
 	const problems: string[] = [];
 	const plugins: CheckedPluginPackage[] = [];
 	for (const check of checks) {
-		if (check.kind === "invalid" && isBuilt(check.publisher, publisher))
+		if (check.kind === "invalid" && belongsToBuild(check.publisher, publisher))
 			problems.push(...check.problems);
 		if (check.kind === "plugin") plugins.push(check.pluginPackage);
 	}
+	const built = plugins.filter((plugin) =>
+		belongsToBuild(plugin.publisher, publisher),
+	);
 	for (const [pluginId, declaring] of Map.groupBy(
-		plugins.filter((plugin) => isBuilt(plugin.publisher, publisher)),
+		built,
 		(plugin) => plugin.pluginId,
 	))
 		if (declaring.length > 1)
@@ -168,13 +171,19 @@ async function checkedPluginsOf({
 			);
 	if (problems.length === 0 && plugins.length === 0)
 		problems.push(`no plugin package found in ${repository}`);
+	else if (problems.length === 0 && built.length === 0)
+		problems.push(
+			`no plugin package of the publisher ${JSON.stringify(publisher)} found in ${repository}`,
+		);
 	if (problems.length > 0) throw new ArtifactBuildError(problems);
-	return plugins.toSorted((left, right) =>
+	return built.toSorted((left, right) =>
 		left.pluginId < right.pluginId ? -1 : 1,
 	);
 }
 
-function isBuilt(
+// A package whose publisher cannot be read may be one of the publisher the
+// build narrows to, so it belongs to every build.
+function belongsToBuild(
 	packagePublisher: string | null,
 	builtPublisher: string | null,
 ): boolean {
@@ -221,19 +230,6 @@ function workspacePatternsOf(packageJson: unknown): readonly string[] {
 					typeof pattern === "string" && !pattern.startsWith("!"),
 			)
 		: [];
-}
-
-function ofPublisher(
-	plugins: readonly CheckedPluginPackage[],
-	{ repository, publisher }: ArtifactBuildOptions,
-): readonly CheckedPluginPackage[] {
-	if (publisher === null) return plugins;
-	const own = plugins.filter((plugin) => plugin.publisher === publisher);
-	if (own.length === 0)
-		throw new ArtifactBuildError([
-			`no plugin package of the publisher ${JSON.stringify(publisher)} found in ${repository}`,
-		]);
-	return own;
 }
 
 function publisherOf(plugins: readonly CheckedPluginPackage[]): string {
