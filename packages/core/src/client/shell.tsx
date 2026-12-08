@@ -93,10 +93,6 @@ type ShellState =
 	  }
 	| { readonly kind: "failed"; readonly session: Session | null };
 
-/**
- * The shell opens the plugin administration in place of the plugins, so that
- * the instance admin reaches it even when no layout is active or loads.
- */
 function stateOfSession(session: Session): ShellState {
 	return session.isInstanceAdmin &&
 		isPluginAdministrationAddress(window.location.search)
@@ -317,10 +313,6 @@ function useChannels(): RealtimeChannels | null {
 	return channels;
 }
 
-/**
- * Reloads the page once the instance is back after a restart with other
- * plugins than the shell loaded, so that it shows their client parts.
- */
 function useReloadOnOtherPlugins(
 	channels: RealtimeChannels | null,
 	loaded: readonly ActivePlugin[],
@@ -347,10 +339,6 @@ function AdministeringPlugins({ session }: { readonly session: Session }) {
 	);
 }
 
-/**
- * Reloads the page once the instance is back after a restart: a shell that
- * could not be loaded has no plugins to compare with.
- */
 function FailedShell({ session }: { readonly session: Session }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const channels = useChannels();

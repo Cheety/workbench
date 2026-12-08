@@ -15,12 +15,10 @@ const PAGE_PARAMETER = "page";
 
 const PLUGIN_ADMINISTRATION_PAGE = "plugins";
 
-/** The query that opens the plugin administration, relative to the shell. */
 export const PLUGIN_ADMINISTRATION_ADDRESS = `?${new URLSearchParams({
 	[PAGE_PARAMETER]: PLUGIN_ADMINISTRATION_PAGE,
 })}`;
 
-/** Whether the query of an address opens the plugin administration. */
 export function isPluginAdministrationAddress(search: string): boolean {
 	return (
 		new URLSearchParams(search).get(PAGE_PARAMETER) ===

@@ -68,7 +68,6 @@ export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
 export type OperationHarnessOptions = {
 	readonly plugins: readonly PluginPackage[];
-	/** The plugins the kernel is expected to reject; any other rejection fails the start. */
 	readonly rejectedPlugins?: readonly string[];
 	readonly now?: () => Date;
 	readonly newId?: () => string;

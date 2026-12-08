@@ -35,12 +35,6 @@ export type PluginAdministrationPageProps = {
 	readonly channels: Pick<RealtimeChannels, "watchReconnects">;
 };
 
-/**
- * The page on which the instance admin lists the installed plugins, marks
- * them active or inactive and restarts the instance. It needs no plugin, so it
- * works without a layout. It lists the plugins again once the instance is back
- * after a restart.
- */
 export function PluginAdministrationPage({
 	session,
 	channels,

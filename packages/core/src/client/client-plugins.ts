@@ -28,10 +28,6 @@ export type ActivePlugin = {
 	readonly client: PluginClient | null;
 };
 
-/**
- * Whether two lists of active plugins name the same plugins in the same order
- * with the same client code, so that a shell that loaded one shows the other.
- */
 export function isSamePluginSet(
 	loaded: readonly ActivePlugin[],
 	active: readonly ActivePlugin[],

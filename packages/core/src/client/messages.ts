@@ -17,7 +17,6 @@ export function regionName(region: Region, messages: ShellMessages): string {
 	return names[region];
 }
 
-/** Replaces each `{name}` in a text with its value; leaves unknown names. */
 export function filled(
 	text: string,
 	values: Readonly<Record<string, string>>,

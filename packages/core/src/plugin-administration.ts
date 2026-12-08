@@ -17,10 +17,6 @@ export type LoadedPlugin = {
 	readonly requires: readonly string[];
 };
 
-/**
- * The plugins the kernel attempted at the start, which are exactly those
- * marked active then: the loaded ones and those it rejected with a load failure.
- */
 export type AttemptedPlugins = {
 	readonly loaded: readonly LoadedPlugin[];
 	readonly rejected: readonly LoadFailure[];

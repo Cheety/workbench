@@ -21,7 +21,6 @@ export type InstalledPlugins = z.infer<typeof installedPluginsSchema>;
 
 export type InstalledPlugin = InstalledPlugins["plugins"][number];
 
-/** The code of the problem when an active plugin requires the one to deactivate. */
 export const PLUGIN_REQUIRED = "core.plugin_required";
 
 function instanceOperationPath(operation: string): string {

@@ -248,11 +248,6 @@ export class RealtimeChannels {
 		};
 	}
 
-	/**
-	 * Calls `onReconnected` each time the socket opens again after it was
-	 * lost, such as after the instance restarted, and holds the socket open
-	 * until the returned function stops the watching.
-	 */
 	watchReconnects(onReconnected: () => void): () => void {
 		const watcher = () => onReconnected();
 		this.#reconnectWatchers.add(watcher);

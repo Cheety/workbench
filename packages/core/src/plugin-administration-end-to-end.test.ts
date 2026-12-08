@@ -160,7 +160,6 @@ function spawnInstance(
 	});
 }
 
-/** Starts an instance on its own database, with an instance admin and a user. */
 async function startInstance(
 	active: readonly string[],
 ): Promise<RunningInstance> {
@@ -183,7 +182,6 @@ async function startInstance(
 	return instance;
 }
 
-/** Starts the instance again on its port once it ended, as a restart policy does. */
 async function startAgainOnceEnded(instance: RunningInstance): Promise<void> {
 	expect(await instance.process.exited).toBe(0);
 	instance.process = spawnInstance(
@@ -238,7 +236,6 @@ async function openPage(url: string): Promise<Page> {
 	return page;
 }
 
-/** Opens a page whose plugin files never load; the service worker would fetch them past the route. */
 async function openPageWithoutPluginFiles(url: string): Promise<Page> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const context = await browser.newContext({
@@ -256,7 +253,6 @@ type PageFailingPluginList = {
 	readonly letPluginListThrough: () => Promise<void>;
 };
 
-/** Opens a page whose list of active plugins fails until the returned function lets it through. */
 async function openPageFailingPluginList(
 	url: string,
 ): Promise<PageFailingPluginList> {
