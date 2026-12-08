@@ -46,11 +46,11 @@ workbench-build --output dist/artifacts --base-url https://github.com/acme/plugi
 - `--repository`: Wurzel des Monorepos, ohne Angabe das aktuelle Verzeichnis. Plugin-Pakete sind das Repository selbst und jedes Paket der `workspaces` aus seiner `package.json`, dessen `package.json` `workbench.plugin` nennt.
 - `--output`: Verzeichnis für die Artefakte und `workbench-source.json`; es wird angelegt, gleichnamige Dateien werden überschrieben.
 - `--base-url`: wo die Artefakte veröffentlicht werden, `http` oder `https`. Die URL eines Artefakts ist sein Dateiname, aufgelöst gegen diese Adresse; ein fehlender abschließender `/` wird ergänzt.
-- `--publisher`: baut nur die Plugins dieses Herausgebers, ohne Angabe alle. So baut ein Monorepo mit Plugins mehrerer Herausgeber je Herausgeber eine Quelle; die Instanz nutzt das für ihre eingebauten Quellen (ADR-0059).
+- `--publisher`: baut nur die Plugins dieses Herausgebers, ohne Angabe alle. So baut ein Monorepo mit Plugins mehrerer Herausgeber je Herausgeber eine Quelle; die Instanz nutzt das für ihre eingebauten Quellen (ADR-0059). Ein ungültiges Plugin-Paket eines anderen Herausgebers hält diesen Build nicht auf; eines, dessen Herausgeber sich nicht lesen lässt (`package.json` kein gültiges JSON, keine gültige Plugin-ID), schon.
 
 Bei Erfolg nennt das Werkzeug je Plugin ID, Version und URL und zuletzt den Pfad von `workbench-source.json` auf der Standardausgabe und endet mit Exit-Code 0.
 
-Jedes Plugin-Paket prüft es wie die Instanz: Deklaration in der `package.json`, Manifest des Server-Einstiegs gegen die Capabilities, die jede Instanz anbietet (`database`, `secrets`), Migrationen und Katalog. Ist ein Plugin-Paket ungültig, deklarieren zwei Pakete dieselbe Plugin-ID, stammen die Plugins ohne `--publisher` von mehreren Herausgebern oder gibt es kein Plugin-Paket (des Herausgebers aus `--publisher`), schreibt es nichts, nennt jedes Problem auf der Standardfehlerausgabe und endet mit Exit-Code 1:
+Jedes Plugin-Paket prüft es wie die Instanz: Deklaration in der `package.json`, Manifest des Server-Einstiegs gegen die Capabilities, die jede Instanz anbietet (`database`, `secrets`), Migrationen und Katalog. Ist ein Plugin-Paket ungültig oder deklarieren zwei Pakete dieselbe Plugin-ID (mit `--publisher` nur, wenn es um Pakete dieses Herausgebers oder ohne lesbaren Herausgeber geht), stammen die Plugins ohne `--publisher` von mehreren Herausgebern oder gibt es kein Plugin-Paket (des Herausgebers aus `--publisher`), schreibt es nichts, nennt jedes Problem auf der Standardfehlerausgabe und endet mit Exit-Code 1:
 
 ```text
 the artifacts could not be built:

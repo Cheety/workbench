@@ -577,6 +577,123 @@ describe("a plugin package the build rejects", () => {
 	);
 
 	test(
+		"builds the plugins of the publisher that --publisher names although a plugin package of another publisher is invalid",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": tasksPlugin({
+					manifestName: "globex/errands",
+					pluginId: "globex/chores",
+					packageName: "@globex/plugin-chores",
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli([
+				...buildArguments(root, output),
+				"--publisher",
+				"acme",
+			]);
+
+			expect(run.exitCode).toBe(0);
+			expect((await readdir(output)).toSorted()).toEqual([
+				"acme-tasks-0.3.1.tar.gz",
+				"workbench-source.json",
+			]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"builds the plugins of the publisher that --publisher names although two plugin packages of another publisher declare the same plugin",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": tasksPlugin({
+					manifestName: "globex/chores",
+					pluginId: "globex/chores",
+					packageName: "@globex/plugin-chores",
+				}),
+				"plugin-errands": tasksPlugin({
+					manifestName: "globex/chores",
+					pluginId: "globex/chores",
+					packageName: "@globex/plugin-errands",
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli([
+				...buildArguments(root, output),
+				"--publisher",
+				"acme",
+			]);
+
+			expect(run.exitCode).toBe(0);
+			expect((await readdir(output)).toSorted()).toEqual([
+				"acme-tasks-0.3.1.tar.gz",
+				"workbench-source.json",
+			]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build when a plugin package of the publisher that --publisher names is invalid",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": tasksPlugin({
+					manifestName: "globex/errands",
+					pluginId: "globex/chores",
+					packageName: "@globex/plugin-chores",
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli([
+				...buildArguments(root, output),
+				"--publisher",
+				"globex",
+			]);
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				'plugin package "@globex/plugin-chores" has an invalid manifest: manifest.name "globex/errands" differs from the plugin ID "globex/chores" that package.json declares',
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build that --publisher narrows when a plugin package names no publisher it can read",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+				"plugin-chores": tasksPlugin({
+					manifestName: "chores",
+					pluginId: "chores",
+					packageName: "@globex/plugin-chores",
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli([
+				...buildArguments(root, output),
+				"--publisher",
+				"acme",
+			]);
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				`${join(root, "packages", "plugin-chores")}: workbench.plugin must declare the plugin ID as "name"`,
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
 		"stops the build when the monorepo has no plugin package",
 		async () => {
 			const root = await writeMonorepo({});

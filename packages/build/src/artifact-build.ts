@@ -61,10 +61,7 @@ export type ArtifactBuildOptions = {
 export async function buildArtifacts(
 	options: ArtifactBuildOptions,
 ): Promise<WorkbenchSource> {
-	const plugins = ofPublisher(
-		await checkedPluginsOf(options.repository),
-		options,
-	);
+	const plugins = ofPublisher(await checkedPluginsOf(options), options);
 	const publisher = publisherOf(plugins);
 	const staging = await mkdtemp(join(tmpdir(), "workbench-artifacts-"));
 	try {
@@ -103,20 +100,22 @@ export async function buildArtifacts(
 	}
 }
 
-async function checkedPluginsOf(
-	repository: string,
-): Promise<readonly CheckedPluginPackage[]> {
+async function checkedPluginsOf({
+	repository,
+	publisher,
+}: ArtifactBuildOptions): Promise<readonly CheckedPluginPackage[]> {
 	const checks = await Promise.all(
 		(await packageRootsOf(repository)).map(checkPluginPackage),
 	);
 	const problems: string[] = [];
 	const plugins: CheckedPluginPackage[] = [];
 	for (const check of checks) {
-		if (check.kind === "invalid") problems.push(...check.problems);
+		if (check.kind === "invalid" && isBuilt(check.publisher, publisher))
+			problems.push(...check.problems);
 		if (check.kind === "plugin") plugins.push(check.pluginPackage);
 	}
 	for (const [pluginId, declaring] of Map.groupBy(
-		plugins,
+		plugins.filter((plugin) => isBuilt(plugin.publisher, publisher)),
 		(plugin) => plugin.pluginId,
 	))
 		if (declaring.length > 1)
@@ -128,6 +127,17 @@ async function checkedPluginsOf(
 	if (problems.length > 0) throw new ArtifactBuildError(problems);
 	return plugins.toSorted((left, right) =>
 		left.pluginId < right.pluginId ? -1 : 1,
+	);
+}
+
+function isBuilt(
+	packagePublisher: string | null,
+	builtPublisher: string | null,
+): boolean {
+	return (
+		builtPublisher === null ||
+		packagePublisher === null ||
+		packagePublisher === builtPublisher
 	);
 }
 
