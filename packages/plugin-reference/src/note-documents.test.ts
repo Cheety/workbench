@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
 	type OperationHarness,
+	type OperationHarnessOptions,
 	type OperationResult,
 	pluginPackageAt,
 	startOperationHarness,
@@ -49,8 +50,11 @@ type Team = {
 	readonly workspace: string;
 };
 
-async function startTeam(): Promise<Team> {
+async function startTeam(
+	options: Pick<OperationHarnessOptions, "connections"> = {},
+): Promise<Team> {
 	harness = await startOperationHarness({
+		...options,
 		plugins: [await pluginPackageAt(join(import.meta.dir, ".."))],
 	});
 	await harness.createUser({ id: OWEN.id, name: "owen" });
@@ -107,6 +111,17 @@ async function registeredNotesIn(
 		SELECT count(*) FROM core.objects
 		WHERE plugin = ${REFERENCE_PLUGIN} AND type = ${NOTE_OBJECT_TYPE}
 			AND workspace_id = ${workspace}`;
+	const [row] = counted.parse(rows);
+	return row?.count ?? 0;
+}
+
+async function notesWithoutDocumentIn(
+	harness: OperationHarness,
+	workspace: string,
+): Promise<number> {
+	const rows = await harness.sql`
+		SELECT count(*) FROM plugin_workbench__reference.notes
+		WHERE workspace_id = ${workspace} AND NOT has_document`;
 	const [row] = counted.parse(rows);
 	return row?.count ?? 0;
 }
@@ -193,6 +208,27 @@ describe("binding documents to the notes of a workspace", () => {
 			output: { bound: 0, continuing: false },
 		});
 		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe("Keep me");
+	});
+
+	test("splits the notes between two calls at the same time, binding each note once", async () => {
+		const { harness, workspace } = await startTeam({ connections: 4 });
+		await insertOldNotes(harness, workspace, { from: 1, to: 150 });
+
+		const calls = await Promise.all([
+			bindNoteDocumentsAsOwner(harness, workspace),
+			bindNoteDocumentsAsOwner(harness, workspace),
+		]);
+
+		expect(calls).toContainEqual({
+			ok: true,
+			output: { bound: 100, continuing: true },
+		});
+		expect(calls).toContainEqual({
+			ok: true,
+			output: { bound: 50, continuing: false },
+		});
+		expect(await notesWithoutDocumentIn(harness, workspace)).toBe(0);
+		expect(await documentsIn(harness, workspace)).toBe(150);
 	});
 
 	test("binds nothing for a note created with its document", async () => {
