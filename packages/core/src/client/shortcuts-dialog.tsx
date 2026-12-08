@@ -10,7 +10,7 @@ import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 import type { ShellCommand } from "./client-plugins.ts";
 import type { CommandShortcuts, PersonalShortcuts } from "./commands.ts";
 import type { ShortcutChange, ShortcutChangeAnswer } from "./commands-api.ts";
-import { SHELL_MESSAGES } from "./messages.ts";
+import { filled, SHELL_MESSAGES } from "./messages.ts";
 import { reportDefect } from "./session.ts";
 
 type ShellMessages = (typeof SHELL_MESSAGES)["en"];
@@ -37,15 +37,6 @@ export type ShortcutNotice =
 	| { readonly kind: "reserved"; readonly shortcut: Shortcut }
 	| { readonly kind: "saved" }
 	| { readonly kind: "not_saved" };
-
-function filled(
-	text: string,
-	values: Readonly<Record<string, string>>,
-): string {
-	return text.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
-		Object.hasOwn(values, name) ? (values[name] ?? placeholder) : placeholder,
-	);
-}
 
 function noticeText(messages: ShellMessages, notice: ShortcutNotice): string {
 	switch (notice.kind) {
