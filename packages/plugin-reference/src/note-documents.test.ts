@@ -195,6 +195,18 @@ describe("binding documents to the notes of a workspace", () => {
 		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe("Keep me");
 	});
 
+	test("binds nothing for a note created with its document", async () => {
+		const { harness, workspace } = await startTeam();
+		await createNoteAsAlice(harness, workspace);
+
+		const bound = await bindNoteDocumentsAsOwner(harness, workspace);
+
+		expect(bound).toEqual({
+			ok: true,
+			output: { bound: 0, continuing: false },
+		});
+	});
+
 	test("binds a note again that has a document but is not marked so, and keeps what members wrote", async () => {
 		const { harness, workspace } = await startTeam();
 		const noteId = await createNoteAsAlice(harness, workspace);
