@@ -12,6 +12,7 @@ const installedPluginsSchema = z.object({
 			isMarkedActive: z.boolean(),
 			isLoaded: z.boolean(),
 			isRestartPending: z.boolean(),
+			loadFailure: z.object({ reason: z.string() }).nullable(),
 		}),
 	),
 });

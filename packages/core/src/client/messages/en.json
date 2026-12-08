@@ -167,6 +167,7 @@
 	"pluginInactive": "Inactive",
 	"pluginActiveAfterRestart": "Active after the restart",
 	"pluginInactiveAfterRestart": "Inactive after the restart",
+	"pluginLoadFailed": "Could not be loaded",
 	"activatePlugin": "Activate",
 	"activatePluginNamed": "Activate {plugin}",
 	"deactivatePlugin": "Deactivate",

@@ -1,6 +1,7 @@
 import { defineRight, OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import type { LoadFailure } from "./load-failures.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import {
 	comparePluginIds,
@@ -16,17 +17,31 @@ export type LoadedPlugin = {
 	readonly requires: readonly string[];
 };
 
-export type LoadedPlugins = readonly LoadedPlugin[];
+/**
+ * The plugins the kernel attempted at the start, which are exactly those
+ * marked active then: the loaded ones and those it rejected with a load failure.
+ */
+export type AttemptedPlugins = {
+	readonly loaded: readonly LoadedPlugin[];
+	readonly rejected: readonly LoadFailure[];
+};
 
-export const NO_LOADED_PLUGINS: LoadedPlugins = [];
+export const NO_ATTEMPTED_PLUGINS: AttemptedPlugins = {
+	loaded: [],
+	rejected: [],
+};
 
-export function catalogLoadedPlugins(
+export function catalogAttemptedPlugins(
 	active: readonly ValidPlugin[],
-): LoadedPlugins {
-	return active.map((plugin) => ({
-		plugin: plugin.name,
-		requires: [...plugin.requires.keys()],
-	}));
+	rejected: readonly LoadFailure[],
+): AttemptedPlugins {
+	return {
+		loaded: active.map((plugin) => ({
+			plugin: plugin.name,
+			requires: [...plugin.requires.keys()],
+		})),
+		rejected,
+	};
 }
 
 export const pluginManage = defineRight({
@@ -69,6 +84,7 @@ const installedPlugin = z.object({
 	isMarkedActive: z.boolean(),
 	isLoaded: z.boolean(),
 	isRestartPending: z.boolean(),
+	loadFailure: z.object({ reason: z.string() }).nullable(),
 });
 
 const installedPlugins = z.object({
@@ -84,9 +100,16 @@ const markedPluginAudit = (
 	plugin: { plugin, version, digest },
 });
 
-export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
+export function pluginAdministrationOperationsOf({
+	loaded,
+	rejected,
+}: AttemptedPlugins) {
 	const isLoaded = (plugin: string): boolean =>
 		loaded.some((running) => running.plugin === plugin);
+	const findLoadFailure = (plugin: string): LoadFailure | undefined =>
+		rejected.find((failure) => failure.plugin === plugin);
+	const wasAttempted = (plugin: string): boolean =>
+		isLoaded(plugin) || findLoadFailure(plugin) !== undefined;
 	const mark = async (
 		sql: Sql,
 		plugin: string,
@@ -112,7 +135,7 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 			plugin,
 			...marked,
 			isMarkedActive,
-			isRestartPending: isMarkedActive !== isLoaded(plugin),
+			isRestartPending: isMarkedActive !== wasAttempted(plugin),
 		};
 	};
 	const activeRequiring = async (
@@ -149,15 +172,19 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 					)
 					.map(({ publisher, name, version, active }) => {
 						const plugin = `${publisher}/${name}`;
-						const isLoadedNow = isLoaded(plugin);
+						const loadFailure = findLoadFailure(plugin);
 						return {
 							plugin,
 							publisher,
 							name,
 							version,
 							isMarkedActive: active,
-							isLoaded: isLoadedNow,
-							isRestartPending: active !== isLoadedNow,
+							isLoaded: isLoaded(plugin),
+							isRestartPending: active !== wasAttempted(plugin),
+							loadFailure:
+								loadFailure === undefined
+									? null
+									: { reason: loadFailure.reason },
 						};
 					})
 					.toSorted((left, right) =>

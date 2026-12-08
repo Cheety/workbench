@@ -125,7 +125,7 @@ export function PluginAdministrationPage({
 	);
 }
 
-function InstalledPluginsTable({
+export function InstalledPluginsTable({
 	plugins,
 	messages,
 	onChange,
@@ -226,9 +226,10 @@ function noticeText(
 }
 
 function stateText(
-	{ isMarkedActive, isLoaded }: InstalledPlugin,
+	{ isMarkedActive, isLoaded, loadFailure }: InstalledPlugin,
 	messages: ShellMessages,
 ): string {
+	if (isMarkedActive && loadFailure !== null) return messages.pluginLoadFailed;
 	if (isMarkedActive)
 		return isLoaded ? messages.pluginActive : messages.pluginActiveAfterRestart;
 	return isLoaded

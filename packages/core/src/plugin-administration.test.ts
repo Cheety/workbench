@@ -43,6 +43,16 @@ const KANBAN: PluginPackage = {
 		}),
 };
 
+const GALLERY: PluginPackage = {
+	packageName: "@acme/plugin-gallery",
+	pluginId: "acme/gallery",
+	version: "1.0.0",
+	loadDefinition: async () =>
+		definePlugin({
+			manifest: { name: "acme/gallery", requires: { "acme/maps": "^1.0.0" } },
+		}),
+};
+
 const NOTES_DIGEST = "a".repeat(64);
 
 const BOARD_DIGEST = "b".repeat(64);
@@ -50,6 +60,8 @@ const BOARD_DIGEST = "b".repeat(64);
 const KANBAN_DIGEST = "c".repeat(64);
 
 const WEATHER_DIGEST = "d".repeat(64);
+
+const GALLERY_DIGEST = "e".repeat(64);
 
 const INSTALLED_AT = new Date("2026-01-01T00:00:00.000Z");
 
@@ -87,20 +99,50 @@ const INSTALLED: readonly InstalledPlugin[] = [
 	},
 ];
 
+const INSTALLED_GALLERY: InstalledPlugin = {
+	id: "acme/gallery",
+	version: "1.0.0",
+	digest: GALLERY_DIGEST,
+	isMarkedActive: true,
+};
+
+type InstanceSetup = {
+	readonly plugins: readonly PluginPackage[];
+	readonly installed: readonly InstalledPlugin[];
+	readonly rejectedPlugins: readonly string[];
+};
+
+const INSTANCE: InstanceSetup = {
+	plugins: [NOTES, BOARD, KANBAN],
+	installed: INSTALLED,
+	rejectedPlugins: [],
+};
+
+const INSTANCE_REJECTING_GALLERY: InstanceSetup = {
+	plugins: [NOTES, BOARD, KANBAN, GALLERY],
+	installed: [...INSTALLED, INSTALLED_GALLERY],
+	rejectedPlugins: ["acme/gallery"],
+};
+
 const harnesses: OperationHarness[] = [];
 
 afterEach(async () => {
 	for (const harness of harnesses.splice(0)) await harness.stop();
 });
 
-async function startInstance(): Promise<OperationHarness> {
+async function startInstance({
+	plugins,
+	installed,
+	rejectedPlugins,
+}: InstanceSetup = INSTANCE): Promise<OperationHarness> {
 	const harness = await startOperationHarness({
-		plugins: [NOTES, BOARD, KANBAN],
+		plugins,
+		rejectedPlugins,
 		instanceAdmins: [ADMIN],
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	for (const plugin of INSTALLED) {
+	for (const plugin of installed) {
 		const [publisher, name] = plugin.id.split("/");
 		await harness.sql`
 			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
@@ -183,6 +225,19 @@ describe("deactivating a plugin", () => {
 		expect(output).toMatchObject({
 			isMarkedActive: false,
 			isRestartPending: false,
+		});
+	});
+
+	test("that the kernel rejected at the start reports a pending restart", async () => {
+		const harness = await startInstance(INSTANCE_REJECTING_GALLERY);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/gallery" }),
+		);
+
+		expect(output).toMatchObject({
+			isMarkedActive: false,
+			isRestartPending: true,
 		});
 	});
 
@@ -399,6 +454,7 @@ describe("listing the installed plugins", () => {
 					isMarkedActive: true,
 					isLoaded: true,
 					isRestartPending: false,
+					loadFailure: null,
 				},
 				{
 					plugin: "acme/kanban",
@@ -408,6 +464,7 @@ describe("listing the installed plugins", () => {
 					isMarkedActive: true,
 					isLoaded: true,
 					isRestartPending: false,
+					loadFailure: null,
 				},
 				{
 					plugin: "acme/notes",
@@ -417,6 +474,7 @@ describe("listing the installed plugins", () => {
 					isMarkedActive: true,
 					isLoaded: true,
 					isRestartPending: false,
+					loadFailure: null,
 				},
 				{
 					plugin: "acme/weather",
@@ -426,7 +484,33 @@ describe("listing the installed plugins", () => {
 					isMarkedActive: false,
 					isLoaded: false,
 					isRestartPending: false,
+					loadFailure: null,
 				},
+			],
+		});
+	});
+
+	test("reports a plugin that the kernel rejected at the start as not loaded with its load failure, without a pending restart", async () => {
+		const harness = await startInstance(INSTANCE_REJECTING_GALLERY);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toMatchObject({
+			isRestartPending: false,
+			plugins: [
+				{ plugin: "acme/board" },
+				{
+					plugin: "acme/gallery",
+					isMarkedActive: true,
+					isLoaded: false,
+					isRestartPending: false,
+					loadFailure: { reason: "missing_dependency" },
+				},
+				{ plugin: "acme/kanban" },
+				{ plugin: "acme/notes" },
+				{ plugin: "acme/weather" },
 			],
 		});
 	});

@@ -47,8 +47,8 @@ import {
 } from "./overrides.ts";
 import { CORE_OWNER } from "./owner.ts";
 import {
+	type AttemptedPlugins,
 	instanceRestart,
-	type LoadedPlugins,
 	pluginAdministrationOperationsOf,
 	pluginManage,
 	restartInstanceOperation,
@@ -133,7 +133,7 @@ export type CoreCatalogs = {
 	readonly linkTypes: ReadonlySet<string>;
 	readonly overrides: OverrideCatalog;
 	readonly registrations: RegistrationCatalog;
-	readonly loaded: LoadedPlugins;
+	readonly attempted: AttemptedPlugins;
 };
 
 export function coreOperations({
@@ -141,9 +141,9 @@ export function coreOperations({
 	linkTypes,
 	overrides,
 	registrations,
-	loaded,
+	attempted,
 }: CoreCatalogs): readonly RegisteredOperation[] {
-	const plugin = pluginAdministrationOperationsOf(loaded);
+	const plugin = pluginAdministrationOperationsOf(attempted);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);
 	const override = overrideOperationsOf(overrides);
