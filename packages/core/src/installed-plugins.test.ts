@@ -6,7 +6,7 @@ import {
 	expect,
 	test,
 } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
@@ -19,7 +19,11 @@ import {
 	loadActivePlugins,
 	refreshBuiltInPlugins,
 } from "./installed-plugins.ts";
-import { prepareArtifactCache } from "./plugin-artifacts.ts";
+import {
+	type ArtifactCache,
+	prepareArtifactCache,
+	thisInstanceProcess,
+} from "./plugin-cache.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
@@ -34,6 +38,8 @@ const REFRESHED_AT = new Date("2026-12-02T09:00:00.000Z");
 
 const temporaryDirectories: string[] = [];
 
+const THIS_PROCESS = await thisInstanceProcess();
+
 afterAll(async () => {
 	for (const directory of temporaryDirectories)
 		await rm(directory, { recursive: true, force: true });
@@ -43,6 +49,13 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 	const directory = await mkdtemp(join(tmpdir(), prefix));
 	temporaryDirectories.push(directory);
 	return directory;
+}
+
+async function startedCache(): Promise<ArtifactCache> {
+	return prepareArtifactCache(
+		await temporaryDirectory("workbench-cache-"),
+		THIS_PROCESS,
+	);
 }
 
 type Offer = {
@@ -120,8 +133,6 @@ const pluginRows = z.array(
 		installed_at: z.date(),
 	}),
 );
-
-const digestRows = z.tuple([z.object({ digest: z.string() })]);
 
 let database: FreshDatabase;
 
@@ -450,8 +461,7 @@ describe("refreshing the built-in plugins in development", () => {
 describe("loading the active plugins", () => {
 	test("loads exactly the plugins marked active from their stored artifacts, without the built-in sources", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
-		const cache = await temporaryDirectory("workbench-cache-");
-		await prepareArtifactCache(cache);
+		const cache = await startedCache();
 		await writeSource(sources, "acme", [
 			{ id: "acme/layout", essential: true },
 			{ id: "acme/notes" },
@@ -476,10 +486,9 @@ describe("loading the active plugins", () => {
 		);
 	});
 
-	test("keeps the extraction of an installed plugin no longer marked active, which an instance started before may still serve", async () => {
+	test("keeps the plugin of an instance started before loadable after a later start no longer marks it active", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
-		const cache = await temporaryDirectory("workbench-cache-");
-		await prepareArtifactCache(cache);
+		const sharedCache = await temporaryDirectory("workbench-cache-");
 		await writeSource(sources, "acme", [
 			{ id: "acme/layout", essential: true },
 			{ id: "acme/notes", essential: true },
@@ -488,58 +497,24 @@ describe("loading the active plugins", () => {
 			database.sql,
 			installing(sources).installation,
 		);
-		await loadActivePlugins(database.sql, cache);
-		const [notes] = digestRows.parse([
-			...(await database.sql`
-				UPDATE core.plugins SET active = false WHERE name = 'notes' RETURNING digest`),
-		]);
-
-		await loadActivePlugins(database.sql, cache);
-
-		expect(await readdir(join(cache, notes.digest))).toContain("artifact.json");
-	});
-
-	test("keeps the extraction another instance sharing the cache is still writing", async () => {
-		const sources = await temporaryDirectory("workbench-sources-");
-		const cache = await temporaryDirectory("workbench-cache-");
-		await prepareArtifactCache(cache);
-		await writeSource(sources, "acme", [{ id: "acme/notes", essential: true }]);
-		await installBuiltInPluginsOnFirstStart(
+		const earlier = await loadActivePlugins(
 			database.sql,
-			installing(sources).installation,
+			await prepareArtifactCache(sharedCache, THIS_PROCESS),
 		);
-		const staging = join(cache, ".extracting-other-instance");
-		await mkdir(join(staging, "server"), { recursive: true });
-		await writeFile(join(staging, "artifact.json"), "{}");
+		await database.sql`UPDATE core.plugins SET active = false WHERE name = 'notes'`;
 
-		await loadActivePlugins(database.sql, cache);
-
-		expect(await readdir(staging)).toContain("artifact.json");
-	});
-
-	test("drops the extraction of an artifact no plugin is installed with anymore", async () => {
-		const sources = await temporaryDirectory("workbench-sources-");
-		const cache = await temporaryDirectory("workbench-cache-");
-		await prepareArtifactCache(cache);
-		await writeSource(sources, "acme", [{ id: "acme/notes", essential: true }]);
-		await installBuiltInPluginsOnFirstStart(
+		await loadActivePlugins(
 			database.sql,
-			installing(sources).installation,
-		);
-		await loadActivePlugins(database.sql, cache);
-		const [replaced] = digestRows.parse([
-			...(await database.sql`SELECT digest FROM core.plugins`),
-		]);
-		await writeSource(sources, "acme", [
-			{ id: "acme/notes", version: "1.1.0", essential: true },
-		]);
-		await refreshBuiltInPlugins(
-			database.sql,
-			installing(sources, REFRESHED_AT).installation,
+			await prepareArtifactCache(sharedCache, THIS_PROCESS),
 		);
 
-		await loadActivePlugins(database.sql, cache);
-
-		expect(await readdir(cache)).not.toContain(replaced.digest);
+		const notes = earlier.plugins.discovery.packages.find(
+			({ pluginId }) => pluginId === "acme/notes",
+		);
+		if (notes === undefined)
+			throw new Error("the earlier start did not load acme/notes");
+		expect(await notes.loadDefinition()).toMatchObject({
+			manifest: { name: "acme/notes" },
+		});
 	});
 });

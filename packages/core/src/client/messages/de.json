@@ -35,6 +35,8 @@
 	"regionFooter": "Footer der Region {region}",
 	"pluginNotInstalled": "Plugin nicht installiert",
 	"pluginNotLoaded": "Das Plugin konnte nicht geladen werden.",
+	"pluginChunkMissing": "Die Workbench wurde aktualisiert. Lade die Seite neu, um dieses Plugin zu laden.",
+	"reloadPage": "Neu laden",
 	"workspaceAndLayout": "Workspace und Layout",
 	"workspace": "Workspace",
 	"noWorkspace": "Du bist in keinem Workspace Mitglied, deshalb wird dein Layout nicht gespeichert.",

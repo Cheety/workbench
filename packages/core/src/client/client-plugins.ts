@@ -15,7 +15,7 @@ import type {
 import type { ComponentType } from "react";
 import { type CommandName, commandName } from "../command-name.ts";
 import type { ClientCatalogData, PluginClient } from "./client-catalog.ts";
-import type { PluginChunks } from "./plugin-chunks.ts";
+import { MissingChunkError, type PluginChunks } from "./plugin-chunks.ts";
 import {
 	lazyLayout,
 	lazyPart,
@@ -227,7 +227,14 @@ async function loadCode<Code>(
 ): Promise<{ readonly code: ClientPlugin; readonly commandCode: Code }> {
 	chunks.forgetFailure(chunk);
 	const loaded = await chunks.load(chunk);
-	if (loaded.kind === "failed") throw loaded.error;
+	switch (loaded.kind) {
+		case "missing":
+			throw new MissingChunkError(chunk, loaded.error);
+		case "failed":
+			throw loaded.error;
+		case "loaded":
+			break;
+	}
 	const commandCode = part.of(loaded.code);
 	if (commandCode === undefined)
 		throw new MissingPluginCodeError(chunk, part.id);

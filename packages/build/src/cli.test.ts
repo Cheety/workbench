@@ -37,6 +37,7 @@ const artifactDescriptionSchema = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	essential: z.boolean(),
+	requires: z.record(z.string(), z.string()),
 	server: z.string(),
 	migrations: z.array(z.string()),
 	client: z
@@ -187,6 +188,7 @@ function tasksPlugin(options: {
 	readonly manifestName: string;
 	readonly pluginId?: string;
 	readonly packageName?: string;
+	readonly requires?: Readonly<Record<string, string>>;
 }): PluginFiles {
 	return {
 		"package.json": packageJson(
@@ -196,7 +198,7 @@ function tasksPlugin(options: {
 		),
 		"src/plugin.ts": `import { definePlugin } from "@workbench/sdk";
 
-export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)} } });
+export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)}, requires: ${JSON.stringify(options.requires ?? {})} } });
 `,
 	};
 }
@@ -277,7 +279,10 @@ describe("building the plugins of a monorepo", () => {
 	beforeAll(async () => {
 		root = await writeMonorepo({
 			"plugin-notes": notesPlugin({ catalog: VALID_NOTES_CATALOG }),
-			"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+			"plugin-tasks": tasksPlugin({
+				manifestName: "acme/tasks",
+				requires: { "acme/notes": "^1.2.0" },
+			}),
 		});
 		output = await temporaryDirectory("workbench-artifacts-");
 		run = await runCli(buildArguments(root, output));
@@ -311,6 +316,13 @@ describe("building the plugins of a monorepo", () => {
 		expect([notes.description.essential, tasks.description.essential]).toEqual([
 			true,
 			false,
+		]);
+	});
+
+	test("records in each artifact the plugins its manifest requires", () => {
+		expect([notes.description.requires, tasks.description.requires]).toEqual([
+			{},
+			{ "acme/notes": "^1.2.0" },
 		]);
 	});
 
@@ -451,6 +463,28 @@ describe("a plugin package the build rejects", () => {
 			expect(run.exitCode).toBe(1);
 			expect(run.stderr).toContain(
 				'plugin package "@acme/plugin-tasks" has an invalid manifest: manifest.name "acme/chores" differs from the plugin ID "acme/tasks" that package.json declares',
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build and names the package when its manifest requires no plugin ID",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({
+					manifestName: "acme/tasks",
+					requires: { notes: "^1.2.0" },
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				'plugin package "@acme/plugin-tasks" has an invalid manifest: manifest.requires names "notes", which is not a plugin ID',
 			);
 			expect(await readdir(output)).toEqual([]);
 		},
