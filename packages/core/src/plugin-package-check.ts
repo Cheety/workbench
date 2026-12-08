@@ -10,7 +10,11 @@ import {
 	readPluginDeclaration,
 } from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
-import { BUILT_IN_CAPABILITIES, validatePlugin } from "./plugin-manifest.ts";
+import {
+	BUILT_IN_CAPABILITIES,
+	type ValidPlugin,
+	validatePlugin,
+} from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 
@@ -20,6 +24,7 @@ export type CheckedPluginPackage = {
 	readonly pluginId: string;
 	readonly publisher: string;
 	readonly version: string;
+	readonly essential: boolean;
 	readonly entry: string;
 	readonly migrations: readonly Migration[];
 	readonly client:
@@ -60,7 +65,7 @@ async function checkDeclaredPlugin(
 		...migrations.problems,
 		...client.problems,
 	];
-	if (manifest.version === undefined || problems.length > 0)
+	if (manifest.plugin === undefined || problems.length > 0)
 		return { kind: "invalid", problems };
 	return {
 		kind: "plugin",
@@ -69,7 +74,8 @@ async function checkDeclaredPlugin(
 			packageName: declaration.packageName,
 			pluginId: declaration.pluginId,
 			publisher: pluginIdParts(pluginId(declaration.pluginId)).publisher,
-			version: manifest.version,
+			version: manifest.plugin.version,
+			essential: manifest.plugin.essential,
 			entry: declaration.entry,
 			migrations: migrations.value,
 			client: client.value,
@@ -83,7 +89,7 @@ type Checked<Value> = {
 };
 
 async function checkManifest(declaration: PluginDeclaration): Promise<{
-	readonly version?: string;
+	readonly plugin?: Pick<ValidPlugin, "version" | "essential">;
 	readonly problems: readonly string[];
 }> {
 	const invalid = (problems: readonly string[]) => ({
@@ -111,7 +117,7 @@ async function checkManifest(declaration: PluginDeclaration): Promise<{
 		BUILT_IN_CAPABILITIES,
 	);
 	return validation.valid
-		? { version: validation.plugin.version, problems: [] }
+		? { plugin: validation.plugin, problems: [] }
 		: invalid(validation.problems);
 }
 

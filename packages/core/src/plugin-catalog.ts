@@ -151,7 +151,7 @@ function invalidEnabledId(name: string, problem: string): LoadFailure {
 	return {
 		plugin: name,
 		reason: "invalid_plugin_id",
-		detail: `plugin ${quote(name)} is enabled in the instance config, but its ID ${problem}`,
+		detail: `plugin ${quote(name)} is marked active, but its ID ${problem}`,
 	};
 }
 
@@ -159,7 +159,7 @@ function unknownPlugin(name: string): LoadFailure {
 	return {
 		plugin: name,
 		reason: "unknown_plugin",
-		detail: `plugin ${quote(name)} is enabled in the instance config, but no plugin package provides it`,
+		detail: `plugin ${quote(name)} is marked active, but no plugin package provides it`,
 	};
 }
 

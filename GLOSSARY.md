@@ -39,7 +39,7 @@ Das Paket im Repository, das ein Plugin samt Manifest, Server- und Client-Teil, 
 _Avoid_: Workspace-Paket
 
 **Kernel**:
-Der Teil des Core, der die Plugin-Pakete entdeckt, Manifeste prüft, `requires` auflöst, die Schemas der Plugins mit der Capability `database` migriert und die in der Instanz-Config aktivierten Plugins aktiviert und beim Shutdown deaktiviert.
+Der Teil des Core, der die Artefakte der als aktiv markierten Plugins lädt, Manifeste prüft, `requires` auflöst, die Schemas der Plugins mit der Capability `database` migriert und diese Plugins aktiviert und beim Shutdown deaktiviert.
 _Avoid_: Plugin-Manager, Loader, Plugin-Host
 
 **Plugin-ID**:
@@ -51,11 +51,11 @@ Die Selbstbeschreibung eines Plugins, die der Kernel vor der Aktivierung prüft:
 _Avoid_: Plugin-Config, Descriptor
 
 **Instanz-Config**:
-Die Konfiguration einer Instanz aus der Umgebung; sie bestimmt unter anderem, welche Plugins die Instanz aktiviert.
+Die Konfiguration einer Instanz aus der Umgebung, etwa Datenbank, Port und Instanz-Admins. Welche Plugins installiert und aktiv sind, bestimmt sie nicht; das steht in der Datenbank (ADR-0060).
 _Avoid_: Settings, Einstellungen (das sind die Werte eines Settings auf den Ebenen Instanz, Workspace, Nutzer)
 
 **Ladefehler**:
-Der dem Betreiber gemeldete Grund, aus dem ein in der Instanz-Config aktiviertes Plugin nicht geladen wurde.
+Der dem Betreiber gemeldete Grund, aus dem ein als aktiv markiertes Plugin nicht geladen wurde.
 _Avoid_: Plugin-Fehler, Startfehler
 
 **Quelle**:
@@ -69,6 +69,14 @@ _Avoid_: Publisher, Autor, Anbieter, Vendor
 **Artefakt**:
 Das vom Herausgeber gebaute, unveränderliche Paket einer Version eines Plugins mit Server-Teil, Client-Chunks, CSS, Migrationen und Katalog. Die Instanz prüft es gegen seinen Digest, speichert es in Postgres und baut nie selbst.
 _Avoid_: Bundle, Build, Release (das ist der Ort, an dem der Herausgeber es veröffentlicht), Plugin-Paket (das ist das Paket im Repository)
+
+**Installiertes Plugin**:
+Ein Plugin mit seinem Artefakt in `core.plugins`; dort ist es als aktiv markiert oder nicht. Der Kernel lädt genau die als aktiv markierten. Eine leere Instanz installiert beim ersten Start die eingebauten Plugins und markiert die essentiellen als aktiv (ADR-0060).
+_Avoid_: aktiviertes Plugin (das ist eines, das nach dem Start läuft), aktiviert in der Instanz-Config
+
+**Essentielles Plugin**:
+Ein eingebautes Plugin, dessen Manifest `essential: true` nennt; eine frische Instanz markiert beim ersten Start nur diese als aktiv. Danach bedeutet das Flag nichts mehr.
+_Avoid_: Pflicht-Plugin, Kern-Plugin, Standard-Plugin
 
 **Optionale Abhängigkeit**:
 Ein Plugin, das ein anderes im Manifest unter `optional` mit einem SemVer-Bereich nennt und nutzt, wenn es aktiv ist, ohne es vorauszusetzen. Der Kernel aktiviert es vorher; passt seine Version nicht, lädt das abhängige Plugin trotzdem, mit der Warnung `optional_dependency_mismatch`. Die Pflichtabhängigkeit steht unter `requires`.

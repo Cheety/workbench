@@ -8,6 +8,8 @@ Ein Plugin, das nicht geladen werden kann, bricht den Start der Instanz nicht ab
 
 Die Version eines Plugins ist die `version` seiner `package.json`; das Manifest nennt keine eigene, und `requires` prüft seine SemVer-Ranges gegen sie. Erwogen wurde ein Versionsfeld im Manifest; dann hätte ein Plugin-Paket zwei Versionen, die auseinanderlaufen können, obwohl sein Contract schon mit dem Paket versioniert wird (ADR-0004).
 
+Abgelöst durch ADR-0060 und ADR-0061: Der Kernel entdeckt keine Plugin-Pakete mehr und `PLUGINS` entfällt; welche Plugins installiert und aktiv sind, steht in `core.plugins`, und der Kernel lädt die aktiven aus ihren dort gespeicherten Artefakten.
+
 ## Consequences
 
 - Der Name des Plugins steht zweimal da: in der `package.json` und im Manifest. Der Kernel braucht ihn, bevor er Code des Plugins ausführt, denn er lädt nur die Einstiege der Plugins, die die Instanz-Config aktiviert; Code eines nicht aktivierten Plugins läuft nie, und seine Mängel sind kein Ladefehler. Weichen die beiden Namen voneinander ab, ist das Manifest ungültig. Erwogen wurde, den Namen nur im Manifest zu führen; dann müsste der Kernel jeden Einstieg laden, um zu erfahren, welches Plugin er vor sich hat.

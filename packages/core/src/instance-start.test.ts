@@ -35,6 +35,8 @@ function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
 		contributions: NO_CONTRIBUTIONS,
 		events: registerEvents({ active: [], notActive: [] }),
 		jobs: registerJobs([]),
+		clients: new Map(),
+		files: new Map(),
 		deactivate: async () => "clean",
 	};
 }
@@ -220,6 +222,31 @@ describe("instance start", () => {
 		);
 	});
 
+	test("has failed and says why when the plugins cannot be started", async () => {
+		const { logger, entries } = recordingLogger();
+		const instance = createInstanceStart(
+			steps({
+				startPlugins: () =>
+					Promise.reject(new Error("ENOSPC: no space left on device")),
+			}),
+			logger,
+		);
+
+		await instance.run().catch(() => {});
+
+		expect(instance.status()).toBe("failed");
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "plugins_not_started",
+				error: expect.objectContaining({
+					message: "ENOSPC: no space left on device",
+				}),
+			}),
+		);
+	});
+
 	test("provides the plugin service accounts of the active plugins before it switches to their registries and reports started", async () => {
 		const provision = pendingStep<void>();
 		const provided: (readonly string[])[] = [];
@@ -252,6 +279,45 @@ describe("instance start", () => {
 			whileProviding: { status: "starting", jobs: [] },
 			status: "started",
 		});
+	});
+
+	test("serves the clients and files of the plugins it started, and none before", async () => {
+		const pluginStart = pendingStep<StartedPlugins>();
+		const client = {
+			catalog: {
+				messages: { en: {}, de: {} },
+				views: [],
+				commands: [],
+				contributions: [],
+				settings: [],
+				layout: false,
+			},
+			chunk: "/plugins/0123456789abcdef/index.js",
+			stylesheet: "/plugins/0123456789abcdef/styles.css",
+		};
+		const file = Bun.file("/plugins/0123456789abcdef/index.js");
+		const instance = createInstanceStart(
+			steps({ startPlugins: pluginStart.run }),
+			recordingLogger().logger,
+		);
+
+		const running = instance.run();
+		await pluginStart.called;
+		const whileStarting = {
+			client: instance.pluginClients.get("acme/notes"),
+			file: instance.pluginFiles.get(client.chunk),
+		};
+		pluginStart.finish({
+			...pluginsWith(),
+			active: ["acme/notes"],
+			clients: new Map([["acme/notes", client]]),
+			files: new Map([[client.chunk, file]]),
+		});
+		await running;
+
+		expect(whileStarting).toEqual({ client: undefined, file: undefined });
+		expect(instance.pluginClients.get("acme/notes")).toEqual(client);
+		expect(instance.pluginFiles.get(client.chunk)).toBe(file);
 	});
 
 	test("starts no plugin when the core schema is not migrated", async () => {

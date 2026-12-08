@@ -35,6 +35,7 @@ export type DatabaseCapability = {
 
 export type PluginManifest = {
 	readonly name: string;
+	readonly essential?: boolean;
 	readonly requires?: Readonly<Record<string, string>>;
 	readonly capabilities?: readonly string[];
 };

@@ -43,7 +43,7 @@ export type InstanceCompositionOptions = {
 		"pluginHookTimeoutMs" | "instanceAdmins" | "oidc" | "secretsKey"
 	>;
 	readonly oidcFetch: OidcFetch;
-	readonly pluginClients: ReadonlyMap<string, PluginClient>;
+	readonly pluginClients: Pick<ReadonlyMap<string, PluginClient>, "get">;
 	readonly now: () => Date;
 	readonly newId: () => string;
 	readonly random: () => number;

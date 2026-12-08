@@ -66,7 +66,7 @@ export async function resolvePlugins(
 			return dependencyCycle(plugin, cycle);
 		if (!loads.has(required)) {
 			const state = catalog.isDiscovered(required)
-				? "is not enabled in the instance config"
+				? "is not marked active"
 				: "no plugin package provides";
 			return {
 				plugin: plugin.name,

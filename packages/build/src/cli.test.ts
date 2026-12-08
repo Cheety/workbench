@@ -36,6 +36,7 @@ const artifactDescriptionSchema = z.object({
 	format: z.literal(1),
 	plugin: z.string(),
 	version: z.string(),
+	essential: z.boolean(),
 	server: z.string(),
 	migrations: z.array(z.string()),
 	client: z
@@ -142,7 +143,11 @@ function notesPlugin(options: { readonly catalog: string }): PluginFiles {
 
 // The server part never renders "bg-accent", so the stylesheet must not carry it.
 export default definePlugin({
-	manifest: { name: "acme/notes", capabilities: [DATABASE_CAPABILITY] },
+	manifest: {
+		name: "acme/notes",
+		essential: true,
+		capabilities: [DATABASE_CAPABILITY],
+	},
 });
 `,
 		"src/client/catalog.ts": options.catalog,
@@ -300,6 +305,13 @@ describe("building the plugins of a monorepo", () => {
 			migrations: [],
 			client: null,
 		});
+	});
+
+	test("records in each artifact whether its manifest marks the plugin essential", () => {
+		expect([notes.description.essential, tasks.description.essential]).toEqual([
+			true,
+			false,
+		]);
 	});
 
 	test("puts a server part into the artifact that exports the plugin definition", async () => {

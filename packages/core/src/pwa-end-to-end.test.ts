@@ -17,6 +17,7 @@ import {
 	type ShellRelease,
 } from "./client/shell-release.ts";
 import { buildClient } from "./client-build.ts";
+import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 
@@ -112,13 +113,16 @@ async function startInstance(
 	port: number,
 ): Promise<{ readonly instance: Instance; readonly url: string }> {
 	if (database === undefined) throw new Error("the database is missing");
+	await markActivePlugins(database, sourcesDirectory, [
+		"workbench/default-layout",
+		"workbench/reference",
+	]);
 	const instance = Bun.spawn([process.execPath, MAIN], {
 		env: {
 			PATH: process.env.PATH ?? "",
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
 			PORT: String(port),
-			PLUGINS: "workbench/default-layout,workbench/reference",
 			CLIENT_DIRECTORY: clientDirectory,
 			BUILT_IN_SOURCES_DIRECTORY: sourcesDirectory,
 			PLUGIN_CACHE_DIRECTORY: await temporaryDirectory(

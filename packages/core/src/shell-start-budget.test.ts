@@ -5,7 +5,6 @@ import { join } from "node:path";
 import type { Server } from "bun";
 import { type Browser, chromium, type Page, type Request } from "playwright";
 import { buildBuiltInSource } from "./built-in-source-build.ts";
-import { type BuiltInPlugins, loadBuiltInSources } from "./built-in-sources.ts";
 import {
 	type ClientAssets,
 	clientResponse,
@@ -13,6 +12,8 @@ import {
 	pluginFileResponse,
 } from "./client-assets.ts";
 import { buildClient } from "./client-build.ts";
+import type { LoadedPlugins } from "./plugin-artifacts.ts";
+import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 
 const PLUGIN_COUNT = 200;
 
@@ -186,7 +187,7 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 function instanceAnswer(
 	path: string,
 	activePlugins: readonly string[],
-	pluginClients: BuiltInPlugins["clients"],
+	pluginClients: LoadedPlugins["clients"],
 ): Response {
 	const answers: Readonly<Record<string, unknown>> = {
 		"/api/session": { user: { name: "alice" }, csrfToken: "budget" },
@@ -232,7 +233,7 @@ async function writePluginPackages(
 
 function serveBuiltClient(
 	shell: ClientAssets,
-	builtIn: BuiltInPlugins,
+	builtIn: LoadedPlugins,
 	activePlugins: readonly string[],
 ): Server<undefined> {
 	return Bun.serve({
@@ -249,7 +250,7 @@ function serveBuiltClient(
 }
 
 function chunksOfPluginsBesideLayout(
-	builtIn: BuiltInPlugins,
+	builtIn: LoadedPlugins,
 ): ReadonlySet<string> {
 	return new Set(
 		[...builtIn.clients]
@@ -331,13 +332,10 @@ async function measureStart(
 	);
 	await writePluginPackages(packagesDirectory, measuredPlugins);
 	await buildBuiltInSource({ repository: root, sourcesDirectory });
-	const loaded = await loadBuiltInSources({
+	const builtIn = await loadEveryOfferedPlugin({
 		sourcesDirectory,
 		cacheDirectory: join(root, "plugin-cache"),
 	});
-	if (loaded.kind === "missing")
-		throw new Error("the built-in source is missing");
-	const builtIn = loaded.plugins;
 	const server = serveBuiltClient(client, builtIn, [
 		LAYOUT_PLUGIN,
 		...measuredPlugins,

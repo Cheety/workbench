@@ -408,67 +408,13 @@ describe("loadConfig", () => {
 		},
 	);
 
-	test("enables no plugins when PLUGINS is not set", () => {
+	test("ignores PLUGINS, since the database marks which plugins are active", () => {
 		const config = loadConfig({
-			env: { DATABASE_URL, SECRETS_KEY },
+			env: { DATABASE_URL, SECRETS_KEY, PLUGINS: "workbench/reference,,Acme" },
 			readSecretFile: noSecretFiles,
 		});
 
-		expect(config.enabledPlugins).toEqual([]);
-	});
-
-	test("reads PLUGINS as a comma-separated list of plugin IDs", () => {
-		const config = loadConfig({
-			env: {
-				DATABASE_URL,
-				SECRETS_KEY,
-				PLUGINS: "workbench/reference, acme/kanban-board,4you/chat2",
-			},
-			readSecretFile: noSecretFiles,
-		});
-
-		expect(config.enabledPlugins).toEqual([
-			"workbench/reference",
-			"acme/kanban-board",
-			"4you/chat2",
-		]);
-	});
-
-	test.each([
-		["an uppercase name", "workbench/Reference"],
-		["a name with a space", "acme/kanban board"],
-		["a package name", "@workbench/plugin-reference"],
-		["a name without publisher", "reference"],
-	])(
-		"passes PLUGINS with %s on, for the kernel to report it as a load failure",
-		(_case, value) => {
-			const config = loadConfig({
-				env: {
-					DATABASE_URL,
-					SECRETS_KEY,
-					PLUGINS: `${value},workbench/reference`,
-				},
-				readSecretFile: noSecretFiles,
-			});
-
-			expect(config.enabledPlugins).toEqual([value, "workbench/reference"]);
-		},
-	);
-
-	test("rejects PLUGINS with an empty entry", () => {
-		const error = captureInvalidConfig({
-			DATABASE_URL,
-			SECRETS_KEY,
-			PLUGINS: "workbench/reference,,acme/chat",
-		});
-
-		expect(error.issues).toEqual([
-			{
-				variable: "PLUGINS",
-				problem:
-					"must be a comma-separated list of plugin IDs (publisher/name, each of lowercase letters and digits with single hyphens between them)",
-			},
-		]);
+		expect(config).not.toHaveProperty("enabledPlugins");
 	});
 
 	test("names no instance admin when INSTANCE_ADMIN_SERVICE_ACCOUNTS is not set", () => {
