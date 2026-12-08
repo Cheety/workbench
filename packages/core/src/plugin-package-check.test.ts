@@ -122,17 +122,20 @@ describe("checking a package whose plugin declaration cannot be used", () => {
 			},
 			'workbench.plugin "catalog" must be a relative path to a file inside the package',
 		],
-	])("rejects a declaration with a valid plugin ID but %s, names the package and the publisher", async (_case, plugin, problem) => {
-		const root = await writePackage({ "package.json": packageJson(plugin) });
+	])(
+		"rejects a declaration with a valid plugin ID but %s, names the package and the publisher",
+		async (_case, plugin, problem) => {
+			const root = await writePackage({ "package.json": packageJson(plugin) });
 
-		const check = await checkPluginPackage(root);
+			const check = await checkPluginPackage(root);
 
-		expect(check).toEqual({
-			kind: "invalid",
-			publisher: "acme",
-			problems: [`${root}: ${problem}`],
-		});
-	});
+			expect(check).toEqual({
+				kind: "invalid",
+				publisher: "acme",
+				problems: [`${root}: ${problem}`],
+			});
+		},
+	);
 });
 
 describe("checking a valid plugin package", () => {
