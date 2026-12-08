@@ -87,7 +87,7 @@ export async function buildArtifacts(
 			})),
 			signature: null,
 		};
-		await publishFiles(options.outputDirectory, [
+		await writeOutputFiles(options.outputDirectory, [
 			...artifacts.map(({ plugin, bytes }) => ({
 				name: artifactFileName(plugin),
 				content: bytes,
@@ -112,7 +112,7 @@ type OutputFile = {
 // system and only then renamed into place, so a failed build never leaves a
 // partial file under a final name. workbench-source.json comes last, so it
 // never names an artifact that is not in place.
-async function publishFiles(
+async function writeOutputFiles(
 	directory: string,
 	files: readonly OutputFile[],
 ): Promise<void> {
