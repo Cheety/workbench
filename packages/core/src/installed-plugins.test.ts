@@ -508,8 +508,13 @@ describe("loading the active plugins", () => {
 			await prepareArtifactCache(sharedCache, THIS_PROCESS),
 		);
 
-		expect(
-			await earlier.plugins.discovery.packages[1]?.loadDefinition(),
-		).toMatchObject({ manifest: { name: "acme/notes" } });
+		const notes = earlier.plugins.discovery.packages.find(
+			({ pluginId }) => pluginId === "acme/notes",
+		);
+		if (notes === undefined)
+			throw new Error("the earlier start did not load acme/notes");
+		expect(await notes.loadDefinition()).toMatchObject({
+			manifest: { name: "acme/notes" },
+		});
 	});
 });
