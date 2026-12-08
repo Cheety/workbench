@@ -119,7 +119,7 @@ export function PluginAdministrationPage({
 	);
 }
 
-export function InstalledPluginsTable({
+function InstalledPluginsTable({
 	plugins,
 	messages,
 	onChange,

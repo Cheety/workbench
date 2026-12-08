@@ -13,9 +13,12 @@ import axe from "axe-core";
 import type { Subprocess } from "bun";
 import { type Browser, chromium, type Page } from "playwright";
 import { z } from "zod";
+import type { ArtifactDescription } from "./artifact-format.ts";
+import { sha256Of } from "./plugin-artifacts.ts";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
+import { tarball } from "./testing/tarballs.ts";
 
 const BUILD_CLIENT = new URL("./build-client.ts", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
@@ -36,6 +39,12 @@ const USER: ShellUser = {
 const LAYOUT = "workbench/default-layout";
 
 const REFERENCE = "workbench/reference";
+
+const GALLERY = "acme/gallery";
+
+const GALLERY_VERSION = "1.0.0";
+
+const GALLERY_INSTALLED_AT = new Date("2026-01-01T00:00:00.000Z");
 
 const PLUGIN_ADMINISTRATION = "?page=plugins";
 
@@ -160,15 +169,51 @@ function spawnInstance(
 	});
 }
 
-async function startInstance(
+type PreparedDatabase = {
+	readonly database: FreshDatabase;
+	readonly instanceAdminId: string;
+};
+
+async function prepareDatabase(
 	active: readonly string[],
-): Promise<RunningInstance> {
+): Promise<PreparedDatabase> {
 	if (sourcesDirectory === undefined)
 		throw new Error("the built-in sources are missing");
 	const database = await createFreshDatabase();
 	const instanceAdminId = await createUserIn(database, INSTANCE_ADMIN);
 	await createUserIn(database, USER);
 	await markActivePlugins(database, sourcesDirectory, active);
+	return { database, instanceAdminId };
+}
+
+async function markActiveGalleryRequiringMissingMaps(
+	database: FreshDatabase,
+): Promise<void> {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: GALLERY,
+		version: GALLERY_VERSION,
+		essential: false,
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	const artifact = tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{
+			path: "server/plugin.js",
+			content: `import { definePlugin } from "@workbench/sdk";\nexport default definePlugin({ manifest: { name: "${GALLERY}", requires: { "acme/maps": "^1.0.0" } } });\n`,
+		},
+	]);
+	await database.sql`
+		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+		VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${sha256Of(artifact)}, 'built_in', true, ${artifact}, ${GALLERY_INSTALLED_AT})`;
+}
+
+async function startOn({
+	database,
+	instanceAdminId,
+}: PreparedDatabase): Promise<RunningInstance> {
 	const started = spawnInstance(database, instanceAdminId, 0);
 	const port = await untilInstanceStarted(started.stdout);
 	const instance: RunningInstance = {
@@ -180,6 +225,12 @@ async function startInstance(
 	};
 	instances.push(instance);
 	return instance;
+}
+
+async function startInstance(
+	active: readonly string[],
+): Promise<RunningInstance> {
+	return startOn(await prepareDatabase(active));
 }
 
 async function startAgainOnceEnded(instance: RunningInstance): Promise<void> {
@@ -385,6 +436,24 @@ describe("the plugin administration in a browser", () => {
 				referenceTabs: 0,
 				referenceState: "Inactive",
 			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"shows a plugin marked active whose dependency is missing as could not be loaded",
+		async () => {
+			const prepared = await prepareDatabase([LAYOUT]);
+			await markActiveGalleryRequiringMissingMaps(prepared.database);
+			const instance = await startOn(prepared);
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+
+			await untilPluginsListed(page);
+			expect(await stateOf(page, GALLERY).textContent()).toBe(
+				"Could not be loaded",
+			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
