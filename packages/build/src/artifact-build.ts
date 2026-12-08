@@ -213,6 +213,7 @@ async function buildArtifact(
 		plugin: plugin.pluginId,
 		version: plugin.version,
 		essential: plugin.essential,
+		requires: plugin.requires,
 		server,
 		migrations,
 		client,

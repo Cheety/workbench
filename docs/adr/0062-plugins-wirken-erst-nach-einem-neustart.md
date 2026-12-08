@@ -8,6 +8,8 @@ Seit ADR-0060 bestimmt die Markierung in `core.plugins`, welche Plugins der Kern
 
 **Abhängige Plugins.** Deaktivieren scheitert mit `core.plugin_required` (409), solange ein Plugin, das beim Start geladen wurde und noch als aktiv markiert ist, das Ziel per `requires` voraussetzt; die Meldung nennt diese Plugins. Die Voraussetzungen kennt die Instanz aus den Manifesten der geladenen Plugins. Die Prüfung garantiert nicht, dass nach ihr kein aktives Plugin eine inaktive Voraussetzung hat: Ein Aktivieren, auch ein gleichzeitiges, kann ein solches Plugin wieder als aktiv markieren.
 
+Überholt durch ADR-0065: Die Voraussetzungen stehen als `requires` in der `artifact.json`; Aktivieren und Deaktivieren prüfen sie für jedes installierte Plugin, ob geladen oder nicht, und laufen unter einer Sperre von `core.plugins` nacheinander.
+
 **Neustart.** `core.restartInstance` fordert den Neustart im Kontext der Operation an; die Pipeline meldet ihn erst nach dem Commit, eine zurückgerollte Operation startet nichts neu. Der Prozess antwortet, wartet etwa 1 s, damit die Antwort den Client erreicht, und endet dann über denselben geordneten Shutdown wie bei `SIGTERM` mit Exit-Code 0. Den neuen Start übernimmt die Restart-Policy des Containers (`restart: unless-stopped` in `compose.yaml`).
 
 **Rechte und Audit.** Die Operationen gehören der Instanz und verlangen den Instanz-Admin (`core.plugin.manage`, `core.instance.restart`, ohne Standardrollen). Der Audit-Eintrag eines Aktivierens oder Deaktivierens nennt Plugin-ID, Version und Digest in drei neuen Spalten von `core.audit_entries` (Migration `0067`), die nur gemeinsam und nur bei `succeeded` gesetzt sind.

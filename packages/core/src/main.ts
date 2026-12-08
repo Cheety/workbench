@@ -18,7 +18,11 @@ import { composeInstance } from "./instance-composition.ts";
 import { createInstanceStart } from "./instance-start.ts";
 import { startPlugins } from "./kernel.ts";
 import { createLogger, type Logger } from "./logger.ts";
-import { prepareArtifactCache } from "./plugin-artifacts.ts";
+import {
+	type ArtifactCache,
+	prepareArtifactCache,
+	thisInstanceProcess,
+} from "./plugin-cache.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
@@ -104,9 +108,12 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 async function prepareArtifactCacheOrExit(
 	cacheDirectory: string,
 	logger: Logger,
-): Promise<void> {
+): Promise<ArtifactCache> {
 	try {
-		await prepareArtifactCache(cacheDirectory);
+		return await prepareArtifactCache(
+			cacheDirectory,
+			await thisInstanceProcess(),
+		);
 	} catch (error) {
 		logger.error("plugin cache unusable", {
 			cacheDirectory,
@@ -128,7 +135,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		write: (line) => process.stdout.write(`${line}\n`),
 	});
 	const { sourcesDirectory, cacheDirectory } = config.builtInSources;
-	await prepareArtifactCacheOrExit(cacheDirectory, logger);
+	const cache = await prepareArtifactCacheOrExit(cacheDirectory, logger);
 	const checkDatabase = createPostgresCheck({
 		url: config.databaseUrl,
 		timeoutMs: config.readinessTimeoutMs,
@@ -166,10 +173,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 				),
 			startPlugins: async (stopSignal) => {
 				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
-				const { active, plugins } = await loadActivePlugins(
-					sql,
-					cacheDirectory,
-				);
+				const { active, plugins } = await loadActivePlugins(sql, cache);
 				const running = await startPlugins({
 					discover: async () => plugins.discovery,
 					enabledPlugins: active,

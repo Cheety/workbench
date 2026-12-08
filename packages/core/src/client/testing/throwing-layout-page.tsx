@@ -1,6 +1,10 @@
 import { LocaleProvider } from "@workbench/ui";
 import { createRoot } from "react-dom/client";
-import { type LoadChunk, PluginChunks } from "../plugin-chunks.ts";
+import {
+	type LoadChunk,
+	PluginChunks,
+	requestChunkStatusFromInstance,
+} from "../plugin-chunks.ts";
 import { lazyLayout } from "../plugin-parts.tsx";
 
 const CHUNK = "/assets/throwing-3c4d.js";
@@ -15,7 +19,12 @@ window.addEventListener("error", (event) => {
 
 const loadChunk: LoadChunk = (chunk) => import(chunk);
 
-const Layout = lazyLayout(new PluginChunks(loadChunk), CHUNK);
+const Layout = lazyLayout(
+	new PluginChunks(loadChunk, requestChunkStatusFromInstance, () =>
+		window.location.reload(),
+	),
+	CHUNK,
+);
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("the page has no root");

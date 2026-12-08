@@ -1,8 +1,14 @@
+import type { LayoutProps } from "@workbench/sdk/client";
 import { LocaleProvider } from "@workbench/ui";
-import { useState } from "react";
+import { type ComponentType, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type LoadChunk, PluginChunks } from "../plugin-chunks.ts";
-import { lazyPart } from "../plugin-parts.tsx";
+import { clientCatalogSchema } from "../client-catalog.ts";
+import { clientPluginsOf } from "../client-plugins.ts";
+import {
+	type LoadChunk,
+	PluginChunks,
+	requestChunkStatusFromInstance,
+} from "../plugin-chunks.ts";
 
 const CHUNK = "/assets/failing-1a2b.js";
 
@@ -16,10 +22,51 @@ window.addEventListener("error", (event) => {
 
 const loadChunk: LoadChunk = (chunk) => import(chunk);
 
-const View = lazyPart(new PluginChunks(loadChunk), CHUNK, {
-	id: "overview",
-	of: (code) => code.views.overview,
-});
+const plugins = clientPluginsOf(
+	[
+		{
+			name: "acme/failing",
+			client: {
+				catalog: clientCatalogSchema.parse({
+					messages: { en: { overview: "Overview" }, de: {} },
+					views: [{ id: "overview", title: "overview", regions: ["main"] }],
+					contributions: [{ id: "count", region: "main", place: "toolbar" }],
+					layout: true,
+				}),
+				chunk: CHUNK,
+				stylesheet: "/assets/failing-1a2b.css",
+			},
+		},
+	],
+	new PluginChunks(loadChunk, requestChunkStatusFromInstance, () =>
+		window.location.reload(),
+	),
+	"en",
+);
+
+const LAYOUT_PROPS: LayoutProps = {
+	views: plugins.views,
+	user: { name: "alice" },
+	logOut: () => {},
+	layout: { Region: () => null, openView: () => {} },
+};
+
+function partOf(search: string): ComponentType {
+	const part = new URLSearchParams(search).get("part") ?? "view";
+	const [view] = plugins.views;
+	const [contribution] = plugins.contributions;
+	const [layout] = plugins.layouts;
+	if (part === "view" && view !== undefined) return view.component;
+	if (part === "contribution" && contribution !== undefined)
+		return contribution.component;
+	if (part === "layout" && layout !== undefined) {
+		const Layout = layout.component;
+		return () => <Layout {...LAYOUT_PROPS} />;
+	}
+	throw new Error(`the page has no part "${part}"`);
+}
+
+const Part = partOf(window.location.search);
 
 function Page() {
 	const [renders, setRenders] = useState(0);
@@ -33,7 +80,7 @@ function Page() {
 				Mount again
 			</button>
 			<section key={mounts} data-renders={renders}>
-				<View />
+				<Part />
 			</section>
 		</LocaleProvider>
 	);
