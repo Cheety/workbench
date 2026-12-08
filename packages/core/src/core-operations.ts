@@ -123,12 +123,7 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
-/**
- * The operations of the core, with those on the settings, link types and
- * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
- * the core itself is invalid.
- */
-export type ActiveDeclarations = {
+export type CoreOperationsInput = {
 	readonly settings: DeclaredSettings;
 	readonly linkTypes: ReadonlySet<string>;
 	readonly overrides: DeclaredOverrides;
@@ -136,13 +131,18 @@ export type ActiveDeclarations = {
 	readonly loaded: LoadedPlugins;
 };
 
+/**
+ * The operations of the core, with those on the settings, link types and
+ * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
+ * the core itself is invalid.
+ */
 export function coreOperations({
 	settings,
 	linkTypes,
 	overrides,
 	registrations,
 	loaded,
-}: ActiveDeclarations): readonly RegisteredOperation[] {
+}: CoreOperationsInput): readonly RegisteredOperation[] {
 	const plugin = pluginAdministrationOperationsOf(loaded);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);

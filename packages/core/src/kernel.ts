@@ -16,6 +16,10 @@ import { CORE_EVENTS } from "./core-events.ts";
 import { coreJobs } from "./core-jobs.ts";
 import { coreOperations } from "./core-operations.ts";
 import { coreSettings } from "./core-settings.ts";
+import {
+	discoveredPluginsOf,
+	type PluginDiscovery,
+} from "./discovered-plugins.ts";
 import { type EventRegistry, registerEvents } from "./event-registry.ts";
 import {
 	describeThrown,
@@ -34,7 +38,6 @@ import {
 import { declaredOverridesOf } from "./overrides.ts";
 import { loadedPluginsOf } from "./plugin-administration.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
-import { type PluginDiscovery, pluginLoaderOf } from "./plugin-loader.ts";
 import { BUILT_IN_CAPABILITIES, type ValidPlugin } from "./plugin-manifest.ts";
 import { activeRegistrationsOf } from "./plugin-registrations.ts";
 import { dependencyNotLoaded, resolvePlugins } from "./plugin-resolution.ts";
@@ -49,13 +52,13 @@ import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { type DeclaredSettings, declaredSettingsOf } from "./settings.ts";
 import { systemFailureReason } from "./system-error.ts";
 
-export type { HookTimeout } from "./hook-timeout.ts";
-export type { LoadFailure } from "./load-failures.ts";
 export type {
 	PluginDiscovery,
 	PluginPackage,
 	UnreadablePackage,
-} from "./plugin-loader.ts";
+} from "./discovered-plugins.ts";
+export type { HookTimeout } from "./hook-timeout.ts";
+export type { LoadFailure } from "./load-failures.ts";
 
 export type CapabilityProviders = Readonly<Record<string, () => unknown>>;
 
@@ -181,7 +184,7 @@ async function activateEnabledPlugins(
 		return { active, notActive: [] };
 	}
 	const { valid, activationOrder } = await resolvePlugins(
-		pluginLoaderOf(
+		discoveredPluginsOf(
 			discovered,
 			[...BUILT_IN_CAPABILITIES, ...Object.keys(options.capabilityProviders)],
 			options.hookTimeout,

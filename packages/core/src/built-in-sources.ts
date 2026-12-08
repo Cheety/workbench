@@ -11,6 +11,7 @@ import {
 	SOURCE_FORMAT,
 	type WorkbenchSource,
 } from "./artifact-format.ts";
+import type { UnreadablePackage } from "./discovered-plugins.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import {
 	type StoredArtifact,
@@ -18,7 +19,6 @@ import {
 	verifyArtifact,
 } from "./plugin-artifacts.ts";
 import { isPluginId } from "./plugin-id.ts";
-import type { UnreadablePackage } from "./plugin-loader.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
 

@@ -27,10 +27,10 @@ import {
 	type PluginClient,
 	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
+import type { PluginDiscovery, PluginPackage } from "./discovered-plugins.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { migrationsInOrder } from "./migration-files.ts";
 import { importDefault } from "./plugin-discovery.ts";
-import type { PluginDiscovery, PluginPackage } from "./plugin-loader.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 import { servedDirectoryClaims, servedPathOf } from "./served-plugin-files.ts";
