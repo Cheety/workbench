@@ -576,5 +576,14 @@ describe("listing the installed plugins", () => {
 			ok: false,
 			failure: { code: "not_instance_admin" },
 		});
+		expect(await auditEntries(harness)).toMatchObject({
+			entries: [
+				{
+					operation: "core.listInstalledPlugins",
+					actor: ALICE,
+					result: "denied",
+				},
+			],
+		});
 	});
 });
