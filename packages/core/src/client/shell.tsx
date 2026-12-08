@@ -91,7 +91,7 @@ type ShellState =
 			readonly active: readonly ActivePlugin[];
 			readonly plugins: ClientPlugins;
 	  }
-	| { readonly kind: "failed" };
+	| { readonly kind: "failed"; readonly session: Session | null };
 
 /**
  * The shell opens the plugin administration in place of the plugins, so that
@@ -142,7 +142,7 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 				setState(
 					session === null ? { kind: "logged_out" } : stateOfSession(session),
 				),
-			() => setState({ kind: "failed" }),
+			() => setState({ kind: "failed", session: null }),
 		);
 	}, [isCheckingSession]);
 
@@ -175,7 +175,7 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 			locale,
 		).then(
 			(plugins) => setState({ kind: "ready", session, active, plugins }),
-			() => setState({ kind: "failed" }),
+			() => setState({ kind: "failed", session }),
 		);
 	}, [session, chunks, stylesheets, locale]);
 
@@ -186,7 +186,11 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 		case "loading_plugins":
 			return <Notice text={messages.loading} />;
 		case "failed":
-			return <Notice text={messages.loadFailed} />;
+			return state.session === null ? (
+				<Notice text={messages.loadFailed} />
+			) : (
+				<FailedShell session={state.session} />
+			);
 		case "logged_out":
 			return (
 				<LoginForm onLoggedIn={(opened) => setState(stateOfSession(opened))} />
@@ -201,7 +205,9 @@ function ShellContent({ loadChunk, locale }: ShellProps) {
 						plugins={state.plugins}
 						session={state.session}
 						onLoggedOut={() => setState({ kind: "logged_out" })}
-						onFailed={() => setState({ kind: "failed" })}
+						onFailed={() =>
+							setState({ kind: "failed", session: state.session })
+						}
 					/>
 					{isOnline ? null : (
 						<p
@@ -338,6 +344,25 @@ function AdministeringPlugins({ session }: { readonly session: Session }) {
 	const channels = useChannels();
 	return channels === null ? null : (
 		<PluginAdministrationPage session={session} channels={channels} />
+	);
+}
+
+/**
+ * Reloads the page once the instance is back after a restart: a shell that
+ * could not be loaded has no plugins to compare with.
+ */
+function FailedShell({ session }: { readonly session: Session }) {
+	const messages = useMessages(SHELL_MESSAGES);
+	const channels = useChannels();
+	useEffect(
+		() => channels?.watchReconnects(() => window.location.reload()),
+		[channels],
+	);
+	return (
+		<main className="flex min-h-screen flex-col items-center justify-center gap-2 p-4">
+			<p role="status">{messages.loadFailed}</p>
+			<PluginAdministrationLink session={session} />
+		</main>
 	);
 }
 

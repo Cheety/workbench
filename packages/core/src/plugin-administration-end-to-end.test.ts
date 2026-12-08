@@ -41,6 +41,8 @@ const PLUGIN_ADMINISTRATION = "?page=plugins";
 
 const PLUGIN_FILES = /\/plugins\//;
 
+const PLUGIN_LIST = /\/api\/plugins$/;
+
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const SETUP_TIMEOUT_MS = 120_000;
@@ -249,6 +251,28 @@ async function openPageWithoutPluginFiles(url: string): Promise<Page> {
 	return page;
 }
 
+type PageFailingPluginList = {
+	readonly page: Page;
+	readonly letPluginListThrough: () => Promise<void>;
+};
+
+/** Opens a page whose list of active plugins fails until the returned function lets it through. */
+async function openPageFailingPluginList(
+	url: string,
+): Promise<PageFailingPluginList> {
+	if (browser === undefined) throw new Error("the browser did not start");
+	const context = await browser.newContext({
+		locale: "en-US",
+		serviceWorkers: "block",
+	});
+	await context.route(PLUGIN_LIST, (route) =>
+		route.fulfill({ status: 500, body: "Internal Server Error" }),
+	);
+	const page = await context.newPage();
+	await page.goto(url);
+	return { page, letPluginListThrough: () => context.unroute(PLUGIN_LIST) };
+}
+
 async function logInByKeyboard(page: Page, user: ShellUser): Promise<void> {
 	await page
 		.getByRole("heading", { name: "Log in to the Workbench" })
@@ -405,6 +429,56 @@ describe("the plugin administration in a browser", () => {
 				violations,
 				layoutState: await stateOf(page, LAYOUT).textContent(),
 			}).toEqual({ violations: [], layoutState: "Active" });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"is offered on a shell that could not be loaded, which reloads once the instance restarted",
+		async () => {
+			const instance = await startInstance([LAYOUT, REFERENCE]);
+			const { page: shell, letPluginListThrough } =
+				await openPageFailingPluginList(instance.url);
+			await logInByKeyboard(shell, INSTANCE_ADMIN);
+			await shell.getByText("The Workbench could not be loaded.").waitFor();
+			const violations = await wcagViolations(shell);
+			const administrationUrl = await shell
+				.getByRole("link", { name: "Manage plugins" })
+				.getAttribute("href");
+			const administration = await openPage(
+				`${instance.url}${PLUGIN_ADMINISTRATION}`,
+			);
+			await logInByKeyboard(administration, INSTANCE_ADMIN);
+			await untilPluginsListed(administration);
+			await administration
+				.getByRole("button", { name: `Deactivate ${REFERENCE}` })
+				.click();
+			await stateOf(administration, REFERENCE)
+				.getByText("Inactive after the restart")
+				.waitFor();
+			await letPluginListThrough();
+			const shellReloaded = shell.waitForEvent("load", {
+				timeout: RESTART_TIMEOUT_MS,
+			});
+
+			await administration
+				.getByRole("button", { name: "Restart the instance" })
+				.click();
+
+			await startAgainOnceEnded(instance);
+			await shellReloaded;
+			await untilShellShown(shell);
+			expect({
+				violations,
+				administrationUrl,
+				referenceTabs: await shell
+					.getByRole("tab", { name: "Reference", exact: true })
+					.count(),
+			}).toEqual({
+				violations: [],
+				administrationUrl: PLUGIN_ADMINISTRATION,
+				referenceTabs: 0,
+			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
