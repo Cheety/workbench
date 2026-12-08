@@ -38,7 +38,11 @@ export type CheckedPluginPackage = {
 export type PluginPackageCheck =
 	| { readonly kind: "plugin"; readonly pluginPackage: CheckedPluginPackage }
 	| { readonly kind: "not_a_plugin" }
-	| { readonly kind: "invalid"; readonly problems: readonly string[] };
+	| {
+			readonly kind: "invalid";
+			readonly publisher: string | null;
+			readonly problems: readonly string[];
+	  };
 
 export async function checkPluginPackage(
 	root: string,
@@ -48,7 +52,11 @@ export async function checkPluginPackage(
 		case "none":
 			return { kind: "not_a_plugin" };
 		case "unreadable":
-			return { kind: "invalid", problems: [`${root}: ${read.problem}`] };
+			return {
+				kind: "invalid",
+				publisher: null,
+				problems: [`${root}: ${read.problem}`],
+			};
 		case "declared":
 			return checkDeclaredPlugin(read.declaration);
 	}
@@ -65,15 +73,16 @@ async function checkDeclaredPlugin(
 		...migrations.problems,
 		...client.problems,
 	];
+	const { publisher } = pluginIdParts(pluginId(declaration.pluginId));
 	if (manifest.plugin === undefined || problems.length > 0)
-		return { kind: "invalid", problems };
+		return { kind: "invalid", publisher, problems };
 	return {
 		kind: "plugin",
 		pluginPackage: {
 			root: declaration.root,
 			packageName: declaration.packageName,
 			pluginId: declaration.pluginId,
-			publisher: pluginIdParts(pluginId(declaration.pluginId)).publisher,
+			publisher,
 			version: manifest.plugin.version,
 			essential: manifest.plugin.essential,
 			entry: declaration.entry,

@@ -72,18 +72,19 @@ describe("checking a package that declares no plugin", () => {
 });
 
 describe("checking a package whose plugin declaration cannot be used", () => {
-	test("rejects a package.json that is not valid JSON and names the package", async () => {
+	test("rejects a package.json that is not valid JSON, names the package and no publisher", async () => {
 		const root = await writePackage({ "package.json": '{ "name": ' });
 
 		const check = await checkPluginPackage(root);
 
 		expect(check).toEqual({
 			kind: "invalid",
+			publisher: null,
 			problems: [`${root}: package.json is not valid JSON`],
 		});
 	});
 
-	test("rejects a declaration without a plugin ID and names the package", async () => {
+	test("rejects a declaration without a plugin ID, names the package and no publisher", async () => {
 		const root = await writePackage({
 			"package.json": packageJson({ name: "notes", entry: "./src/plugin.ts" }),
 			"src/plugin.ts": NOTES_ENTRY,
@@ -93,6 +94,7 @@ describe("checking a package whose plugin declaration cannot be used", () => {
 
 		expect(check).toEqual({
 			kind: "invalid",
+			publisher: null,
 			problems: [
 				`${root}: workbench.plugin must declare the plugin ID as "name" (publisher/name, such as "workbench/reference") and the "entry" path`,
 			],
@@ -151,7 +153,7 @@ describe("checking a valid plugin package", () => {
 });
 
 describe("checking a plugin package whose parts are invalid", () => {
-	test("rejects a manifest that differs from the declaration and names the package", async () => {
+	test("rejects a manifest that differs from the declaration and names the package and its publisher", async () => {
 		const root = await writePackage(
 			notesPackage({
 				"src/plugin.ts": `export default { manifest: { name: "acme/chores", capabilities: ["database"] } };`,
@@ -162,6 +164,7 @@ describe("checking a plugin package whose parts are invalid", () => {
 
 		expect(check).toEqual({
 			kind: "invalid",
+			publisher: "acme",
 			problems: [
 				'plugin package "@acme/plugin-notes" has an invalid manifest: manifest.name "acme/chores" differs from the plugin ID "acme/notes" that package.json declares',
 			],
@@ -179,6 +182,7 @@ describe("checking a plugin package whose parts are invalid", () => {
 
 		expect(check).toEqual({
 			kind: "invalid",
+			publisher: "acme",
 			problems: [
 				'plugin package "@acme/plugin-notes" has an invalid manifest: plugin entry failed to load (TypeError: broken on import)',
 			],
@@ -196,6 +200,7 @@ describe("checking a plugin package whose parts are invalid", () => {
 
 		expect(check).toEqual({
 			kind: "invalid",
+			publisher: "acme",
 			problems: [
 				`the catalog of the plugin "acme/notes" in ${join(root, "src", "client", "catalog.ts")} is invalid: TypeError: catalog broken`,
 			],
@@ -248,6 +253,7 @@ describe("checking a plugin package whose parts are invalid", () => {
 
 		expect(check).toEqual({
 			kind: "invalid",
+			publisher: "acme",
 			problems: [
 				`the migrations of the plugin package "@acme/plugin-notes" in ${join(root, "migrations")} cannot be read: InvalidMigrationFileNameError: migration file "create_notes.sql" must be named like "0001_initial_schema.sql": four digits, an underscore, lowercase letters, digits and underscores, ".sql"`,
 			],
@@ -266,6 +272,7 @@ describe("checking a plugin package whose parts are invalid", () => {
 
 		expect(check).toMatchObject({
 			kind: "invalid",
+			publisher: "acme",
 			problems: [
 				expect.stringContaining("plugin entry failed to load"),
 				expect.stringContaining('the catalog of the plugin "acme/notes"'),
