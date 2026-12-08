@@ -2,7 +2,7 @@
 
 Spec #44 bindet Presence „über `ctx.realtime` an die Workspace-Rechte“. ADR-0052 hat Presence nur für Clients umgesetzt (`workspace.enter` über den WebSocket), sodass ein Plugin im Server-Teil nicht erfährt, wer in einem Objekt arbeitet (#111). Diese Entscheidung ergänzt ADR-0052 und ersetzt sie nicht.
 
-Überholt durch ADR-0063: Für den Weg über `ctx.realtime` löst ADR-0063 ADR-0052 ab, weil deren Begründung, ein Plugin kenne keine offenen Clients eines Objekts, mit `ctx.realtime.presence` nicht mehr zutrifft. Diese ADR gilt für die Form von `ctx.realtime.presence` weiter.
+Überholt durch ADR-0064: Für den Weg über `ctx.realtime` löst ADR-0064 ADR-0052 ab, weil deren Begründung, ein Plugin kenne keine offenen Clients eines Objekts, mit `ctx.realtime.presence` nicht mehr zutrifft. Diese ADR gilt für die Form von `ctx.realtime.presence` weiter.
 
 ## `ctx.realtime.presence(object)` liest den Stand des Hubs
 
