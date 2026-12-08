@@ -24,7 +24,8 @@ export type ActivePlugins = {
 
 /**
  * Installs every plugin the built-in sources offer when no plugin is installed yet, marking
- * active exactly those whose artifact describes them as essential. Once any plugin is
+ * active exactly those whose artifact describes them as essential. While the built-in sources
+ * reject an artifact it installs none, so a later start installs them all. Once any plugin is
  * installed it neither reads the built-in sources nor changes a plugin. Instances starting
  * against the same empty database install once.
  *
@@ -35,8 +36,8 @@ export async function installBuiltInPluginsOnFirstStart(
 	installation: BuiltInInstallation,
 ): Promise<void> {
 	if (await hasInstalledPlugins(sql)) return;
-	const offered = await offeredBuiltInPlugins(installation);
-	if (offered.length === 0) return;
+	const { offered, hasRejected } = await builtInOffer(installation);
+	if (offered.length === 0 || hasRejected) return;
 	const installed = await sql.begin(async (transaction) => {
 		await transaction`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
 		if (await hasInstalledPlugins(transaction)) return false;
@@ -58,7 +59,7 @@ export async function refreshBuiltInPlugins(
 	sql: SQL,
 	installation: BuiltInInstallation,
 ): Promise<void> {
-	const offered = await offeredBuiltInPlugins(installation);
+	const { offered } = await builtInOffer(installation);
 	if (offered.length === 0) return;
 	await sql`
 		INSERT INTO core.plugins ${sql(rowsOf(offered, installation.now()))}
@@ -125,20 +126,25 @@ async function hasInstalledPlugins(sql: SQL): Promise<boolean> {
 	return installed;
 }
 
-async function offeredBuiltInPlugins({
+type BuiltInOffer = {
+	readonly offered: readonly OfferedArtifact[];
+	readonly hasRejected: boolean;
+};
+
+async function builtInOffer({
 	sourcesDirectory,
 	logger,
-}: BuiltInInstallation): Promise<readonly OfferedArtifact[]> {
+}: BuiltInInstallation): Promise<BuiltInOffer> {
 	const read = await readBuiltInSources(sourcesDirectory);
 	if (read.kind === "missing") {
 		logger.warn("built-in sources missing", { directory: sourcesDirectory });
-		return [];
+		return { offered: [], hasRejected: false };
 	}
 	for (const unreadable of read.unreadable)
 		logger.error("plugin package ignored", unreadable);
 	for (const failure of read.rejected)
 		logger.error("plugin not installed", failure);
-	return read.offered;
+	return { offered: read.offered, hasRejected: read.rejected.length > 0 };
 }
 
 function rowsOf(offered: readonly OfferedArtifact[], installedAt: Date) {

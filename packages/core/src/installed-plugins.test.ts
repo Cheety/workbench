@@ -258,18 +258,35 @@ describe("installing the built-in plugins on the first start", () => {
 		expect((await installedRows()).map(({ name }) => name)).toEqual(["notes"]);
 	});
 
-	test("leaves out an artifact the built-in sources reject and reports it as not installed", async () => {
+	test("installs nothing while the built-in sources reject an artifact, reports it as not installed, and installs all on the first start they offer all", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		await writeSource(sources, "acme", [
 			{ id: "acme/notes" },
 			{ id: "acme/board", bytes: artifact({ id: "acme/other" }) },
 		]);
-		const { installation, entries } = installing(sources);
+		const rejecting = installing(sources);
+		await installBuiltInPluginsOnFirstStart(
+			database.sql,
+			rejecting.installation,
+		);
+		const rowsWhileRejected = await installedRows();
+		await writeSource(sources, "acme", [
+			{ id: "acme/notes" },
+			{ id: "acme/board" },
+		]);
 
-		await installBuiltInPluginsOnFirstStart(database.sql, installation);
+		await installBuiltInPluginsOnFirstStart(
+			database.sql,
+			installing(sources).installation,
+		);
 
-		expect((await installedRows()).map(({ name }) => name)).toEqual(["notes"]);
-		expect(logged(entries, "plugin not installed")).toEqual([
+		expect(rowsWhileRejected).toEqual([]);
+		expect((await installedRows()).map(({ name }) => name)).toEqual([
+			"board",
+			"notes",
+		]);
+		expect(logged(rejecting.entries, "plugins installed")).toEqual([]);
+		expect(logged(rejecting.entries, "plugin not installed")).toEqual([
 			expect.objectContaining({
 				level: "error",
 				plugin: "acme/board",
