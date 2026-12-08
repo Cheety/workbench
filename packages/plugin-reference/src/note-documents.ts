@@ -9,8 +9,6 @@ const NOTES_PER_BATCH = 100;
 
 const noteWithoutDocument = z.object({ id: z.string(), title: z.string() });
 
-// The notes table admits a blank title, which the object register refuses;
-// one such note would fail every batch after it.
 function registrableTitle(id: string, title: string): string {
 	return title.trim() === "" ? id : title;
 }
@@ -40,8 +38,6 @@ export const bindNoteDocuments = defineOperation({
 	input: z.object({}),
 	output: z.object({ bound: z.number().int(), continuing: z.boolean() }),
 	execute: async (_input, ctx) => {
-		// Locking in id order keeps two concurrent calls from deadlocking; a row
-		// another call has bound meanwhile drops out once its lock is released.
 		const rows = await ctx.sql`
 			SELECT id, title FROM notes
 			WHERE workspace_id = ${ctx.workspace} AND NOT has_document
