@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { type Actor, definePlugin } from "@workbench/sdk";
 import { z } from "zod";
+import type { ArtifactDescription } from "./artifact-format.ts";
 import {
 	type OperationHarness,
 	type OperationResult,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { tarball } from "./testing/tarballs.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -51,6 +53,8 @@ const KANBAN_DIGEST = "c".repeat(64);
 
 const WEATHER_DIGEST = "d".repeat(64);
 
+const FORECAST_DIGEST = "e".repeat(64);
+
 const INSTALLED_AT = new Date("2026-01-01T00:00:00.000Z");
 
 type InstalledPlugin = {
@@ -58,6 +62,7 @@ type InstalledPlugin = {
 	readonly version: string;
 	readonly digest: string;
 	readonly isMarkedActive: boolean;
+	readonly requires: Readonly<Record<string, string>> | "not_described";
 };
 
 const INSTALLED: readonly InstalledPlugin[] = [
@@ -66,26 +71,74 @@ const INSTALLED: readonly InstalledPlugin[] = [
 		version: "1.0.0",
 		digest: NOTES_DIGEST,
 		isMarkedActive: true,
+		requires: {},
 	},
 	{
 		id: "acme/board",
 		version: "1.0.0",
 		digest: BOARD_DIGEST,
 		isMarkedActive: true,
+		requires: { "acme/notes": "^1.0.0" },
 	},
 	{
 		id: "acme/kanban",
 		version: "1.0.0",
 		digest: KANBAN_DIGEST,
 		isMarkedActive: true,
+		requires: "not_described",
 	},
 	{
 		id: "acme/weather",
 		version: "2.1.0",
 		digest: WEATHER_DIGEST,
 		isMarkedActive: false,
+		requires: "not_described",
 	},
 ];
+
+function forecast(
+	requires: Readonly<Record<string, string>>,
+	isMarkedActive = false,
+): InstalledPlugin {
+	return {
+		id: "acme/forecast",
+		version: "1.0.0",
+		digest: FORECAST_DIGEST,
+		isMarkedActive,
+		requires,
+	};
+}
+
+function artifactOf({
+	id,
+	version,
+	requires,
+}: InstalledPlugin): Uint8Array<ArrayBuffer> {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: id,
+		version,
+		essential: false,
+		...(requires === "not_described" ? {} : { requires }),
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: "export default {};" },
+	]);
+}
+
+async function install(
+	harness: OperationHarness,
+	plugin: InstalledPlugin,
+): Promise<void> {
+	const [publisher, name] = plugin.id.split("/");
+	await harness.sql`
+		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+		VALUES (${publisher}, ${name}, ${plugin.version}, ${plugin.digest}, 'built_in', ${plugin.isMarkedActive}, ${artifactOf(plugin)}, ${INSTALLED_AT})`;
+}
 
 const harnesses: OperationHarness[] = [];
 
@@ -100,12 +153,7 @@ async function startInstance(): Promise<OperationHarness> {
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	for (const plugin of INSTALLED) {
-		const [publisher, name] = plugin.id.split("/");
-		await harness.sql`
-			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
-			VALUES (${publisher}, ${name}, ${plugin.version}, ${plugin.digest}, 'built_in', ${plugin.isMarkedActive}, ${new Uint8Array([1])}, ${INSTALLED_AT})`;
-	}
+	for (const plugin of INSTALLED) await install(harness, plugin);
 	return harness;
 }
 
@@ -203,6 +251,30 @@ describe("deactivating a plugin", () => {
 		expect(await isMarkedActive(harness, "acme/notes")).toBe(true);
 	});
 
+	test("is rejected while a plugin activated since the start requires it, naming it", async () => {
+		const harness = await startInstance();
+		await install(harness, forecast({ "acme/weather": "^2.0.0" }));
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/forecast" }),
+		);
+
+		const result = await call(harness, ADMIN, "core.deactivatePlugin", {
+			plugin: "acme/weather",
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_required",
+				detail: expect.stringContaining('"acme/forecast"'),
+			},
+		});
+		expect(await isMarkedActive(harness, "acme/weather")).toBe(true);
+	});
+
 	test("succeeds once the plugins requiring it are marked inactive", async () => {
 		const harness = await startInstance();
 		await succeeded(
@@ -234,6 +306,60 @@ describe("activating a plugin", () => {
 			digest: WEATHER_DIGEST,
 			isMarkedActive: true,
 			isRestartPending: true,
+		});
+	});
+
+	test.each([
+		{
+			case: "is not marked active",
+			requires: { "acme/weather": "^2.0.0" },
+			named: '"acme/weather"',
+		},
+		{
+			case: "is not installed",
+			requires: { "acme/radar": "^1.0.0" },
+			named: '"acme/radar"',
+		},
+		{
+			case: "is active in a version outside the range",
+			requires: { "acme/notes": "^2.0.0" },
+			named: '"acme/notes"',
+		},
+	])(
+		"that was not loaded is rejected while a plugin it requires $case, naming it",
+		async ({ requires, named }) => {
+			const harness = await startInstance();
+			await install(harness, forecast(requires));
+
+			const result = await call(harness, ADMIN, "core.activatePlugin", {
+				plugin: "acme/forecast",
+			});
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: {
+					code: "core.plugin_requirements_unmet",
+					detail: expect.stringContaining(named),
+				},
+			});
+			expect(await isMarkedActive(harness, "acme/forecast")).toBe(false);
+		},
+	);
+
+	test("that was not loaded succeeds once the plugins it requires are marked active", async () => {
+		const harness = await startInstance();
+		await install(harness, forecast({ "acme/weather": "^2.0.0" }));
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/forecast" }),
+		);
+
+		expect(output).toMatchObject({
+			plugin: "acme/forecast",
+			isMarkedActive: true,
 		});
 	});
 

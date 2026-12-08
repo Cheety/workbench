@@ -31,6 +31,8 @@ import type { LoadFailure } from "./load-failures.ts";
 import { migrationsInOrder } from "./migration-files.ts";
 import type { PluginDiscovery, PluginPackage } from "./plugin-catalog.ts";
 import { importDefault } from "./plugin-discovery.ts";
+import { isPluginId } from "./plugin-id.ts";
+import { isSemVerRange } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 import type { Migration } from "./schema-migrations.ts";
 import { servedDirectoryClaims, servedPathOf } from "./served-plugin-files.ts";
@@ -68,6 +70,14 @@ const descriptionSchema = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	essential: z.boolean(),
+	requires: z
+		.record(
+			z
+				.string()
+				.refine(isPluginId, "Not a plugin ID such as workbench/reference"),
+			z.string().refine(isSemVerRange, "Not a SemVer range such as ^1.2.0"),
+		)
+		.exactOptional(),
 	server: z.string(),
 	migrations: z.array(z.string()),
 	client: z
