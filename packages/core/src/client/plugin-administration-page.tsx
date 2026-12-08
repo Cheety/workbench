@@ -4,13 +4,19 @@ import { latestRequest } from "./latest-request.ts";
 import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
 import {
 	activatePlugin,
+	addSource,
+	changeSourceUrl,
 	deactivatePlugin,
 	type InstalledPlugin,
 	type InstalledPlugins,
 	listInstalledPlugins,
+	listSources,
 	PLUGIN_REQUIRED,
+	removeSource,
 	restartInstance,
+	type Source,
 } from "./plugin-administration-api.ts";
+import { PluginSourcesSection } from "./plugin-sources-section.tsx";
 import type { RealtimeChannels } from "./realtime-channels.ts";
 import {
 	reportDefect,
@@ -21,14 +27,32 @@ import {
 type ListingState =
 	| { readonly kind: "loading" }
 	| { readonly kind: "failed" }
-	| { readonly kind: "shown"; readonly installed: InstalledPlugins };
+	| {
+			readonly kind: "shown";
+			readonly installed: InstalledPlugins;
+			readonly sources: readonly Source[];
+	  };
 
 type ActionNotice =
 	| { readonly kind: "none" }
 	| { readonly kind: "plugin_required"; readonly plugin: string }
 	| { readonly kind: "change_failed"; readonly plugin: string }
 	| { readonly kind: "restarting" }
-	| { readonly kind: "restart_failed" };
+	| { readonly kind: "restart_failed" }
+	| { readonly kind: "source_failed"; readonly problemCode: string | null };
+
+const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
+	"core.source_publisher_taken": "sourcePublisherTaken",
+	"core.source_publisher_reserved": "sourcePublisherReserved",
+	"core.source_publisher_changed": "sourcePublisherChanged",
+	"core.source_timed_out": "sourceTimedOut",
+	"core.source_server_error": "sourceServerError",
+	"core.source_too_large": "sourceTooLarge",
+	"core.source_not_served": "sourceNotServed",
+	"core.source_invalid": "sourceInvalid",
+	"core.source_unreachable": "sourceUnreachable",
+	"core.source_not_found": "sourceNotFound",
+};
 
 export type PluginAdministrationPageProps = {
 	readonly session: Session;
@@ -47,9 +71,9 @@ export function PluginAdministrationPage({
 
 	const list = useCallback(() => {
 		const isLatest = listings.start();
-		listInstalledPlugins(session).then(
-			(installed) => {
-				if (isLatest()) setListing({ kind: "shown", installed });
+		Promise.all([listInstalledPlugins(session), listSources(session)]).then(
+			([installed, sources]) => {
+				if (isLatest()) setListing({ kind: "shown", installed, sources });
 			},
 			(error: unknown) => {
 				reportDefect(error, reportError);
@@ -77,6 +101,21 @@ export function PluginAdministrationPage({
 					: { kind: "change_failed", plugin },
 			);
 		});
+	};
+
+	const changeSources = (run: () => Promise<void>): Promise<boolean> => {
+		setNotice({ kind: "none" });
+		return run().then(
+			() => {
+				list();
+				return true;
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setNotice({ kind: "source_failed", problemCode: problemCodeOf(error) });
+				return false;
+			},
+		);
 	};
 
 	const restart = () => {
@@ -115,6 +154,19 @@ export function PluginAdministrationPage({
 			<div>
 				<Button onClick={restart}>{messages.restartInstance}</Button>
 			</div>
+			{listing.kind === "shown" ? (
+				<PluginSourcesSection
+					sources={listing.sources}
+					messages={messages}
+					onAdd={(url) => changeSources(() => addSource(session, url))}
+					onChangeUrl={(publisher, url) =>
+						void changeSources(() => changeSourceUrl(session, publisher, url))
+					}
+					onRemove={(publisher) =>
+						void changeSources(() => removeSource(session, publisher))
+					}
+				/>
+			) : null}
 		</main>
 	);
 }
@@ -147,6 +199,9 @@ function InstalledPluginsTable({
 					<th scope="col" className="py-1 pr-4">
 						{messages.pluginState}
 					</th>
+					<th scope="col" className="py-1 pr-4">
+						{messages.pluginUpdates}
+					</th>
 					<th scope="col" className="py-1">
 						{messages.pluginAction}
 					</th>
@@ -159,6 +214,9 @@ function InstalledPluginsTable({
 						<td className="py-1 pr-4">{plugin.name}</td>
 						<td className="py-1 pr-4">{plugin.version}</td>
 						<td className="py-1 pr-4">{stateText(plugin, messages)}</td>
+						<td className="py-1 pr-4">
+							{plugin.hasNoMoreUpdates ? messages.pluginHasNoMoreUpdates : null}
+						</td>
 						<td className="py-1">
 							<Button
 								variant="outline"
@@ -190,6 +248,10 @@ function isPluginRequired(error: unknown): boolean {
 	);
 }
 
+function problemCodeOf(error: unknown): string | null {
+	return error instanceof UnexpectedResponseError ? error.problemCode : null;
+}
+
 function listingText(listing: ListingState, messages: ShellMessages): string {
 	switch (listing.kind) {
 		case "loading":
@@ -216,6 +278,12 @@ function noticeText(
 			return messages.instanceRestarting;
 		case "restart_failed":
 			return messages.instanceRestartFailed;
+		case "source_failed":
+			return messages[
+				(notice.problemCode === null
+					? undefined
+					: SOURCE_PROBLEMS[notice.problemCode]) ?? "sourceChangeFailed"
+			];
 	}
 }
 
