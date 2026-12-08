@@ -479,6 +479,86 @@ describe("a plugin package the build rejects", () => {
 	);
 
 	test(
+		"stops the build and names the package when its plugin entry throws while loading",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": {
+					...tasksPlugin({ manifestName: "acme/tasks" }),
+					"src/plugin.ts": 'throw new Error("tasks entry exploded");\n',
+				},
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				'plugin package "@acme/plugin-tasks" has an invalid manifest: plugin entry failed to load',
+			);
+			expect(run.stderr).toContain("tasks entry exploded");
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build and names the plugin when its catalog throws while loading",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-notes": notesPlugin({
+					catalog: 'throw new Error("notes catalog exploded");\n',
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain('the catalog of the plugin "acme/notes"');
+			expect(run.stderr).toContain("notes catalog exploded");
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test.each([
+		{ malformation: "a string", declaration: "acme/tasks" },
+		{
+			malformation: "missing the entry",
+			declaration: { name: "acme/tasks" },
+		},
+		{
+			malformation: "an invalid plugin ID",
+			declaration: { name: "tasks", entry: "./src/plugin.ts" },
+		},
+	])(
+		"stops the build and names the package directory when workbench.plugin is $malformation",
+		async ({ declaration }) => {
+			const root = await writeMonorepo({
+				"plugin-tasks": {
+					...tasksPlugin({ manifestName: "acme/tasks" }),
+					"package.json": JSON.stringify({
+						name: "@acme/plugin-tasks",
+						version: "0.3.1",
+						type: "module",
+						workbench: { plugin: declaration },
+					}),
+				},
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				`${join(root, "packages", "plugin-tasks")}: workbench.plugin must declare the plugin ID as "name"`,
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
 		"stops the build when two plugin packages declare the same plugin",
 		async () => {
 			const root = await writeMonorepo({
