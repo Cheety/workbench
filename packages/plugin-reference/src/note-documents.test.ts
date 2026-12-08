@@ -5,6 +5,7 @@ import {
 	type OperationHarnessOptions,
 	type OperationResult,
 	pluginPackageAt,
+	type ServerFrame,
 	startOperationHarness,
 } from "@workbench/core/testing";
 import type { Actor } from "@workbench/sdk";
@@ -36,6 +37,13 @@ const BIND_REMAINING_NOTE_DOCUMENTS = `${REFERENCE_PLUGIN}.bindRemainingNoteDocu
 const noteBodies = z.array(z.object({ body: z.string() }));
 
 const counted = z.array(z.object({ count: z.coerce.number() }));
+
+const OPENED = expect.objectContaining({ type: "document_opened" });
+
+const NOT_FOUND = expect.objectContaining({
+	type: "document_refused",
+	reason: "document_not_found",
+});
 
 const createdNote = z.object({
 	ok: z.literal(true),
@@ -96,27 +104,34 @@ async function bodyOf(harness: OperationHarness, noteId: string) {
 	return noteBodies.parse(rows).map(({ body }) => body);
 }
 
-async function documentsIn(
+async function documentFramesOf(
 	harness: OperationHarness,
 	workspace: string,
-): Promise<number> {
-	const rows = await harness.sql`
-		SELECT count(*) FROM core.collab_documents
-		WHERE plugin = ${REFERENCE_PLUGIN} AND workspace_id = ${workspace}`;
-	const [row] = counted.parse(rows);
-	return row?.count ?? 0;
+	noteNumbers: readonly number[],
+): Promise<ServerFrame[]> {
+	const client = harness.connectClient(OWEN);
+	const frames: ServerFrame[] = [];
+	for (const number of noteNumbers) {
+		const opened = await client.openDocument(
+			workspace,
+			noteObject(oldNoteId(number)),
+		);
+		frames.push(opened.frame);
+	}
+	return frames;
 }
 
-async function registeredNotesIn(
+function searchObjectsAsOwner(
 	harness: OperationHarness,
 	workspace: string,
-): Promise<number> {
-	const rows = await harness.sql`
-		SELECT count(*) FROM core.objects
-		WHERE plugin = ${REFERENCE_PLUGIN} AND type = ${NOTE_OBJECT_TYPE}
-			AND workspace_id = ${workspace}`;
-	const [row] = counted.parse(rows);
-	return row?.count ?? 0;
+	query: string,
+): Promise<OperationResult> {
+	return harness.call({
+		actor: OWEN,
+		workspace,
+		operation: "core.searchObjects",
+		input: { query, limit: 100, cursor: null },
+	});
 }
 
 async function notesWithoutDocumentIn(
@@ -200,8 +215,10 @@ describe("binding documents to the notes of a workspace", () => {
 		await bindNoteDocumentsAsOwner(harness, workspace);
 		await harness.runJobs();
 
-		expect(await documentsIn(harness, workspace)).toBe(250);
-		expect(await registeredNotesIn(harness, workspace)).toBe(250);
+		expect(
+			await documentFramesOf(harness, workspace, [1, 100, 101, 200, 201, 250]),
+		).toEqual([OPENED, OPENED, OPENED, OPENED, OPENED, OPENED]);
+		expect(await notesWithoutDocumentIn(harness, workspace)).toBe(0);
 	});
 
 	test("binds nothing again once every note has a document, and keeps what members wrote", async () => {
@@ -249,7 +266,9 @@ describe("binding documents to the notes of a workspace", () => {
 			output: { bound: 50, continuing: false },
 		});
 		expect(await notesWithoutDocumentIn(harness, workspace)).toBe(0);
-		expect(await documentsIn(harness, workspace)).toBe(150);
+		expect(
+			await documentFramesOf(harness, workspace, [1, 100, 101, 150]),
+		).toEqual([OPENED, OPENED, OPENED, OPENED]);
 	});
 
 	test("binds nothing when a finished backfill job runs again, and keeps what members wrote", async () => {
@@ -276,7 +295,9 @@ describe("binding documents to the notes of a workspace", () => {
 			.openDocument(workspace, noteObject(noteId));
 
 		expect(await backfillJobsIn(harness)).toEqual([{ state: "completed" }]);
-		expect(await documentsIn(harness, workspace)).toBe(150);
+		expect(await documentFramesOf(harness, workspace, [100, 101, 150])).toEqual(
+			[OPENED, OPENED, OPENED],
+		);
 		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe("Keep me");
 	});
 
@@ -334,7 +355,10 @@ describe("binding documents to the notes of a workspace", () => {
 			ok: true,
 			output: { bound: 2, continuing: false },
 		});
-		expect(await documentsIn(harness, workspace)).toBe(2);
+		expect(await documentFramesOf(harness, workspace, [1, 2])).toEqual([
+			OPENED,
+			OPENED,
+		]);
 	});
 
 	test("refuses an editor, whose role lacks the right to bind documents", async () => {
@@ -353,7 +377,9 @@ describe("binding documents to the notes of a workspace", () => {
 			ok: false,
 			failure: { code: "missing_right", kind: "forbidden" },
 		});
-		expect(await documentsIn(harness, workspace)).toBe(0);
+		expect(await documentFramesOf(harness, workspace, [1])).toEqual([
+			NOT_FOUND,
+		]);
 	});
 
 	test("leaves the notes of other workspaces without a document", async () => {
@@ -367,7 +393,14 @@ describe("binding documents to the notes of a workspace", () => {
 		await bindNoteDocumentsAsOwner(harness, workspace);
 		await harness.runJobs();
 
-		expect(await documentsIn(harness, other)).toBe(0);
-		expect(await registeredNotesIn(harness, other)).toBe(0);
+		expect(await notesWithoutDocumentIn(harness, other)).toBe(10);
+		expect(await documentFramesOf(harness, other, [151, 160])).toEqual([
+			NOT_FOUND,
+			NOT_FOUND,
+		]);
+		expect(await searchObjectsAsOwner(harness, other, "Old note")).toEqual({
+			ok: true,
+			output: { objects: [], nextCursor: null },
+		});
 	});
 });
