@@ -9,17 +9,19 @@ Presence ist Teil der Echtzeit-Schnittstelle des Cores. Sie hat einen schreibend
 - **Schreiben** ist nur über einen Client möglich: Er betritt, aktualisiert und verlässt ein Objekt über `enter` und `leave` auf dem WebSocket (`workspace.enter` aus `@workbench/ui`). Der Hub prüft das erste Betreten wie ein Kanal-Abo und beendet die Presence bei jedem Entzug. Protokoll, Grenzen, Speicherung und Autorisierung stehen in ADR-0052 und gelten unverändert.
 - **Lesen** geht über `ctx.realtime.presence(object)` in einer Operation. Den Workspace setzt der Core aus dem Aufruf, für den die Pipeline Mitgliedschaft und Recht des Akteurs schon geprüft hat (ADR-0053).
 
-Der Server-Teil eines Plugins schreibt keine Presence. Begründet wird das aber nicht mehr damit, dass ein Plugin keine Clients eines Objekts kennt. Über `ctx.realtime.presence` kennt es sie. Es gibt zwei andere Gründe:
+Der Server-Teil eines Plugins schreibt keine Presence. Begründet wird das aber nicht mehr damit, dass ein Plugin keine Clients eines Objekts kennt. Über `ctx.realtime.presence` kennt es sie. Es gibt zwei andere Gründe (ADR-0053):
 
 - Ein Server-Teil hat keine offene Verbindung, deren Ende die Presence beenden könnte.
-- Über `publish` würde `pg_notify` jede Cursor-Bewegung durch Postgres tragen.
+- Cursor und Auswahl entstehen im Client.
+
+Presence über `publish` auf einem Kanal des Plugins zu verteilen, scheitert zusätzlich daran, dass `pg_notify` jede Cursor-Bewegung durch Postgres tragen würde.
 
 Erwogen wurden:
 
 - ADR-0052 und ADR-0053 nebeneinander gelten zu lassen, ADR-0053 als Ergänzung. Dann bliebe in ADR-0052 eine Begründung stehen, die ADR-0053 widerlegt. Wer nur ADR-0052 liest, hielte `ctx.realtime` für frei von Presence und die Abweichung von #44 für gewollt.
 - ADR-0052 umzuschreiben. Eine ADR hält fest, was zu ihrer Zeit entschieden wurde. Für eine abgelöste Entscheidung steht in der alten ADR ein Vermerk „Abgelöst durch“ (wie in ADR-0007 und ADR-0032).
 - Spec #44 an ADR-0052 anzupassen und `ctx.realtime` dort zu streichen. Der lesende Weg besteht mit #112 schon, und eine Operation braucht ihn, um zu erkennen, wer im Objekt arbeitet.
-- Auch das Schreiben über `ctx.realtime` anzubieten (`enter` und `leave` im Server), damit Presence ganz über `ctx.realtime` liefe. Das verwirft ADR-0053 aus denselben beiden Gründen wie oben.
+- Auch das Schreiben über `ctx.realtime` anzubieten (`enter` und `leave` im Server), damit Presence ganz über `ctx.realtime` liefe. Das verwirft ADR-0053 aus denselben beiden Gründen wie oben: keine offene Verbindung, und Cursor und Auswahl entstehen im Client.
 
 ## Consequences
 

@@ -11,7 +11,7 @@ Erwogen wurden:
 - eine Operation für jedes Bewegen des Cursors oder der Auswahl aufzurufen. Das schriebe bei jeder Bewegung einen Audit-Eintrag und belastete Datenbank und HTTP-Pipeline unnötig, obwohl Cursor und Auswahl flüchtig sind.
 - `ctx.realtime.publish()` aus dem Server-Teil der Plugins. Ein Plugin kennt keine offenen Clients eines Objekts, und `pg_notify` würde jede flüchtige Cursor-Bewegung über Postgres tragen.
 
-Abgelöst durch ADR-0064, was den Weg über `ctx.realtime` betrifft: Eine Operation liest die Presence eines Objekts im Workspace ihres Aufrufs über `ctx.realtime.presence(object)` (ADR-0053); ein Plugin kennt damit die anwesenden Clients. Schreiben bleibt beim Client, weil ein Server-Teil keine Verbindung hat, deren Ende die Presence beendet, und `pg_notify` sonst jede Cursor-Bewegung trüge.
+Abgelöst durch ADR-0064, was den Weg über `ctx.realtime` betrifft: Eine Operation liest die Presence eines Objekts im Workspace ihres Aufrufs über `ctx.realtime.presence(object)` (ADR-0053); ein Plugin kennt damit die anwesenden Clients. Schreiben bleibt beim Client, weil ein Server-Teil keine Verbindung hat, deren Ende die Presence beendet, und Cursor und Auswahl im Client entstehen. Über `publish` trüge `pg_notify` zudem jede Cursor-Bewegung durch Postgres.
 
 ## Flüchtig im Speicher, nicht in Postgres
 
