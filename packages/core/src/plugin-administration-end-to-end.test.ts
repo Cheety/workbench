@@ -396,11 +396,15 @@ describe("the plugin administration in a browser", () => {
 			const page = await openPageWithoutPluginFiles(instance.url);
 			await logInByKeyboard(page, INSTANCE_ADMIN);
 			await page.getByText("The plugin could not be loaded.").waitFor();
+			const violations = await wcagViolations(page);
 
 			await followByKeyboard(page, "Manage plugins");
 
 			await untilPluginsListed(page);
-			expect(await stateOf(page, LAYOUT).textContent()).toBe("Active");
+			expect({
+				violations,
+				layoutState: await stateOf(page, LAYOUT).textContent(),
+			}).toEqual({ violations: [], layoutState: "Active" });
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
