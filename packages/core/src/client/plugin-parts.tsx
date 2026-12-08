@@ -1,6 +1,14 @@
 import type { ClientPlugin, LayoutProps } from "@workbench/sdk/client";
 import { useMessages } from "@workbench/ui";
-import { type ComponentType, Suspense, use, useEffect, useState } from "react";
+import {
+	Component,
+	type ComponentType,
+	type ReactNode,
+	Suspense,
+	use,
+	useEffect,
+	useState,
+} from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
 import type { LoadedChunk, PluginChunks } from "./plugin-chunks.ts";
@@ -28,6 +36,25 @@ function PartNotLoaded() {
 
 function LayoutNotLoaded() {
 	return <Notice text={useMessages(SHELL_MESSAGES).pluginNotLoaded} />;
+}
+
+class LayoutFailureBoundary extends Component<
+	{ readonly children: ReactNode },
+	{ readonly hasFailed: boolean }
+> {
+	override state = { hasFailed: false };
+
+	static getDerivedStateFromError(): { readonly hasFailed: boolean } {
+		return { hasFailed: true };
+	}
+
+	override componentDidCatch(error: unknown): void {
+		reportError(error);
+	}
+
+	override render(): ReactNode {
+		return this.state.hasFailed ? <LayoutNotLoaded /> : this.props.children;
+	}
 }
 
 export function lazyPart(
@@ -67,7 +94,11 @@ export function lazyLayout(
 	return (props) => {
 		const [loading] = useState(() => chunks.load(chunk));
 		useEffect(() => () => chunks.forgetFailure(chunk), []);
-		return <LoadedPart source={source} loading={loading} props={props} />;
+		return (
+			<LayoutFailureBoundary>
+				<LoadedPart source={source} loading={loading} props={props} />
+			</LayoutFailureBoundary>
+		);
 	};
 }
 
