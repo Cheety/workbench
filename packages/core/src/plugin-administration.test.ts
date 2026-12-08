@@ -148,10 +148,12 @@ async function isMarkedActive(
 describe("deactivating a plugin", () => {
 	test("marks it inactive and reports the restart it waits for", async () => {
 		const harness = await startInstance();
-		await succeeded(
+
+		const output = await succeeded(
 			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/kanban" }),
 		);
 
+		expect(output).toMatchObject({ isRestartPending: true });
 		expect(await isMarkedActive(harness, "acme/kanban")).toBe(false);
 	});
 
@@ -252,72 +254,95 @@ describe("activating a plugin", () => {
 	});
 });
 
-describe.each(["core.activatePlugin", "core.deactivatePlugin"])(
-	"%s",
-	(operation) => {
-		test("fails with plugin_not_installed for a plugin that is not installed", async () => {
-			const harness = await startInstance();
-
-			const result = await call(harness, ADMIN, operation, {
-				plugin: "acme/missing",
-			});
-
-			expect(result).toMatchObject({
-				ok: false,
-				failure: { code: "core.plugin_not_installed" },
-			});
-		});
-
-		test("is denied to an actor who is not an instance admin", async () => {
-			const harness = await startInstance();
-
-			const result = await call(harness, ALICE, operation, {
-				plugin: "acme/kanban",
-			});
-
-			expect(result).toMatchObject({
-				ok: false,
-				failure: { code: "not_instance_admin" },
-			});
-			expect(await isMarkedActive(harness, "acme/kanban")).toBe(true);
-			expect(await auditEntries(harness)).toMatchObject({
-				entries: [{ operation, actor: ALICE, result: "denied" }],
-			});
-		});
-
-		test("records an audit entry naming the plugin, its version and digest", async () => {
-			const harness = await startInstance();
-			await succeeded(
-				call(harness, ADMIN, operation, { plugin: "acme/kanban" }),
-			);
-
-			const entries = await auditEntries(harness);
-
-			expect(entries).toMatchObject({
-				entries: [
-					{
-						operation,
-						actor: ADMIN,
-						result: "succeeded",
-						plugin: {
-							plugin: "acme/kanban",
-							version: "1.0.0",
-							digest: KANBAN_DIGEST,
-						},
-					},
-				],
-			});
-		});
+describe.each([
+	{
+		operation: "core.activatePlugin",
+		plugin: "acme/weather",
+		version: "2.1.0",
+		digest: WEATHER_DIGEST,
+		wasActive: false,
 	},
-);
+	{
+		operation: "core.deactivatePlugin",
+		plugin: "acme/kanban",
+		version: "1.0.0",
+		digest: KANBAN_DIGEST,
+		wasActive: true,
+	},
+])("$operation", ({ operation, plugin, version, digest, wasActive }) => {
+	test("fails with plugin_not_installed for a plugin that is not installed", async () => {
+		const harness = await startInstance();
+
+		const result = await call(harness, ADMIN, operation, {
+			plugin: "acme/missing",
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.plugin_not_installed" },
+		});
+	});
+
+	test("is denied to an actor who is not an instance admin", async () => {
+		const harness = await startInstance();
+
+		const result = await call(harness, ALICE, operation, { plugin });
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "not_instance_admin" },
+		});
+		expect(await isMarkedActive(harness, plugin)).toBe(wasActive);
+		expect(await auditEntries(harness)).toMatchObject({
+			entries: [{ operation, actor: ALICE, result: "denied" }],
+		});
+	});
+
+	test("records an audit entry naming the plugin, its version and digest", async () => {
+		const harness = await startInstance();
+		await succeeded(call(harness, ADMIN, operation, { plugin }));
+
+		const entries = await auditEntries(harness);
+
+		expect(entries).toMatchObject({
+			entries: [
+				{
+					operation,
+					actor: ADMIN,
+					result: "succeeded",
+					plugin: { plugin, version, digest },
+				},
+			],
+		});
+	});
+});
 
 describe("restarting the instance", () => {
-	test("requests a restart once the call has committed", async () => {
+	test("requests one restart once the call has committed", async () => {
 		const harness = await startInstance();
 
 		await succeeded(call(harness, ADMIN, "core.restartInstance", {}));
 
 		expect(harness.restartsRequested()).toBe(1);
+	});
+
+	test("that is rolled back requests no restart", async () => {
+		const harness = await startInstance();
+		await harness.sql`
+			CREATE FUNCTION refuse_restart_audit_entry() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN RAISE EXCEPTION 'restart audit entries are refused'; END $$`;
+		await harness.sql`
+			CREATE TRIGGER refuse_restart_audit_entry BEFORE INSERT ON core.audit_entries FOR EACH ROW
+			WHEN (NEW.operation = 'core.restartInstance' AND NEW.result = 'succeeded')
+			EXECUTE FUNCTION refuse_restart_audit_entry()`;
+
+		const result = await call(harness, ADMIN, "core.restartInstance", {});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "internal_error" },
+		});
+		expect(harness.restartsRequested()).toBe(0);
 	});
 
 	test("is denied to an actor who is not an instance admin, without a restart", async () => {
