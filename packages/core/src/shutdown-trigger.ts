@@ -8,7 +8,7 @@ export type ShutdownCause =
 	| { readonly reason: "restart" };
 
 export type SignalSource = {
-	once(signal: ShutdownSignal, listener: () => void): unknown;
+	on(signal: ShutdownSignal, listener: () => void): unknown;
 };
 
 export type ShutdownTriggers = {
@@ -28,8 +28,10 @@ export function shutDownOnce(triggers: ShutdownTriggers): void {
 		triggers.shutDown(cause);
 	};
 	for (const signal of SHUTDOWN_SIGNALS)
-		triggers.signals.once(signal, () => {
-			if (!isShuttingDown) shutDown({ signal });
+		triggers.signals.on(signal, () => {
+			if (isShuttingDown)
+				logger.info("signal ignored, already shutting down", { signal });
+			else shutDown({ signal });
 		});
 	void triggers.restartRequested.then(() =>
 		restartDelay.setTimer(() => {

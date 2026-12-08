@@ -10,6 +10,8 @@ Seit ADR-0060 bestimmt die Markierung in `core.plugins`, welche Plugins der Kern
 
 **Neustart.** `core.restartInstance` fordert den Neustart im Kontext der Operation an; die Pipeline meldet ihn erst nach dem Commit, eine zurückgerollte Operation startet nichts neu. Der Prozess antwortet, wartet etwa 1 s, damit die Antwort den Client erreicht, und endet dann über denselben geordneten Shutdown wie bei `SIGTERM` mit Exit-Code 0. Den neuen Start übernimmt die Restart-Policy des Containers (`restart: unless-stopped` in `compose.yaml`).
 
+**Signale während des Shutdowns.** Ein Shutdown beginnt genau einmal. Ein `SIGTERM` oder `SIGINT`, das kommt, während die Instanz schon herunterfährt, nach einem Signal oder einem Neustart, beendet den Prozess nicht vorzeitig; die Instanz meldet `signal ignored, already shutting down` mit `signal`. Kommt ein Signal, nachdem ein Neustart angefordert wurde, aber vor Ablauf seiner Verzögerung, beginnt der Shutdown sofort mit diesem Signal, und die abgelaufene Verzögerung tut danach nichts.
+
 **Rechte und Audit.** Die Operationen gehören der Instanz und verlangen den Instanz-Admin (`core.plugin.manage`, `core.instance.restart`, ohne Standardrollen). Der Audit-Eintrag eines Aktivierens oder Deaktivierens nennt Plugin-ID, Version und Digest in drei neuen Spalten von `core.audit_entries` (Migration `0067`), die nur gemeinsam und nur bei `succeeded` gesetzt sind.
 
 ## Erwogen und verworfen
@@ -18,6 +20,7 @@ Seit ADR-0060 bestimmt die Markierung in `core.plugins`, welche Plugins der Kern
 - **`requires` in der `artifact.json` speichern** und so auch Plugins prüfen, die seit dem Start nicht geladen sind. Brauchte eine Erweiterung des Artefaktformats und des Builds; bis dahin reicht der Ladefehler, den der Kernel beim nächsten Start meldet. Folgearbeit.
 - **Den Prozess sich selbst ein `SIGTERM` schicken lassen.** Indirekt und schwer zu testen; der direkte Aufruf des Shutdowns tut dasselbe.
 - **Sofort beenden, ohne Verzögerung.** Das Stoppen des Servers schließt offene Verbindungen; der Client erhielte keine Antwort.
+- **Ein zweites Signal beendet den Prozess sofort** (`process.once`, danach die Standardbehandlung). Im Container läuft Bun als PID 1, dort ignoriert der Kernel ein unbehandeltes `SIGTERM`; das Verhalten wiche also im und außerhalb des Containers ab. Der Shutdown ist durch die Fristen der Hooks ohnehin begrenzt, und `SIGKILL`, etwa nach der Wartezeit von `docker stop`, beendet ihn weiterhin sofort.
 
 ## Folgen
 

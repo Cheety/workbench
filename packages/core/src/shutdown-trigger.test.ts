@@ -61,6 +61,47 @@ describe("shutting down the instance once", () => {
 		},
 	);
 
+	test.each([
+		["SIGTERM", "SIGTERM"],
+		["SIGTERM", "SIGINT"],
+		["SIGINT", "SIGTERM"],
+	] as const)(
+		"ignores a %s and %s while shutting down, and logs that it did",
+		(first, second) => {
+			const { signals, entries, causes } = arrange();
+			signals.emit(first);
+
+			signals.emit(second);
+
+			expect(causes).toEqual([{ signal: first }]);
+			expect(entries.at(-1)).toEqual(
+				expect.objectContaining({
+					level: "info",
+					message: "signal ignored, already shutting down",
+					signal: second,
+				}),
+			);
+		},
+	);
+
+	test("ignores a signal while shutting down for a restart", async () => {
+		const { signals, restart, timer, entries, causes } = arrange();
+		const timerSet = timer.set();
+		restart.resolve();
+		await timerSet;
+		timer.expire();
+
+		signals.emit("SIGTERM");
+
+		expect(causes).toEqual([{ reason: "restart" }]);
+		expect(entries.at(-1)).toEqual(
+			expect.objectContaining({
+				message: "signal ignored, already shutting down",
+				signal: "SIGTERM",
+			}),
+		);
+	});
+
 	test("shuts down for a signal during the restart delay, and not again when the delay ends", async () => {
 		const { signals, restart, timer, entries, causes } = arrange();
 		const timerSet = timer.set();
