@@ -152,6 +152,10 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 			.toSorted(([left], [right]) => comparePluginIds(left, right))
 			.flatMap(([required, range]) => {
 				const requirement = `${quote(required)} (${range})`;
+				// The plugin is already marked active here, and the loader refuses a
+				// plugin requiring itself as a dependency cycle.
+				if (required === target.plugin)
+					return [`${requirement} is the plugin itself`];
 				const found = installed.get(required);
 				if (found === undefined) return [`${requirement} is not installed`];
 				if (!found.active) return [`${requirement} is not marked active`];

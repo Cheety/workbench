@@ -325,6 +325,11 @@ describe("activating a plugin", () => {
 			requires: { "acme/notes": "^2.0.0" },
 			named: '"acme/notes"',
 		},
+		{
+			case: "is the plugin itself",
+			requires: { "acme/forecast": "^1.0.0" },
+			named: '"acme/forecast" (^1.0.0) is the plugin itself',
+		},
 	])(
 		"that was not loaded is rejected while a plugin it requires $case, naming it",
 		async ({ requires, named }) => {
