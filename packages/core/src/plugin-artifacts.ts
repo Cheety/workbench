@@ -119,9 +119,9 @@ export async function prepareArtifactCache(
 
 /**
  * Extracts each artifact below its digest in the prepared cache, reusing an earlier extraction,
- * and drops every extraction whose digest is neither loaded nor among the retained ones. An
- * artifact whose bytes no longer match its digest, or that fails verification, is rejected; the
- * others still load.
+ * and drops every extraction whose digest is neither loaded nor among the retained ones, but
+ * not one another instance sharing the cache is still writing. An artifact whose bytes no
+ * longer match its digest, or that fails verification, is rejected; the others still load.
  */
 export async function loadArtifacts(
 	cacheDirectory: string,
@@ -437,6 +437,10 @@ async function dropUnnamed(
 	kept: ReadonlySet<string>,
 ): Promise<void> {
 	for (const entry of await readdir(cacheDirectory))
-		if (entry !== NODE_MODULES && !kept.has(entry))
+		if (
+			entry !== NODE_MODULES &&
+			!entry.startsWith(EXTRACTING_PREFIX) &&
+			!kept.has(entry)
+		)
 			await rm(join(cacheDirectory, entry), { recursive: true, force: true });
 }

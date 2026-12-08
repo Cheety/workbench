@@ -439,6 +439,24 @@ describe("loading the active plugins", () => {
 		expect(await readdir(join(cache, notes.digest))).toContain("artifact.json");
 	});
 
+	test("keeps the extraction another instance sharing the cache is still writing", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		const cache = await temporaryDirectory("workbench-cache-");
+		await prepareArtifactCache(cache);
+		await writeSource(sources, "acme", [{ id: "acme/notes", essential: true }]);
+		await installBuiltInPluginsOnFirstStart(
+			database.sql,
+			installing(sources).installation,
+		);
+		const staging = join(cache, ".extracting-other-instance");
+		await mkdir(join(staging, "server"), { recursive: true });
+		await writeFile(join(staging, "artifact.json"), "{}");
+
+		await loadActivePlugins(database.sql, cache);
+
+		expect(await readdir(staging)).toContain("artifact.json");
+	});
+
 	test("drops the extraction of an artifact no plugin is installed with anymore", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		const cache = await temporaryDirectory("workbench-cache-");

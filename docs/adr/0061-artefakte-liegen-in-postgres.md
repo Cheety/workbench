@@ -6,7 +6,7 @@ Ein installiertes Plugin soll laden, ohne dass seine Quelle beim Neustart erreic
 
 Die Installation speichert die Bytes des Artefakts in `core.plugins.artifact` (`bytea`) zusammen mit ihrem SHA-256-Digest. Beim Start liest die Instanz die Artefakte der aktiven Plugins aus der Datenbank, prüft den Digest erneut und lehnt ein Artefakt, dessen Bytes nicht mehr dazu passen, als Ladefehler `invalid_artifact` seines Plugins ab; die übrigen laden. Danach entpackt sie jedes Artefakt wie bisher unter seinem Digest in `PLUGIN_CACHE_DIRECTORY`, mit derselben Prüfung von Archiv, Beschreibung, Herausgeber und Katalog; eine schon vorhandene Entpackung nutzt sie wieder.
 
-Aus dem Cache entfernt ein Start nur Verzeichnisse, deren Digest zu keinem installierten Plugin mehr gehört. Teilen sich Instanzen einen Cache und startet eine mit weniger aktiven Plugins, löschte sie sonst die Dateien, die eine früher gestartete noch ausliefert.
+Aus dem Cache entfernt ein Start nur Verzeichnisse, deren Digest zu keinem installierten Plugin mehr gehört. Teilen sich Instanzen einen Cache und startet eine mit weniger aktiven Plugins, löschte sie sonst die Dateien, die eine früher gestartete noch ausliefert. Ein Verzeichnis `.extracting-…`, in das eine andere Instanz gerade entpackt, lässt der Start ebenso stehen; sonst scheiterte deren Umbenennen auf den Digest und mit ihm ihr Start. Bleibt es nach einem Absturz mitten im Entpacken liegen, entfernt es keine Instanz.
 
 Ein Artefakt ist höchstens so groß, wie die Prüfung entpackt zulässt (128 MiB, ADR-0059); die mitgelieferten liegen bei einigen Kilobyte. Die Grenze für Artefakte aus fremden Quellen legt die Installation aus Quellen fest (#81, Story 13).
 
