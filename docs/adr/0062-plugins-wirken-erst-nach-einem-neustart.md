@@ -1,0 +1,28 @@
+# Plugins wirken erst nach einem Neustart, den der Instanz-Admin auslöst
+
+Seit ADR-0060 bestimmt die Markierung in `core.plugins`, welche Plugins der Kernel beim Start lädt; geändert hat sie bisher nur der Betreiber per SQL. #88 verlangt, dass der Instanz-Admin ein installiertes Plugin über die API aktiviert und deaktiviert und die Instanz neu startet, damit die Änderung wirkt.
+
+## Entscheidung
+
+**Markieren statt laden.** `core.activatePlugin` und `core.deactivatePlugin` ändern nur `active` in `core.plugins`. Der Kernel lädt Plugins weiterhin ausschließlich beim Start; eine laufende Instanz lädt und entlädt nie. Jede Antwort nennt mit `isRestartPending`, ob die Markierung von dem abweicht, was seit dem Start läuft.
+
+**Abhängige Plugins.** Deaktivieren scheitert mit `core.plugin_required` (409), solange ein Plugin, das beim Start geladen wurde und noch als aktiv markiert ist, das Ziel per `requires` voraussetzt; die Meldung nennt diese Plugins. Die Voraussetzungen kennt die Instanz aus den Manifesten der geladenen Plugins. Die Prüfung garantiert nicht, dass nach ihr kein aktives Plugin eine inaktive Voraussetzung hat: Ein Aktivieren, auch ein gleichzeitiges, kann ein solches Plugin wieder als aktiv markieren.
+
+**Neustart.** `core.restartInstance` fordert den Neustart im Kontext der Operation an; die Pipeline meldet ihn erst nach dem Commit, eine zurückgerollte Operation startet nichts neu. Der Prozess antwortet, wartet etwa 1 s, damit die Antwort den Client erreicht, und endet dann über denselben geordneten Shutdown wie bei `SIGTERM` mit Exit-Code 0. Den neuen Start übernimmt die Restart-Policy des Containers (`restart: unless-stopped` in `compose.yaml`).
+
+**Rechte und Audit.** Die Operationen gehören der Instanz und verlangen den Instanz-Admin (`core.plugin.manage`, `core.instance.restart`, ohne Standardrollen). Der Audit-Eintrag eines Aktivierens oder Deaktivierens nennt Plugin-ID, Version und Digest in drei neuen Spalten von `core.audit_entries` (Migration `0067`), die nur gemeinsam und nur bei `succeeded` gesetzt sind.
+
+## Erwogen und verworfen
+
+- **Plugins zur Laufzeit laden und entladen.** Routen, Event-Abos, Jobs und Migrationen eines Plugins hängen am Start; ein Entladen im Betrieb bräuchte für jedes davon einen Rückbau. Der Neustart ist einfach und für den Instanz-Admin sichtbar.
+- **`requires` in der `artifact.json` speichern** und so auch Plugins prüfen, die seit dem Start nicht geladen sind. Brauchte eine Erweiterung des Artefaktformats und des Builds; bis dahin reicht der Ladefehler, den der Kernel beim nächsten Start meldet. Folgearbeit.
+- **Den Prozess sich selbst ein `SIGTERM` schicken lassen.** Indirekt und schwer zu testen; der direkte Aufruf des Shutdowns tut dasselbe.
+- **Sofort beenden, ohne Verzögerung.** Das Stoppen des Servers schließt offene Verbindungen; der Client erhielte keine Antwort.
+
+## Folgen
+
+- Die Folge „per SQL aktivieren“ aus ADR-0060 ist abgelöst: Der Instanz-Admin markiert über HTTP, MCP oder die Kommandozeile.
+- Ein Plugin, das seit dem Start aktiviert wurde, wird beim Deaktivieren seiner Voraussetzungen nicht berücksichtigt; fehlt ihm nach dem Neustart eine, meldet der Kernel einen Ladefehler.
+- Aktivieren prüft nicht, ob die Voraussetzungen des Plugins aktiv sind; auch das zeigt erst der Ladefehler nach dem Neustart. Diese Prüfung beim Aktivieren ist Folgearbeit.
+- Ohne Restart-Policy, etwa unter `bun dev`, bleibt die Instanz nach `core.restartInstance` beendet.
+- Der Log-Eintrag `shutting down` trägt nach einem Neustart `"reason":"restart"` statt `signal`.

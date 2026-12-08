@@ -109,5 +109,6 @@ export const defineRoleOperation = defineInstanceOperation({
 		apiTokenLimits: null,
 		setting: null,
 		override: null,
+		plugin: null,
 	}),
 });

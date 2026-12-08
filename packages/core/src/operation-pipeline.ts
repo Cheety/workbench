@@ -103,6 +103,7 @@ export type OperationPipelineOptions = {
 	readonly jobs: JobRegistry;
 	readonly newJobId: () => string;
 	readonly jobsCommitted: () => void;
+	readonly restartRequested: () => void;
 	readonly random: () => number;
 	readonly newApiToken: () => Secret;
 	readonly newInvitationToken: () => Secret;
@@ -627,6 +628,7 @@ async function invoke(
 	try {
 		const publisher = publisherOf(operation, options);
 		const enqueuer = enqueuerOf(operation, options);
+		const restart = restartRequestOf();
 		const output = await setting.begin(operation, async (transaction) => {
 			await authorize(
 				transaction,
@@ -641,7 +643,7 @@ async function invoke(
 					scoped.call,
 					input.value,
 					{ call, transaction },
-					{ options, publisher, enqueuer },
+					{ options, publisher, enqueuer, restart },
 				);
 				if (IS_AUDITED[operation.kind])
 					await recordAuditEntry(
@@ -669,6 +671,7 @@ async function invoke(
 		});
 		if (publisher.hasPublished()) options.eventsCommitted();
 		if (enqueuer.hasEnqueued()) options.jobsCommitted();
+		if (restart.isRequested()) options.restartRequested();
 		return { ok: true, output };
 	} catch (error) {
 		if (error instanceof CallFailedError && error.denial !== null)
@@ -685,7 +688,23 @@ type CallEffects = {
 	readonly options: OperationPipelineOptions;
 	readonly publisher: Publisher;
 	readonly enqueuer: Enqueuer;
+	readonly restart: RestartRequest;
 };
+
+type RestartRequest = {
+	request(): void;
+	isRequested(): boolean;
+};
+
+function restartRequestOf(): RestartRequest {
+	let isRequested = false;
+	return {
+		request: () => {
+			isRequested = true;
+		},
+		isRequested: () => isRequested,
+	};
+}
 
 async function executeScoped(
 	scoped: ScopedCall,
@@ -694,7 +713,7 @@ async function executeScoped(
 		call,
 		transaction,
 	}: { readonly call: OperationCall; readonly transaction: SQL },
-	{ options, publisher, enqueuer }: CallEffects,
+	{ options, publisher, enqueuer, restart }: CallEffects,
 ): Promise<unknown> {
 	const { actor } = call;
 	switch (scoped.scope) {
@@ -785,6 +804,7 @@ async function executeScoped(
 				newInvitationToken: options.newInvitationToken,
 				secretsKey: options.secretsKey,
 				publish: publisher.publishInWorkspacesOf(transaction),
+				requestRestart: restart.request,
 			});
 	}
 }

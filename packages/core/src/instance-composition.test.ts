@@ -21,6 +21,7 @@ import type { Logger } from "./logger.ts";
 import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
 import { NO_OVERRIDES } from "./overrides.ts";
+import { NO_LOADED_PLUGINS } from "./plugin-administration.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
 import { NO_SERVICES } from "./service-registry.ts";
 import { NO_SETTINGS } from "./settings.ts";
@@ -87,12 +88,13 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		cancellation,
 		instance: {
 			operations: registerOperations(
-				coreOperations(
-					NO_SETTINGS,
-					NO_LINK_TYPES,
-					NO_OVERRIDES,
-					NO_REGISTRATIONS,
-				),
+				coreOperations({
+					settings: NO_SETTINGS,
+					linkTypes: NO_LINK_TYPES,
+					overrides: NO_OVERRIDES,
+					registrations: NO_REGISTRATIONS,
+					loaded: NO_LOADED_PLUGINS,
+				}),
 			),
 			settings: NO_SETTINGS,
 			services: NO_SERVICES,
@@ -115,6 +117,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		oidcFetch: composition.oidcFetch,
 		pluginClients: new Map(),
 		setTimer: composition.setTimer,
+		restartRequested: () => {},
 		logger,
 	});
 	cleanups.push(async () => {

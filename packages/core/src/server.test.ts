@@ -111,6 +111,7 @@ async function startTestServer(
 			jobs: registerJobs([]),
 			newJobId: () => "00000000-0000-4000-b000-000000000001",
 			jobsCommitted: () => {},
+			restartRequested: () => {},
 			random: () => 0.5,
 			newApiToken: () => new Secret("wbt_unused-token"),
 			newInvitationToken: () => new Secret("wbi_unused-token"),

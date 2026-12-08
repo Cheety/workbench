@@ -120,6 +120,7 @@ export type HarnessClient = {
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
 	readonly sql: Sql;
+	restartsRequested(): number;
 	createWorkspace(
 		name: string,
 		members: readonly HarnessMember[],
@@ -247,6 +248,7 @@ function harnessOf(
 	const newId = options.newId ?? sequentialIds(OPERATION_ID_GROUP);
 	const random = options.random ?? (() => FIXED_RANDOM);
 	const newJobId = sequentialIds(JOB_ID_GROUP);
+	let restartsRequested = 0;
 	const calls =
 		options.connections === undefined
 			? database.sql
@@ -281,6 +283,9 @@ function harnessOf(
 		jobs: plugins.jobs,
 		newJobId,
 		jobsCommitted: () => {},
+		restartRequested: () => {
+			restartsRequested += 1;
+		},
 		random,
 		newApiToken: sequentialTokens("wbt_harness-token"),
 		newInvitationToken: sequentialTokens("wbi_harness-token"),
@@ -320,6 +325,7 @@ function harnessOf(
 		options.newCorrelationId ?? sequentialCorrelationIds();
 	return {
 		logEntries: entries,
+		restartsRequested: () => restartsRequested,
 		sql: database.sql,
 		createWorkspace: async (name, members) => {
 			const id = newId();

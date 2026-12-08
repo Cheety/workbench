@@ -150,6 +150,7 @@ describe("the operations listed as MCP tools", () => {
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
 			"acme__ledger_addEntry",
 			"acme__ledger_listEntries",
+			"core_activatePlugin",
 			"core_adoptWorkspaceLayout",
 			"core_approveOverride",
 			"core_clearInstanceSetting",
@@ -161,6 +162,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_createServiceAccount",
 			"core_createServiceAccountApiToken",
 			"core_createWorkspace",
+			"core_deactivatePlugin",
 			"core_deactivateServiceAccount",
 			"core_deactivateUser",
 			"core_defineRole",
@@ -192,6 +194,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_publishLayout",
 			"core_removePersonalSecret",
 			"core_renameServiceAccount",
+			"core_restartInstance",
 			"core_restoreWorkspace",
 			"core_revokeApiToken",
 			"core_revokeInvitation",

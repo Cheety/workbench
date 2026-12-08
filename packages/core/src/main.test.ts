@@ -41,6 +41,34 @@ const REFERENCE_MIGRATIONS_DIRECTORY = new URL(
 
 const REFERENCE_SCHEMA = "plugin_workbench__reference";
 
+const COMMAND_LINE = new URL("./cli.ts", import.meta.url).pathname;
+
+async function runCommandLine(
+	args: readonly string[],
+	instance: { readonly url: string; readonly token: string },
+): Promise<string> {
+	const home = await mkdtemp(join(tmpdir(), "workbench-cli-home-"));
+	temporaryDirectories.push(home);
+	const command = Bun.spawn([process.execPath, COMMAND_LINE, ...args], {
+		env: {
+			PATH: process.env.PATH ?? "",
+			HOME: home,
+			WORKBENCH_URL: instance.url,
+			WORKBENCH_TOKEN: instance.token,
+		},
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [exitCode, stdout, stderr] = await Promise.all([
+		command.exited,
+		new Response(command.stdout).text(),
+		new Response(command.stderr).text(),
+	]);
+	if (exitCode !== 0)
+		throw new Error(`the command line ended with ${exitCode}: ${stderr}`);
+	return stdout;
+}
+
 async function referenceMigrationsOnDisk(): Promise<string[]> {
 	const names = await Array.fromAsync(
 		new Glob("*.sql").scan(REFERENCE_MIGRATIONS_DIRECTORY),
@@ -208,11 +236,90 @@ async function operatorTokenOfOwner(database: FreshDatabase): Promise<string> {
 	return token;
 }
 
+type InstanceAdmin = {
+	readonly serviceAccount: string;
+	readonly token: string;
+};
+
+async function instanceAdmin(database: FreshDatabase): Promise<InstanceAdmin> {
+	const command = Bun.spawn(
+		[
+			process.execPath,
+			CREATE_SERVICE_ACCOUNT,
+			"--name",
+			"admin",
+			"--valid-days",
+			"1",
+		],
+		{
+			env: {
+				PATH: process.env.PATH ?? "",
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+			},
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+	);
+	return z
+		.object({ serviceAccount: z.string(), token: z.string() })
+		.parse(JSON.parse(await new Response(command.stdout).text()));
+}
+
 function serverStarted(entries: readonly LogEntry[]): LogEntry {
 	const entry = entries.find(({ message }) => message === "server started");
 	if (entry === undefined)
 		throw new Error(`no "server started" in ${JSON.stringify(entries)}`);
 	return entry;
+}
+
+function pluginsStarted(entries: readonly LogEntry[]): LogEntry {
+	const entry = entries.find(({ message }) => message === "plugins started");
+	if (entry === undefined)
+		throw new Error(`no "plugins started" in ${JSON.stringify(entries)}`);
+	return entry;
+}
+
+function instanceAdminEnvironment(
+	database: FreshDatabase,
+	admin: InstanceAdmin,
+): Record<string, string> {
+	return {
+		DATABASE_URL: database.url,
+		SECRETS_KEY: TEST_SECRETS_KEY,
+		PORT: "0",
+		INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
+	};
+}
+
+async function startInstance(env: Record<string, string>) {
+	const instance = spawnInstance(env);
+	const log = readLog(instance.stdout);
+	const startup = await log.until("instance started");
+	const url = `http://127.0.0.1:${serverStarted(startup).port}`;
+	return { instance, log, startup, url };
+}
+
+const pluginList = z.object({
+	plugins: z.array(z.object({ name: z.string() })),
+});
+
+async function loadedPlugins(url: string, token: string): Promise<string[]> {
+	const response = await fetch(`${url}/api/plugins`, {
+		headers: { Authorization: `Bearer ${token}` },
+	});
+	return pluginList
+		.parse(await response.json())
+		.plugins.map(({ name }) => name);
+}
+
+async function restartOverHttp(url: string, token: string): Promise<unknown> {
+	const response = await fetch(`${url}/api/operations/core.restartInstance`, {
+		method: "POST",
+		headers: { Authorization: `Bearer ${token}` },
+		body: JSON.stringify({}),
+	});
+	return response.json();
 }
 
 describe("instance start", () => {
@@ -519,6 +626,95 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
+	test("stay loaded after the instance admin deactivates one on the command line, until a restart over HTTP unloads it", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/default-layout",
+			"workbench/reference",
+		]);
+		const admin = await instanceAdmin(database);
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
+		const deactivated = await runCommandLine(
+			[
+				"core",
+				"deactivate-plugin",
+				"--input",
+				JSON.stringify({ plugin: "workbench/reference" }),
+			],
+			{ url: first.url, token: admin.token },
+		);
+		const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
+		const restartAnswer = await restartOverHttp(first.url, admin.token);
+		const exitCode = await first.instance.exited;
+		const shutdown = await first.log.rest();
+
+		const second = await startInstance(env);
+
+		expect(JSON.parse(deactivated)).toMatchObject({
+			plugin: "workbench/reference",
+			isMarkedActive: false,
+			isRestartPending: true,
+		});
+		expect(loadedBeforeRestart).toEqual([
+			"workbench/default-layout",
+			"workbench/reference",
+		]);
+		expect(restartAnswer).toEqual({});
+		expect(shutdown).toContainEqual(
+			expect.objectContaining({
+				message: "shutting down",
+				reason: "restart",
+			}),
+		);
+		expect(exitCode).toBe(0);
+		expect(pluginsStarted(second.startup)).toMatchObject({
+			active: ["workbench/default-layout"],
+		});
+		expect(await loadedPlugins(second.url, admin.token)).toEqual([
+			"workbench/default-layout",
+		]);
+	});
+
+	test("are not loaded after the instance admin activates one over HTTP, until a restart loads it", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/default-layout",
+		]);
+		const admin = await instanceAdmin(database);
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
+		const activated = await fetch(
+			`${first.url}/api/operations/core.activatePlugin`,
+			{
+				method: "POST",
+				headers: { Authorization: `Bearer ${admin.token}` },
+				body: JSON.stringify({ plugin: "workbench/reference" }),
+			},
+		);
+		const activateAnswer = await activated.json();
+		const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
+		await restartOverHttp(first.url, admin.token);
+		await first.instance.exited;
+
+		const second = await startInstance(env);
+
+		expect(activateAnswer).toMatchObject({
+			plugin: "workbench/reference",
+			isMarkedActive: true,
+			isRestartPending: true,
+		});
+		expect(loadedBeforeRestart).toEqual(["workbench/default-layout"]);
+		expect(pluginsStarted(second.startup)).toMatchObject({
+			active: ["workbench/default-layout", "workbench/reference"],
+			notLoaded: [],
+		});
+		expect(await loadedPlugins(second.url, admin.token)).toEqual([
+			"workbench/default-layout",
+			"workbench/reference",
+		]);
+	});
+
 	test("keep running and tell the operator why a plugin marked active was not loaded", async () => {
 		const database = await freshDatabase();
 		await markActivePlugins(database, sourcesDirectory, [
@@ -780,28 +976,7 @@ describe("HTTP API of an instance", () => {
 		await markActivePlugins(database, sourcesDirectory, [
 			"workbench/reference",
 		]);
-		const command = Bun.spawn(
-			[
-				process.execPath,
-				CREATE_SERVICE_ACCOUNT,
-				"--name",
-				"admin",
-				"--valid-days",
-				"1",
-			],
-			{
-				env: {
-					PATH: process.env.PATH ?? "",
-					DATABASE_URL: database.url,
-					SECRETS_KEY: TEST_SECRETS_KEY,
-				},
-				stdout: "pipe",
-				stderr: "pipe",
-			},
-		);
-		const admin = z
-			.object({ serviceAccount: z.string(), token: z.string() })
-			.parse(JSON.parse(await new Response(command.stdout).text()));
+		const admin = await instanceAdmin(database);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
@@ -832,6 +1007,34 @@ describe("HTTP API of an instance", () => {
 });
 
 describe("MCP endpoint of an instance", () => {
+	test("offers the instance admin the tools that activate and deactivate plugins and restart the instance", async () => {
+		const database = await freshDatabase();
+		const admin = await instanceAdmin(database);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+			INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
+		});
+		const started = serverStarted(
+			await readLog(instance.stdout).until("instance started"),
+		);
+		const client = await mcp.connectedClient(
+			`http://127.0.0.1:${started.port}`,
+			admin.token,
+		);
+
+		const { tools } = await client.listTools();
+
+		expect(tools.map((tool) => tool.name)).toEqual(
+			expect.arrayContaining([
+				"core_activatePlugin",
+				"core_deactivatePlugin",
+				"core_restartInstance",
+			]),
+		);
+	});
+
 	test("lists the tools of the reference plugin and runs one for a token the operator created", async () => {
 		const database = await freshDatabase();
 		await markActivePlugins(database, sourcesDirectory, [

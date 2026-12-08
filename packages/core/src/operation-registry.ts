@@ -57,6 +57,7 @@ export type InstanceContext = {
 		payload: Payload,
 		workspaces: readonly string[],
 	): Promise<void>;
+	requestRestart(): void;
 };
 
 type DescribedOperation = {

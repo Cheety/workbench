@@ -345,6 +345,7 @@ async function startLedgerComposedAsInstance() {
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		pluginClients: new Map(),
 		setTimer: NEVER_FIRING_TIMER,
+		restartRequested: () => {},
 		logger,
 	});
 	cleanups.push(async () => {
@@ -433,6 +434,7 @@ async function startInstanceOn(
 		jobs: plugins.jobs,
 		newJobId: () => crypto.randomUUID(),
 		jobsCommitted: () => {},
+		restartRequested: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
