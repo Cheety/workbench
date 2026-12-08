@@ -100,6 +100,39 @@ describe("checking a package whose plugin declaration cannot be used", () => {
 			],
 		});
 	});
+
+	test.each([
+		[
+			"no entry",
+			{ name: "acme/notes" },
+			'workbench.plugin must declare the plugin ID as "name" (publisher/name, such as "workbench/reference") and the "entry" path',
+		],
+		[
+			"an entry outside the package",
+			{ name: "acme/notes", entry: "../plugin.ts" },
+			'workbench.plugin "entry" must be a relative path to a file inside the package',
+		],
+		[
+			"a catalog outside the package",
+			{
+				name: "acme/notes",
+				entry: "./src/plugin.ts",
+				client: "./src/client/index.tsx",
+				catalog: "/catalog.ts",
+			},
+			'workbench.plugin "catalog" must be a relative path to a file inside the package',
+		],
+	])("rejects a declaration with a valid plugin ID but %s, names the package and the publisher", async (_case, plugin, problem) => {
+		const root = await writePackage({ "package.json": packageJson(plugin) });
+
+		const check = await checkPluginPackage(root);
+
+		expect(check).toEqual({
+			kind: "invalid",
+			publisher: "acme",
+			problems: [`${root}: ${problem}`],
+		});
+	});
 });
 
 describe("checking a valid plugin package", () => {

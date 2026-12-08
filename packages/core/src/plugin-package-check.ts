@@ -54,7 +54,10 @@ export async function checkPluginPackage(
 		case "unreadable":
 			return {
 				kind: "invalid",
-				publisher: null,
+				publisher:
+					read.pluginId === null
+						? null
+						: pluginIdParts(pluginId(read.pluginId)).publisher,
 				problems: [`${root}: ${read.problem}`],
 			};
 		case "declared":

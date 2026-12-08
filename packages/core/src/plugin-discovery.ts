@@ -76,7 +76,11 @@ export type PluginDeclaration = {
 export type PluginDeclarationRead =
 	| { readonly kind: "declared"; readonly declaration: PluginDeclaration }
 	| { readonly kind: "none" }
-	| { readonly kind: "unreadable"; readonly problem: string };
+	| {
+			readonly kind: "unreadable";
+			readonly pluginId: string | null;
+			readonly problem: string;
+	  };
 
 export async function readPluginDeclaration(
 	root: string,
@@ -88,6 +92,7 @@ export async function readPluginDeclaration(
 		packageJson = await file.json();
 	} catch (error) {
 		return unreadable(
+			null,
 			error instanceof SyntaxError
 				? `${PACKAGE_JSON} is not valid JSON`
 				: `${PACKAGE_JSON} cannot be read (${systemFailureReason(error)})`,
@@ -105,12 +110,14 @@ export async function readPluginDeclaration(
 	} = isRecord(declared) ? declared : {};
 	if (!isPluginId(pluginId) || typeof entry !== "string") {
 		return unreadable(
+			isPluginId(pluginId) ? pluginId : null,
 			'workbench.plugin must declare the plugin ID as "name" (publisher/name, such as "workbench/reference") and the "entry" path',
 		);
 	}
 	const entryPath = pathInside(root, entry);
 	if (entryPath === undefined) {
 		return unreadable(
+			pluginId,
 			'workbench.plugin "entry" must be a relative path to a file inside the package',
 		);
 	}
@@ -118,6 +125,7 @@ export async function readPluginDeclaration(
 		typeof migrations === "string" ? pathInside(root, migrations) : undefined;
 	if (migrations !== undefined && migrationsPath === undefined) {
 		return unreadable(
+			pluginId,
 			'workbench.plugin "migrations" must be a relative path to a directory inside the package',
 		);
 	}
@@ -125,6 +133,7 @@ export async function readPluginDeclaration(
 		typeof client === "string" ? pathInside(root, client) : undefined;
 	if (client !== undefined && clientEntry === undefined) {
 		return unreadable(
+			pluginId,
 			'workbench.plugin "client" must be a relative path to a file inside the package',
 		);
 	}
@@ -132,11 +141,13 @@ export async function readPluginDeclaration(
 		typeof catalog === "string" ? pathInside(root, catalog) : undefined;
 	if (catalog !== undefined && catalogPath === undefined) {
 		return unreadable(
+			pluginId,
 			'workbench.plugin "catalog" must be a relative path to a file inside the package',
 		);
 	}
 	if ((clientEntry === undefined) !== (catalogPath === undefined)) {
 		return unreadable(
+			pluginId,
 			'workbench.plugin must declare both "client" and "catalog" for a client part, or neither',
 		);
 	}
@@ -192,6 +203,9 @@ function pathInside(root: string, path: string): string | undefined {
 	return isInside ? resolved : undefined;
 }
 
-function unreadable(problem: string): PluginDeclarationRead {
-	return { kind: "unreadable", problem };
+function unreadable(
+	pluginId: string | null,
+	problem: string,
+): PluginDeclarationRead {
+	return { kind: "unreadable", pluginId, problem };
 }
