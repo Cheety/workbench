@@ -61,6 +61,30 @@ type SourceRead =
 	| { readonly kind: "read"; readonly artifacts: readonly ArtifactRead[] }
 	| { readonly kind: "unreadable"; readonly unreadable: UnreadablePackage };
 
+const STAGING_PREFIX = ".";
+
+const STAGING_SUFFIX = ".staging";
+
+/**
+ * The directory a build fills with the source of `publisher` before it
+ * replaces that source. A reader never takes it for a source, so a build that
+ * crashed while filling it leaves the built-in sources as they were.
+ */
+export function stagingDirectoryOf(
+	sourcesDirectory: string,
+	publisher: string,
+): string {
+	return join(
+		sourcesDirectory,
+		`${STAGING_PREFIX}${publisher}${STAGING_SUFFIX}`,
+	);
+}
+
+export function isStagingDirectory(directory: string): boolean {
+	const name = basename(directory);
+	return name.startsWith(STAGING_PREFIX) && name.endsWith(STAGING_SUFFIX);
+}
+
 export async function readBuiltInSources(
 	sourcesDirectory: string,
 ): Promise<BuiltInSourcesRead> {
@@ -94,6 +118,7 @@ async function sourceDirectoriesIn(
 		return entries
 			.filter((entry) => entry.isDirectory())
 			.map((entry) => join(sourcesDirectory, entry.name))
+			.filter((directory) => !isStagingDirectory(directory))
 			.sort();
 	} catch (error) {
 		if (systemFailureReason(error) === "ENOENT") return null;

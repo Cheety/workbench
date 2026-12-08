@@ -1,6 +1,7 @@
 import { readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SOURCE_FILE } from "./artifact-format.ts";
+import { isStagingDirectory, stagingDirectoryOf } from "./built-in-sources.ts";
 import { readPluginDeclaration } from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
@@ -35,6 +36,7 @@ export async function buildBuiltInSource({
 		throw new BuiltInSourceBuildError([
 			`no plugin package found in ${repository}`,
 		]);
+	await removeStagingDirectories(sourcesDirectory);
 	const problems: string[] = [];
 	for (const publisher of publishers) {
 		try {
@@ -78,6 +80,14 @@ async function removeSourcesOfOtherPublishers(
 			await rm(directory, { recursive: true, force: true });
 }
 
+async function removeStagingDirectories(
+	sourcesDirectory: string,
+): Promise<void> {
+	for (const directory of await subdirectoriesOf(sourcesDirectory))
+		if (isStagingDirectory(directory))
+			await rm(directory, { recursive: true, force: true });
+}
+
 async function subdirectoriesOf(directory: string): Promise<readonly string[]> {
 	try {
 		const entries = await readdir(directory, { withFileTypes: true });
@@ -96,8 +106,7 @@ async function buildSource(
 	publisher: string,
 ): Promise<void> {
 	const source = join(sourcesDirectory, publisher);
-	const staging = join(sourcesDirectory, `.${publisher}.staging`);
-	await rm(staging, { recursive: true, force: true });
+	const staging = stagingDirectoryOf(sourcesDirectory, publisher);
 	try {
 		await runBuild(repository, staging, publisher);
 		await rm(source, { recursive: true, force: true });
