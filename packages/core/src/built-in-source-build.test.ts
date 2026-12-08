@@ -132,6 +132,24 @@ describe("building the built-in source", () => {
 		expect(await readdir(sourcesDirectory)).toEqual(["acme"]);
 	});
 
+	test("removes the staging directories crashed builds left, also of a publisher whose plugins are gone", async () => {
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		for (const publisher of ["acme", "globex"]) {
+			await mkdir(join(sourcesDirectory, `.${publisher}.staging`));
+			await writeFile(
+				join(sourcesDirectory, `.${publisher}.staging`, "tasks-1.0.0.tar.gz"),
+				"partial",
+			);
+		}
+
+		await buildBuiltInSource({
+			repository: await monorepoWith(["acme/tasks"]),
+			sourcesDirectory,
+		});
+
+		expect(await readdir(sourcesDirectory)).toEqual(["acme"]);
+	});
+
 	test("keeps the last built source of each publisher when a rebuild fails", async () => {
 		const repository = await monorepoWith(["acme/tasks", "globex/chores"]);
 		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
