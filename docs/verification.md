@@ -543,6 +543,10 @@ docker compose --env-file /tmp/workbench-compose/.env logs workbench
 docker compose --env-file /tmp/workbench-compose/.env down --volumes && rm -rf /tmp/workbench-compose
 ```
 
+## Das Werkzeug in einem fremden Repository aus GitHub Packages installieren
+
+Prüfbar erst, wenn SDK, Designsystem und Werkzeug veröffentlicht und in den Einstellungen der Pakete auf öffentlich gestellt sind. Die README des Werkzeugs sagt, dass dann in GitHub Actions der `GITHUB_TOKEN` mit `packages: read` zum Installieren genügt. In einem Repository außerhalb von `Cheety/workbench`, das wie unter „Installation“ und „GitHub-Workflow“ in [packages/build/README.md](../packages/build/README.md) eingerichtet ist und `templates/publish-plugins.yml` als `.github/workflows/publish-plugins.yml` enthält, ein Release anlegen. Im Lauf endet der Schritt `Install the build tool from GitHub Packages` grün und `Build the artifacts` baut die Plugins. Scheitert die Installation mit `401` oder `403`, genügt der `GITHUB_TOKEN` nicht, und README und Vorlage brauchen ein Secret mit `read:packages`.
+
 ## Ein Plugin-Paket erzeugen und im Entwicklungsmodus ändern
 
 ```sh
