@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
@@ -16,8 +16,10 @@ import {
 import { tarball } from "./testing/tarballs.ts";
 
 const temporaryDirectories: string[] = [];
+const lockedDirectories: string[] = [];
 
 afterAll(async () => {
+	for (const directory of lockedDirectories) await chmod(directory, 0o700);
 	for (const directory of temporaryDirectories)
 		await rm(directory, { recursive: true, force: true });
 });
@@ -147,6 +149,24 @@ describe("the plugin cache", () => {
 		await start(cache, THIS_PROCESS, [storedNotes()]);
 
 		expect(await Bun.file(stylesheetOf(ended)).exists()).toBeFalse();
+	});
+
+	test("loads its plugins although it may not remove the files of an ended instance on this host", async () => {
+		const cache = await temporaryDirectory();
+		const ended = await prepareArtifactCache(cache, {
+			...THIS_PROCESS,
+			pid: await endedProcess(),
+		});
+		const locked = join(ended.directory, "node_modules");
+		await chmod(locked, 0o500);
+		lockedDirectories.push(locked);
+
+		const later = await start(cache, THIS_PROCESS, [storedNotes()]);
+
+		expect(await later.discovery.packages[0]?.loadDefinition()).toMatchObject({
+			manifest: { name: "acme/notes" },
+		});
+		expect((await stat(locked)).isDirectory()).toBeTrue();
 	});
 
 	test("keeps the files of an instance on another host, whose end it cannot see", async () => {

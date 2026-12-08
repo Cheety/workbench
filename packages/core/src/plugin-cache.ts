@@ -41,8 +41,8 @@ export async function thisInstanceProcess(): Promise<InstanceProcess> {
  * Creates the run directory of this start below `cacheDirectory`, with the
  * SDK of the instance linked for the server bundles, and first removes the
  * run directories of ended processes on the same `host`. Run directories of
- * other hosts stay. Throws the system error when the cache cannot be
- * created or written.
+ * other hosts stay, as does one this process may not remove. Throws the
+ * system error when the cache cannot be created or written.
  */
 export async function prepareArtifactCache(
 	cacheDirectory: string,
@@ -68,7 +68,21 @@ async function removeEndedRuns(
 		const run = RUN_NAME.exec(entry)?.groups;
 		if (run === undefined || run.host !== host) continue;
 		if (!isRunning(Number(run.pid)))
-			await rm(join(cacheDirectory, entry), { recursive: true, force: true });
+			await removeEndedRun(join(cacheDirectory, entry));
+	}
+}
+
+async function removeEndedRun(directory: string): Promise<void> {
+	try {
+		await rm(directory, { recursive: true, force: true });
+	} catch (error) {
+		switch (systemFailureReason(error)) {
+			case "EACCES":
+			case "EPERM":
+				return;
+			default:
+				throw error;
+		}
 	}
 }
 
