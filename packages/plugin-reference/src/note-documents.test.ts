@@ -29,6 +29,10 @@ const BIND_NOTE_DOCUMENTS = `${REFERENCE_PLUGIN}.bindNoteDocuments`;
 
 const OLD_NOTE_CREATED_AT = new Date("2026-01-05T09:00:00.000Z");
 
+const BACKFILL_STARTED_AT = new Date("2026-03-02T08:00:00.000Z");
+
+const BIND_REMAINING_NOTE_DOCUMENTS = `${REFERENCE_PLUGIN}.bindRemainingNoteDocuments`;
+
 const noteBodies = z.array(z.object({ body: z.string() }));
 
 const counted = z.array(z.object({ count: z.coerce.number() }));
@@ -51,7 +55,7 @@ type Team = {
 };
 
 async function startTeam(
-	options: Pick<OperationHarnessOptions, "connections"> = {},
+	options: Pick<OperationHarnessOptions, "connections" | "now"> = {},
 ): Promise<Team> {
 	harness = await startOperationHarness({
 		...options,
@@ -124,6 +128,23 @@ async function notesWithoutDocumentIn(
 		WHERE workspace_id = ${workspace} AND NOT has_document`;
 	const [row] = counted.parse(rows);
 	return row?.count ?? 0;
+}
+
+function tickingClock(start: Date): () => Date {
+	let ticks = 0;
+	return () => new Date(start.getTime() + ticks++);
+}
+
+async function redeliverBackfillJobs(harness: OperationHarness): Promise<void> {
+	await harness.sql`
+		UPDATE core.jobs SET state = 'pending', settled_at = NULL,
+			next_attempt_at = ${BACKFILL_STARTED_AT}
+		WHERE name = ${BIND_REMAINING_NOTE_DOCUMENTS}`;
+}
+
+async function backfillJobsIn(harness: OperationHarness) {
+	return harness.sql`
+		SELECT state FROM core.jobs WHERE name = ${BIND_REMAINING_NOTE_DOCUMENTS}`;
 }
 
 function bindNoteDocumentsAsOwner(
@@ -229,6 +250,34 @@ describe("binding documents to the notes of a workspace", () => {
 		});
 		expect(await notesWithoutDocumentIn(harness, workspace)).toBe(0);
 		expect(await documentsIn(harness, workspace)).toBe(150);
+	});
+
+	test("binds nothing when a finished backfill job runs again, and keeps what members wrote", async () => {
+		const { harness, workspace } = await startTeam({
+			now: tickingClock(BACKFILL_STARTED_AT),
+		});
+		const noteId = oldNoteId(1);
+		await insertOldNotes(harness, workspace, { from: 1, to: 150 });
+		await bindNoteDocumentsAsOwner(harness, workspace);
+		await harness.runJobs();
+		const aliceClient = harness.connectClient(ALICE);
+		const written = await aliceClient.openDocument(
+			workspace,
+			noteObject(noteId),
+		);
+		written.doc.getText(NOTE_BODY_TEXT).insert(0, "Keep me");
+		await aliceClient.settled();
+		written.close();
+		await redeliverBackfillJobs(harness);
+
+		await harness.runJobs();
+		const reopened = await harness
+			.connectClient(ALICE)
+			.openDocument(workspace, noteObject(noteId));
+
+		expect(await backfillJobsIn(harness)).toEqual([{ state: "completed" }]);
+		expect(await documentsIn(harness, workspace)).toBe(150);
+		expect(reopened.doc.getText(NOTE_BODY_TEXT).toString()).toBe("Keep me");
 	});
 
 	test("binds nothing for a note created with its document", async () => {
