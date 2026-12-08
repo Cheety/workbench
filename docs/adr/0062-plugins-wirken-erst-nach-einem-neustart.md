@@ -26,3 +26,4 @@ Seit ADR-0060 bestimmt die Markierung in `core.plugins`, welche Plugins der Kern
 - Aktivieren prüft nicht, ob die Voraussetzungen des Plugins aktiv sind; auch das zeigt erst der Ladefehler nach dem Neustart. Diese Prüfung beim Aktivieren ist Folgearbeit.
 - Ohne Restart-Policy, etwa unter `bun dev`, bleibt die Instanz nach `core.restartInstance` beendet.
 - Der Log-Eintrag `shutting down` trägt nach einem Neustart `"reason":"restart"` statt `signal`.
+- Ob die Instanz insgesamt auf einen Neustart wartet, beantwortet die Abfrage `core.getRestartStatus` (#132): Sie nennt jedes installierte Plugin, dessen Markierung nach derselben Regel wie `isRestartPending` von dem abweicht, was seit dem Start läuft.

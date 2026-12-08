@@ -54,6 +54,18 @@ const markedRow = z.object({ version: z.string(), digest: z.string() });
 
 const requiringRow = z.object({ plugin: z.string() });
 
+const installedRow = z.object({ plugin: z.string(), active: z.boolean() });
+
+const pendingPlugin = z.object({
+	plugin: z.string(),
+	isMarkedActive: z.boolean(),
+});
+
+const restartStatus = z.object({
+	isRestartPending: z.boolean(),
+	pendingPlugins: z.array(pendingPlugin),
+});
+
 const markedPluginAudit = (
 	_input: unknown,
 	{ plugin, version, digest }: MarkedPlugin,
@@ -65,6 +77,8 @@ const markedPluginAudit = (
 export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 	const isLoaded = (plugin: string): boolean =>
 		loaded.some((running) => running.plugin === plugin);
+	const isRestartPending = (plugin: string, isMarkedActive: boolean): boolean =>
+		isMarkedActive !== isLoaded(plugin);
 	const mark = async (
 		sql: Sql,
 		plugin: string,
@@ -90,7 +104,7 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 			plugin,
 			...marked,
 			isMarkedActive,
-			isRestartPending: isMarkedActive !== isLoaded(plugin),
+			isRestartPending: isRestartPending(plugin, isMarkedActive),
 		};
 	};
 	const activeRequiring = async (
@@ -138,6 +152,27 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 						`the plugin ${quote(plugin)} stays active while the active plugins ${requiring.map(quote).join(", ")} require it; deactivate them first`,
 					);
 				return mark(ctx.sql, plugin, false);
+			},
+		}),
+		getRestartStatus: defineInstanceOperation({
+			name: "getRestartStatus",
+			kind: "query",
+			right: pluginManage.name,
+			input: z.object({}),
+			output: restartStatus,
+			execute: async (_input, ctx) => {
+				const installed = z.array(installedRow).parse(
+					await ctx.sql`
+						SELECT publisher || '/' || name AS plugin, active FROM core.plugins`,
+				);
+				const pendingPlugins = installed
+					.filter((row) => isRestartPending(row.plugin, row.active))
+					.map((row) => ({ plugin: row.plugin, isMarkedActive: row.active }))
+					.toSorted((a, b) => comparePluginIds(a.plugin, b.plugin));
+				return {
+					isRestartPending: pendingPlugins.length > 0,
+					pendingPlugins,
+				};
 			},
 		}),
 	};
