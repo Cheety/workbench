@@ -382,7 +382,9 @@ describe("instance start", () => {
 
 	test("has failed when a step throws unexpectedly, and passes the error on", async () => {
 		const instance = createInstanceStart(
-			steps({ startPlugins: () => Promise.reject(new Error("disk on fire")) }),
+			steps({
+				waitForDatabase: () => Promise.reject(new Error("disk on fire")),
+			}),
 			recordingLogger().logger,
 		);
 
