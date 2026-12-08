@@ -103,7 +103,6 @@ export type OperationPipelineOptions = {
 	readonly jobs: JobRegistry;
 	readonly newJobId: () => string;
 	readonly jobsCommitted: () => void;
-	/** Called once a call that requested a restart of the instance has committed. */
 	readonly restartRequested: () => void;
 	readonly random: () => number;
 	readonly newApiToken: () => Secret;

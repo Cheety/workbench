@@ -54,8 +54,6 @@ const OPERATION_STATEMENT_TIMEOUT_MS = 60_000;
 
 const DATABASE_CLOSE_TIMEOUT_S = 5;
 
-// The restart begins only after the server has had time to send the answer
-// of the restart call; stopping the server closes every open connection.
 const RESTART_DELAY_MS = 1_000;
 
 const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;

@@ -120,7 +120,6 @@ export type HarnessClient = {
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
 	readonly sql: Sql;
-	/** How many committed calls requested a restart of the instance. */
 	restartsRequested(): number;
 	createWorkspace(
 		name: string,

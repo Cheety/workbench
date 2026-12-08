@@ -11,7 +11,6 @@ import {
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 
-/** A plugin the kernel loaded at the start, with the plugin IDs its manifest requires. */
 export type LoadedPlugin = {
 	readonly plugin: string;
 	readonly requires: readonly string[];
@@ -63,11 +62,6 @@ const markedPluginAudit = (
 	plugin: { plugin, version, digest },
 });
 
-/**
- * The operations that mark an installed plugin active or inactive in
- * `core.plugins`. The kernel loads what is marked active only at the next
- * start, so each answer says whether a restart is pending for the plugin.
- */
 export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 	const isLoaded = (plugin: string): boolean =>
 		loaded.some((running) => running.plugin === plugin);
@@ -154,10 +148,6 @@ export const instanceRestart = defineRight({
 	defaultRoles: [],
 });
 
-/**
- * Ends the instance process in order once the call has committed, as on
- * SIGTERM; the container's restart policy starts it again.
- */
 export const restartInstanceOperation = defineInstanceOperation({
 	name: "restartInstance",
 	kind: "mutation",

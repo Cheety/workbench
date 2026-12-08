@@ -57,7 +57,6 @@ export type InstanceContext = {
 		payload: Payload,
 		workspaces: readonly string[],
 	): Promise<void>;
-	/** Restarts the instance once the call has committed; a rolled back call restarts nothing. */
 	requestRestart(): void;
 };
 
