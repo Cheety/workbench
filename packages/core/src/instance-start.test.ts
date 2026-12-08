@@ -222,6 +222,31 @@ describe("instance start", () => {
 		);
 	});
 
+	test("has failed and says why when the plugins cannot be started", async () => {
+		const { logger, entries } = recordingLogger();
+		const instance = createInstanceStart(
+			steps({
+				startPlugins: () =>
+					Promise.reject(new Error("ENOSPC: no space left on device")),
+			}),
+			logger,
+		);
+
+		await instance.run().catch(() => {});
+
+		expect(instance.status()).toBe("failed");
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "plugins_not_started",
+				error: expect.objectContaining({
+					message: "ENOSPC: no space left on device",
+				}),
+			}),
+		);
+	});
+
 	test("provides the plugin service accounts of the active plugins before it switches to their registries and reports started", async () => {
 		const provision = pendingStep<void>();
 		const provided: (readonly string[])[] = [];

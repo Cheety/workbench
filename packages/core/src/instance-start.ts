@@ -98,6 +98,7 @@ export type InstanceStart = {
 type StartFailure =
 	| "core_schema_not_migrated"
 	| "plugin_schema_not_migrated"
+	| "plugins_not_started"
 	| "plugin_service_accounts_not_provided";
 
 const NO_PLUGINS: StartedPlugins = {
@@ -153,7 +154,13 @@ export function createInstanceStart(
 		if (coreSchema === "stopped") return NO_PLUGINS;
 		if (coreSchema === "not_migrated") return fail("core_schema_not_migrated");
 		hasCoreSchema = true;
-		const started = await startPluginsWithServiceAccounts(steps, signal);
+		let started: PluginStart<StartedPlugins>;
+		try {
+			started = await startPluginsWithServiceAccounts(steps, signal);
+		} catch (error) {
+			fail("plugins_not_started", { error: describeThrown(error) });
+			throw error;
+		}
 		const { plugins } = started;
 		if (started.serviceAccounts === "not_provided") {
 			fail("plugin_service_accounts_not_provided", {
