@@ -99,8 +99,6 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 		plugin: string,
 		isMarkedActive: boolean,
 	): Promise<MarkedPlugin> => {
-		// Serializes activating and deactivating, so that no concurrent call marks
-		// active a plugin whose requirement this call marks inactive, or the reverse.
 		await sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
 		const { publisher, name } = pluginIdParts(pluginId(plugin));
 		const [marked] = z
@@ -152,8 +150,6 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 			.toSorted(([left], [right]) => comparePluginIds(left, right))
 			.flatMap(([required, range]) => {
 				const requirement = `${quote(required)} (${range})`;
-				// The plugin is already marked active here, and the loader refuses a
-				// plugin requiring itself as a dependency cycle.
 				if (required === target.plugin)
 					return [`${requirement} is the plugin itself`];
 				const found = installed.get(required);
@@ -221,12 +217,6 @@ export function pluginAdministrationOperationsOf(loaded: LoadedPlugins) {
 	};
 }
 
-/**
- * The plugins an installed plugin requires as its artifact.json describes
- * them; undefined for an artifact that names no requirements because it was
- * built before the field existed, and none for an artifact the kernel would
- * refuse to load anyway.
- */
 function describedRequirements({
 	plugin,
 	version,

@@ -13,11 +13,6 @@ export type ArtifactDescription = {
 	readonly plugin: string;
 	readonly version: string;
 	readonly essential: boolean;
-	/**
-	 * The plugins this plugin requires, by plugin ID, each with a SemVer range,
-	 * as its manifest names them. Missing in artifacts built before the field
-	 * existed; such an artifact names no requirement.
-	 */
 	readonly requires?: Readonly<Record<string, string>>;
 	readonly server: string;
 	readonly migrations: readonly string[];
