@@ -13,6 +13,7 @@ import {
 	type Route,
 } from "playwright";
 import { z } from "zod";
+import { knowChunkOfAnEarlierRelease } from "./testing/earlier-release.ts";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
@@ -422,40 +423,6 @@ function recordScripts(page: Page): Promise<FetchedScript>[] {
 	return scripts;
 }
 
-const ACTIVE_PLUGINS = /\/api\/plugins$/;
-
-const activePluginsSchema = z.looseObject({
-	plugins: z.array(
-		z.looseObject({
-			name: z.string(),
-			client: z.looseObject({ chunk: z.string() }).optional(),
-		}),
-	),
-});
-
-type ActivePlugins = z.infer<typeof activePluginsSchema>;
-
-/** The active plugins as a tab still open from an earlier release knows them: `plugin` with a chunk the instance no longer serves. */
-function withChunkOfAnEarlierRelease(
-	active: ActivePlugins,
-	plugin: string,
-): ActivePlugins {
-	return {
-		...active,
-		plugins: active.plugins.map((listed) =>
-			listed.name === plugin && listed.client !== undefined
-				? {
-						...listed,
-						client: {
-							...listed.client,
-							chunk: "/plugins/0000000000000000/index-earlier.js",
-						},
-					}
-				: listed,
-		),
-	};
-}
-
 async function focused(page: Page): Promise<z.infer<typeof focusSchema>> {
 	return focusSchema.parse(
 		await page.evaluate(`(() => {
@@ -717,16 +684,10 @@ describe("the shell in a browser", () => {
 		"offers to reload in place of a view whose chunk the instance dropped with a new release, and shows the view after the reload",
 		async () => {
 			const page = await openShell("en-US");
-			await page.route(ACTIVE_PLUGINS, async (route) => {
-				const response = await route.fetch();
-				await route.fulfill({
-					response,
-					json: withChunkOfAnEarlierRelease(
-						activePluginsSchema.parse(await response.json()),
-						"workbench/reference",
-					),
-				});
-			});
+			const knowCurrentRelease = await knowChunkOfAnEarlierRelease(
+				page,
+				"workbench/reference",
+			);
 			await logInByKeyboard(page);
 			const main = page.getByRole("main");
 			const reload = main.getByRole("button", { name: "Reload" }).first();
@@ -740,7 +701,7 @@ describe("the shell in a browser", () => {
 			const notLoaded = await page
 				.getByText("The plugin could not be loaded.")
 				.count();
-			await page.unroute(ACTIVE_PLUGINS);
+			await knowCurrentRelease();
 			await reload.focus();
 
 			await page.keyboard.press("Enter");

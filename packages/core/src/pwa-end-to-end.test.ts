@@ -16,6 +16,7 @@ import {
 	type ShellRelease,
 } from "./client/shell-release.ts";
 import { buildClient } from "./client-build.ts";
+import { knowChunkOfAnEarlierRelease } from "./testing/earlier-release.ts";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
@@ -29,6 +30,9 @@ const USER = { name: "alice", password: "correct horse battery staple" };
 
 const OFFLINE_HINT =
 	"You are offline. The Workbench works again once the connection is back.";
+
+const RELOAD_NOTICE =
+	"The Workbench was updated. Reload the page to load this plugin.";
 
 const SETUP_TIMEOUT_MS = 120_000;
 
@@ -46,6 +50,8 @@ const CACHED_PATHS = `(async () => {
 })()`;
 
 const UNTIL_CONTROLLED = `navigator.serviceWorker.controller !== null || new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", () => resolve(true)))`;
+
+const IS_CONTROLLED = "navigator.serviceWorker.controller !== null";
 
 const UPDATE_SERVICE_WORKER = `(async () => {
 	const registration = await navigator.serviceWorker.ready;
@@ -343,6 +349,38 @@ describe("the shell as a progressive web app", () => {
 			expect(
 				await popout.getByRole("heading", { name: "Reference" }).count(),
 			).toBe(1);
+			await context.close();
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"offers to reload in place of a view whose chunk the instance dropped with a new release, through the service worker, and shows the view after the reload",
+		async () => {
+			const context = await openContext();
+			const page = await openControlledShell(context, shellUrl);
+			const knowCurrentRelease = await knowChunkOfAnEarlierRelease(
+				page,
+				"workbench/reference",
+			);
+			await logIn(page);
+			const main = page.getByRole("main");
+			await main.getByText(RELOAD_NOTICE).first().waitFor();
+			const controlled = await page.evaluate(IS_CONTROLLED);
+			const notLoaded = await page
+				.getByText("The plugin could not be loaded.")
+				.count();
+			await knowCurrentRelease();
+
+			await main.getByRole("button", { name: "Reload" }).first().click();
+
+			await main
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			expect({ controlled, notLoaded }).toEqual({
+				controlled: true,
+				notLoaded: 0,
+			});
 			await context.close();
 		},
 		BROWSER_TEST_TIMEOUT_MS,

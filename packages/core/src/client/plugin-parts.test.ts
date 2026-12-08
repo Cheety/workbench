@@ -7,7 +7,7 @@ const PAGE_ENTRY = new URL("./testing/failing-part-page.tsx", import.meta.url)
 
 const ORIGIN = "http://workbench.test";
 
-const PAGE_URL = `${ORIGIN}/`;
+const PAGE_PATH = "/";
 
 const PAGE_SCRIPT_URL = `${ORIGIN}/page.js`;
 
@@ -60,8 +60,11 @@ type PageWithFailedView = {
 
 type ChunkAnswer = (route: Route) => Promise<void>;
 
+type Part = "view" | "contribution" | "layout";
+
 async function pageAnsweringChunk(
 	answer: ChunkAnswer,
+	part: Part,
 ): Promise<PageWithFailedView> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const page = await browser.newPage();
@@ -71,18 +74,21 @@ async function pageAnsweringChunk(
 		if (request.url() === CHUNK_URL && request.method() === "GET")
 			requests += 1;
 	});
-	await page.route(PAGE_URL, (route) => {
-		loads += 1;
-		return route.fulfill({
-			contentType: "text/html",
-			body: `<!doctype html><html lang="en"><title>Failing part</title><div id="root"></div><script type="module" src="${PAGE_SCRIPT_URL}"></script>`,
-		});
-	});
+	await page.route(
+		(url) => url.origin === ORIGIN && url.pathname === PAGE_PATH,
+		(route) => {
+			loads += 1;
+			return route.fulfill({
+				contentType: "text/html",
+				body: `<!doctype html><html lang="en"><title>Failing part</title><div id="root"></div><script type="module" src="${PAGE_SCRIPT_URL}"></script>`,
+			});
+		},
+	);
 	await page.route(PAGE_SCRIPT_URL, (route) =>
 		route.fulfill({ contentType: "text/javascript", body: pageScript }),
 	);
 	await page.route(CHUNK_URL, answer);
-	await page.goto(PAGE_URL);
+	await page.goto(`${ORIGIN}${PAGE_PATH}?part=${part}`);
 	return { page, chunkRequests: () => requests, pageLoads: () => loads };
 }
 
@@ -95,7 +101,7 @@ async function pageWithFailedView(): Promise<PageWithFailedView> {
 		return chunkResponses === 1
 			? route.fulfill({ status: 503, body: "Service Unavailable" })
 			: route.fulfill({ contentType: "text/javascript", body: PLUGIN_CHUNK });
-	});
+	}, "view");
 	await opened.page.getByText(NOTICE).waitFor();
 	await untilReportedErrors(opened.page, 1);
 	return opened;
@@ -168,11 +174,11 @@ describe("a view whose chunk fails to load", () => {
 	);
 });
 
-describe("a view whose chunk the instance no longer has after a release", () => {
-	test(
-		"offers to reload the page instead of the plugin-not-loaded notice",
-		async () => {
-			const { page } = await pageAnsweringChunk(chunkGoneAfterRelease);
+describe("a part whose chunk the instance no longer has after a release", () => {
+	test.each<Part>(["view", "contribution", "layout"])(
+		"offers to reload the page in place of the %s instead of the plugin-not-loaded notice",
+		async (part) => {
+			const { page } = await pageAnsweringChunk(chunkGoneAfterRelease, part);
 			await page.getByText(RELOAD_NOTICE).waitFor({ timeout: VIEW_TIMEOUT_MS });
 
 			expect({
@@ -190,11 +196,12 @@ describe("a view whose chunk the instance no longer has after a release", () => 
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 
-	test(
-		"reloads the page when its reload is chosen with the keyboard",
-		async () => {
+	test.each<Part>(["view", "contribution", "layout"])(
+		"reloads the page when the reload in place of the %s is chosen with the keyboard",
+		async (part) => {
 			const { page, pageLoads } = await pageAnsweringChunk(
 				chunkGoneAfterRelease,
+				part,
 			);
 			const reload = page.getByRole("button", { name: RELOAD });
 			await reload.waitFor({ timeout: VIEW_TIMEOUT_MS });
@@ -228,7 +235,7 @@ describe("a view whose chunk fails for another reason than a release", () => {
 	])(
 		"shows the plugin-not-loaded notice without a reload when %s",
 		async (_case, answer) => {
-			const { page } = await pageAnsweringChunk(answer);
+			const { page } = await pageAnsweringChunk(answer, "view");
 			await page.getByText(NOTICE).waitFor();
 			await untilReportedErrors(page, 1);
 
