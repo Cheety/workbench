@@ -387,6 +387,7 @@ async function startBillingComposedAsInstance() {
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		pluginClients: new Map(),
 		setTimer: NEVER_FIRING_TIMER,
+		restartRequested: () => {},
 		logger,
 	});
 	cleanups.push(async () => {

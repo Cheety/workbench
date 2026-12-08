@@ -824,6 +824,7 @@ describe("the operations listed over HTTP", () => {
 			operations: [
 				{ name: "acme/ledger.addEntry", kind: "mutation" },
 				{ name: "acme/ledger.listEntries", kind: "query" },
+				{ name: "core.activatePlugin", kind: "mutation" },
 				{ name: "core.adoptWorkspaceLayout", kind: "mutation" },
 				{ name: "core.approveOverride", kind: "mutation" },
 				{ name: "core.clearInstanceSetting", kind: "mutation" },
@@ -835,6 +836,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.createServiceAccount", kind: "mutation" },
 				{ name: "core.createServiceAccountApiToken", kind: "mutation" },
 				{ name: "core.createWorkspace", kind: "mutation" },
+				{ name: "core.deactivatePlugin", kind: "mutation" },
 				{ name: "core.deactivateServiceAccount", kind: "mutation" },
 				{ name: "core.deactivateUser", kind: "mutation" },
 				{ name: "core.defineRole", kind: "mutation" },
@@ -866,6 +868,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.publishLayout", kind: "mutation" },
 				{ name: "core.removePersonalSecret", kind: "mutation" },
 				{ name: "core.renameServiceAccount", kind: "mutation" },
+				{ name: "core.restartInstance", kind: "mutation" },
 				{ name: "core.restoreWorkspace", kind: "mutation" },
 				{ name: "core.revokeApiToken", kind: "mutation" },
 				{ name: "core.revokeInvitation", kind: "mutation" },

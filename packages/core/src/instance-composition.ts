@@ -49,6 +49,8 @@ export type InstanceCompositionOptions = {
 	readonly random: () => number;
 	readonly randomBytes: (length: number) => Uint8Array;
 	readonly setTimer: SetTimer;
+	/** Called once an operation that restarts the instance has committed. */
+	readonly restartRequested: () => void;
 	readonly logger: Logger;
 };
 
@@ -93,6 +95,7 @@ export async function composeInstance(
 		jobs: instance.jobs,
 		newJobId: newId,
 		jobsCommitted: () => jobQueue.wake(),
+		restartRequested: options.restartRequested,
 		random,
 		newApiToken: () => newApiToken(options.randomBytes),
 		newInvitationToken: () => newInvitationToken(options.randomBytes),

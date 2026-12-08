@@ -1394,6 +1394,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 		jobs: plugins.jobs,
 		newJobId: () => crypto.randomUUID(),
 		jobsCommitted: () => {},
+		restartRequested: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),

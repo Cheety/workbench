@@ -74,6 +74,10 @@ _Avoid_: Bundle, Build, Release (das ist der Ort, an dem der Herausgeber es ver�
 Ein Plugin mit seinem Artefakt in `core.plugins`; dort ist es als aktiv markiert oder nicht. Der Kernel lädt genau die als aktiv markierten. Eine leere Instanz installiert beim ersten Start die eingebauten Plugins und markiert die essentiellen als aktiv (ADR-0060).
 _Avoid_: aktiviertes Plugin (das ist eines, das nach dem Start läuft), aktiviert in der Instanz-Config
 
+**Neustart**:
+Das geordnete Beenden der Instanz, das der Instanz-Admin mit `core.restartInstance` auslöst; die Restart-Policy des Containers startet sie wieder. Erst danach wirkt, welche Plugins als aktiv markiert sind (ADR-0062).
+_Avoid_: Reload, Hot-Reload, Plugin neu laden
+
 **Essentielles Plugin**:
 Ein eingebautes Plugin, dessen Manifest `essential: true` nennt; eine frische Instanz markiert beim ersten Start nur diese als aktiv. Danach bedeutet das Flag nichts mehr.
 _Avoid_: Pflicht-Plugin, Kern-Plugin, Standard-Plugin

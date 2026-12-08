@@ -13,6 +13,13 @@ export type AuditedOverride = {
 	readonly target: string;
 };
 
+/** The installed plugin an operation marked active or inactive, as stored in `core.plugins`. */
+export type AuditedPlugin = {
+	readonly plugin: string;
+	readonly version: string;
+	readonly digest: string;
+};
+
 export type AuditSubject = {
 	readonly workspace: string | null;
 	readonly member: Actor | null;
@@ -23,6 +30,7 @@ export type AuditSubject = {
 	/** The setting, `<plugin>.<key>`, whose value or lock the operation changed. */
 	readonly setting: string | null;
 	readonly override: AuditedOverride | null;
+	readonly plugin: AuditedPlugin | null;
 };
 
 export const NO_AUDIT_SUBJECT: AuditSubject = {
@@ -34,4 +42,5 @@ export const NO_AUDIT_SUBJECT: AuditSubject = {
 	apiTokenLimits: null,
 	setting: null,
 	override: null,
+	plugin: null,
 };

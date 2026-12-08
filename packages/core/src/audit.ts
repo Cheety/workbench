@@ -9,7 +9,11 @@ import {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
-import type { AuditedOverride, AuditSubject } from "./audit-subject.ts";
+import type {
+	AuditedOverride,
+	AuditedPlugin,
+	AuditSubject,
+} from "./audit-subject.ts";
 import {
 	newestFirstKeyset,
 	newestFirstPageRequest,
@@ -105,6 +109,12 @@ const auditedOverride = z.object({
 	target: z.string(),
 });
 
+const auditedPlugin = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	digest: z.string(),
+});
+
 const auditedApiTokenLimits = z.object({
 	expiresAt: z.iso.datetime(),
 	operations: z.array(z.string()).nullable(),
@@ -133,6 +143,7 @@ function auditEntryOn<Workspace extends z.ZodType<string | null>>(
 			subjectApiTokenLimits: auditedApiTokenLimits.optional(),
 			setting: z.string().optional(),
 			override: auditedOverride.optional(),
+			plugin: auditedPlugin.optional(),
 		}),
 		z.object({
 			...fields,
@@ -205,6 +216,9 @@ const auditEntryRow = z.object({
 	override_plugin: z.string().nullable(),
 	override_kind: z.enum(OVERRIDE_KINDS).nullable(),
 	override_target: z.string().nullable(),
+	subject_plugin: z.string().nullable(),
+	subject_plugin_version: z.string().nullable(),
+	subject_plugin_digest: z.string().nullable(),
 });
 
 type AuditEntryRow = z.infer<typeof auditEntryRow>;
@@ -227,6 +241,15 @@ function overrideOf(row: AuditEntryRow): {
 	return { override: { plugin, kind, target } };
 }
 
+function pluginOf(row: AuditEntryRow): { readonly plugin?: AuditedPlugin } {
+	const { subject_plugin: plugin, subject_plugin_version: version } = row;
+	const { subject_plugin_digest: digest } = row;
+	if (plugin === null && version === null && digest === null) return {};
+	if (plugin === null || version === null || digest === null)
+		throw new InconsistentAuditEntryError(row.id, "names half a plugin");
+	return { plugin: { plugin, version, digest } };
+}
+
 function memberOf(row: AuditEntryRow): Actor | null {
 	if (row.member_kind === null && row.member_id === null) return null;
 	if (row.member_kind === null || row.member_id === null)
@@ -244,6 +267,7 @@ type ListedOutcome =
 			readonly subjectApiTokenLimits?: z.infer<typeof auditedApiTokenLimits>;
 			readonly setting?: string;
 			readonly override?: AuditedOverride;
+			readonly plugin?: AuditedPlugin;
 	  }
 	| {
 			readonly result: "denied";
@@ -279,6 +303,7 @@ function outcomeOf(row: AuditEntryRow): ListedOutcome {
 						}),
 				...(row.setting === null ? {} : { setting: row.setting }),
 				...overrideOf(row),
+				...pluginOf(row),
 			};
 		case "logged_in":
 		case "login_failed":
@@ -299,7 +324,8 @@ function outcomeOf(row: AuditEntryRow): ListedOutcome {
 				row.subject_api_token_id !== null ||
 				row.subject_api_token_expires_at !== null ||
 				row.setting !== null ||
-				row.override_plugin !== null
+				row.override_plugin !== null ||
+				row.subject_plugin !== null
 			)
 				throw new InconsistentAuditEntryError(
 					row.id,
@@ -471,14 +497,15 @@ export async function recordAuditEntry(
 				apiTokenLimits,
 				setting,
 				override,
+				plugin,
 			} = entry.outcome.subject;
 			const rightsJson = jsonListOf(rights);
 			const limits = apiTokenLimits ?? NO_API_TOKEN_LIMITS;
 			const memberKind = member === null ? null : member.kind;
 			const memberId = member === null ? null : member.id;
 			await transaction`
-				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target)
-				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'succeeded', NULL, ${memberKind}, ${memberId}, ${role}, ${rightsJson}::text::jsonb, ${apiToken}, ${limits.expiresAt}, ${jsonListOf(limits.operations)}::text::jsonb, ${jsonListOf(limits.workspaces)}::text::jsonb, ${setting}, ${override?.plugin ?? null}, ${override?.kind ?? null}, ${override?.target ?? null})`;
+				INSERT INTO core.audit_entries (id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target, subject_plugin, subject_plugin_version, subject_plugin_digest)
+				VALUES (${entry.id}, ${entry.occurredAt}, ${entry.actor.kind}, ${entry.actor.id}, ${entry.apiTokenId}, ${entry.operation}, ${entry.workspace}, 'succeeded', NULL, ${memberKind}, ${memberId}, ${role}, ${rightsJson}::text::jsonb, ${apiToken}, ${limits.expiresAt}, ${jsonListOf(limits.operations)}::text::jsonb, ${jsonListOf(limits.workspaces)}::text::jsonb, ${setting}, ${override?.plugin ?? null}, ${override?.kind ?? null}, ${override?.target ?? null}, ${plugin?.plugin ?? null}, ${plugin?.version ?? null}, ${plugin?.digest ?? null})`;
 			return;
 		}
 		case "denied": {
@@ -524,13 +551,13 @@ export const listAuditEntries = defineOperation({
 		const page = await pageOf(auditEntries, request, (after, upTo) =>
 			after === null
 				? ctx.sql`
-					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target
+					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target, subject_plugin, subject_plugin_version, subject_plugin_digest
 					FROM core.audit_entries
 					WHERE workspace_id = ${ctx.workspace}
 					ORDER BY occurred_at DESC, id DESC
 					LIMIT ${upTo}`
 				: ctx.sql`
-					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target
+					SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target, subject_plugin, subject_plugin_version, subject_plugin_digest
 					FROM core.audit_entries
 					WHERE workspace_id = ${ctx.workspace}
 						AND (occurred_at, id) < (${after.at}, ${after.id})
@@ -560,7 +587,7 @@ export const listInstanceAuditEntries = defineInstanceOperation({
 		const page = await pageOf(auditEntries, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;
 			return ctx.sql`
-				SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target
+				SELECT id, occurred_at, actor_kind, actor_id, api_token_id, operation, workspace_id, result, reason, login_failure, member_kind, member_id, role_name, rights, subject_api_token_id, subject_api_token_expires_at, subject_api_token_operations, subject_api_token_workspaces, setting, override_plugin, override_kind, override_target, subject_plugin, subject_plugin_version, subject_plugin_digest
 				FROM core.audit_entries
 				WHERE (occurred_at, id) < (${at}, ${id})
 				ORDER BY occurred_at DESC, id DESC

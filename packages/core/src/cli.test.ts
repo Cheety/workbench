@@ -16,6 +16,7 @@ import { coreOperations } from "./core-operations.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { NO_LINK_TYPES } from "./link-types.ts";
 import { NO_OVERRIDES } from "./overrides.ts";
+import { NO_LOADED_PLUGINS } from "./plugin-administration.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
@@ -293,17 +294,23 @@ describe("the command line listing the operations", () => {
 		expect(lines.at(-1)).toBe("");
 		const listed = lines.slice(0, -1).map((line) => line.split("\t").slice(1));
 		expect(listed).toHaveLength(
-			coreOperations(NO_SETTINGS, NO_LINK_TYPES, NO_OVERRIDES, NO_REGISTRATIONS)
-				.length + 4,
+			coreOperations({
+				settings: NO_SETTINGS,
+				linkTypes: NO_LINK_TYPES,
+				overrides: NO_OVERRIDES,
+				registrations: NO_REGISTRATIONS,
+				loaded: NO_LOADED_PLUGINS,
+			}).length + 4,
 		);
 		expect(listed).toEqual(
 			expect.arrayContaining([
-				...coreOperations(
-					NO_SETTINGS,
-					NO_LINK_TYPES,
-					NO_OVERRIDES,
-					NO_REGISTRATIONS,
-				).map(({ name, kind }) => [name, kind]),
+				...coreOperations({
+					settings: NO_SETTINGS,
+					linkTypes: NO_LINK_TYPES,
+					overrides: NO_OVERRIDES,
+					registrations: NO_REGISTRATIONS,
+					loaded: NO_LOADED_PLUGINS,
+				}).map(({ name, kind }) => [name, kind]),
 				["workbench/reference.createNote", "mutation"],
 				["workbench/reference.listNoteTemplates", "query"],
 				["workbench/reference.listNotes", "query"],

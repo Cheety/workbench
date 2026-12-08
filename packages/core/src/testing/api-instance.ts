@@ -248,6 +248,7 @@ async function startedApiInstance(
 			jobs: running.jobs,
 			newJobId: newId,
 			jobsCommitted: () => {},
+			restartRequested: () => {},
 			random: () => 0.5,
 			newApiToken: () => {
 				createdTokens += 1;

@@ -25,6 +25,7 @@ import {
 	type RegisteredOperation,
 } from "./operation-registry.ts";
 import { catalogOverrides } from "./overrides.ts";
+import { NO_LOADED_PLUGINS } from "./plugin-administration.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
@@ -711,12 +712,15 @@ async function operationsOf(
 		plugins.push(load.plugin);
 	}
 	return [
-		...coreOperations(
-			catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
-			new Set(plugins.flatMap((plugin) => plugin.linkTypes)),
-			catalogOverrides(plugins.flatMap((plugin) => plugin.overrides)),
-			NO_REGISTRATIONS,
-		),
+		...coreOperations({
+			settings: catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
+			linkTypes: new Set(plugins.flatMap((plugin) => plugin.linkTypes)),
+			overrides: catalogOverrides(
+				plugins.flatMap((plugin) => plugin.overrides),
+			),
+			registrations: NO_REGISTRATIONS,
+			loaded: NO_LOADED_PLUGINS,
+		}),
 		...plugins.flatMap((plugin) => plugin.operations),
 	];
 }

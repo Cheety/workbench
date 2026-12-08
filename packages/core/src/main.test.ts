@@ -41,6 +41,34 @@ const REFERENCE_MIGRATIONS_DIRECTORY = new URL(
 
 const REFERENCE_SCHEMA = "plugin_workbench__reference";
 
+const COMMAND_LINE = new URL("./cli.ts", import.meta.url).pathname;
+
+async function runCommandLine(
+	args: readonly string[],
+	instance: { readonly url: string; readonly token: string },
+): Promise<string> {
+	const home = await mkdtemp(join(tmpdir(), "workbench-cli-home-"));
+	temporaryDirectories.push(home);
+	const command = Bun.spawn([process.execPath, COMMAND_LINE, ...args], {
+		env: {
+			PATH: process.env.PATH ?? "",
+			HOME: home,
+			WORKBENCH_URL: instance.url,
+			WORKBENCH_TOKEN: instance.token,
+		},
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [exitCode, stdout, stderr] = await Promise.all([
+		command.exited,
+		new Response(command.stdout).text(),
+		new Response(command.stderr).text(),
+	]);
+	if (exitCode !== 0)
+		throw new Error(`the command line ended with ${exitCode}: ${stderr}`);
+	return stdout;
+}
+
 async function referenceMigrationsOnDisk(): Promise<string[]> {
 	const names = await Array.fromAsync(
 		new Glob("*.sql").scan(REFERENCE_MIGRATIONS_DIRECTORY),
@@ -206,6 +234,36 @@ async function operatorTokenOfOwner(database: FreshDatabase): Promise<string> {
 		createdAt: WORKSPACE.createdAt,
 	});
 	return token;
+}
+
+type InstanceAdmin = {
+	readonly serviceAccount: string;
+	readonly token: string;
+};
+
+async function instanceAdmin(database: FreshDatabase): Promise<InstanceAdmin> {
+	const command = Bun.spawn(
+		[
+			process.execPath,
+			CREATE_SERVICE_ACCOUNT,
+			"--name",
+			"admin",
+			"--valid-days",
+			"1",
+		],
+		{
+			env: {
+				PATH: process.env.PATH ?? "",
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+			},
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+	);
+	return z
+		.object({ serviceAccount: z.string(), token: z.string() })
+		.parse(JSON.parse(await new Response(command.stdout).text()));
 }
 
 function serverStarted(entries: readonly LogEntry[]): LogEntry {
@@ -519,6 +577,65 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
+	test("are not loaded after the instance admin deactivates one on the command line and restarts the instance over HTTP", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/default-layout",
+			"workbench/reference",
+		]);
+		const admin = await instanceAdmin(database);
+		const env = {
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+			INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
+		};
+		const first = spawnInstance(env);
+		const firstLog = readLog(first.stdout);
+		const started = serverStarted(await firstLog.until("instance started"));
+		const deactivated = await runCommandLine(
+			[
+				"core",
+				"deactivate-plugin",
+				"--input",
+				JSON.stringify({ plugin: "workbench/reference" }),
+			],
+			{ url: `http://127.0.0.1:${started.port}`, token: admin.token },
+		);
+		const restarted = await fetch(
+			`http://127.0.0.1:${started.port}/api/operations/core.restartInstance`,
+			{
+				method: "POST",
+				headers: { Authorization: `Bearer ${admin.token}` },
+				body: JSON.stringify({}),
+			},
+		);
+		const restartAnswer = await restarted.json();
+		const exitCode = await first.exited;
+		const shutdown = await firstLog.rest();
+
+		const second = spawnInstance(env);
+		const secondStart = await readLog(second.stdout).until("plugins started");
+
+		expect(JSON.parse(deactivated)).toMatchObject({
+			plugin: "workbench/reference",
+			isMarkedActive: false,
+			isRestartPending: true,
+		});
+		expect(restartAnswer).toEqual({});
+		expect(shutdown).toContainEqual(
+			expect.objectContaining({
+				message: "shutting down",
+				reason: "restart",
+			}),
+		);
+		expect(exitCode).toBe(0);
+		expect(secondStart.at(-1)).toMatchObject({
+			message: "plugins started",
+			active: ["workbench/default-layout"],
+		});
+	});
+
 	test("keep running and tell the operator why a plugin marked active was not loaded", async () => {
 		const database = await freshDatabase();
 		await markActivePlugins(database, sourcesDirectory, [
@@ -780,28 +897,7 @@ describe("HTTP API of an instance", () => {
 		await markActivePlugins(database, sourcesDirectory, [
 			"workbench/reference",
 		]);
-		const command = Bun.spawn(
-			[
-				process.execPath,
-				CREATE_SERVICE_ACCOUNT,
-				"--name",
-				"admin",
-				"--valid-days",
-				"1",
-			],
-			{
-				env: {
-					PATH: process.env.PATH ?? "",
-					DATABASE_URL: database.url,
-					SECRETS_KEY: TEST_SECRETS_KEY,
-				},
-				stdout: "pipe",
-				stderr: "pipe",
-			},
-		);
-		const admin = z
-			.object({ serviceAccount: z.string(), token: z.string() })
-			.parse(JSON.parse(await new Response(command.stdout).text()));
+		const admin = await instanceAdmin(database);
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
@@ -832,6 +928,34 @@ describe("HTTP API of an instance", () => {
 });
 
 describe("MCP endpoint of an instance", () => {
+	test("offers the instance admin the tools that activate and deactivate plugins and restart the instance", async () => {
+		const database = await freshDatabase();
+		const admin = await instanceAdmin(database);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+			INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
+		});
+		const started = serverStarted(
+			await readLog(instance.stdout).until("instance started"),
+		);
+		const client = await mcp.connectedClient(
+			`http://127.0.0.1:${started.port}`,
+			admin.token,
+		);
+
+		const { tools } = await client.listTools();
+
+		expect(tools.map((tool) => tool.name)).toEqual(
+			expect.arrayContaining([
+				"core_activatePlugin",
+				"core_deactivatePlugin",
+				"core_restartInstance",
+			]),
+		);
+	});
+
 	test("lists the tools of the reference plugin and runs one for a token the operator created", async () => {
 		const database = await freshDatabase();
 		await markActivePlugins(database, sourcesDirectory, [

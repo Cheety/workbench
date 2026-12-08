@@ -32,7 +32,11 @@ import {
 	type ServerOptions,
 	startServer,
 } from "./server.ts";
-import { reportFailedStart, shutDownInstance } from "./shutdown.ts";
+import {
+	type ExitCode,
+	reportFailedStart,
+	shutDownInstance,
+} from "./shutdown.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 
@@ -49,6 +53,10 @@ const OPERATION_CONNECTION_TIMEOUT_S = 10;
 const OPERATION_STATEMENT_TIMEOUT_MS = 60_000;
 
 const DATABASE_CLOSE_TIMEOUT_S = 5;
+
+// The restart begins only after the server has had time to send the answer
+// of the restart call; stopping the server closes every open connection.
+const RESTART_DELAY_MS = 1_000;
 
 const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
 
@@ -196,6 +204,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		OPERATION_STATEMENT_TIMEOUT_MS,
 	);
 	const client = await loadClientAssets(config.clientDirectory);
+	const restart = Promise.withResolvers<void>();
 	const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
 		sql,
 		cancellation,
@@ -208,6 +217,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
 		oidcFetch: (url, init) => fetch(url, init),
 		setTimer: setSystemTimer,
+		restartRequested: () => restart.resolve(),
 		logger,
 	});
 	const server = startServerOrExit({
@@ -226,28 +236,38 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 
 	const plugins = reportFailedStart(instance.run(), logger);
 
-	for (const signal of ["SIGTERM", "SIGINT"] as const) {
-		process.once(signal, () => {
-			logger.info("shutting down", { signal });
-			void shutDownInstance(
-				{
-					stopStartingPlugins: instance.stop,
-					server,
-					eventDelivery,
-					jobQueue,
-					realtime,
-					plugins,
-					database: {
-						close: async () => {
-							await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
-							await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
-						},
+	let shutdown: Promise<ExitCode> | undefined;
+	const shutDown = (cause: ShutdownCause): void => {
+		if (shutdown !== undefined) return;
+		logger.info("shutting down", cause);
+		shutdown = shutDownInstance(
+			{
+				stopStartingPlugins: instance.stop,
+				server,
+				eventDelivery,
+				jobQueue,
+				realtime,
+				plugins,
+				database: {
+					close: async () => {
+						await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+						await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
 					},
 				},
-				logger,
-			).then((exitCode) => process.exit(exitCode));
-		});
-	}
+			},
+			logger,
+		);
+		void shutdown.then((exitCode) => process.exit(exitCode));
+	};
+	for (const signal of ["SIGTERM", "SIGINT"] as const)
+		process.once(signal, () => shutDown({ signal }));
+	void restart.promise.then(() =>
+		setSystemTimer(() => shutDown({ reason: "restart" }), RESTART_DELAY_MS),
+	);
 }
+
+type ShutdownCause =
+	| { readonly signal: "SIGTERM" | "SIGINT" }
+	| { readonly reason: "restart" };
 
 if (import.meta.main) await runInstance("install_on_first_start");

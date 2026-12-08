@@ -514,6 +514,7 @@ async function startLedgerPipeline(
 		newJobId: () => crypto.randomUUID(),
 		eventsCommitted: () => {},
 		jobsCommitted: () => {},
+		restartRequested: () => {},
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),

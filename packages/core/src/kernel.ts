@@ -32,6 +32,7 @@ import {
 	registerOperations,
 } from "./operation-registry.ts";
 import { catalogOverrides } from "./overrides.ts";
+import { catalogLoadedPlugins } from "./plugin-administration.ts";
 import { catalogPlugins, type PluginDiscovery } from "./plugin-catalog.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { BUILT_IN_CAPABILITIES, type ValidPlugin } from "./plugin-manifest.ts";
@@ -124,12 +125,15 @@ export async function startPlugins(
 		active: activeNames,
 		failures: failures.all,
 		operations: registerOperations([
-			...coreOperations(
+			...coreOperations({
 				settings,
-				new Set(active.flatMap((plugin) => plugin.linkTypes)),
-				catalogOverrides(active.flatMap((plugin) => plugin.overrides)),
-				catalogRegistrations(active, acceptedContributions),
-			),
+				linkTypes: new Set(active.flatMap((plugin) => plugin.linkTypes)),
+				overrides: catalogOverrides(
+					active.flatMap((plugin) => plugin.overrides),
+				),
+				registrations: catalogRegistrations(active, acceptedContributions),
+				loaded: catalogLoadedPlugins(active),
+			}),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
 		settings,
