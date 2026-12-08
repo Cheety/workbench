@@ -296,17 +296,33 @@ describe("installing the built-in plugins on the first start", () => {
 		]);
 	});
 
-	test("ignores a source whose description cannot be read and installs the others", async () => {
+	test("installs nothing while a source's description cannot be read, reports it as ignored, and installs all on the first start that reads every source", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		await writeSource(sources, "acme", [{ id: "acme/notes" }]);
 		await mkdir(join(sources, "globex"));
 		await writeFile(join(sources, "globex", "workbench-source.json"), "{");
-		const { installation, entries } = installing(sources);
+		const ignoring = installing(sources);
+		await installBuiltInPluginsOnFirstStart(
+			database.sql,
+			ignoring.installation,
+		);
+		const rowsWhileIgnored = await installedRows();
+		await writeSource(sources, "globex", [{ id: "globex/board" }]);
 
-		await installBuiltInPluginsOnFirstStart(database.sql, installation);
+		await installBuiltInPluginsOnFirstStart(
+			database.sql,
+			installing(sources).installation,
+		);
 
-		expect((await installedRows()).map(({ name }) => name)).toEqual(["notes"]);
-		expect(logged(entries, "plugin package ignored")).toEqual([
+		expect(rowsWhileIgnored).toEqual([]);
+		expect(
+			(await installedRows()).map(({ publisher, name }) => [publisher, name]),
+		).toEqual([
+			["acme", "notes"],
+			["globex", "board"],
+		]);
+		expect(logged(ignoring.entries, "plugins installed")).toEqual([]);
+		expect(logged(ignoring.entries, "plugin package ignored")).toEqual([
 			expect.objectContaining({
 				level: "error",
 				directory: join(sources, "globex"),
