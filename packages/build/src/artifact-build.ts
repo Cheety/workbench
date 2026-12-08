@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
@@ -24,6 +24,7 @@ const MIGRATIONS_DIRECTORY = "migrations";
 const CATALOG_FILE = "catalog.json";
 const STYLESHEET_NAME = "styles";
 const ASSET_NAME = "[name]-[hash].[ext]";
+const OUTPUT_STAGING_PREFIX = ".workbench-build-";
 
 const DESIGN_SYSTEM_TOKENS = Bun.resolveSync(
 	"@workbench/ui/theme.css",
@@ -73,33 +74,76 @@ export async function buildArtifacts(
 			artifacts.push(
 				await buildArtifact(plugin, join(staging, plugin.pluginId)),
 			);
-		await mkdir(options.outputDirectory, { recursive: true });
-		const sourcePlugins = [];
-		for (const { plugin, bytes } of artifacts) {
-			const fileName = artifactFileName(plugin);
-			await Bun.write(join(options.outputDirectory, fileName), bytes);
-			sourcePlugins.push({
-				id: plugin.pluginId,
-				version: plugin.version,
-				artifact: {
-					url: new URL(fileName, options.baseUrl).href,
-					sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
-				},
-			});
-		}
 		const source: WorkbenchSource = {
 			format: SOURCE_FORMAT,
 			publisher,
-			plugins: sourcePlugins,
+			plugins: artifacts.map(({ plugin, bytes }) => ({
+				id: plugin.pluginId,
+				version: plugin.version,
+				artifact: {
+					url: new URL(artifactFileName(plugin), options.baseUrl).href,
+					sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+				},
+			})),
 			signature: null,
 		};
-		await Bun.write(
-			join(options.outputDirectory, SOURCE_FILE),
-			`${JSON.stringify(source, null, "\t")}\n`,
-		);
+		await publishFiles(options.outputDirectory, [
+			...artifacts.map(({ plugin, bytes }) => ({
+				name: artifactFileName(plugin),
+				content: bytes,
+			})),
+			{
+				name: SOURCE_FILE,
+				content: `${JSON.stringify(source, null, "\t")}\n`,
+			},
+		]);
 		return source;
 	} finally {
 		await rm(staging, { recursive: true, force: true });
+	}
+}
+
+type OutputFile = {
+	readonly name: string;
+	readonly content: Uint8Array | string;
+};
+
+// Every file is written in full to a staging directory on the same file
+// system and only then renamed into place, so a failed build never leaves a
+// partial file under a final name. workbench-source.json comes last, so it
+// never names an artifact that is not in place.
+async function publishFiles(
+	directory: string,
+	files: readonly OutputFile[],
+): Promise<void> {
+	const staging = await writing(directory, async () => {
+		await mkdir(directory, { recursive: true });
+		return mkdtemp(join(directory, OUTPUT_STAGING_PREFIX));
+	});
+	try {
+		for (const { name, content } of files)
+			await writing(join(directory, name), () =>
+				Bun.write(join(staging, name), content),
+			);
+		for (const { name } of files)
+			await writing(join(directory, name), () =>
+				rename(join(staging, name), join(directory, name)),
+			);
+	} finally {
+		await rm(staging, { recursive: true, force: true });
+	}
+}
+
+async function writing<Result>(
+	path: string,
+	write: () => Promise<Result>,
+): Promise<Result> {
+	try {
+		return await write();
+	} catch (error) {
+		throw new ArtifactBuildError([
+			`${path} cannot be written: ${error instanceof Error ? error.message : String(error)}`,
+		]);
 	}
 }
 

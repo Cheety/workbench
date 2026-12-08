@@ -672,6 +672,45 @@ describe("a plugin package the build rejects", () => {
 	);
 });
 
+describe("an output directory the build cannot write completely", () => {
+	test(
+		"names the file it cannot write and leaves no partial file and the previous workbench-source.json in the output directory",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-notes": notesPlugin({ catalog: VALID_NOTES_CATALOG }),
+				"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+			const blocked = join(output, "acme-tasks-0.3.1.tar.gz");
+			await mkdir(join(blocked, "occupied"), { recursive: true });
+			const previousSource = '{"format":1,"previous":true}\n';
+			await Bun.write(join(output, "workbench-source.json"), previousSource);
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				`the artifacts could not be built:\n- ${blocked} cannot be written:`,
+			);
+			expect(await Bun.file(join(output, "workbench-source.json")).text()).toBe(
+				previousSource,
+			);
+			expect(await readdir(blocked)).toEqual(["occupied"]);
+			expect(
+				(await readdir(output)).filter(
+					(name) =>
+						![
+							"acme-notes-1.2.0.tar.gz",
+							"acme-tasks-0.3.1.tar.gz",
+							"workbench-source.json",
+						].includes(name),
+				),
+			).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+});
+
 describe("a call the build tool does not understand", () => {
 	test.each([
 		{ problem: "--base-url is missing", args: ["--output", "artifacts"] },
