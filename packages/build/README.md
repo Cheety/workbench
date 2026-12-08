@@ -44,7 +44,7 @@ workbench-build --output dist/artifacts --base-url https://github.com/acme/plugi
 ```
 
 - `--repository`: Wurzel des Monorepos, ohne Angabe das aktuelle Verzeichnis. Plugin-Pakete sind das Repository selbst und jedes Paket der `workspaces` aus seiner `package.json`, dessen `package.json` `workbench.plugin` nennt.
-- `--output`: Verzeichnis für die Artefakte und `workbench-source.json`; es wird angelegt, gleichnamige Dateien werden überschrieben.
+- `--output`: Verzeichnis für die Artefakte und `workbench-source.json`; es wird angelegt, gleichnamige Dateien werden überschrieben. Jede Datei entsteht zuerst vollständig in einem Staging-Verzeichnis `.workbench-build-*` darin und wird dann unter ihren Namen umbenannt, `workbench-source.json` zuletzt: Unter dem Namen einer Ausgabe liegt nie eine halb geschriebene Datei, und `workbench-source.json` nennt nur Artefakte, die schon an ihrem Platz liegen. Das Staging-Verzeichnis wird danach entfernt; nur ein abgebrochener Prozess hinterlässt es.
 - `--base-url`: wo die Artefakte veröffentlicht werden, `http` oder `https`. Die URL eines Artefakts ist sein Dateiname, aufgelöst gegen diese Adresse; ein fehlender abschließender `/` wird ergänzt.
 - `--publisher`: baut nur die Plugins dieses Herausgebers, ohne Angabe alle. So baut ein Monorepo mit Plugins mehrerer Herausgeber je Herausgeber eine Quelle; die Instanz nutzt das für ihre eingebauten Quellen (ADR-0059).
 
@@ -56,6 +56,8 @@ Jedes Plugin-Paket prüft es wie die Instanz: Deklaration in der `package.json`,
 the artifacts could not be built:
 - plugin package "@acme/plugin-tasks" has an invalid manifest: manifest.name "acme/chores" differs from the plugin ID "acme/tasks" that package.json declares
 ```
+
+Lässt sich eine Ausgabe nicht schreiben, endet es ebenso mit Exit-Code 1 und nennt die Datei (`- <pfad> cannot be written: <grund>`); was schon an seinem Platz lag, bleibt, eine ältere `workbench-source.json` bleibt dann unverändert.
 
 Fehlt `--output` oder `--base-url`, ist eine Option unbekannt oder die Basis-URL ungültig, endet es mit Exit-Code 2 und der Zeile `usage: …`.
 
