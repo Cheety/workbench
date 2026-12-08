@@ -155,7 +155,7 @@
 	"pluginsLoading": "Loading the installed plugins…",
 	"pluginsLoadFailed": "The installed plugins could not be loaded.",
 	"pluginsTakeEffectAfterRestart": "Activating or deactivating a plugin takes effect only once the instance restarts.",
-	"pluginsRestartPending": "A restart is pending: the plugins marked active differ from those running.",
+	"pluginsRestartPending": "A restart is pending: the plugins marked active differ from those the instance tried to load at its last start.",
 	"pluginsNoRestartPending": "No restart is pending.",
 	"installedPlugins": "Installed plugins",
 	"pluginPublisher": "Publisher",

@@ -155,7 +155,7 @@
 	"pluginsLoading": "Die installierten Plugins werden geladen…",
 	"pluginsLoadFailed": "Die installierten Plugins konnten nicht geladen werden.",
 	"pluginsTakeEffectAfterRestart": "Aktivieren und Deaktivieren eines Plugins wirkt erst, wenn die Instanz neu startet.",
-	"pluginsRestartPending": "Ein Neustart steht aus: Die als aktiv markierten Plugins weichen von denen ab, die laufen.",
+	"pluginsRestartPending": "Ein Neustart steht aus: Die als aktiv markierten Plugins weichen von denen ab, die die Instanz bei ihrem letzten Start zu laden versucht hat.",
 	"pluginsNoRestartPending": "Kein Neustart steht aus.",
 	"installedPlugins": "Installierte Plugins",
 	"pluginPublisher": "Herausgeber",
