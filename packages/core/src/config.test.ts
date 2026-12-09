@@ -17,6 +17,16 @@ const DATABASE_URL =
 
 const SECRETS_KEY = "c2VjcmV0cy1rZXktb2YtdGhpcy10ZXN0LTMyLWJ5dGU=";
 
+const LONGEST_JOB_CLASS = "a".repeat(63);
+
+const ROLE_PROBLEM = "must be one of main, worker";
+
+const JOB_CLASSES_PROBLEM =
+	'must be a comma-separated list of Job-Klassen, each of lowercase letters and digits, single hyphens between them, such as "heavy", with at most 63 characters';
+
+const PLUGINS_PROBLEM =
+	'must be a comma-separated list of plugin IDs, such as "acme/gallery"';
+
 const SECRETS_KEY_BYTES = Buffer.from(SECRETS_KEY, "base64");
 
 const FIRST_KEY_BYTES = [...SECRETS_KEY_BYTES.subarray(0, 4)];
@@ -599,18 +609,27 @@ describe("loadConfig with Worker-Prozesse", () => {
 		]);
 	});
 
+	test("accepts a Job-Klasse of the maximum length", () => {
+		const config = loadConfig({
+			env: {
+				DATABASE_URL,
+				SECRETS_KEY,
+				WORKER_JOB_CLASSES: LONGEST_JOB_CLASS,
+			},
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.jobShare.workerJobs.jobClasses).toEqual([LONGEST_JOB_CLASS]);
+	});
+
 	test.each([
-		["PROCESS_ROLE", "helper", "must be one of main, worker"],
-		[
-			"WORKER_JOB_CLASSES",
-			"Heavy",
-			'must be a comma-separated list of Job-Klassen, each of lowercase letters and digits, single hyphens between them, such as "heavy", with at most 63 characters',
-		],
-		[
-			"WORKER_PLUGINS",
-			"gallery",
-			'must be a comma-separated list of plugin IDs, such as "acme/gallery"',
-		],
+		["PROCESS_ROLE", "helper", ROLE_PROBLEM],
+		["WORKER_JOB_CLASSES", "Heavy", JOB_CLASSES_PROBLEM],
+		["WORKER_JOB_CLASSES", `${LONGEST_JOB_CLASS}a`, JOB_CLASSES_PROBLEM],
+		["WORKER_JOB_CLASSES", "heavy,", JOB_CLASSES_PROBLEM],
+		["WORKER_JOB_CLASSES", "heavy, ,media", JOB_CLASSES_PROBLEM],
+		["WORKER_PLUGINS", "gallery", PLUGINS_PROBLEM],
+		["WORKER_PLUGINS", "acme/heavy,,", PLUGINS_PROBLEM],
 	])("rejects %s=%s", (variable, value, problem) => {
 		const error = captureInvalidConfig({
 			DATABASE_URL,
