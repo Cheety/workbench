@@ -14,7 +14,12 @@ export type FakeSource = {
 	answerWithServerError(path: string): void;
 	hang(path: string): void;
 	serveEndlessly(path: string): void;
+	stallAfterHeaders(path: string): void;
 	requestedPaths(): readonly string[];
+	requestReceived(path: string): Promise<void>;
+	readonly fetch: SourceFetcher;
+	answered(): Promise<void>;
+	isAbandoned(): boolean;
 	stop(): Promise<void>;
 };
 
@@ -22,18 +27,30 @@ type Behavior =
 	| { readonly kind: "file"; readonly bytes: Uint8Array }
 	| { readonly kind: "server_error" }
 	| { readonly kind: "hang" }
-	| { readonly kind: "endless" };
+	| { readonly kind: "endless" }
+	| { readonly kind: "stalled" };
 
 export function startFakeSource(): FakeSource {
 	const behaviors = new Map<string, Behavior>();
 	const hanging: Array<() => void> = [];
 	const requested: string[] = [];
+	const arrivals = new Map<string, PromiseWithResolvers<void>>();
+	const arrivalOf = (path: string) => {
+		const known = arrivals.get(path);
+		if (known !== undefined) return known;
+		const arrival = Promise.withResolvers<void>();
+		arrivals.set(path, arrival);
+		return arrival;
+	};
+	const signals: AbortSignal[] = [];
+	const answers = Promise.withResolvers<void>();
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch: (request) => {
 			const { pathname } = new URL(request.url);
 			requested.push(pathname.slice(1));
+			arrivalOf(pathname.slice(1)).resolve();
 			const behavior = behaviors.get(pathname);
 			if (behavior === undefined)
 				return new Response(null, { status: NOT_SERVED });
@@ -50,6 +67,8 @@ export function startFakeSource(): FakeSource {
 					});
 				case "endless":
 					return new Response(endlessBody());
+				case "stalled":
+					return new Response(stalledBody());
 			}
 		},
 	});
@@ -75,7 +94,17 @@ export function startFakeSource(): FakeSource {
 		answerWithServerError: (path) => set(path, { kind: "server_error" }),
 		hang: (path) => set(path, { kind: "hang" }),
 		serveEndlessly: (path) => set(path, { kind: "endless" }),
+		stallAfterHeaders: (path) => set(path, { kind: "stalled" }),
 		requestedPaths: () => [...requested],
+		requestReceived: (path) => arrivalOf(path).promise,
+		fetch: (url, init) => {
+			if (init.signal) signals.push(init.signal);
+			const response = fetch(url, init);
+			response.then(answers.resolve, () => {});
+			return response;
+		},
+		answered: () => answers.promise,
+		isAbandoned: () => signals.some(({ aborted }) => aborted),
 		stop: async () => {
 			for (const answer of hanging.splice(0)) answer();
 			await server.stop(true);
@@ -87,6 +116,13 @@ function endlessBody(): ReadableStream<Uint8Array> {
 	const chunk = new Uint8Array(OVERSIZED_CHUNK_BYTES).fill(0x20);
 	return new ReadableStream({
 		pull: (controller) => controller.enqueue(chunk),
+	});
+}
+
+function stalledBody(): ReadableStream<Uint8Array> {
+	return new ReadableStream({
+		start: (controller) => controller.enqueue(new Uint8Array([0x20])),
+		pull: () => new Promise<void>(() => {}),
 	});
 }
 

@@ -49,3 +49,40 @@ describe("a manual timer", () => {
 		expect(timer.pendingCount()).toBe(1);
 	});
 });
+
+describe("advancing a manual timer", () => {
+	test("expires every timer whose deadline the advance reaches, in the order of their deadlines", () => {
+		const timer = manualTimer();
+		const expired: string[] = [];
+		timer.setTimer(() => expired.push("late"), 300);
+		timer.setTimer(() => expired.push("early"), 100);
+		timer.setTimer(() => expired.push("beyond"), 301);
+
+		timer.advanceBy(300);
+
+		expect(expired).toEqual(["early", "late"]);
+	});
+
+	test("counts each advance from where the previous one stopped", () => {
+		const timer = manualTimer();
+		const expired: string[] = [];
+		timer.setTimer(() => expired.push("due"), 100);
+		timer.advanceBy(99);
+
+		timer.advanceBy(1);
+
+		expect(expired).toEqual(["due"]);
+	});
+
+	test("expires a timer set while advancing once its deadline lies within the advance", () => {
+		const timer = manualTimer();
+		const expired: string[] = [];
+		timer.setTimer(() => {
+			timer.setTimer(() => expired.push("set while advancing"), 50);
+		}, 100);
+
+		timer.advanceBy(150);
+
+		expect(expired).toEqual(["set while advancing"]);
+	});
+});

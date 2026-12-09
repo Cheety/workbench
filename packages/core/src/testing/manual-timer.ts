@@ -8,6 +8,7 @@ export type ManualTimer = {
 	pendingDelaysMs(): readonly number[];
 	set(): Promise<void>;
 	expire(): void;
+	advanceBy(ms: number): void;
 };
 
 type PendingTimer = {
@@ -21,6 +22,11 @@ export function manualTimer(): ManualTimer {
 	const pending: PendingTimer[] = [];
 	let nowMs = 0;
 	let announce: (() => void) | undefined;
+	const fire = (timer: PendingTimer) => {
+		pending.splice(pending.indexOf(timer), 1);
+		nowMs = timer.deadlineMs;
+		timer.expire();
+	};
 	return {
 		setTimer: (expire, delayMs) => {
 			delaysMs.push(delayMs);
@@ -42,17 +48,29 @@ export function manualTimer(): ManualTimer {
 				announce = resolve;
 			}),
 		expire: () => {
-			const soonest = pending.reduce<PendingTimer | undefined>(
-				(found, timer) =>
-					found === undefined || timer.deadlineMs < found.deadlineMs
-						? timer
-						: found,
-				undefined,
-			);
+			const soonest = soonestOf(pending);
 			if (soonest === undefined) throw new Error("no timer is pending");
-			pending.splice(pending.indexOf(soonest), 1);
-			nowMs = soonest.deadlineMs;
-			soonest.expire();
+			fire(soonest);
+		},
+		advanceBy: (ms) => {
+			const targetMs = nowMs + ms;
+			for (
+				let soonest = soonestOf(pending);
+				soonest !== undefined && soonest.deadlineMs <= targetMs;
+				soonest = soonestOf(pending)
+			)
+				fire(soonest);
+			nowMs = targetMs;
 		},
 	};
+}
+
+function soonestOf(pending: readonly PendingTimer[]): PendingTimer | undefined {
+	return pending.reduce<PendingTimer | undefined>(
+		(found, timer) =>
+			found === undefined || timer.deadlineMs < found.deadlineMs
+				? timer
+				: found,
+		undefined,
+	);
 }

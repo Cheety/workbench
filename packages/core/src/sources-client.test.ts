@@ -43,7 +43,7 @@ beforeEach(() => {
 	source = startFakeSource();
 	timer = manualTimer();
 	client = sourcesClientOf({
-		fetch: (url, init) => fetch(url, init),
+		fetch: source.fetch,
 		setTimer: timer.setTimer,
 	});
 });
@@ -88,12 +88,34 @@ describe("fetching a source", () => {
 		});
 	});
 
-	test("waits at most 5 seconds for an answer and 15 seconds for the whole document", async () => {
-		source.serve(SOURCE_FILE, ACME_SOURCE);
+	test("waits 5 seconds for the headers of an answer, then gives up", async () => {
+		source.hang(SOURCE_FILE);
+		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE));
+		await source.requestReceived(SOURCE_FILE);
+		timer.advanceBy(4_999);
+		expect(source.isAbandoned()).toBe(false);
 
-		await client.fetchSource(source.urlOf(SOURCE_FILE));
+		timer.advanceBy(1);
 
-		expect(new Set(timer.delaysMs)).toEqual(new Set([5_000, 15_000]));
+		expect(await fetching).toMatchObject({
+			kind: "failed",
+			reason: "timed_out",
+		});
+	});
+
+	test("waits 15 seconds in total for a document whose body stalls after the headers, then gives up", async () => {
+		source.stallAfterHeaders(SOURCE_FILE);
+		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE));
+		await source.answered();
+		timer.advanceBy(14_999);
+		expect(source.isAbandoned()).toBe(false);
+
+		timer.advanceBy(1);
+
+		expect(await fetching).toMatchObject({
+			kind: "failed",
+			reason: "timed_out",
+		});
 	});
 });
 
