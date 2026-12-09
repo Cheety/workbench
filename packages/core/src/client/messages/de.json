@@ -198,6 +198,7 @@
 	"pluginOptionalDependencies": "Optionale Plugins",
 	"noPluginDescription": "Keine Beschreibung",
 	"noPluginRequirements": "Keine",
+	"noOptionalPlugins": "Keine",
 	"sourcePublisherTaken": "Die Instanz hat schon eine Quelle oder ein eingebautes Plugin dieses Herausgebers; ändere stattdessen die URL dieser Quelle.",
 	"sourcePublisherReserved": "Der Herausgeber workbench ist für die eingebauten Plugins reserviert.",
 	"sourcePublisherChanged": "Die Quelle unter der neuen URL nennt einen anderen Herausgeber.",

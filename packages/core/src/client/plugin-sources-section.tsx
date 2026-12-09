@@ -209,10 +209,10 @@ function AvailablePluginsTable({
 							{plugin.description ?? messages.noPluginDescription}
 						</td>
 						<td className="py-1 pr-4">
-							{rangesText(plugin.requires, messages)}
+							{pluginRangesText(plugin.requires, messages.noPluginRequirements)}
 						</td>
 						<td className="py-1 pr-4">
-							{rangesText(plugin.optional, messages)}
+							{pluginRangesText(plugin.optional, messages.noOptionalPlugins)}
 						</td>
 						<td className="py-1">
 							<InstallAction
@@ -262,12 +262,13 @@ function urlIn(form: HTMLFormElement): string {
 	return String(new FormData(form).get("url") ?? "");
 }
 
-function rangesText(
-	ranges: AvailablePlugin["requires"],
-	messages: ShellMessages,
+/** Lists plugin IDs with their SemVer ranges, or `none` when there are none. */
+function pluginRangesText(
+	ranges: Readonly<Record<string, string>>,
+	none: string,
 ): string {
 	const named = Object.entries(ranges).map(
 		([plugin, range]) => `${plugin} ${range}`,
 	);
-	return named.length === 0 ? messages.noPluginRequirements : named.join(", ");
+	return named.length === 0 ? none : named.join(", ");
 }
