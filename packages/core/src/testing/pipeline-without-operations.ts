@@ -12,6 +12,7 @@ import {
 import { registerOperations } from "../operation-registry.ts";
 import { NO_SERVICES } from "../service-registry.ts";
 import { NO_SETTINGS } from "../settings.ts";
+import { OFFLINE_SOURCES } from "./fake-source.ts";
 import { testSecretsKey } from "./secrets-key.ts";
 
 export type PipelineWithoutOperationsSources = {
@@ -47,6 +48,7 @@ export function pipelineWithoutOperations({
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
 		presenceIn: () => [],

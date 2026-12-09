@@ -23,6 +23,7 @@ import { quote } from "./quote.ts";
 import { type DeclaredRights, isRightOf } from "./rights.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
 import type { SecretsKey } from "./secrets-key.ts";
+import type { SourcesClient } from "./sources-client.ts";
 
 export type RoleGrant = {
 	readonly by: "role";
@@ -60,6 +61,11 @@ export type InstanceContext = {
 	requestRestart(): void;
 };
 
+export type PreparationContext = {
+	readonly sql: Sql;
+	readonly sources: SourcesClient;
+};
+
 type DescribedOperation = {
 	readonly name: string;
 	readonly owner: Owner;
@@ -84,7 +90,12 @@ export type WorkspaceOperation = DescribedOperation & {
 export type InstanceOperation = DescribedOperation & {
 	readonly scope: "instance";
 	readonly grant: InstanceAdminGrant | EveryActorGrant;
-	execute(input: unknown, ctx: InstanceContext): Promise<unknown>;
+	prepare(input: unknown, ctx: PreparationContext): Promise<unknown>;
+	execute(
+		input: unknown,
+		ctx: InstanceContext,
+		prepared: unknown,
+	): Promise<unknown>;
 };
 
 export type RegisteredOperation = WorkspaceOperation | InstanceOperation;
@@ -98,17 +109,22 @@ export type AuditedBy<Input, Output> =
 			auditSubject(input: Input, output: Output): AuditSubject;
 	  };
 
-export type InstanceOperationDefinition<Input, Output> = {
+export type InstanceOperationDefinition<Input, Output, Prepared = undefined> = {
 	readonly name: string;
 	readonly right: string;
 	readonly input: Schema<Input>;
 	readonly output: Schema<Output>;
-	execute(input: Input, ctx: InstanceContext): Promise<Output>;
+	prepare?(input: Input, ctx: PreparationContext): Promise<Prepared>;
+	execute(
+		input: Input,
+		ctx: InstanceContext,
+		prepared: Prepared,
+	): Promise<Output>;
 } & AuditedBy<Input, Output>;
 
-export function defineInstanceOperation<Input, Output>(
-	definition: InstanceOperationDefinition<Input, Output>,
-): InstanceOperationDefinition<Input, Output> {
+export function defineInstanceOperation<Input, Output, Prepared = undefined>(
+	definition: InstanceOperationDefinition<Input, Output, Prepared>,
+): InstanceOperationDefinition<Input, Output, Prepared> {
 	return definition;
 }
 
@@ -180,14 +196,15 @@ function auditSubjectOf(
 
 export function instanceOperationOf(
 	owner: Owner,
-	definition: InstanceOperationDefinition<unknown, unknown>,
+	definition: InstanceOperationDefinition<unknown, unknown, unknown>,
 	grant: InstanceAdminGrant | EveryActorGrant,
 ): InstanceOperation {
 	return {
 		...describedCoreOperationOf(owner, definition),
 		scope: "instance",
 		grant,
-		execute: (value, ctx) => definition.execute(value, ctx),
+		prepare: async (value, ctx) => definition.prepare?.(value, ctx),
+		execute: (value, ctx, prepared) => definition.execute(value, ctx, prepared),
 	};
 }
 

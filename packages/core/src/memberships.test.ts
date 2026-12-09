@@ -19,6 +19,7 @@ import {
 	migrateCoreSchema,
 	migrateSchemas,
 } from "./schema-migrations.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
@@ -152,6 +153,7 @@ async function startBellPipeline(
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
 		execTimer: setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf([ADMIN]),
 		presenceIn: () => [],

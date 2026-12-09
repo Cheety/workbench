@@ -13,6 +13,7 @@ const installedPluginsSchema = z.object({
 			isLoaded: z.boolean(),
 			isRestartPending: z.boolean(),
 			loadFailure: z.object({ reason: z.string() }).nullable(),
+			hasNoMoreUpdates: z.boolean(),
 		}),
 	),
 });
@@ -20,6 +21,29 @@ const installedPluginsSchema = z.object({
 export type InstalledPlugins = z.infer<typeof installedPluginsSchema>;
 
 export type InstalledPlugin = InstalledPlugins["plugins"][number];
+
+const sourcesSchema = z.object({
+	sources: z.array(
+		z.object({
+			publisher: z.string(),
+			url: z.string(),
+			plugins: z.array(
+				z.object({
+					plugin: z.string(),
+					publisher: z.string(),
+					name: z.string(),
+					version: z.string(),
+					description: z.string().nullable(),
+					requires: z.record(z.string(), z.string()),
+				}),
+			),
+		}),
+	),
+});
+
+export type Source = z.infer<typeof sourcesSchema>["sources"][number];
+
+export type AvailablePlugin = Source["plugins"][number];
 
 export const PLUGIN_REQUIRED = "core.plugin_required";
 
@@ -63,4 +87,38 @@ export async function restartInstance(session: Session): Promise<void> {
 		instanceOperationPath("core.restartInstance"),
 		{},
 	);
+}
+
+export async function listSources(
+	session: Session,
+): Promise<readonly Source[]> {
+	return sourcesSchema.parse(
+		await callOperation(session, instanceOperationPath("core.listSources"), {}),
+	).sources;
+}
+
+export async function addSource(session: Session, url: string): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.addSource"), {
+		url,
+	});
+}
+
+export async function changeSourceUrl(
+	session: Session,
+	publisher: string,
+	url: string,
+): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.changeSourceUrl"), {
+		publisher,
+		url,
+	});
+}
+
+export async function removeSource(
+	session: Session,
+	publisher: string,
+): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.removeSource"), {
+		publisher,
+	});
 }

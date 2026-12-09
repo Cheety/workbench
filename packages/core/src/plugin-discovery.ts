@@ -66,6 +66,7 @@ export type PluginDeclaration = {
 	readonly packageName: string;
 	readonly pluginId: string;
 	readonly version: unknown;
+	readonly description: string | null;
 	readonly entry: string;
 	readonly migrations: string | undefined;
 	readonly client:
@@ -148,6 +149,10 @@ export async function readPluginDeclaration(
 				typeof packageJson.name === "string" ? packageJson.name : root,
 			pluginId,
 			version: packageJson.version,
+			description:
+				typeof packageJson.description === "string"
+					? packageJson.description
+					: null,
 			entry: entryPath,
 			migrations: migrationsPath,
 			client:

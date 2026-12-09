@@ -62,6 +62,14 @@ _Avoid_: Plugin-Fehler, Startfehler
 Die Adresse einer `workbench-source.json`, die der Instanz-Admin der Instanz hinzufügt und die Plugins eines Herausgebers mit Versionen, Artefakten und Digests anbietet. Eine Quelle macht Plugins nur sichtbar; vertraut wird jedem Plugin erst, wenn der Instanz-Admin es installiert. Eine private Quelle verlangt ein Secret der Instanz aus `core.secrets`; die eingebaute Quelle des Images liefert die eingebauten Plugins.
 _Avoid_: Registry, Repository, Feed, Store
 
+**Verfügbares Plugin**:
+Ein Plugin in einer Version, das eine Quelle der Instanz anbietet, mit Herausgeber, Name, Beschreibung und Voraussetzungen. Die Instanz kennt es aus dem letzten Abruf der Quelle; installiert ist es damit nicht.
+_Avoid_: angebotenes Paket, Katalog-Eintrag (der Katalog ist, was ein Client-Teil über sich sagt)
+
+**Keine Updates mehr**:
+Der Zustand eines installierten Plugins, dessen Quelle der Instanz-Admin entfernt hat. Es bleibt installiert und, wie es war, aktiv oder nicht; eine neuere Version kann die Instanz ihm nicht mehr anbieten.
+_Avoid_: verwaist, veraltet
+
 **Herausgeber**:
 Wer Plugins baut und über eine Quelle anbietet. Die Quelle erklärt ihn, er ist innerhalb einer Instanz eindeutig und bildet den ersten Teil der Plugin-ID `herausgeber/name`; `workbench` ist für die eingebauten Plugins reserviert.
 _Avoid_: Publisher, Autor, Anbieter, Vendor

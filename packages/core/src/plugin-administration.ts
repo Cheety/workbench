@@ -91,6 +91,7 @@ const listedRow = z.object({
 	name: z.string(),
 	version: z.string(),
 	active: z.boolean(),
+	has_no_more_updates: z.boolean(),
 });
 
 const installedPlugin = z.object({
@@ -102,6 +103,7 @@ const installedPlugin = z.object({
 	isLoaded: z.boolean(),
 	isRestartPending: z.boolean(),
 	loadFailure: z.object({ reason: z.string() }).nullable(),
+	hasNoMoreUpdates: z.boolean(),
 });
 
 const installedPlugins = z.object({
@@ -239,9 +241,13 @@ export function pluginAdministrationOperationsOf({
 				const plugins = z
 					.array(listedRow)
 					.parse(
-						await ctx.sql`SELECT publisher, name, version, active FROM core.plugins`,
+						await ctx.sql`
+							SELECT publisher, name, version, active,
+								source = 'added' AND source_id IS NULL AS has_no_more_updates
+							FROM core.plugins`,
 					)
-					.map(({ publisher, name, version, active }) => {
+					.map((row) => {
+						const { publisher, name, version, active } = row;
 						const plugin = `${publisher}/${name}`;
 						const loadFailure = findLoadFailure(plugin);
 						return {
@@ -256,6 +262,7 @@ export function pluginAdministrationOperationsOf({
 								loadFailure === undefined
 									? null
 									: { reason: loadFailure.reason },
+							hasNoMoreUpdates: row.has_no_more_updates,
 						};
 					})
 					.toSorted((left, right) =>

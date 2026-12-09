@@ -28,6 +28,7 @@ import {
 	migrateSchemas,
 } from "./schema-migrations.ts";
 import { CORE_SCHEMA } from "./schema-name.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { startInstancePlugins } from "./testing/instance-plugins.ts";
 import {
 	type OperationHarness,
@@ -1398,6 +1399,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
 		presenceIn: () => [],

@@ -35,6 +35,7 @@ import {
 	FAKE_OIDC_CLIENT_SECRET,
 	FAKE_OIDC_ISSUER,
 } from "./fake-oidc-provider.ts";
+import { OFFLINE_SOURCES } from "./fake-source.ts";
 import { startInstancePlugins } from "./instance-plugins.ts";
 import {
 	createFreshDatabase,
@@ -260,6 +261,7 @@ async function startedApiInstance(
 				return new Secret(`wbi_created-invitation-${createdInvitations}`);
 			},
 			secretsKey: options.secretsKey ?? testSecretsKey(),
+			sources: OFFLINE_SOURCES,
 			execTimer: setSystemTimer,
 			isInstanceAdmin,
 			presenceIn: realtime.presenceIn,

@@ -15,6 +15,7 @@ import { type Browser, chromium, type Page } from "playwright";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
+import { type FakeSource, startFakeSource } from "./testing/fake-source.ts";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
@@ -45,6 +46,28 @@ const GALLERY = "acme/gallery";
 const GALLERY_VERSION = "1.0.0";
 
 const GALLERY_INSTALLED_AT = new Date("2026-01-01T00:00:00.000Z");
+
+const SOURCE_FILE = "workbench-source.json";
+
+const MOVED_SOURCE_FILE = "moved/workbench-source.json";
+
+const GALLERY_OFFER = JSON.stringify({
+	format: 1,
+	publisher: "acme",
+	plugins: [
+		{
+			id: GALLERY,
+			version: GALLERY_VERSION,
+			description: "Pictures in a grid",
+			requires: { "acme/maps": "^1.0.0" },
+			artifact: {
+				url: "https://example.org/acme/plugins/acme-gallery-1.0.0.tar.gz",
+				sha256: "0".repeat(64),
+			},
+		},
+	],
+	signature: null,
+});
 
 const PLUGIN_ADMINISTRATION = "?page=plugins";
 
@@ -81,6 +104,7 @@ let sourcesDirectory: string | undefined;
 let pluginCacheDirectory: string | undefined;
 let browser: Browser | undefined;
 const instances: RunningInstance[] = [];
+const fakeSources: FakeSource[] = [];
 
 async function runToSuccess(
 	command: readonly string[],
@@ -186,9 +210,7 @@ async function prepareDatabase(
 	return { database, instanceAdminId };
 }
 
-async function markActiveGalleryRequiringMissingMaps(
-	database: FreshDatabase,
-): Promise<void> {
+function galleryArtifact(): Uint8Array {
 	const description: ArtifactDescription = {
 		format: 1,
 		plugin: GALLERY,
@@ -198,16 +220,39 @@ async function markActiveGalleryRequiringMissingMaps(
 		migrations: [],
 		client: null,
 	};
-	const artifact = tarball([
+	return tarball([
 		{ path: "artifact.json", content: JSON.stringify(description) },
 		{
 			path: "server/plugin.js",
 			content: `import { definePlugin } from "@workbench/sdk";\nexport default definePlugin({ manifest: { name: "${GALLERY}", requires: { "acme/maps": "^1.0.0" } } });\n`,
 		},
 	]);
+}
+
+async function markActiveGalleryRequiringMissingMaps(
+	database: FreshDatabase,
+): Promise<void> {
+	const artifact = galleryArtifact();
 	await database.sql`
 		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
 		VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${sha256Of(artifact)}, 'built_in', true, ${artifact}, ${GALLERY_INSTALLED_AT})`;
+}
+
+async function installGalleryFromItsSource(
+	database: FreshDatabase,
+): Promise<void> {
+	const artifact = galleryArtifact();
+	await database.sql`
+		INSERT INTO core.plugins (publisher, name, version, digest, source, source_id, active, artifact, installed_at)
+		SELECT 'acme', 'gallery', ${GALLERY_VERSION}, ${sha256Of(artifact)}, 'added', id, false, ${artifact}, ${GALLERY_INSTALLED_AT}
+		FROM core.plugin_sources WHERE publisher = 'acme'`;
+}
+
+function startGallerySource(): FakeSource {
+	const source = startFakeSource();
+	fakeSources.push(source);
+	source.serve(SOURCE_FILE, GALLERY_OFFER);
+	return source;
 }
 
 async function startOn({
@@ -261,6 +306,7 @@ beforeAll(async () => {
 }, SETUP_TIMEOUT_MS);
 
 afterEach(async () => {
+	for (const source of fakeSources.splice(0)) await source.stop();
 	for (const instance of instances.splice(0)) {
 		instance.process.kill("SIGKILL");
 		await instance.process.exited;
@@ -339,6 +385,26 @@ async function untilPluginsListed(page: Page): Promise<void> {
 	await page.getByRole("table", { name: "Installed plugins" }).waitFor();
 }
 
+async function addSourceByKeyboard(page: Page, url: URL): Promise<void> {
+	await page.getByLabel("URL of a workbench-source.json").focus();
+	await page.keyboard.type(url.href);
+	await page.keyboard.press("Enter");
+}
+
+async function untilAvailablePluginsListed(page: Page): Promise<void> {
+	await page
+		.getByRole("table", { name: "Available plugins" })
+		.getByRole("cell", { name: GALLERY_VERSION, exact: true })
+		.waitFor();
+}
+
+async function rowsOf(page: Page, table: string): Promise<string[][]> {
+	const rows = page.getByRole("table", { name: table }).locator("tbody tr");
+	return Promise.all(
+		(await rows.all()).map((row) => row.getByRole("cell").allTextContents()),
+	);
+}
+
 async function followByKeyboard(page: Page, link: string): Promise<void> {
 	await page.getByRole("link", { name: link }).focus();
 	await page.keyboard.press("Enter");
@@ -352,6 +418,10 @@ function stateOf(page: Page, plugin: string) {
 		.filter({ has: page.getByRole("cell", { name, exact: true }) })
 		.getByRole("cell")
 		.nth(3);
+}
+
+function updatesOf(page: Page, plugin: string) {
+	return stateOf(page, plugin).locator("xpath=following-sibling::td[1]");
 }
 
 async function focusedName(page: Page): Promise<string> {
@@ -577,6 +647,116 @@ describe("the plugin administration in a browser", () => {
 				violations: [],
 				administrationUrl: PLUGIN_ADMINISTRATION,
 				referenceTabs: 0,
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"lets the instance admin add a source by keyboard and shows its available plugins with publisher, name, version, description and requirements",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+
+			await untilAvailablePluginsListed(page);
+			expect({
+				sources: (await rowsOf(page, "Sources")).map((row) => row.slice(0, 2)),
+				available: await rowsOf(page, "Available plugins"),
+				violations: await wcagViolations(page),
+			}).toEqual({
+				sources: [["acme", source.urlOf(SOURCE_FILE).href]],
+				available: [
+					[
+						"acme",
+						"gallery",
+						GALLERY_VERSION,
+						"Pictures in a grid",
+						"acme/maps ^1.0.0",
+					],
+				],
+				violations: [],
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"tells the instance admin that a source answered with a server error",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			source.answerWithServerError("broken/workbench-source.json");
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+
+			await addSourceByKeyboard(
+				page,
+				source.urlOf("broken/workbench-source.json"),
+			);
+
+			await page
+				.getByRole("status")
+				.getByText("The source answered with a server error.")
+				.waitFor();
+			expect(await page.getByRole("table", { name: "Sources" }).count()).toBe(
+				0,
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"lets the instance admin change the URL of a source and remove it, after which a plugin installed from it gets no more updates",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			source.serve(MOVED_SOURCE_FILE, GALLERY_OFFER);
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			await installGalleryFromItsSource(instance.database);
+			await page.reload();
+			await untilAvailablePluginsListed(page);
+			const updatesBeforeRemoving = await updatesOf(
+				page,
+				GALLERY,
+			).textContent();
+			await page.getByLabel("New URL of the source acme").fill("");
+			await page
+				.getByLabel("New URL of the source acme")
+				.fill(source.urlOf(MOVED_SOURCE_FILE).href);
+			await page
+				.getByRole("button", { name: "Change URL of the source acme" })
+				.click();
+			await page
+				.getByRole("table", { name: "Sources" })
+				.getByRole("cell", {
+					name: source.urlOf(MOVED_SOURCE_FILE).href,
+					exact: true,
+				})
+				.waitFor();
+
+			await page
+				.getByRole("button", { name: "Remove the source acme" })
+				.click();
+
+			await updatesOf(page, GALLERY).getByText("No more updates").waitFor();
+			expect({
+				updatesBeforeRemoving,
+				sources: await page.getByRole("table", { name: "Sources" }).count(),
+				galleryState: await stateOf(page, GALLERY).textContent(),
+			}).toEqual({
+				updatesBeforeRemoving: "",
+				sources: 0,
+				galleryState: "Inactive",
 			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,
