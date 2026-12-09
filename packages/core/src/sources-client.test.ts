@@ -123,6 +123,7 @@ describe("a source the client cannot use", () => {
 	test("times out when the source never answers", async () => {
 		source.hang(SOURCE_FILE);
 		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE));
+		await source.requestReceived(SOURCE_FILE);
 
 		timer.expire();
 

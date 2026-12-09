@@ -331,11 +331,10 @@ describe("adding a source", () => {
 	test("rejects a source that does not answer in time", async () => {
 		const instance = await startInstance();
 		instance.source.hang(SOURCE_FILE);
-		const fetching = instance.timer.set();
 		const result = call(instance.harness, ADMIN, "core.addSource", {
 			url: instance.source.urlOf(SOURCE_FILE).href,
 		});
-		await fetching;
+		await instance.source.requestReceived(SOURCE_FILE);
 
 		instance.timer.expire();
 
@@ -621,7 +620,7 @@ describe("changing the URL of a source", () => {
 			ok: false,
 			failure: { kind: "not_found", code: "core.source_not_found" },
 		});
-		expect(instance.timer.delaysMs).toEqual([]);
+		expect(instance.source.requestedPaths()).toEqual([]);
 	});
 });
 
