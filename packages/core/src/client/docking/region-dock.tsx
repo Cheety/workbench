@@ -18,16 +18,18 @@ import {
 import {
 	createContext,
 	type ReactNode,
+	useCallback,
 	useContext,
 	useEffect,
 	useId,
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { regionName, SHELL_MESSAGES, type ShellMessages } from "../messages.ts";
 import { RegionContributionBar } from "../region-contributions.tsx";
-import { isCompactSize, type Size } from "./compact.ts";
+import { isCompactSize } from "./compact.ts";
 import {
 	type ArrangedRegions,
 	DockingLayout,
@@ -86,10 +88,14 @@ export function useDockingLayout({
 			},
 		};
 	}, [views, locale, saved, onChange]);
+	useReportingOnceRegionsAttached(arranged.docking);
+	return arranged;
+}
+
+function useReportingOnceRegionsAttached(docking: DockingLayout): void {
 	// The effects of the regions below run first, so every region the layout
 	// renders at once is attached when the docking layout starts reporting.
-	useEffect(() => arranged.docking.startReporting(), [arranged]);
-	return arranged;
+	useEffect(() => docking.startReporting(), [docking]);
 }
 
 export function DockingProvider({
@@ -105,27 +111,14 @@ export function DockingProvider({
 const COMPONENTS = { [VIEW_COMPONENT]: DockedView };
 
 function RegionDock({ region }: RegionProps) {
-	const docking = useDocking();
-	const container = useRef<HTMLDivElement>(null);
-	const attached = useRef<DockviewApi | null>(null);
-	useEffect(
-		() => () => {
-			if (attached.current !== null) docking.detach(region, attached.current);
-		},
-		[docking, region],
-	);
-	useEffect(() => {
-		if (container.current === null) return;
-		const observer = withoutStackingLevels(container.current);
-		return () => observer.disconnect();
-	}, []);
+	const attach = useRegionAttachment(region);
 	return (
 		<RegionContext value={region}>
 			<div className="flex h-full w-full flex-col">
 				<RegionContributionBar region={region} place="header" />
 				<RegionContributionBar region={region} place="toolbar" />
 				<div
-					ref={container}
+					ref={keepWithoutStackingLevels}
 					className="min-h-0 w-full flex-1 [&_.dv-tab:focus-visible]:outline-2 [&_.dv-tab:focus-visible]:outline-ring [&_.dv-tab:focus-visible]:-outline-offset-2"
 				>
 					<DockviewReact
@@ -136,10 +129,7 @@ function RegionDock({ region }: RegionProps) {
 						rightHeaderActionsComponent={LayoutActions}
 						popoutUrl={POPOUT_PATH}
 						noPanelsOverlay="emptyGroup"
-						onReady={({ api }) => {
-							attached.current = api;
-							docking.attach(region, api);
-						}}
+						onReady={({ api }) => attach(api)}
 					/>
 				</div>
 				<RegionContributionBar region={region} place="footer" />
@@ -148,9 +138,27 @@ function RegionDock({ region }: RegionProps) {
 	);
 }
 
+function useRegionAttachment(region: Region): (api: DockviewApi) => void {
+	const docking = useDocking();
+	const attached = useRef<DockviewApi | null>(null);
+	useEffect(
+		() => () => {
+			if (attached.current !== null) docking.detach(region, attached.current);
+		},
+		[docking, region],
+	);
+	return (api) => {
+		attached.current = api;
+		docking.attach(region, api);
+	};
+}
+
 const STACKING_LEVEL = "aria-level";
 
-function withoutStackingLevels(container: HTMLElement): MutationObserver {
+function keepWithoutStackingLevels(
+	container: HTMLElement | null,
+): (() => void) | undefined {
+	if (container === null) return;
 	const observer = new MutationObserver(() => {
 		for (const dialog of container.querySelectorAll(
 			`[role="dialog"][${STACKING_LEVEL}]`,
@@ -163,7 +171,7 @@ function withoutStackingLevels(container: HTMLElement): MutationObserver {
 		attributes: true,
 		attributeFilter: [STACKING_LEVEL],
 	});
-	return observer;
+	return () => observer.disconnect();
 }
 
 function ViewTab(props: IDockviewPanelHeaderProps) {
@@ -180,18 +188,8 @@ function EmptyRegion() {
 function DockedView({ api }: IDockviewPanelProps) {
 	const docking = useDocking();
 	const region = useRegion();
-	const [size, setSize] = useState<Size>({
-		width: api.width,
-		height: api.height,
-	});
-	useEffect(() => {
-		const subscription = api.onDidDimensionsChange(({ width, height }) =>
-			setSize({ width, height }),
-		);
-		return () => subscription.dispose();
-	}, [api]);
+	const isCompact = useIsCompact(api);
 	const hasBeenShown = useHasBeenShown(api);
-	const isCompact = isCompactSize(size);
 	const layout = useMemo(() => ({ region, isCompact }), [region, isCompact]);
 	const View = docking.findView(api.id)?.component;
 	if (View === undefined) return <MissingView />;
@@ -205,16 +203,32 @@ function DockedView({ api }: IDockviewPanelProps) {
 	);
 }
 
-function useHasBeenShown(api: IDockviewPanelProps["api"]): boolean {
-	const [hasBeenShown, setHasBeenShown] = useState(api.isVisible);
-	useEffect(() => {
-		if (hasBeenShown) return;
-		const subscription = api.onDidVisibilityChange(({ isVisible }) => {
-			if (isVisible) setHasBeenShown(true);
-		});
-		if (api.isVisible) setHasBeenShown(true);
-		return () => subscription.dispose();
-	}, [api, hasBeenShown]);
+type PanelApi = IDockviewPanelProps["api"];
+
+function useIsCompact(api: PanelApi): boolean {
+	const subscribe = useCallback(
+		(onChange: () => void) => {
+			const subscription = api.onDidDimensionsChange(onChange);
+			return () => subscription.dispose();
+		},
+		[api],
+	);
+	return useSyncExternalStore(subscribe, () =>
+		isCompactSize({ width: api.width, height: api.height }),
+	);
+}
+
+function useHasBeenShown(api: PanelApi): boolean {
+	const subscribe = useCallback(
+		(onChange: () => void) => {
+			const subscription = api.onDidVisibilityChange(onChange);
+			return () => subscription.dispose();
+		},
+		[api],
+	);
+	const isVisible = useSyncExternalStore(subscribe, () => api.isVisible);
+	const [hasBeenShown, setHasBeenShown] = useState(isVisible);
+	if (isVisible && !hasBeenShown) setHasBeenShown(true);
 	return hasBeenShown;
 }
 
