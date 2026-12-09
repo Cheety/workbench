@@ -60,6 +60,7 @@ import {
 	registrationRead,
 } from "./plugin-registrations.ts";
 import { pluginSourceOperations } from "./plugin-sources.ts";
+import { pluginUninstallationOperationsOf } from "./plugin-uninstallation.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
@@ -146,6 +147,7 @@ export function coreOperations({
 	attempted,
 }: CoreOperationsInput): readonly RegisteredOperation[] {
 	const plugin = pluginAdministrationOperationsOf(attempted);
+	const uninstallation = pluginUninstallationOperationsOf(attempted);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);
 	const override = overrideOperationsOf(overrides);
@@ -316,6 +318,16 @@ export function coreOperations({
 			INSTANCE_ADMIN,
 		),
 		instanceOperationOf(CORE_OWNER, installPluginOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			uninstallation.previewPluginUninstallation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			uninstallation.uninstallPlugin,
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(
 			CORE_OWNER,
 			listPluginRegistrationsOf(registrations),

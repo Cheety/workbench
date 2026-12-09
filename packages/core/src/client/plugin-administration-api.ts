@@ -55,6 +55,26 @@ const installedFromSourceSchema = z.object({
 
 export type InstalledFromSource = z.infer<typeof installedFromSourceSchema>;
 
+const uninstallationPreviewSchema = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	digest: z.string(),
+	foreignLinks: z.number(),
+	requiredBy: z.array(z.string()),
+});
+
+export type UninstallationPreview = z.infer<typeof uninstallationPreviewSchema>;
+
+/** What happens to the data of an uninstalled plugin. */
+export type DataChoice = "keep" | "delete";
+
+const uninstalledSchema = z.object({
+	plugin: z.string(),
+	data: z.enum(["kept", "deleted"]),
+});
+
+export type Uninstalled = z.infer<typeof uninstalledSchema>;
+
 export const PLUGIN_REQUIRED = "core.plugin_required";
 
 function instanceOperationPath(operation: string): string {
@@ -144,5 +164,35 @@ export async function installPlugin(
 			digest,
 			isFullAccessAcknowledged: true,
 		}),
+	);
+}
+
+export async function previewPluginUninstallation(
+	session: Session,
+	plugin: string,
+): Promise<UninstallationPreview> {
+	return uninstallationPreviewSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.previewPluginUninstallation"),
+			{ plugin },
+		),
+	);
+}
+
+export async function uninstallPlugin(
+	session: Session,
+	plugin: string,
+	data: DataChoice,
+): Promise<Uninstalled> {
+	return uninstalledSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.uninstallPlugin"),
+			{
+				plugin,
+				data,
+			},
+		),
 	);
 }

@@ -8,6 +8,7 @@ import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { verifyArtifact } from "./plugin-artifacts.ts";
+import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
 import {
 	comparePluginIds,
 	isPluginId,
@@ -45,6 +46,26 @@ export function attemptedPluginsOf(
 		})),
 		rejected,
 	};
+}
+
+/** Whether the kernel tried to load `plugin` at the last start. */
+export function wasAttempted(
+	{ loaded, rejected }: AttemptedPlugins,
+	plugin: string,
+): boolean {
+	return (
+		loaded.some((running) => running.plugin === plugin) ||
+		rejected.some((failure) => failure.plugin === plugin)
+	);
+}
+
+/** The error for an operation on a plugin that is not installed. */
+export function pluginNotInstalled(plugin: string): OperationError {
+	return new OperationError(
+		"not_found",
+		"plugin_not_installed",
+		`the plugin ${quote(plugin)} is not installed`,
+	);
 }
 
 export const pluginManage = defineRight({
@@ -116,6 +137,8 @@ const pendingPlugin = z.object({
 	isMarkedActive: z.boolean(),
 });
 
+type PendingPlugin = z.infer<typeof pendingPlugin>;
+
 const restartStatus = z.object({
 	isRestartPending: z.boolean(),
 	pendingPlugins: z.array(pendingPlugin),
@@ -129,26 +152,42 @@ const markedPluginAudit = (
 	plugin: { plugin, version, digest },
 });
 
-export function pluginAdministrationOperationsOf({
-	loaded,
-	rejected,
-}: AttemptedPlugins) {
+export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
+	const { loaded, rejected } = attempted;
 	const isLoaded = (plugin: string): boolean =>
 		loaded.some((running) => running.plugin === plugin);
 	const findLoadFailure = (plugin: string): LoadFailure | undefined =>
 		rejected.find((failure) => failure.plugin === plugin);
-	const wasAttempted = (plugin: string): boolean =>
-		isLoaded(plugin) || findLoadFailure(plugin) !== undefined;
-	const requirementsOf = (row: ArtifactRow): Requirements => {
-		const described = describedRequirements(row);
-		if (described !== undefined) return described;
-		return (
-			loaded.find((running) => running.plugin === row.plugin)?.requires ??
-			NO_REQUIREMENTS
-		);
-	};
 	const isRestartPending = (plugin: string, isMarkedActive: boolean): boolean =>
-		isMarkedActive !== wasAttempted(plugin);
+		isMarkedActive !== wasAttempted(attempted, plugin);
+	const pendingPluginsOf = async (
+		sql: Sql,
+	): Promise<readonly PendingPlugin[]> => {
+		const installed = z.array(installedRow).parse(
+			await sql`
+				SELECT publisher || '/' || name AS plugin, version, active
+				FROM core.plugins`,
+		);
+		const dataDeletions = new Set(await pluginsWithDataDeletion(sql));
+		const isInstalled = new Set(installed.map((row) => row.plugin));
+		const uninstalled = new Set(
+			[
+				...loaded.map((running) => running.plugin),
+				...rejected.map((failure) => failure.plugin),
+				...dataDeletions,
+			].filter((plugin) => !isInstalled.has(plugin)),
+		);
+		return [
+			...installed
+				.filter(
+					(row) =>
+						isRestartPending(row.plugin, row.active) ||
+						dataDeletions.has(row.plugin),
+				)
+				.map((row) => ({ plugin: row.plugin, isMarkedActive: row.active })),
+			...[...uninstalled].map((plugin) => ({ plugin, isMarkedActive: false })),
+		].toSorted((a, b) => comparePluginIds(a.plugin, b.plugin));
+	};
 	const mark = async (
 		sql: Sql,
 		plugin: string,
@@ -165,12 +204,7 @@ export function pluginAdministrationOperationsOf({
 					WHERE publisher = ${publisher} AND name = ${name}
 					RETURNING version, digest`,
 			);
-		if (marked === undefined)
-			throw new OperationError(
-				"not_found",
-				"plugin_not_installed",
-				`the plugin ${quote(plugin)} is not installed`,
-			);
+		if (marked === undefined) throw pluginNotInstalled(plugin);
 		return {
 			plugin,
 			...marked,
@@ -189,7 +223,7 @@ export function pluginAdministrationOperationsOf({
 				FROM core.plugins
 				WHERE publisher = ${publisher} AND name = ${name}`),
 		]);
-		const requires = Object.entries(requirementsOf(target));
+		const requires = Object.entries(requirementsOf(target, loaded));
 		if (requires.length === 0) return [];
 		const installed = new Map(
 			z
@@ -215,21 +249,6 @@ export function pluginAdministrationOperationsOf({
 				return [];
 			});
 	};
-	const activeRequiring = async (
-		sql: Sql,
-		plugin: string,
-	): Promise<readonly string[]> => {
-		const active = z.array(artifactRow).parse(
-			await sql`
-				SELECT publisher || '/' || name AS plugin, version, artifact
-				FROM core.plugins
-				WHERE active`,
-		);
-		return active
-			.filter((row) => Object.hasOwn(requirementsOf(row), plugin))
-			.map((row) => row.plugin)
-			.toSorted(comparePluginIds);
-	};
 	return {
 		listInstalledPlugins: defineInstanceOperation({
 			name: "listInstalledPlugins",
@@ -238,6 +257,7 @@ export function pluginAdministrationOperationsOf({
 			input: z.object({}),
 			output: installedPlugins,
 			execute: async (_input, ctx) => {
+				const dataDeletions = new Set(await pluginsWithDataDeletion(ctx.sql));
 				const plugins = z
 					.array(listedRow)
 					.parse(
@@ -257,7 +277,8 @@ export function pluginAdministrationOperationsOf({
 							version,
 							isMarkedActive: active,
 							isLoaded: isLoaded(plugin),
-							isRestartPending: isRestartPending(plugin, active),
+							isRestartPending:
+								isRestartPending(plugin, active) || dataDeletions.has(plugin),
 							loadFailure:
 								loadFailure === undefined
 									? null
@@ -269,7 +290,7 @@ export function pluginAdministrationOperationsOf({
 						comparePluginIds(left.plugin, right.plugin),
 					);
 				return {
-					isRestartPending: plugins.some((plugin) => plugin.isRestartPending),
+					isRestartPending: (await pendingPluginsOf(ctx.sql)).length > 0,
 					plugins,
 				};
 			},
@@ -302,7 +323,7 @@ export function pluginAdministrationOperationsOf({
 			auditSubject: markedPluginAudit,
 			execute: async ({ plugin }, ctx) => {
 				const marked = await mark(ctx.sql, plugin, false);
-				const requiring = await activeRequiring(ctx.sql, plugin);
+				const requiring = await activePluginsRequiring(ctx.sql, plugin, loaded);
 				if (requiring.length > 0)
 					throw new OperationError(
 						"conflict",
@@ -319,15 +340,7 @@ export function pluginAdministrationOperationsOf({
 			input: z.object({}),
 			output: restartStatus,
 			execute: async (_input, ctx) => {
-				const installed = z.array(installedRow).parse(
-					await ctx.sql`
-						SELECT publisher || '/' || name AS plugin, version, active
-						FROM core.plugins`,
-				);
-				const pendingPlugins = installed
-					.filter((row) => isRestartPending(row.plugin, row.active))
-					.map((row) => ({ plugin: row.plugin, isMarkedActive: row.active }))
-					.toSorted((a, b) => comparePluginIds(a.plugin, b.plugin));
+				const pendingPlugins = await pendingPluginsOf(ctx.sql);
 				return {
 					isRestartPending: pendingPlugins.length > 0,
 					pendingPlugins,
@@ -335,6 +348,40 @@ export function pluginAdministrationOperationsOf({
 			},
 		}),
 	};
+}
+
+/**
+ * The plugins marked active whose `requires` names `plugin`, sorted by ID.
+ * Reads the requirements from each stored artifact; for an artifact that is
+ * not readable, from the running plugin of the same ID.
+ */
+export async function activePluginsRequiring(
+	sql: Sql,
+	plugin: string,
+	loaded: readonly LoadedPlugin[],
+): Promise<readonly string[]> {
+	const active = z.array(artifactRow).parse(
+		await sql`
+			SELECT publisher || '/' || name AS plugin, version, artifact
+			FROM core.plugins
+			WHERE active`,
+	);
+	return active
+		.filter((row) => Object.hasOwn(requirementsOf(row, loaded), plugin))
+		.map((row) => row.plugin)
+		.toSorted(comparePluginIds);
+}
+
+function requirementsOf(
+	row: ArtifactRow,
+	loaded: readonly LoadedPlugin[],
+): Requirements {
+	const described = describedRequirements(row);
+	if (described !== undefined) return described;
+	return (
+		loaded.find((running) => running.plugin === row.plugin)?.requires ??
+		NO_REQUIREMENTS
+	);
 }
 
 function describedRequirements({

@@ -82,6 +82,10 @@ _Avoid_: Bundle, Build, Release (das ist der Ort, an dem der Herausgeber es ver�
 Ein Plugin mit seinem Artefakt in `core.plugins`; dort ist es als aktiv markiert oder nicht. Der Kernel lädt genau die als aktiv markierten. Eine leere Instanz installiert beim ersten Start die eingebauten Plugins und markiert die essentiellen als aktiv (ADR-0060).
 _Avoid_: aktiviertes Plugin (das ist eines, das nach dem Start läuft), aktiviert in der Instanz-Config
 
+**Deinstallieren**:
+Ein installiertes Plugin aus `core.plugins` entfernen, wahlweise mit oder ohne seine Daten. Behaltene Daten findet eine erneute Installation derselben Plugin-ID wieder; zu löschende Daten (Schema, Objekte samt Links, Links seiner Link-Typen, Settings, Jobs) löscht der nächste Start, bevor der Kernel Plugins lädt (ADR-0071).
+_Avoid_: Entfernen (das ist für Quellen), Deaktivieren (das lässt das Plugin installiert)
+
 **Neustart**:
 Das geordnete Beenden der Instanz, das der Instanz-Admin mit `core.restartInstance` auslöst; die Restart-Policy des Containers startet sie wieder. Erst danach wirkt, welche Plugins als aktiv markiert sind (ADR-0062).
 _Avoid_: Reload, Hot-Reload, Plugin neu laden

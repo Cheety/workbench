@@ -241,6 +241,7 @@ export const createServiceAccountOperation = defineInstanceOperation({
 			name,
 			plugin: null,
 			source: null,
+			pluginData: null,
 			createdAt: createdAt.toISOString(),
 			deactivatedAt: null,
 		};

@@ -23,6 +23,7 @@ import {
 	prepareArtifactCache,
 	thisInstanceProcess,
 } from "./plugin-cache.ts";
+import { deleteDataOfUninstalledPlugins } from "./plugin-data-deletions.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
@@ -169,6 +170,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 					stopSignal,
 				),
 			startPlugins: async (stopSignal) => {
+				await deleteDataOfUninstalledPlugins(sql, logger);
 				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
 				const { active, plugins } = await loadActivePlugins(sql, cache);
 				const running = await startPlugins({
