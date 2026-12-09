@@ -67,6 +67,7 @@ import type { SettingLookup } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
+import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export type OperationCall = {
 	readonly operation: string;
@@ -177,13 +178,6 @@ const IDEMPOTENCY_KEY_REUSED: OperationFailure = {
 	kind: "rejected",
 	detail:
 		"the idempotency key was already used with another operation, workspace or input",
-	issues: [],
-};
-
-export const WORKSPACE_NOT_FOUND: OperationFailure = {
-	code: "workspace_not_found",
-	kind: "not_found",
-	detail: "the workspace does not exist",
 	issues: [],
 };
 

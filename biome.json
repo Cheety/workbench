@@ -15,7 +15,25 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"preset": "recommended"
+			"preset": "recommended",
+			"style": {
+				"noNonNullAssertion": "error",
+				"useThrowOnlyError": "error"
+			},
+			"suspicious": {
+				"useErrorMessage": "error",
+				"noTsIgnore": "error",
+				"noConsole": "error",
+				"noFocusedTests": "error",
+				"noSkippedTests": "error",
+				"noImportCycles": "error"
+			},
+			"nursery": {
+				"noFloatingPromises": "error",
+				"noMisusedPromises": "error",
+				"useExhaustiveSwitchCases": "error",
+				"noUselessTypeAssertion": "error"
+			}
 		}
 	},
 	"css": {
@@ -35,5 +53,25 @@
 				"organizeImports": "on"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": ["**/*.test.ts", "**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"setTimeout": "A test waits for a state it can see (a response, a log entry, a row), never for a duration. Control deadlines through SetTimer from hook-timeout.ts.",
+									"setInterval": "A test waits for a state it can see (a response, a log entry, a row), never for a duration. Control deadlines through SetTimer from hook-timeout.ts."
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	]
 }

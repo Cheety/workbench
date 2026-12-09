@@ -27,17 +27,14 @@ import {
 	invokerWithin,
 	type NestedPipeline,
 } from "./operation-invoker.ts";
-import {
-	type NestedCalls,
-	type Reauthorization,
-	WORKSPACE_NOT_FOUND,
-} from "./operation-pipeline.ts";
+import type { NestedCalls, Reauthorization } from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
+import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export class UndeclaredJobError extends Error {
 	constructor(enqueuer: string, job: string) {
