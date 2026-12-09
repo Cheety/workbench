@@ -169,6 +169,10 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 			() => setState({ kind: "failed", session }),
 		);
 	};
+	const showFailed = useCallback(
+		(session: Session) => setState({ kind: "failed", session }),
+		[],
+	);
 	useSessionCheck(state.kind === "checking_session", {
 		onChecked: (session) =>
 			session === null ? showLoggedOut() : openSession(session),
@@ -199,9 +203,7 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 						plugins={state.plugins}
 						session={state.session}
 						onLoggedOut={showLoggedOut}
-						onFailed={() =>
-							setState({ kind: "failed", session: state.session })
-						}
+						onFailed={showFailed}
 					/>
 					{isOnline ? null : (
 						<p
@@ -249,9 +251,15 @@ function showInAddress(shown: ShownAddress): void {
 	);
 }
 
+/**
+ * Shows the workspace layout the address names and keeps the address naming
+ * the workspace and the workspace layout shown; reports a layout that cannot
+ * be loaded through `onFailed`.
+ */
 function useWorkspaceLayout(
 	session: Session,
 	layouts: readonly LayoutPlugin[],
+	onFailed: (session: Session) => void,
 ): {
 	readonly state: WorkspaceLayoutState;
 	readonly workspaceLayout: WorkspaceLayout;
@@ -275,20 +283,22 @@ function useWorkspaceLayout(
 						publishLayout(session, workspace, name, layout),
 				},
 				layouts,
-				onChange: setState,
+				onChange: (changed) => {
+					setState(changed);
+					if (changed.kind === "shown" && changed.workspace !== null)
+						showInAddress({
+							workspace: changed.workspace,
+							workspaceLayout: changed.opened?.id ?? null,
+						});
+					if (changed.kind === "failed") onFailed(session);
+				},
 			}),
-		[session, layouts],
+		[session, layouts, onFailed],
 	);
 	useEffect(
 		() => workspaceLayout.start(readAddress(window.location.search)),
 		[workspaceLayout],
 	);
-	const workspace = state.kind === "shown" ? state.workspace : null;
-	const opened = state.kind === "shown" ? (state.opened?.id ?? null) : null;
-	useEffect(() => {
-		if (workspace !== null)
-			showInAddress({ workspace, workspaceLayout: opened });
-	}, [workspace, opened]);
 	return { state, workspaceLayout };
 }
 
@@ -397,12 +407,13 @@ function ReadyShell({
 	readonly plugins: ClientPlugins;
 	readonly session: Session;
 	readonly onLoggedOut: () => void;
-	readonly onFailed: () => void;
+	readonly onFailed: (session: Session) => void;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const { state, workspaceLayout } = useWorkspaceLayout(
 		session,
 		plugins.layouts,
+		onFailed,
 	);
 	const showListedTheme = useTheme(session);
 	const settingLabels = useMemo(
@@ -413,10 +424,6 @@ function ReadyShell({
 			]),
 		[messages, plugins.settingLabels],
 	);
-	const isFailed = state.kind === "failed";
-	useEffect(() => {
-		if (isFailed) onFailed();
-	}, [isFailed, onFailed]);
 	const channels = useChannels();
 	useReloadOnOtherPlugins(channels, active);
 	const shownWorkspace = state.kind === "shown" ? state.workspace : null;
@@ -476,7 +483,7 @@ function ReadyShell({
 										arranged={arranged}
 										onChange={(regions) => workspaceLayout.save(regions)}
 										onLoggedOut={onLoggedOut}
-										onFailed={onFailed}
+										onFailed={() => onFailed(session)}
 									/>
 								</Suspense>
 							</RegionContributionsProvider>
