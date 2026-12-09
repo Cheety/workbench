@@ -26,6 +26,10 @@ const TAKEN_AT = new Date("2026-12-02T04:00:00.000Z");
 
 const RESTORED_AT = new Date("2026-12-03T04:00:00.000Z");
 
+const KEPT_USER = "00000000-0000-4000-8000-0000000000a1";
+
+const DELETED_USER = "00000000-0000-4000-8000-0000000000a2";
+
 const CREATE_PICTURES: Migration = {
 	name: "0001_create_pictures.sql",
 	sql: `
@@ -335,6 +339,32 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 		expect(
 			await rows(gallery, "SELECT plugin, id FROM core.collab_documents"),
 		).toEqual([{ plugin: GALLERY, id: "sunset" }]);
+	});
+
+	test("brings back no setting value of a user deleted after the Snapshot", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		const { harness } = gallery;
+		await harness.createUser({ id: KEPT_USER, name: "Kept" });
+		await harness.createUser({ id: DELETED_USER, name: "Deleted" });
+		await harness.sql`
+			INSERT INTO core.user_setting_values (actor_kind, actor_id, setting, value, set_at) VALUES
+				('user', ${KEPT_USER}, 'acme/gallery.columns', '2'::jsonb, ${INSTALLED_AT}),
+				('user', ${DELETED_USER}, 'acme/gallery.columns', '4'::jsonb, ${INSTALLED_AT})`;
+		await updateToVersion2(gallery);
+		await harness.sql`
+			DELETE FROM core.user_setting_values
+			WHERE actor_kind = 'user' AND actor_id = ${DELETED_USER}`;
+		await harness.sql`DELETE FROM core.users WHERE id = ${DELETED_USER}`;
+		await downgradeToVersion1(gallery);
+
+		await restore(gallery);
+
+		expect(
+			await rows(
+				gallery,
+				"SELECT actor_id, value FROM core.user_setting_values WHERE setting = 'acme/gallery.columns' ORDER BY actor_id",
+			),
+		).toEqual([{ actor_id: KEPT_USER, value: 2 }]);
 	});
 
 	test("logs the restored Snapshot and restores it only once", async () => {

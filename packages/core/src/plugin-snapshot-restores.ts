@@ -253,6 +253,9 @@ function keptRows(table: CoreTable): string {
 const IN_EXISTING_WORKSPACE =
 	"EXISTS (SELECT FROM core.workspaces WHERE id = restored.workspace_id)";
 
+const OF_EXISTING_USER =
+	"(restored.actor_kind <> 'user' OR EXISTS (SELECT FROM core.users WHERE id::text = restored.actor_id))";
+
 const BETWEEN_EXISTING_OBJECTS = `
 	EXISTS (
 		SELECT FROM core.objects object
@@ -298,7 +301,7 @@ async function restoreCoreRows(
 	);
 	await sql`DELETE FROM core.user_setting_values WHERE starts_with(setting, ${prefix})`;
 	await insert(
-		`INSERT INTO core.user_setting_values ${keptRows("user_setting_values")}`,
+		`INSERT INTO core.user_setting_values ${keptRows("user_setting_values")} AND ${OF_EXISTING_USER}`,
 	);
 	await sql`DELETE FROM core.setting_locks WHERE starts_with(setting, ${prefix})`;
 	await insert(`INSERT INTO core.setting_locks ${keptRows("setting_locks")}`);
