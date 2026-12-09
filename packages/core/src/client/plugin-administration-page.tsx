@@ -129,6 +129,7 @@ const DOWNGRADE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.plugin_downgrade_not_older": "pluginDowngradeNotOlder",
 	"core.plugin_snapshot_not_found": "pluginSnapshotNotFound",
 	"core.plugin_data_deletion_pending": "pluginDataDeletionPending",
+	"core.plugin_snapshot_not_restorable": "pluginSnapshotNotRestorable",
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 };
 

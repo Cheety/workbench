@@ -1,3 +1,4 @@
+import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { Logger } from "./logger.ts";
@@ -117,15 +118,16 @@ async function rebuildSchema(
 	schema: SchemaName,
 	snapshot: QueuedSnapshot,
 ): Promise<void> {
-	const applied = z
-		.array(keptMigration)
-		.parse(
-			await sql`
-				SELECT content->>'migration' AS migration FROM core.plugin_snapshot_rows
-				WHERE snapshot_id = ${snapshot.id}::bigint AND relation = 'core.migrations'`,
-		)
-		.map(({ migration }) => migration);
-	const migrations = appliedMigrationsIn(plugin, snapshot, applied);
+	const { migrations, missing } = await migrationsToRestore(
+		sql,
+		plugin,
+		snapshot,
+	);
+	if (missing.length > 0)
+		throw new PluginSnapshotNotRestorableError(
+			plugin,
+			`the artifact of version ${snapshot.version} lacks the applied migrations ${missing.map(quote).join(", ")}`,
+		);
 	await sql.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
 	await sql.unsafe(`CREATE SCHEMA "${schema}"`);
 	for (const migration of migrations) {
@@ -135,11 +137,30 @@ async function rebuildSchema(
 	await sql.unsafe("SET LOCAL search_path TO DEFAULT");
 }
 
-function appliedMigrationsIn(
+type SnapshotArtifact = {
+	readonly id: string;
+	readonly version: string;
+	readonly artifact: Uint8Array;
+};
+
+type MigrationsToRestore = {
+	readonly migrations: readonly Migration[];
+	readonly missing: readonly string[];
+};
+
+export async function migrationsToRestore(
+	sql: Sql,
 	plugin: string,
-	snapshot: QueuedSnapshot,
-	applied: readonly string[],
-): readonly Migration[] {
+	snapshot: SnapshotArtifact,
+): Promise<MigrationsToRestore> {
+	const applied = z
+		.array(keptMigration)
+		.parse(
+			await sql`
+				SELECT content->>'migration' AS migration FROM core.plugin_snapshot_rows
+				WHERE snapshot_id = ${snapshot.id}::bigint AND relation = 'core.migrations'`,
+		)
+		.map(({ migration }) => migration);
 	const migrations = migrationsInArtifact(snapshot.artifact, {
 		pluginId: plugin,
 		version: snapshot.version,
@@ -147,12 +168,7 @@ function appliedMigrationsIn(
 	const missing = applied.filter(
 		(name) => !migrations.some((migration) => migration.name === name),
 	);
-	if (missing.length > 0)
-		throw new PluginSnapshotNotRestorableError(
-			plugin,
-			`the artifact of version ${snapshot.version} lacks the applied migrations ${missing.map(quote).join(", ")}`,
-		);
-	return migrations;
+	return { migrations, missing };
 }
 
 async function restoreSchemaRows(

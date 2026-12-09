@@ -3,6 +3,7 @@ import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
+import { pluginSchemaName } from "./plugin-id.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
 import {
 	type FakeSource,
@@ -140,7 +141,7 @@ async function installAndActivate(
 	await succeeded(call(harness, ADMIN, "core.activatePlugin", { plugin }));
 }
 
-async function startWithGalleryUpdated(): Promise<Instance> {
+async function startWithGalleryUpdatedBeforeItsSnapshot(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const harness = await startOperationHarness({
@@ -184,10 +185,19 @@ async function startWithGalleryUpdated(): Promise<Instance> {
 			isFullAccessAcknowledged: true,
 		}),
 	);
+	return instance;
+}
+
+async function takeSnapshots({ harness }: Instance): Promise<void> {
 	await takePluginSnapshots(harness.sql, {
 		now: () => TAKEN_AT,
 		logger: recordingLogger(() => TAKEN_AT).logger,
 	});
+}
+
+async function startWithGalleryUpdated(): Promise<Instance> {
+	const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+	await takeSnapshots(instance);
 	return instance;
 }
 
@@ -418,6 +428,27 @@ describe("the confirmation of a downgrade", () => {
 		expect(result).toMatchObject({
 			ok: false,
 			failure: { code: "core.plugin_data_deletion_pending" },
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", is_restore_queued: false },
+		]);
+	});
+
+	test("is refused for a Snapshot naming an applied migration its artifact lacks", async () => {
+		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+		await instance.harness.sql`
+			INSERT INTO core.migrations (schema_name, migration)
+			VALUES (${pluginSchemaName(GALLERY)}, '0001_create_pictures.sql')`;
+		await takeSnapshots(instance);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_snapshot_not_restorable",
+				detail: expect.stringContaining('"0001_create_pictures.sql"'),
+			},
 		});
 		expect(await storedGallery(instance)).toMatchObject([
 			{ version: "2.0.0", is_restore_queued: false },

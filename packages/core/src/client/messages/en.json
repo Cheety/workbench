@@ -280,5 +280,6 @@
 	"pluginDowngradeFailed": "The plugin could not be downgraded.",
 	"pluginDowngradeNotOlder": "The installed version is not newer than this one; reload the page.",
 	"pluginSnapshotNotFound": "No Snapshot of this version is kept any more; reload the page.",
-	"pluginDataDeletionPending": "The data of this plugin is deleted at the next start, together with its Snapshots; restart the instance."
+	"pluginDataDeletionPending": "The data of this plugin is deleted at the next start, together with its Snapshots; restart the instance.",
+	"pluginSnapshotNotRestorable": "The Snapshot of this version names migrations its artifact lacks; it cannot be restored."
 }

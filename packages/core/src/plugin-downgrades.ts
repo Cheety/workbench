@@ -9,6 +9,7 @@ import {
 } from "./plugin-administration.ts";
 import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
 import { isPluginId, pluginId, pluginIdParts } from "./plugin-id.ts";
+import { migrationsToRestore } from "./plugin-snapshot-restores.ts";
 import { failOnBrokenDependents } from "./plugin-updates.ts";
 import { quote } from "./quote.ts";
 import { waitForMigrationLock } from "./schema-migrations.ts";
@@ -72,6 +73,18 @@ function snapshotNotFound(plugin: string, version: string) {
 	);
 }
 
+function snapshotNotRestorable(
+	plugin: string,
+	version: string,
+	missing: readonly string[],
+) {
+	return new OperationError(
+		"conflict",
+		"plugin_snapshot_not_restorable",
+		`the Snapshot of the plugin ${quote(plugin)} in version ${version} names the applied migrations ${missing.map(quote).join(", ")}, which its artifact lacks; the next start could not restore it`,
+	);
+}
+
 /**
  * Installs the version of the newest kept Snapshot and queues that Snapshot;
  * the next start restores the plugin's schema and core rows from it. The data
@@ -113,6 +126,13 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 						LIMIT 1`,
 				);
 			if (snapshot === undefined) throw snapshotNotFound(plugin, version);
+			const { missing } = await migrationsToRestore(ctx.sql, plugin, {
+				id: snapshot.id,
+				version,
+				artifact: snapshot.artifact,
+			});
+			if (missing.length > 0)
+				throw snapshotNotRestorable(plugin, version, missing);
 			await failOnBrokenDependents(ctx.sql, attempted, plugin, version);
 			await ctx.sql`
 				UPDATE core.plugins
