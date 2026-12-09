@@ -140,16 +140,18 @@ function RegionDock({ region }: RegionProps) {
 
 function useRegionAttachment(region: Region): (api: DockviewApi) => void {
 	const docking = useDocking();
-	const attached = useRef<DockviewApi | null>(null);
-	useEffect(
-		() => () => {
-			if (attached.current !== null) docking.detach(region, attached.current);
-		},
-		[docking, region],
-	);
-	return (api) => {
-		attached.current = api;
+	const ready = useRef<DockviewApi | null>(null);
+	useEffect(() => {
+		// DockviewReact calls onReady in its own effect, which runs before this
+		// one; StrictMode replays this effect, so it attaches again after the
+		// detach of its cleanup.
+		const api = ready.current;
+		if (api === null) return;
 		docking.attach(region, api);
+		return () => docking.detach(region, api);
+	}, [docking, region]);
+	return (api) => {
+		ready.current = api;
 	};
 }
 
