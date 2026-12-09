@@ -67,6 +67,17 @@ const WORKBENCH_SOURCE = sourceOf("workbench", [
 	offered("workbench/reference", "9.9.9"),
 ]);
 
+const URL_SPELLINGS: readonly (readonly [
+	string,
+	(normalized: string) => string,
+])[] = [
+	[
+		"with an uppercase scheme",
+		(normalized) => normalized.replace("http:", "HTTP:"),
+	],
+	["with surrounding whitespace", (normalized) => ` ${normalized} `],
+];
+
 type Instance = {
 	readonly harness: OperationHarness;
 	readonly source: FakeSource;
@@ -458,6 +469,60 @@ describe("adding a source", () => {
 			failure: { code: "invalid_input" },
 		});
 		expect(instance.timer.delaysMs).toEqual([]);
+	});
+
+	test("rejects a URL whose normalized form is longer than 2048 characters without fetching it", async () => {
+		const instance = await startInstance();
+		const url = `${instance.source.urlOf("").href}${"é".repeat(400)}`;
+
+		const result = await call(instance.harness, ADMIN, "core.addSource", {
+			url,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "invalid_input" },
+		});
+		expect(instance.source.requestedPaths()).toEqual([]);
+	});
+});
+
+describe.each(URL_SPELLINGS)("a source URL %s", (_spelling, spell) => {
+	test("is added and listed in its normalized form", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		const normalized = instance.source.urlOf(SOURCE_FILE).href;
+
+		const added = await succeeded(
+			call(instance.harness, ADMIN, "core.addSource", {
+				url: spell(normalized),
+			}),
+		);
+
+		expect(added).toEqual({ publisher: "acme", url: normalized });
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [{ publisher: "acme", url: normalized }],
+		});
+	});
+
+	test("becomes the URL of a source in its normalized form", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		await addSource(instance, SOURCE_FILE);
+		const normalized = instance.source.urlOf(MIRROR_FILE).href;
+
+		const changed = await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: spell(normalized),
+			}),
+		);
+
+		expect(changed).toEqual({ publisher: "acme", url: normalized });
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [{ publisher: "acme", url: normalized }],
+		});
 	});
 });
 

@@ -28,7 +28,11 @@ const sourceUrl = z
 			url.username === "" &&
 			url.password === ""
 		);
-	}, "Not an HTTP or HTTPS URL without credentials");
+	}, "Not an HTTP or HTTPS URL without credentials")
+	// The URL is fetched, stored and answered as its normalized href, which the
+	// table checks case-sensitively and may be longer than the input.
+	.transform((value) => new URL(value).href)
+	.pipe(z.string().max(MAX_URL_LENGTH));
 
 const publisherName = z.string().regex(PUBLISHER_PATTERN);
 
