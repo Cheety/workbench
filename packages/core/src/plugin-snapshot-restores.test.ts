@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
@@ -100,8 +99,6 @@ async function migrate(
 			databaseUrl: new Secret(harness.databaseUrl),
 			connectionTimeoutMs: 2_000,
 			statementTimeoutMs: 5_000,
-			lockRetryDelayMs: () => 0,
-			setTimer: setSystemTimer,
 			logger: recordingLogger().logger,
 		},
 		[{ schema: schemaName(GALLERY_SCHEMA), migrations }],

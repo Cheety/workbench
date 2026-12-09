@@ -3,7 +3,6 @@ import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { checkForUpdatesJob } from "./plugin-updates.ts";
 import { withMigrationLock } from "./schema-migrations.ts";
@@ -629,8 +628,6 @@ describe("updating a plugin", () => {
 				databaseUrl: new Secret(instance.harness.databaseUrl),
 				connectionTimeoutMs: 2_000,
 				statementTimeoutMs: 5_000,
-				lockRetryDelayMs: () => 0,
-				setTimer: setSystemTimer,
 				logger: recordingLogger().logger,
 			},
 			new AbortController().signal,

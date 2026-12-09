@@ -10,7 +10,6 @@ import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import { backlinksAfter, linksAfter } from "./links.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -47,8 +46,6 @@ async function migrate(database: FreshDatabase): Promise<void> {
 			databaseUrl: new Secret(database.url),
 			connectionTimeoutMs: 10_000,
 			statementTimeoutMs: 60_000,
-			lockRetryDelayMs: () => 0,
-			setTimer: setSystemTimer,
 			logger,
 		},
 		CORE_MIGRATIONS_DIRECTORY,

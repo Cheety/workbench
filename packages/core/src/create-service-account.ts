@@ -8,7 +8,6 @@ import {
 	loadConfigFromEnvironment,
 } from "./config.ts";
 import { describeThrown } from "./failure-reason.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -27,8 +26,6 @@ const USAGE = `usage: create-service-account --name <name> --valid-days <1-${MAX
 const CONNECTION_TIMEOUT_MS = 10_000;
 
 const STATEMENT_TIMEOUT_MS = 60_000;
-
-const MIGRATION_LOCK_RETRY_MS = 1000;
 
 const NOT_STOPPED = new AbortController().signal;
 
@@ -110,8 +107,6 @@ const migrated = await migrateCoreSchema(
 		databaseUrl: config.databaseUrl,
 		connectionTimeoutMs: CONNECTION_TIMEOUT_MS,
 		statementTimeoutMs: STATEMENT_TIMEOUT_MS,
-		lockRetryDelayMs: () => MIGRATION_LOCK_RETRY_MS,
-		setTimer: setSystemTimer,
 		logger,
 	},
 	CORE_MIGRATIONS_DIRECTORY,

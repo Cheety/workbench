@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
 	type MigrationRunner,
@@ -60,8 +59,6 @@ function runnerFor(url: string, logger: Logger): MigrationRunner {
 		databaseUrl: new Secret(url),
 		connectionTimeoutMs: 2_000,
 		statementTimeoutMs: 5_000,
-		lockRetryDelayMs: () => 10,
-		setTimer: setSystemTimer,
 		logger,
 	};
 }

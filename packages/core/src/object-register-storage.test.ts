@@ -3,7 +3,6 @@ import type { OperationContext, Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import {
 	objectRegisterOf,
 	objectsAfter,
@@ -37,8 +36,6 @@ async function migratedDatabase(): Promise<SQL> {
 			databaseUrl: new Secret(database.url),
 			connectionTimeoutMs: 10_000,
 			statementTimeoutMs: 60_000,
-			lockRetryDelayMs: () => 0,
-			setTimer: setSystemTimer,
 			logger,
 		},
 		CORE_MIGRATIONS_DIRECTORY,

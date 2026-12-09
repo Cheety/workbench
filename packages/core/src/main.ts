@@ -65,8 +65,6 @@ const DATABASE_CLOSE_TIMEOUT_S = 5;
 
 const RESTART_DELAY_MS = 1_000;
 
-const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
-
 const now = (): Date => new Date();
 
 const randomBytes = (length: number): Uint8Array =>
@@ -175,11 +173,6 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		databaseUrl: config.databaseUrl,
 		connectionTimeoutMs: MIGRATION_CONNECTION_TIMEOUT_MS,
 		statementTimeoutMs: MIGRATION_STATEMENT_TIMEOUT_MS,
-		lockRetryDelayMs: fullJitterBackoff({
-			...MIGRATION_LOCK_RETRY,
-			random: Math.random,
-		}),
-		setTimer: setSystemTimer,
 		logger,
 	};
 	const instance = createInstanceStart(

@@ -459,8 +459,6 @@ async function startLedgerPipeline(
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
 		statementTimeoutMs: 60_000,
-		lockRetryDelayMs: () => 0,
-		setTimer: setSystemTimer,
 		logger,
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);

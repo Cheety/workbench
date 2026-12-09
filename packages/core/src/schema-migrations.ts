@@ -7,7 +7,6 @@ import {
 	summarize,
 	type ThrownError,
 } from "./failure-reason.ts";
-import type { SetTimer } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
 import {
 	MIGRATION_FILE_NAME_PATTERN,
@@ -55,8 +54,6 @@ export type MigrationRunner = {
 	readonly databaseUrl: Secret;
 	readonly connectionTimeoutMs: number;
 	readonly statementTimeoutMs: number;
-	readonly lockRetryDelayMs: (attempt: number) => number;
-	readonly setTimer: SetTimer;
 	readonly logger: Logger;
 };
 

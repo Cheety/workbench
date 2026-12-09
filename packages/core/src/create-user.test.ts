@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
@@ -161,8 +160,6 @@ describe("the users table", () => {
 				databaseUrl: new Secret(database.url),
 				connectionTimeoutMs: 10_000,
 				statementTimeoutMs: 60_000,
-				lockRetryDelayMs: () => 0,
-				setTimer: setSystemTimer,
 				logger: recordingLogger().logger,
 			},
 			CORE_MIGRATIONS_DIRECTORY,

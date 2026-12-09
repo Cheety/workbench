@@ -1301,8 +1301,6 @@ describe("providing plugin service accounts", () => {
 					databaseUrl: new Secret(database.url),
 					connectionTimeoutMs: 10_000,
 					statementTimeoutMs: 60_000,
-					lockRetryDelayMs: () => 0,
-					setTimer: setSystemTimer,
 					logger: recordingLogger().logger,
 				},
 				CORE_MIGRATIONS_DIRECTORY,
@@ -1350,8 +1348,6 @@ function migrationRunnerOf(database: FreshDatabase): MigrationRunner {
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
 		statementTimeoutMs: 60_000,
-		lockRetryDelayMs: () => 0,
-		setTimer: setSystemTimer,
 		logger: recordingLogger().logger,
 	};
 }
