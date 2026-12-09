@@ -1099,6 +1099,35 @@ describe("the docking layout in a browser", () => {
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
+
+	test(
+		"keeps what a view holds while another tab of its region is shown",
+		async () => {
+			const workspace = await createWorkspace("Background tab", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "create");
+			const main = regionOf(page, "main");
+			await main
+				.getByRole("list", { name: "Notes of this workspace" })
+				.getByRole("button", { name: "Untitled note" })
+				.click();
+			await main.getByLabel("Working copy of the note").fill("Kept draft");
+			await chooseLayoutAction(page, "Reference summary", "Move to Main area");
+			await main
+				.getByRole("heading", { name: "Reference summary", exact: true })
+				.waitFor();
+
+			await tabOf(page, "main", "Reference").click();
+
+			expect(
+				await main.getByLabel("Working copy of the note").inputValue(),
+			).toBe("Kept draft");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
 });
 
 describe("the layout of a workspace in a browser", () => {
