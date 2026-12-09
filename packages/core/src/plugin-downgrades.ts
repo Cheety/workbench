@@ -85,11 +85,6 @@ function snapshotNotRestorable(
 	);
 }
 
-/**
- * Installs the version of the newest kept Snapshot and queues that Snapshot;
- * the next start restores the plugin's schema and core rows from it. The data
- * the plugin wrote since the Snapshot is lost, so the caller acknowledges it.
- */
 export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 	return defineInstanceOperation<ConfirmedDowngrade, DowngradedPlugin>({
 		name: "downgradePlugin",
