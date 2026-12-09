@@ -127,7 +127,7 @@ const sourceAudit = (
 	{ publisher, url }: SourceSummary,
 ): AuditSubject => ({ ...NO_AUDIT_SUBJECT, source: { publisher, url } });
 
-function sourceTokenOf(url: string, secret: Secret): SourceToken {
+export function sourceTokenOf(url: string, secret: Secret): SourceToken {
 	return { origin: new URL(url).origin, secret };
 }
 

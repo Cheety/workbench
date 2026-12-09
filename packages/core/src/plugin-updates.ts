@@ -35,6 +35,7 @@ import {
 	offeredOf,
 	SOURCE_FAILURE_CODES,
 	sourceNotFound,
+	sourceTokenOf,
 } from "./plugin-sources.ts";
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
@@ -161,7 +162,7 @@ function tokenOf(
 	if (reading.kind === "unopenable") return reading;
 	return {
 		kind: "opened",
-		token: { origin: new URL(url).origin, secret: reading.secret },
+		token: sourceTokenOf(url, reading.secret),
 	};
 }
 
