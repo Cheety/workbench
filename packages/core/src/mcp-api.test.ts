@@ -171,6 +171,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_deleteUser",
 			"core_deleteWorkspace",
 			"core_findLayout",
+			"core_getRestartStatus",
 			"core_getWorkspaceLayout",
 			"core_grantMembership",
 			"core_linkObjects",
