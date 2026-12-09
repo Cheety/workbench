@@ -128,8 +128,9 @@ export type MainProcessWatch = {
 		stopSignal: AbortSignal,
 	): Promise<readonly LoadedPlugin[] | "stopped">;
 	/**
-	 * Calls `changed` with the active plugins once they differ from `loaded`,
-	 * and only once. A later call replaces the earlier `changed`.
+	 * Calls `changed` with the active plugins once they, or the plugins the
+	 * main process announced as started, differ from `loaded`, and only once.
+	 * A later call replaces the earlier `changed`.
 	 */
 	whenActivePluginsDiffer(
 		loaded: readonly LoadedPlugin[],
@@ -196,7 +197,12 @@ export async function watchMainProcess(
 			checkLoaded = async () => {
 				if (hasChanged) return;
 				const active = await readActivePlugins(sql);
-				if (hasChanged || isSamePlugins(active, loaded)) return;
+				const started = await readStartedPlugins(sql);
+				if (
+					hasChanged ||
+					(isSamePlugins(active, loaded) && isSamePlugins(started, loaded))
+				)
+					return;
 				hasChanged = true;
 				changed(active);
 			};

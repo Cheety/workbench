@@ -17,6 +17,7 @@ import {
 	type LoadedPlugin,
 	type MainProcessWatch,
 	notifyInstalledPluginsChanged,
+	readActivePlugins,
 	watchMainProcess,
 } from "./started-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
@@ -247,6 +248,11 @@ describe("a Worker-Prozess watching the active plugins", () => {
 	test("learns that a plugin it loaded was deactivated", async () => {
 		const database = await migratedDatabase();
 		await activate(database.sql, MAILER_1_0);
+		await announceStartedPlugins(
+			database.sql,
+			[MAILER_1_0],
+			registerJobs([], []),
+		);
 		const { watch } = await watching(database);
 		const changed = Promise.withResolvers<readonly LoadedPlugin[]>();
 		watch.whenActivePluginsDiffer([MAILER_1_0], changed.resolve);
@@ -262,6 +268,11 @@ describe("a Worker-Prozess watching the active plugins", () => {
 	test("ignores a notification while the active plugins are the loaded ones", async () => {
 		const database = await migratedDatabase();
 		await activate(database.sql, MAILER_1_0);
+		await announceStartedPlugins(
+			database.sql,
+			[MAILER_1_0],
+			registerJobs([], []),
+		);
 		const { watch } = await watching(database);
 		const changed = Promise.withResolvers<readonly LoadedPlugin[]>();
 		watch.whenActivePluginsDiffer([MAILER_1_0], changed.resolve);
@@ -273,5 +284,27 @@ describe("a Worker-Prozess watching the active plugins", () => {
 		});
 
 		expect(await changed.promise).toEqual([GALLERY, MAILER_1_0]);
+	});
+
+	test("learns that it loaded other plugins than the main process started", async () => {
+		const database = await migratedDatabase();
+		await activate(database.sql, MAILER_1_0);
+		await announceStartedPlugins(
+			database.sql,
+			[MAILER_1_0],
+			registerJobs([], []),
+		);
+		const { watch } = await watching(database);
+		await watch.untilPluginsStarted(NOT_STOPPED);
+		await database.sql.begin(async (transaction) => {
+			await activate(transaction, MAILER_2_0);
+			await notifyInstalledPluginsChanged(transaction);
+		});
+		const loaded = await readActivePlugins(database.sql);
+		const changed = Promise.withResolvers<readonly LoadedPlugin[]>();
+
+		watch.whenActivePluginsDiffer(loaded, changed.resolve);
+
+		expect(await changed.promise).toEqual([MAILER_2_0]);
 	});
 });
