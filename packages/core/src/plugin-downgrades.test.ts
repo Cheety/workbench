@@ -82,6 +82,10 @@ const GALLERY_1 = artifactOf(GALLERY, "1.0.0");
 
 const GALLERY_2 = artifactOf(GALLERY, "2.0.0");
 
+const GALLERY_3 = artifactOf(GALLERY, "3.0.0");
+
+const GALLERY_4 = artifactOf(GALLERY, "4.0.0");
+
 const NOTES_1 = artifactOf(NOTES, "1.0.0", { [GALLERY]: "^2.0.0" });
 
 function call(
@@ -220,6 +224,24 @@ async function reinstallAfterUninstallingWithData({
 	);
 }
 
+async function updateGallery(
+	instance: Instance,
+	version: string,
+	bytes: Uint8Array,
+): Promise<void> {
+	offer(instance, [{ id: GALLERY, version, requires: {}, bytes }]);
+	await succeeded(call(instance.harness, ADMIN, "core.checkForUpdates", {}));
+	await succeeded(
+		call(instance.harness, ADMIN, "core.updatePlugin", {
+			plugin: GALLERY,
+			version,
+			digest: sha256Of(bytes),
+			isFullAccessAcknowledged: true,
+		}),
+	);
+	await takeSnapshots(instance);
+}
+
 function confirmedDowngrade(version: string) {
 	return { plugin: GALLERY, version, isDataLossAcknowledged: true };
 }
@@ -300,8 +322,11 @@ describe("downgrading a plugin", () => {
 		});
 	});
 
-	test("shows the versions of the Snapshots older than the installed one in the plugin administration", async () => {
+	test("shows the versions of the Snapshots older than the installed one, newest first, in the plugin administration", async () => {
 		const instance = await startWithGalleryUpdated();
+		await updateGallery(instance, "3.0.0", GALLERY_3);
+		await updateGallery(instance, "4.0.0", GALLERY_4);
+		await succeeded(downgrade(instance, confirmedDowngrade("3.0.0")));
 
 		const listed = await succeeded(
 			call(instance.harness, ADMIN, "core.listInstalledPlugins", {}),
@@ -311,8 +336,11 @@ describe("downgrading a plugin", () => {
 			plugins: [
 				{
 					plugin: GALLERY,
-					version: "2.0.0",
-					downgrades: [{ version: "1.0.0", takenAt: TAKEN_AT.toISOString() }],
+					version: "3.0.0",
+					downgrades: [
+						{ version: "2.0.0", takenAt: TAKEN_AT.toISOString() },
+						{ version: "1.0.0", takenAt: TAKEN_AT.toISOString() },
+					],
 				},
 			],
 		});
