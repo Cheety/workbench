@@ -1011,9 +1011,16 @@ describe("plugins of an instance", () => {
 			"workbench/tasks",
 		]);
 		const outdated = outdatedGalleryArtifact();
+		const digest = sha256Of(outdated);
+		const sourceId = crypto.randomUUID();
 		await database.sql`
-			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
-			VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${sha256Of(outdated)}, 'built_in', true, ${outdated}, now())`;
+			INSERT INTO core.plugin_sources (id, publisher, url, offered, fetched_at, added_at)
+			VALUES (${sourceId}, 'acme', 'https://example.org/source.json',
+				${JSON.stringify([{ id: GALLERY, version: GALLERY_VERSION, description: null, requires: {}, optional: {}, sha256: digest }])}::text::jsonb,
+				now(), now())`;
+		await database.sql`
+			INSERT INTO core.plugins (publisher, name, version, digest, source, source_id, active, artifact, installed_at)
+			VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${digest}, 'added', ${sourceId}, true, ${outdated}, now())`;
 		const instance = spawnInstance({
 			DATABASE_URL: database.url,
 			SECRETS_KEY: TEST_SECRETS_KEY,
