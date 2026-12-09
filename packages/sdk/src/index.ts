@@ -33,12 +33,6 @@ export type DatabaseCapability = {
 	readonly schema: string;
 };
 
-/**
- * What a plugin says about itself. `workbench` is a SemVer range the version of
- * the instance must satisfy; without it, every version does. `requires` and
- * `optional` map plugin IDs to SemVer ranges: a required plugin must be active
- * in a matching version, an optional dependency is used only if it is.
- */
 export type PluginManifest = {
 	readonly name: string;
 	readonly essential?: boolean;
@@ -48,11 +42,6 @@ export type PluginManifest = {
 	readonly capabilities?: readonly string[];
 };
 
-/**
- * What the kernel hands a plugin on activation. `activeOptionalDependencies`
- * holds the plugin IDs of the optional dependencies that are active in a
- * version matching the manifest; each was activated before this plugin.
- */
 export type PluginContext = {
 	capability(name: string): unknown;
 	readonly activeOptionalDependencies: ReadonlySet<string>;

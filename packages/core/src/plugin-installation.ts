@@ -179,11 +179,6 @@ export async function downloaded(
 	return outcome.bytes;
 }
 
-/**
- * Verifies the artifact of an offer and yields its description. Fails with
- * `plugin_incompatible_workbench` when the `workbench` range of the artifact
- * misses `workbenchVersion`, the version of this instance (ADR-0074).
- */
 export function installableDescriptionOf(
 	bytes: Uint8Array,
 	offer: SourcePluginOffer,
@@ -269,10 +264,6 @@ export async function missingRequirementsOf(
 	return missing;
 }
 
-/**
- * The operation that installs a plugin from its source, rejecting an artifact
- * whose `workbench` range misses `workbenchVersion`.
- */
 export function installPluginOperationOf(workbenchVersion: string) {
 	return defineInstanceOperation<
 		ConfirmedInstallation,

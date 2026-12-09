@@ -262,7 +262,6 @@ function urlIn(form: HTMLFormElement): string {
 	return String(new FormData(form).get("url") ?? "");
 }
 
-/** Lists plugin IDs with their SemVer ranges, or `none` when there are none. */
 function pluginRangesText(
 	ranges: Readonly<Record<string, string>>,
 	none: string,

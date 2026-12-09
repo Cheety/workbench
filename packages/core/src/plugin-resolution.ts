@@ -27,15 +27,6 @@ type DependencyOutcome =
 	| { readonly resolved: true; readonly matchingOptional: readonly string[] }
 	| { readonly resolved: false; readonly failure: LoadFailure };
 
-/**
- * Orders the plugins marked active so that every required plugin and every
- * matching optional dependency comes before the plugin that names it. Rejects
- * into `failures` a plugin whose `workbench` range the instance version does
- * not satisfy, whose required plugins are not resolved in a matching version,
- * or that is part of a cycle through required or optional dependencies. An
- * optional dependency in a version outside its range counts as missing and
- * yields a warning.
- */
 export async function resolvePlugins(
 	discovered: DiscoveredPlugins,
 	{ enabledPlugins, workbenchVersion, failures }: ResolutionInput,
@@ -194,14 +185,6 @@ function compatible(
 	);
 }
 
-/**
- * The loads of the plugins that can load at all, taken from the loads that
- * loaded and whose `workbench` range meets the instance. Leaves out every
- * plugin that fails whatever the order: one in a cycle of required plugins,
- * and one whose required plugin is not marked active, cannot load or misses
- * its range. Such a plugin counts as missing to an optional dependency and so
- * closes no cycle (ADR-0074).
- */
 function loadable(
 	compatibleLoads: ReadonlyMap<string, PluginLoad>,
 ): ReadonlyMap<string, PluginLoad> {
@@ -278,10 +261,6 @@ function dependenciesOf(
 	return [...plugin.requires.keys(), ...matchingOptional];
 }
 
-/**
- * Whether an optional dependency counts as present: loaded in a version its
- * range allows. Any other optional dependency counts as missing.
- */
 function isMatchingOptional(
 	load: PluginLoad | undefined,
 	range: string,
