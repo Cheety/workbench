@@ -3,7 +3,6 @@ import {
 	defineCronJob,
 	OperationError,
 	type Sql,
-	UnopenableSecretError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
@@ -40,6 +39,10 @@ import {
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
 import { waitForMigrationLock } from "./schema-migrations.ts";
+import {
+	findInstanceSecretReadings,
+	type InstanceSecretReading,
+} from "./secrets.ts";
 import type { SecretsKey } from "./secrets-key.ts";
 import type {
 	FetchedSource,
@@ -143,40 +146,71 @@ const updateAudit = (
 	source,
 });
 
-type StoredSourceRow = z.infer<typeof storedSourceRow>;
+type StoredSource = SourceRow & {
+	readonly token:
+		| { readonly kind: "none" }
+		| { readonly kind: "opened"; readonly token: SourceToken }
+		| { readonly kind: "unopenable" };
+};
 
-async function sourcesOf(sql: Sql): Promise<readonly StoredSourceRow[]> {
-	return z
+function tokenOf(
+	url: string,
+	reading: InstanceSecretReading | undefined,
+): StoredSource["token"] {
+	if (reading === undefined) return { kind: "none" };
+	if (reading.kind === "unopenable") return reading;
+	return {
+		kind: "opened",
+		token: { origin: new URL(url).origin, secret: reading.secret },
+	};
+}
+
+async function sourcesOf(
+	sql: Sql,
+	secretsKey: SecretsKey,
+): Promise<readonly StoredSource[]> {
+	const rows = z
 		.array(storedSourceRow)
 		.parse(
 			await sql`SELECT id, publisher, url, token_secret FROM core.plugin_sources ORDER BY publisher`,
 		);
+	const secrets = await findInstanceSecretReadings(
+		sql,
+		secretsKey,
+		rows.flatMap(({ token_secret }) =>
+			token_secret === null ? [] : [token_secret],
+		),
+	);
+	return rows.map(({ token_secret, ...source }) => ({
+		...source,
+		token: tokenOf(
+			source.url,
+			token_secret === null ? undefined : secrets.get(token_secret),
+		),
+	}));
 }
 
-async function checkStoredOf(
-	sql: Sql,
-	{ sources, secretsKey }: SourceReading,
-	{ token_secret, ...source }: StoredSourceRow,
+function checkStoredOf(
+	sources: SourcesClient,
+	{ token, ...source }: StoredSource,
 ): Promise<SourceCheck> {
-	let tokens: ReadonlyMap<string, SourceToken>;
-	try {
-		tokens = await findSourceTokens(sql, secretsKey, [
-			{ url: source.url, tokenSecret: token_secret },
-		]);
-	} catch (error) {
-		if (!(error instanceof UnopenableSecretError)) throw error;
-		return {
-			source,
-			outcome: {
-				kind: "failed",
-				failure: {
-					code: SOURCE_FAILURE_CODES.not_served,
-					detail: `the token of the source at ${source.url} cannot be opened with the SECRETS_KEY of the instance`,
+	switch (token.kind) {
+		case "none":
+			return checkOf(sources, { ...source, token: null });
+		case "opened":
+			return checkOf(sources, { ...source, token: token.token });
+		case "unopenable":
+			return Promise.resolve({
+				source,
+				outcome: {
+					kind: "failed",
+					failure: {
+						code: SOURCE_FAILURE_CODES.not_served,
+						detail: `the token of the source at ${source.url} cannot be opened with the SECRETS_KEY of the instance`,
+					},
 				},
-			},
-		};
+			});
 	}
-	return checkOf(sources, { ...source, token: tokens.get(source.url) ?? null });
 }
 
 async function checkOf(
@@ -211,10 +245,12 @@ async function checkOf(
 
 async function fetchSources(
 	sql: Sql,
-	reading: SourceReading,
+	{ sources, secretsKey }: SourceReading,
 ): Promise<readonly SourceCheck[]> {
 	return Promise.all(
-		(await sourcesOf(sql)).map((source) => checkStoredOf(sql, reading, source)),
+		(await sourcesOf(sql, secretsKey)).map((source) =>
+			checkStoredOf(sources, source),
+		),
 	);
 }
 
@@ -233,10 +269,10 @@ function notCheckedWithin(source: SourceRow, deadlineMs: number): SourceCheck {
 
 async function fetchSourcesWithin(
 	sql: Sql,
-	reading: SourceReading,
+	{ sources, secretsKey }: SourceReading,
 	{ ms, setTimer }: HookTimeout,
 ): Promise<readonly SourceCheck[]> {
-	const rows = await sourcesOf(sql);
+	const rows = await sourcesOf(sql, secretsKey);
 	const deadlineMs = Math.floor(ms * CHECK_FETCH_SHARE_OF_ATTEMPT);
 	const expired = Promise.withResolvers<void>();
 	const cancel = setTimer(() => expired.resolve(), deadlineMs);
@@ -244,7 +280,7 @@ async function fetchSourcesWithin(
 		return await Promise.all(
 			rows.map((source) =>
 				Promise.race([
-					checkStoredOf(sql, reading, source),
+					checkStoredOf(sources, source),
 					expired.promise.then(() =>
 						notCheckedWithin(
 							{ id: source.id, publisher: source.publisher, url: source.url },

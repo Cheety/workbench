@@ -9,6 +9,7 @@ import {
 	SecretValue,
 	type Sql,
 	UndeclaredCapabilityError,
+	UnopenableSecretError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
@@ -140,12 +141,21 @@ async function findSecretValue(
 
 const namedSealedRow = sealedRow.extend({ name: z.string() });
 
-/** Reads the secrets of the instance under `names`; a missing name is absent from the map. */
-export async function findInstanceSecrets(
+/** A secret of the instance as read: its value, or that the key cannot open it. */
+export type InstanceSecretReading =
+	| { readonly kind: "opened"; readonly secret: Secret }
+	| { readonly kind: "unopenable" };
+
+/**
+ * Reads the secrets of the instance under `names` in one query and opens each
+ * on its own, so a secret sealed under another key spoils only its own entry;
+ * a missing name is absent from the map.
+ */
+export async function findInstanceSecretReadings(
 	sql: Sql,
 	key: SecretsKey,
 	names: readonly string[],
-): Promise<ReadonlyMap<string, Secret>> {
+): Promise<ReadonlyMap<string, InstanceSecretReading>> {
 	if (names.length === 0) return new Map();
 	const holder: SecretHolder = { scope: "instance" };
 	const rows = z.array(namedSealedRow).parse(
@@ -157,8 +167,39 @@ export async function findInstanceSecrets(
 	return new Map(
 		rows.map(({ name, nonce, ciphertext }) => [
 			name,
-			new Secret(key.open({ nonce, ciphertext }, bindingOf(holder, name))),
+			openedOrUnopenable(key, { nonce, ciphertext }, bindingOf(holder, name)),
 		]),
+	);
+}
+
+function openedOrUnopenable(
+	key: SecretsKey,
+	sealed: z.infer<typeof sealedRow>,
+	binding: string,
+): InstanceSecretReading {
+	try {
+		return { kind: "opened", secret: new Secret(key.open(sealed, binding)) };
+	} catch (error) {
+		if (error instanceof UnopenableSecretError) return { kind: "unopenable" };
+		throw error;
+	}
+}
+
+/**
+ * Reads the secrets of the instance under `names`; a missing name is absent
+ * from the map. Throws `UnopenableSecretError` if the key cannot open one.
+ */
+export async function findInstanceSecrets(
+	sql: Sql,
+	key: SecretsKey,
+	names: readonly string[],
+): Promise<ReadonlyMap<string, Secret>> {
+	const readings = await findInstanceSecretReadings(sql, key, names);
+	return new Map(
+		[...readings].map(([name, reading]) => {
+			if (reading.kind === "unopenable") throw new UnopenableSecretError();
+			return [name, reading.secret];
+		}),
 	);
 }
 
