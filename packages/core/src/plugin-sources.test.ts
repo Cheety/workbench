@@ -7,7 +7,6 @@ import {
 	manualTimer,
 	type OperationHarness,
 	type OperationResult,
-	type SourceFetcher,
 	sourcesClientOf,
 	startFakeSource,
 	startOperationHarness,
@@ -90,7 +89,7 @@ afterEach(async () => {
 	for (const stop of stops.splice(0)) await stop();
 });
 
-async function startInstance(fetchSource?: SourceFetcher): Promise<Instance> {
+async function startInstance(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
@@ -99,7 +98,7 @@ async function startInstance(fetchSource?: SourceFetcher): Promise<Instance> {
 		instanceAdmins: [ADMIN],
 		connections: 2,
 		sources: sourcesClientOf({
-			fetch: fetchSource ?? source.fetch,
+			fetch: source.fetch,
 			setTimer: timer.setTimer,
 		}),
 	});
@@ -429,25 +428,16 @@ describe("adding a source", () => {
 	});
 
 	test("times out after 15 s in total while the body stalls after the headers", async () => {
-		const reading = Promise.withResolvers<void>();
-		const instance = await startInstance(async (_url, { signal }) => {
-			const body = new ReadableStream<Uint8Array>({
-				pull: () => {
-					reading.resolve();
-					return new Promise<void>((_resolve, reject) => {
-						signal?.addEventListener("abort", () => reject(signal.reason));
-					});
-				},
-			});
-			return new Response(body);
-		});
+		const instance = await startInstance();
+		instance.source.stallAfterHeaders(SOURCE_FILE);
 		const result = call(instance.harness, ADMIN, "core.addSource", {
 			url: instance.source.urlOf(SOURCE_FILE).href,
 		});
-		await reading.promise;
-		expect(instance.timer.pendingDelaysMs()).toEqual([15_000]);
+		await instance.source.answered();
+		instance.timer.advanceBy(14_999);
+		expect(instance.source.isAbandoned()).toBe(false);
 
-		instance.timer.expire();
+		instance.timer.advanceBy(1);
 
 		expect(await result).toMatchObject({
 			ok: false,
