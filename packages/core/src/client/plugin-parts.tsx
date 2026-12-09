@@ -118,14 +118,25 @@ export function lazyLayout(
 		ChunkMissingNotice: LayoutChunkMissing,
 	};
 	return (props) => {
-		const [loading] = useState(() => chunks.load(chunk));
-		useEffect(() => () => chunks.forgetFailure(chunk), []);
+		const loading = useLayoutChunkLoading(chunks, chunk);
 		return (
 			<LayoutFailureBoundary>
 				<LoadedPart source={source} loading={loading} props={props} />
 			</LayoutFailureBoundary>
 		);
 	};
+}
+
+function useLayoutChunkLoading(
+	chunks: PluginChunks,
+	chunk: string,
+): Promise<LoadedChunk> {
+	const [loading] = useState(() => chunks.load(chunk));
+	// The layout suspends to the shell, which discards its state until the
+	// first commit, so forgetting a failure on mount would request the chunk
+	// in a loop; it forgets the failure once the layout is gone instead.
+	useEffect(() => () => chunks.forgetFailure(chunk), [chunks, chunk]);
+	return loading;
 }
 
 type LazySource<Props> = {
@@ -171,9 +182,21 @@ function LoadedPart<Props extends object>({
 						NotLoadedNotice={NotLoadedNotice}
 					/>
 				);
-			return <Part {...props} />;
+			return <PluginPart component={Part} props={props} />;
 		}
 	}
+}
+
+// Takes the part as a prop so that rendering it is visibly not creating a
+// component: the part is an export of the loaded chunk and keeps its identity.
+function PluginPart<Props extends object>({
+	component: Part,
+	props,
+}: {
+	readonly component: ComponentType<Props>;
+	readonly props: Props;
+}) {
+	return <Part {...props} />;
 }
 
 function NotLoaded({
@@ -187,8 +210,16 @@ function NotLoaded({
 	readonly id: string;
 	readonly NotLoadedNotice: ComponentType;
 }) {
+	useLoadFailureReported(chunk, error, id);
+	return <NotLoadedNotice />;
+}
+
+function useLoadFailureReported(
+	chunk: string,
+	error: unknown,
+	id: string,
+): void {
 	useEffect(() => {
 		reportError(error ?? new MissingPluginCodeError(chunk, id));
 	}, [chunk, error, id]);
-	return <NotLoadedNotice />;
 }
