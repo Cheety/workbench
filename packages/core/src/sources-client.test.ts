@@ -126,10 +126,21 @@ describe("a source the client cannot use", () => {
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
 
-	test("reports a document declared larger than 1 MiB as too large", async () => {
-		source.serve(SOURCE_FILE, new Uint8Array(1024 * 1024 + 1).fill(0x20));
+	test("reports a document declared larger than 1 MiB as too large, without waiting for its body", async () => {
+		const declaringOversized = sourcesClientOf({
+			fetch: async () =>
+				new Response(
+					new ReadableStream({ pull: () => new Promise(() => {}) }),
+					{
+						headers: { "content-length": String(1024 * 1024 + 1) },
+					},
+				),
+			setTimer: timer.setTimer,
+		});
 
-		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetched = await declaringOversized.fetchSource(
+			source.urlOf(SOURCE_FILE),
+		);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
