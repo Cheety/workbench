@@ -1,3 +1,4 @@
+import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { PLUGIN_FILES_PATH_PREFIX } from "./client/shell-release.ts";
 import {
 	type ClientAssets,
@@ -33,6 +34,8 @@ const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 
 const SWITCHING_PROTOCOLS = 101;
 
+const GOING_AWAY = 1001;
+
 const HEALTH_STATUS = {
 	alive: "alive",
 	ready: "ready",
@@ -64,19 +67,68 @@ export type RunningServer = {
 	stop(): Promise<void>;
 };
 
+/**
+ * Starts the server on `options.port`. `stop()` stops accepting connections,
+ * lets every request in flight complete its response, closes every realtime
+ * WebSocket with 1001 (going away) and resolves once no connection is left.
+ */
 export function startServer(options: ServerOptions): RunningServer {
+	const sockets = closingWhenStopped(realtimeSocketsOf(options.api.realtime));
 	const server = Bun.serve<RealtimeSocket>({
 		port: options.port,
 		fetch: (request, server) =>
 			handleRequest(request, options, (upgraded, socket) =>
 				server.upgrade(upgraded, { data: socket }),
 			),
-		websocket: realtimeSocketsOf(options.api.realtime),
+		websocket: sockets.handler,
 	});
 	const port = server.port;
 	if (port === undefined)
 		throw new Error("server is not listening on a TCP port");
-	return { port, stop: () => server.stop(true) };
+	return {
+		port,
+		stop: async () => {
+			// Without force, Bun waits for requests in flight, so that the
+			// response to core.restartInstance still reaches its client, but
+			// also for every open WebSocket, which only closing them ends.
+			const stopped = server.stop();
+			sockets.closeAll();
+			await stopped;
+		},
+	};
+}
+
+type ClosingWebSockets = {
+	readonly handler: WebSocketHandler<RealtimeSocket>;
+	closeAll(): void;
+};
+
+function closingWhenStopped(
+	handler: WebSocketHandler<RealtimeSocket>,
+): ClosingWebSockets {
+	const open = new Set<ServerWebSocket<RealtimeSocket>>();
+	let isStopped = false;
+	const goAway = (socket: ServerWebSocket<RealtimeSocket>) =>
+		socket.close(GOING_AWAY);
+	return {
+		handler: {
+			...handler,
+			open: (socket) => {
+				// An upgrade still authenticating when the server stopped opens late.
+				if (isStopped) return goAway(socket);
+				open.add(socket);
+				return handler.open?.(socket);
+			},
+			close: (socket, code, reason) => {
+				open.delete(socket);
+				return handler.close?.(socket, code, reason);
+			},
+		},
+		closeAll: () => {
+			isStopped = true;
+			for (const socket of [...open]) goAway(socket);
+		},
+	};
 }
 
 async function handleRequest(

@@ -155,8 +155,13 @@ async function startTestServer(
 				method: "POST",
 				body: "{}",
 			}),
+		stop: () => server.stop(),
 		entries,
 	};
+}
+
+async function untilTheCheckConnects(gate: PostgresGate): Promise<void> {
+	while (gate.acceptedConnections === 0) await Bun.sleep(1);
 }
 
 describe("liveness", () => {
@@ -303,6 +308,24 @@ describe("correlation ID", () => {
 
 		expect(response.headers.get("X-Correlation-ID")).toBe("generated-1");
 		expect(entries[0]).toMatchObject({ correlationId: "generated-1" });
+	});
+});
+
+describe("stopping the server", () => {
+	test("still answers a request that is in flight", async () => {
+		const { get, gate, stop } = await startTestServer();
+		gate.forward();
+		gate.holdResponses();
+		const answering = get("/health/ready");
+		await untilTheCheckConnects(gate);
+
+		const stopped = stop();
+		gate.release();
+		const response = await answering;
+		await stopped;
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ status: "ready" });
 	});
 });
 
