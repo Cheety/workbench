@@ -42,7 +42,8 @@ export async function resolvePlugins(
 	const loads = new Map<string, PluginLoad>();
 	for (const name of new Set(enabledPlugins))
 		loads.set(name, await discovered.load(name));
-	const cycles = findDependencyCycles(loads);
+	const loadableLoads = loadable(loads, workbenchVersion);
+	const cycles = findDependencyCycles(loadableLoads);
 	const activationOrder: ValidPlugin[] = [];
 	const matchingOptionalDependencies = new Map<string, readonly string[]>();
 	const warnings: LoadWarning[] = [];
@@ -147,6 +148,7 @@ export async function resolvePlugins(
 			});
 			return "absent";
 		}
+		if (!loadableLoads.has(dependency)) return "absent";
 		const dependencyLoad = await resolve(dependency);
 		if (dependencyLoad.loaded) return "matching";
 		return cycle === undefined ? "absent" : dependencyCycle(plugin, cycle);
@@ -177,6 +179,46 @@ function incompatibleWorkbench(
 		reason: "incompatible_workbench",
 		detail: `plugin ${quote(plugin.name)} needs a workbench in a version matching ${plugin.workbench}, but this instance is ${workbenchVersion}`,
 	};
+}
+
+/**
+ * The loads of the plugins that can load at all, leaving out every plugin that
+ * fails whatever the order: one that failed to load, one whose `workbench`
+ * range misses the instance, and one whose required plugin is not marked
+ * active, cannot load or misses its range. Such a plugin counts as missing to
+ * an optional dependency and so closes no cycle (ADR-0074).
+ */
+function loadable(
+	loads: ReadonlyMap<string, PluginLoad>,
+	workbenchVersion: string,
+): ReadonlyMap<string, PluginLoad> {
+	const candidates = new Map<string, ValidPlugin>();
+	for (const [name, load] of loads)
+		if (
+			load.loaded &&
+			incompatibleWorkbench(load.plugin, workbenchVersion) === undefined
+		)
+			candidates.set(name, load.plugin);
+	let changed = true;
+	while (changed) {
+		changed = false;
+		for (const [name, plugin] of candidates) {
+			const unmet = [...plugin.requires].some(([required, range]) => {
+				const dependency = candidates.get(required);
+				return (
+					dependency === undefined ||
+					!Bun.semver.satisfies(dependency.version, range)
+				);
+			});
+			if (unmet) {
+				candidates.delete(name);
+				changed = true;
+			}
+		}
+	}
+	return new Map(
+		[...candidates].map(([name, plugin]) => [name, { loaded: true, plugin }]),
+	);
 }
 
 function findDependencyCycles(

@@ -14,7 +14,7 @@ Seit die Instanz Plugins aus Quellen installiert (#81), laufen Plugins, die gege
 
 - Fehlt eine, ist sie nicht als aktiv markiert oder wird sie nicht geladen, gilt sie als abwesend; das abhängige Plugin lädt trotzdem, ohne Log-Eintrag.
 - Erfüllt ihre Version die Range nicht, schreibt der Kernel die Warnung `optional dependency ignored` mit `reason` `optional_dependency_mismatch` und behandelt sie als abwesend. Eine solche Kante zählt auch nicht für Kreise.
-- Eine passende optionale Abhängigkeit aktiviert der Kernel vor dem abhängigen Plugin. Ein Kreis, der über passende optionale Abhängigkeiten läuft, ist wie bei `requires` der Ladefehler `dependency_cycle` für jedes Plugin des Kreises; sonst gäbe es keine Reihenfolge, die beiden Seiten das Versprechen hält.
+- Eine passende optionale Abhängigkeit aktiviert der Kernel vor dem abhängigen Plugin. Ein Kreis, der über passende optionale Abhängigkeiten läuft, ist wie bei `requires` der Ladefehler `dependency_cycle` für jedes Plugin des Kreises; sonst gäbe es keine Reihenfolge, die beiden Seiten das Versprechen hält. Eine optionale Abhängigkeit, die unabhängig vom Kreis nicht laden kann (Ladefehler, unpassende `workbench`-Range, fehlendes oder unpassendes Pflicht-Plugin), zählt als fehlend und schließt keinen Kreis.
 
 Die Auflösung ist eine reine Regel (`resolvePlugins`) über die geladenen Plugins, die markierten IDs und die Version der Instanz.
 

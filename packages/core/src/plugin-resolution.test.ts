@@ -248,6 +248,49 @@ describe("the resolution of optional dependencies", () => {
 		expect(resolution.order).toEqual(["acme/board", "acme/notes"]);
 		expect(resolution.failures).toEqual([]);
 	});
+
+	test("sees no cycle through an optional dependency the workbench range rejects, which counts as missing", async () => {
+		const resolution = await resolve(
+			[
+				{ manifest: { name: "acme/board", optional: { "acme/notes": "*" } } },
+				{
+					manifest: {
+						name: "acme/notes",
+						workbench: "<1.4.0",
+						requires: { "acme/board": "*" },
+					},
+				},
+			],
+			["acme/board", "acme/notes"],
+			"1.4.0",
+		);
+
+		expect(resolution.order).toEqual(["acme/board"]);
+		expect(resolution.optional["acme/board"]).toEqual([]);
+		expect(resolution.failures).toEqual([
+			{ plugin: "acme/notes", reason: "incompatible_workbench" },
+		]);
+	});
+
+	test("sees no cycle through an optional dependency whose other required plugin is missing", async () => {
+		const resolution = await resolve(
+			[
+				{ manifest: { name: "acme/board", optional: { "acme/notes": "*" } } },
+				{
+					manifest: {
+						name: "acme/notes",
+						requires: { "acme/board": "*", "acme/tags": "*" },
+					},
+				},
+			],
+			["acme/board", "acme/notes"],
+		);
+
+		expect(resolution.order).toEqual(["acme/board"]);
+		expect(resolution.failures).toEqual([
+			{ plugin: "acme/notes", reason: "missing_dependency" },
+		]);
+	});
 });
 
 describe("the resolution of the workbench range", () => {
