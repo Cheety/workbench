@@ -47,10 +47,6 @@ export async function prepareArtifactCache(
 	return { directory };
 }
 
-/**
- * Names `owner` in a directory name, as `<pid>-<host>`; `ownerIn` reads it
- * back.
- */
 export function ownerLabel(owner: InstanceProcess): string {
 	return `${owner.pid}-${hostLabel(owner.host)}`;
 }
@@ -63,10 +59,6 @@ export function ownerIn(label: string): InstanceProcess | null {
 	return { host, pid: Number(pid) };
 }
 
-/**
- * Whether `owner` has ended, as far as `observer` can tell: a process on
- * another host or in another PID namespace counts as running.
- */
 export function hasEnded(
 	owner: InstanceProcess,
 	observer: InstanceProcess,
@@ -76,10 +68,6 @@ export function hasEnded(
 	);
 }
 
-/**
- * Removes a directory an ended process left; one this process may not remove
- * stays.
- */
 export async function removeLeftDirectory(directory: string): Promise<void> {
 	try {
 		await rm(directory, { recursive: true, force: true });

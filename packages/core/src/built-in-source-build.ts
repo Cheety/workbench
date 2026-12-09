@@ -6,7 +6,10 @@ import {
 	stagingDirectoryOf,
 } from "./built-in-sources.ts";
 import { type InstanceProcess, thisInstanceProcess } from "./plugin-cache.ts";
-import { readPluginDeclaration } from "./plugin-discovery.ts";
+import {
+	type PluginDeclarationRead,
+	readPluginDeclaration,
+} from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -61,13 +64,24 @@ async function publishersIn(
 	const directories = await subdirectoriesOf(packagesDirectory);
 	const publishers = new Set<string>();
 	for (const directory of directories) {
-		const read = await readPluginDeclaration(directory);
-		if (read.kind === "declared")
-			publishers.add(
-				pluginIdParts(pluginId(read.declaration.pluginId)).publisher,
-			);
+		const declaredId = declaredPluginIdOf(
+			await readPluginDeclaration(directory),
+		);
+		if (declaredId !== null)
+			publishers.add(pluginIdParts(pluginId(declaredId)).publisher);
 	}
 	return [...publishers].sort();
+}
+
+function declaredPluginIdOf(read: PluginDeclarationRead): string | null {
+	switch (read.kind) {
+		case "none":
+			return null;
+		case "unreadable":
+			return read.pluginId;
+		case "declared":
+			return read.declaration.pluginId;
+	}
 }
 
 async function removeSourcesOfOtherPublishers(

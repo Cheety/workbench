@@ -74,13 +74,6 @@ const STAGING_SUFFIX = ".staging";
 
 const STAGING_NAME = /^\.[^.]+\.(?<owner>.+)\.staging$/;
 
-/**
- * The directory the build process `builder` fills with the source of
- * `publisher` before it replaces that source. A reader never takes it for a
- * source, so a build that crashed while filling it leaves the built-in
- * sources as they were; `removeEndedStagingDirectories` removes it once
- * `builder` has ended.
- */
 export function stagingDirectoryOf(
 	sourcesDirectory: string,
 	publisher: string,
@@ -97,12 +90,6 @@ export function isStagingDirectory(directory: string): boolean {
 	return name.startsWith(STAGING_PREFIX) && name.endsWith(STAGING_SUFFIX);
 }
 
-/**
- * Removes the staging directories in `sourcesDirectory` whose build process
- * has ended as far as `observer` can tell, and those that name no build
- * process. Staging directories of builds still running stay, and so do those
- * this process may not remove.
- */
 export async function removeEndedStagingDirectories(
 	sourcesDirectory: string,
 	observer: InstanceProcess,
