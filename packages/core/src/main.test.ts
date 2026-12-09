@@ -309,6 +309,14 @@ async function startInstance(env: Record<string, string>) {
 	return { instance, log, startup, url };
 }
 
+// Stops like the container's restart does. core.restartInstance shuts down
+// the same way but only after its delay of 1 s (ADR-0062), which a test about
+// what the next start does would spend on every restart.
+async function stopInstance(instance: Subprocess): Promise<void> {
+	instance.kill("SIGTERM");
+	await instance.exited;
+}
+
 const pluginList = z.object({
 	plugins: z.array(z.object({ name: z.string() })),
 });
@@ -1101,8 +1109,7 @@ describe("plugins of an instance", () => {
 			isFullAccessAcknowledged: true,
 		});
 		await asAdmin("core.activatePlugin", { plugin: GALLERY });
-		await restartOverHttp(first.url, admin.token);
-		await first.instance.exited;
+		await stopInstance(first.instance);
 		const second = await startInstance(env);
 		const inInstance = (operation: string, input: unknown) =>
 			callInstanceOperation(second.url, admin.token, operation, input);
@@ -1181,8 +1188,7 @@ describe("plugins of an instance", () => {
 			plugin: GALLERY,
 			data: "delete",
 		});
-		await restartOverHttp(second.url, admin.token);
-		await second.instance.exited;
+		await stopInstance(second.instance);
 
 		const third = await startInstance(env);
 
@@ -1275,8 +1281,7 @@ describe("plugins of an instance", () => {
 		await callInstanceOperation(first.url, admin.token, "core.activatePlugin", {
 			plugin: GALLERY,
 		});
-		await restartOverHttp(first.url, admin.token);
-		await first.instance.exited;
+		await stopInstance(first.instance);
 		const second = await startInstance(env);
 		const inInstance = (operation: string, input: unknown) =>
 			callInstanceOperation(second.url, admin.token, operation, input);
@@ -1292,8 +1297,7 @@ describe("plugins of an instance", () => {
 		});
 		await inInstance("core.installPlugin", installation);
 		await inInstance("core.activatePlugin", { plugin: GALLERY });
-		await restartOverHttp(second.url, admin.token);
-		await second.instance.exited;
+		await stopInstance(second.instance);
 		const third = await startInstance(env);
 
 		const added = await callWorkspaceOperation(
@@ -1343,8 +1347,7 @@ describe("plugins of an instance", () => {
 			isFullAccessAcknowledged: true,
 		});
 		await inFirst("core.activatePlugin", { plugin: GALLERY });
-		await restartOverHttp(first.url, admin.token);
-		await first.instance.exited;
+		await stopInstance(first.instance);
 		const second = await startInstance(env);
 		const inSecond = (operation: string, input: unknown) =>
 			callInstanceOperation(second.url, admin.token, operation, input);
@@ -1364,8 +1367,7 @@ describe("plugins of an instance", () => {
 			isFullAccessAcknowledged: true,
 		});
 		const pending = await inSecond("core.getRestartStatus", {});
-		await restartOverHttp(second.url, admin.token);
-		await second.instance.exited;
+		await stopInstance(second.instance);
 
 		const startups = await Promise.all([
 			startInstance(env),
@@ -1444,8 +1446,7 @@ describe("plugins of an instance", () => {
 				isFullAccessAcknowledged: true,
 			});
 			await inInstalling("core.activatePlugin", { plugin: GALLERY });
-			await restartOverHttp(installing.url, admin.token);
-			await installing.instance.exited;
+			await stopInstance(installing.instance);
 			const installed = await startInstance(env);
 			await callWorkspaceOperation(
 				installed.url,
@@ -1472,8 +1473,7 @@ describe("plugins of an instance", () => {
 					isFullAccessAcknowledged: true,
 				},
 			);
-			await restartOverHttp(installed.url, admin.token);
-			await installed.instance.exited;
+			await stopInstance(installed.instance);
 			const updated = await startInstance(env);
 			await callWorkspaceOperation(
 				updated.url,
@@ -1502,8 +1502,7 @@ describe("plugins of an instance", () => {
 					isDataLossAcknowledged: true,
 				},
 			);
-			await restartOverHttp(updated.url, admin.token);
-			await updated.instance.exited;
+			await stopInstance(updated.instance);
 
 			const restarted = await startInstance(env);
 
