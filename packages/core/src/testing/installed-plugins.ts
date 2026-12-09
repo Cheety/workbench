@@ -47,10 +47,6 @@ export async function markActivePlugins(
 	});
 }
 
-/**
- * Resolves `notified` once the Worker-Prozesse are told that the active
- * plugins changed; `stop` ends the listening.
- */
 export async function listenForActivePluginsChange(sql: SQL): Promise<{
 	readonly notified: Promise<void>;
 	readonly stop: () => Promise<void>;

@@ -119,11 +119,6 @@ export async function migrateSchemas(
 	return locked.stopped ? STOPPED : locked.value;
 }
 
-/**
- * Checks, without migrating, that every migration of `schemas` is applied: a
- * Worker-Prozess loads plugins only into schemas the main process migrated. A
- * schema with a migration not yet applied is reported as not migrated.
- */
 export async function checkSchemas(
 	sql: SQL,
 	schemas: readonly SchemaMigrations[],
@@ -149,7 +144,6 @@ export async function checkSchemas(
 	return { stopped: false, outcomes };
 }
 
-/** Whether the main process applied every migration of the core schema in `migrationsDirectory`. */
 export async function isCoreSchemaMigrated(
 	sql: SQL,
 	migrationsDirectory: string,

@@ -175,10 +175,8 @@ type PluginsToStart = {
 	readonly migrateSchemas: MigrateSchemas;
 };
 
-/** What sets the main process and a Worker-Prozess apart. */
 type ProcessRoleStart = {
 	readonly steps: Omit<InstanceStartSteps, "waitForDatabase">;
-	/** Runs once the instance start ended, whatever its outcome. */
 	readonly afterStart: (
 		plugins: StartedPlugins,
 		status: StartupStatus,
@@ -234,8 +232,6 @@ function mainProcessStart(context: ProcessContext): ProcessRoleStart {
 			startPlugins: async (stopSignal) => {
 				await deleteDataOfUninstalledPlugins(sql, logger);
 				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
-				// A built-in plugin refreshed above must stop the Worker-Prozesse
-				// running its earlier version before its schema migrates.
 				await notifyInstalledPluginsChanged(sql);
 				const locked = await withMigrationLock(
 					migrationRunner,
@@ -287,9 +283,6 @@ function mainProcessStart(context: ProcessContext): ProcessRoleStart {
 
 const NO_SERVER: Pick<RunningServer, "stop"> = { stop: async () => {} };
 
-// A Worker-Prozess leaves migrations, snapshots, built-in plugins and
-// service accounts to the main process; it starts the plugins the main
-// process started and ends once the active plugins change.
 function workerProcessStart(context: ProcessContext): ProcessRoleStart {
 	const { sql, cache, logger } = context;
 	let watch: MainProcessWatch | undefined;

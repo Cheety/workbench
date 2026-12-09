@@ -63,8 +63,6 @@ export type InstanceCompositionOptions = {
 
 const NO_EVENT_DELIVERY: PollLoop = { wake: () => {}, stop: async () => {} };
 
-// Events reach their subscribers from the main process only; a Worker-Prozess
-// runs jobs and leaves the events its jobs commit to the main process.
 const EVENT_DELIVERY_OF: Record<
 	ProcessRole,
 	(start: () => PollLoop) => PollLoop

@@ -175,7 +175,6 @@ async function activatePlugin(
 		VALUES (${publisher}, ${name}, '1.0.0', ${sha256Of(artifact)}, 'added', true, ${artifact}, now())`;
 }
 
-/** A migrated database holding an active heavy and an active light plugin. */
 async function databaseWithHeavyAndLightPlugins(): Promise<FreshDatabase> {
 	const database = await createFreshDatabase();
 	databases.push(database);
@@ -202,7 +201,6 @@ async function enqueue(
 		VALUES (${id}, ${name}, '{}', ${WORKSPACE.id}, now(), now(), ${version})`;
 }
 
-// Stands in for a main process that started the active plugins.
 async function announceActivePlugins(database: FreshDatabase): Promise<void> {
 	await database.sql`
 		INSERT INTO core.started_plugins (publisher, name, version, digest)
