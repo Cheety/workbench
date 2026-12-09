@@ -453,7 +453,6 @@ async function attemptAndSettle(
 			await run({ transaction, calls }, claimed, job, options);
 			await complete(transaction, claimed, options.now());
 		});
-		return { outcome: "completed" };
 	} catch (error) {
 		if (error instanceof SettledElsewhereError) return SETTLED_ELSEWHERE;
 		return settleFailed(
@@ -465,6 +464,8 @@ async function attemptAndSettle(
 			options,
 		);
 	}
+	calls.committed();
+	return { outcome: "completed" };
 }
 
 async function run(
