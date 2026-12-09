@@ -14,6 +14,9 @@ const installedPluginsSchema = z.object({
 			isRestartPending: z.boolean(),
 			loadFailure: z.object({ reason: z.string() }).nullable(),
 			hasNoMoreUpdates: z.boolean(),
+			availableUpdate: z
+				.object({ version: z.string(), digest: z.string() })
+				.nullable(),
 		}),
 	),
 });
@@ -73,6 +76,42 @@ const uninstalledSchema = z.object({
 });
 
 export type Uninstalled = z.infer<typeof uninstalledSchema>;
+
+const updatesCheckSchema = z.object({
+	sources: z.array(
+		z.object({
+			publisher: z.string(),
+			url: z.string(),
+			failure: z.object({ code: z.string(), detail: z.string() }).nullable(),
+		}),
+	),
+	updates: z.array(
+		z.object({
+			plugin: z.string(),
+			installedVersion: z.string(),
+			version: z.string(),
+			digest: z.string(),
+		}),
+	),
+});
+
+export type UpdatesCheck = z.infer<typeof updatesCheckSchema>;
+
+const updatedPluginSchema = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	replacedVersion: z.string(),
+	missingRequirements: z.array(
+		z.object({ plugin: z.string(), range: z.string() }),
+	),
+});
+
+export type UpdatedPlugin = z.infer<typeof updatedPluginSchema>;
+
+/** An installed plugin with the update the confirmation names. */
+export type OfferedUpdate = InstalledPlugin & {
+	readonly availableUpdate: NonNullable<InstalledPlugin["availableUpdate"]>;
+};
 
 export const PLUGIN_REQUIRED = "core.plugin_required";
 
@@ -193,5 +232,29 @@ export async function uninstallPlugin(
 				data,
 			},
 		),
+	);
+}
+
+export async function checkForUpdates(session: Session): Promise<UpdatesCheck> {
+	return updatesCheckSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.checkForUpdates"),
+			{},
+		),
+	);
+}
+
+export async function updatePlugin(
+	session: Session,
+	{ plugin, availableUpdate }: OfferedUpdate,
+): Promise<UpdatedPlugin> {
+	return updatedPluginSchema.parse(
+		await callOperation(session, instanceOperationPath("core.updatePlugin"), {
+			plugin,
+			version: availableUpdate.version,
+			digest: availableUpdate.digest,
+			isFullAccessAcknowledged: true,
+		}),
 	);
 }
