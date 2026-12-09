@@ -252,6 +252,38 @@ describe("downloading an artifact", () => {
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
 
+	test("reports an artifact declared larger than the configured size as too large, without reading its body", async () => {
+		const body = Promise.withResolvers<"read" | "cancelled">();
+		const declaringOversized = sourcesClientOf({
+			fetch: async () =>
+				new Response(
+					new ReadableStream(
+						{
+							pull: () => {
+								body.resolve("read");
+								return new Promise<void>(() => {});
+							},
+							cancel: () => body.resolve("cancelled"),
+						},
+						{ highWaterMark: 0 },
+					),
+					{ headers: { "content-length": String(1024 * 1024 + 1) } },
+				),
+			setTimer: timer.setTimer,
+			maxArtifactBytes: 1024 * 1024,
+		});
+
+		const fetching = declaringOversized.fetchArtifact(
+			source.urlOf(ARTIFACT_FILE),
+		);
+
+		expect(await body.promise).toBe("cancelled");
+		expect(await fetching).toMatchObject({
+			kind: "failed",
+			reason: "too_large",
+		});
+	});
+
 	test("waits 60 seconds in total for an artifact whose body stalls, then gives up", async () => {
 		source.stallAfterHeaders(ARTIFACT_FILE);
 		const fetching = client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
