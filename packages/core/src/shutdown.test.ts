@@ -10,6 +10,7 @@ import {
 	shutDown,
 	shutDownInstance,
 } from "./shutdown.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
@@ -82,6 +83,7 @@ function startedPlugins(
 		capabilityProviders: {},
 		migrateSchemas: async () => ({ stopped: false, outcomes: [] }),
 		hookTimeout: { ms: 10_000, setTimer: manualTimer().setTimer },
+		sources: OFFLINE_SOURCES,
 		logger,
 	});
 }

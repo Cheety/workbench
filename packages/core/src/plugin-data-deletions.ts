@@ -92,6 +92,7 @@ async function deletePluginData(sql: SQL, plugin: string): Promise<void> {
 	await sql`DELETE FROM core.event_deliveries WHERE subscriber = ${plugin}`;
 	await sql`DELETE FROM core.override_approvals WHERE plugin = ${plugin}`;
 	await sql`DELETE FROM core.shortcuts WHERE starts_with(command, ${prefix})`;
+	await sql`DELETE FROM core.plugin_snapshots WHERE plugin = ${plugin}`;
 }
 
 async function findDependentsOutside(

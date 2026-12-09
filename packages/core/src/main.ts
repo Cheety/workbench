@@ -25,12 +25,14 @@ import {
 } from "./plugin-cache.ts";
 import { deleteDataOfUninstalledPlugins } from "./plugin-data-deletions.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
+import { takePluginSnapshots } from "./plugin-snapshots.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
 	migrateSchemas,
+	withMigrationLock,
 } from "./schema-migrations.ts";
 import {
 	type RunningServer,
@@ -39,6 +41,7 @@ import {
 } from "./server.ts";
 import { reportFailedStart, shutDownInstance } from "./shutdown.ts";
 import { shutDownOnce } from "./shutdown-trigger.ts";
+import { sourcesClientOf } from "./sources-client.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 
@@ -172,6 +175,9 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 			startPlugins: async (stopSignal) => {
 				await deleteDataOfUninstalledPlugins(sql, logger);
 				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
+				await withMigrationLock(migrationRunner, stopSignal, (connection) =>
+					takePluginSnapshots(connection, { now, logger }),
+				);
 				const { active, plugins } = await loadActivePlugins(sql, cache);
 				const running = await startPlugins({
 					discover: async () => plugins.discovery,
@@ -183,6 +189,11 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 						ms: config.pluginHookTimeoutMs,
 						setTimer: setSystemTimer,
 					},
+					sources: sourcesClientOf({
+						fetch: (url, init) => fetch(url, init),
+						setTimer: setSystemTimer,
+						maxArtifactBytes: config.pluginArtifactMaxBytes,
+					}),
 					stopSignal,
 					logger,
 				});

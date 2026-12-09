@@ -11,6 +11,7 @@ import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { startOperationHarness } from "./testing/operation-harness.ts";
 import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
@@ -64,6 +65,7 @@ async function startCoreJobs(): Promise<CoreJobs> {
 		jobs: registerJobs(
 			coreJobs(
 				registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+				OFFLINE_SOURCES,
 				logger,
 			),
 		),

@@ -16,6 +16,7 @@ import {
 	pluginIdParts,
 } from "./plugin-id.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
+import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
 
 type Requirements = Readonly<Record<string, string>>;
@@ -95,6 +96,8 @@ const installedRow = z.object({
 	active: z.boolean(),
 });
 
+const restartRow = installedRow.extend({ is_updated: z.boolean() });
+
 const artifactRow = z.object({
 	plugin: z.string(),
 	version: z.string(),
@@ -110,6 +113,7 @@ const listedRow = z.object({
 	name: z.string(),
 	version: z.string(),
 	active: z.boolean(),
+	is_updated: z.boolean(),
 	has_no_more_updates: z.boolean(),
 });
 
@@ -123,6 +127,9 @@ const installedPlugin = z.object({
 	isRestartPending: z.boolean(),
 	loadFailure: z.object({ reason: z.string() }).nullable(),
 	hasNoMoreUpdates: z.boolean(),
+	availableUpdate: z
+		.object({ version: z.string(), digest: z.string() })
+		.nullable(),
 });
 
 const installedPlugins = z.object({
@@ -161,9 +168,10 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 	const pendingPluginsOf = async (
 		sql: Sql,
 	): Promise<readonly PendingPlugin[]> => {
-		const installed = z.array(installedRow).parse(
+		const installed = z.array(restartRow).parse(
 			await sql`
-				SELECT publisher || '/' || name AS plugin, version, active
+				SELECT publisher || '/' || name AS plugin, version, active,
+					active AND replaced_version IS NOT NULL AS is_updated
 				FROM core.plugins`,
 		);
 		const dataDeletions = new Set(await pluginsWithDataDeletion(sql));
@@ -180,6 +188,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 				.filter(
 					(row) =>
 						isRestartPending(row.plugin, row.active) ||
+						row.is_updated ||
 						dataDeletions.has(row.plugin),
 				)
 				.map((row) => ({ plugin: row.plugin, isMarkedActive: row.active })),
@@ -256,11 +265,17 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			output: installedPlugins,
 			execute: async (_input, ctx) => {
 				const dataDeletions = new Set(await pluginsWithDataDeletion(ctx.sql));
+				const updates = new Map(
+					(await findAvailableUpdates(ctx.sql)).map(
+						({ plugin, version, digest }) => [plugin, { version, digest }],
+					),
+				);
 				const plugins = z
 					.array(listedRow)
 					.parse(
 						await ctx.sql`
 							SELECT publisher, name, version, active,
+								active AND replaced_version IS NOT NULL AS is_updated,
 								source = 'added' AND source_id IS NULL AS has_no_more_updates
 							FROM core.plugins`,
 					)
@@ -276,12 +291,15 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 							isMarkedActive: active,
 							isLoaded: isLoaded(plugin),
 							isRestartPending:
-								isRestartPending(plugin, active) || dataDeletions.has(plugin),
+								isRestartPending(plugin, active) ||
+								row.is_updated ||
+								dataDeletions.has(plugin),
 							loadFailure:
 								loadFailure === undefined
 									? null
 									: { reason: loadFailure.reason },
 							hasNoMoreUpdates: row.has_no_more_updates,
+							availableUpdate: updates.get(plugin) ?? null,
 						};
 					})
 					.toSorted((left, right) =>

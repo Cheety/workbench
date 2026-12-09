@@ -50,6 +50,7 @@ import type {
 import type { SchemaName } from "./schema-name.ts";
 import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { type DeclaredSettings, declaredSettingsOf } from "./settings.ts";
+import type { SourcesClient } from "./sources-client.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export type {
@@ -72,6 +73,7 @@ export type KernelOptions = {
 	readonly capabilityProviders: CapabilityProviders;
 	readonly migrateSchemas: MigrateSchemas;
 	readonly hookTimeout: HookTimeout;
+	readonly sources: SourcesClient;
 	readonly stopSignal?: AbortSignal;
 	readonly logger: Logger;
 };
@@ -143,7 +145,7 @@ export async function startPlugins(
 		events,
 		jobs: registerJobs([
 			...active.flatMap((plugin) => plugin.jobs),
-			...coreJobs(events, logger),
+			...coreJobs(events, options.sources, logger),
 		]),
 		services: registerServices(active.flatMap((plugin) => plugin.services)),
 		contributions,

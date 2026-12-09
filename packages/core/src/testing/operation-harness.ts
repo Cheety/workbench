@@ -227,6 +227,7 @@ export async function startOperationHarness(
 			packages: options.plugins,
 			now,
 			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
+			sources: options.sources ?? OFFLINE_SOURCES,
 			logger,
 		});
 		const rejected = new Set(options.rejectedPlugins);

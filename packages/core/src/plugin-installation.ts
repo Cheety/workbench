@@ -27,16 +27,16 @@ import type {
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
-const confirmedInstallation = z.object({
+export const confirmedInstallation = z.object({
 	plugin: z.string().refine(isPluginId, "Not a plugin ID"),
 	version: z.string().min(1),
 	digest: z.string().regex(SHA256_PATTERN),
 	isFullAccessAcknowledged: z.literal(true),
 });
 
-type ConfirmedInstallation = z.infer<typeof confirmedInstallation>;
+export type ConfirmedInstallation = z.infer<typeof confirmedInstallation>;
 
-const requirement = z.object({ plugin: z.string(), range: z.string() });
+export const requirement = z.object({ plugin: z.string(), range: z.string() });
 
 type Requirement = z.infer<typeof requirement>;
 
@@ -103,7 +103,7 @@ async function sourceUrlOf(sql: Sql, publisher: string): Promise<string> {
 	return source.url;
 }
 
-function confirmedOffer(
+export function confirmedOffer(
 	offers: readonly SourcePluginOffer[],
 	{ plugin, version, digest }: ConfirmedInstallation,
 ): SourcePluginOffer {
@@ -123,7 +123,7 @@ function confirmedOffer(
 	return offer;
 }
 
-function sourceMoved(
+export function sourceMoved(
 	plugin: string,
 	{ fetched, current }: { readonly fetched: string; readonly current: string },
 ): OperationError {
@@ -149,7 +149,7 @@ async function isInstalled(sql: Sql, plugin: string): Promise<boolean> {
 	return installed !== undefined;
 }
 
-async function downloaded(
+export async function downloaded(
 	ctx: PreparationContext,
 	offer: SourcePluginOffer,
 ): Promise<Uint8Array> {
@@ -170,7 +170,7 @@ async function downloaded(
 	return outcome.bytes;
 }
 
-function requirementsIn(
+export function requirementsIn(
 	bytes: Uint8Array,
 	{ id, version }: SourcePluginOffer,
 ): Readonly<Record<string, string>> {
@@ -196,7 +196,7 @@ function requirementsIn(
 	}
 }
 
-async function missingRequirementsOf(
+export async function missingRequirementsOf(
 	sql: Sql,
 	requires: Readonly<Record<string, string>>,
 	freshOffers: readonly SourcePluginOffer[],
