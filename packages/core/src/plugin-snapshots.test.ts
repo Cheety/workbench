@@ -102,6 +102,18 @@ async function giveDataToGalleryAndNotes(
 			('acme/gallery.columns', '3'::jsonb, ${INSTALLED_AT}),
 			('acme/notes.font', '"serif"'::jsonb, ${INSTALLED_AT})`;
 	await harness.sql`
+		INSERT INTO core.workspace_setting_values (workspace_id, setting, value, set_at) VALUES
+			(${workspace}, 'acme/gallery.cover', '"sunset"'::jsonb, ${INSTALLED_AT}),
+			(${workspace}, 'acme/notes.cover', '"trip"'::jsonb, ${INSTALLED_AT})`;
+	await harness.sql`
+		INSERT INTO core.user_setting_values (actor_kind, actor_id, setting, value, set_at) VALUES
+			('user', 'alice', 'acme/gallery.zoom', '2'::jsonb, ${INSTALLED_AT}),
+			('user', 'alice', 'acme/notes.zoom', '1'::jsonb, ${INSTALLED_AT})`;
+	await harness.sql`
+		INSERT INTO core.setting_locks (setting, locked_at) VALUES
+			('acme/gallery.columns', ${INSTALLED_AT}),
+			('acme/notes.font', ${INSTALLED_AT})`;
+	await harness.sql`
 		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at) VALUES
 			(gen_random_uuid(), 'acme/gallery.compress', '{}'::jsonb, ${workspace}, ${INSTALLED_AT}, ${INSTALLED_AT})`;
 }
@@ -200,6 +212,23 @@ describe("taking a Snapshot of an updated plugin", () => {
 			{
 				relation: "core.objects",
 				content: { plugin: GALLERY, id: "sunset" },
+			},
+			{
+				relation: "core.setting_locks",
+				content: { setting: "acme/gallery.columns" },
+			},
+			{
+				relation: "core.user_setting_values",
+				content: {
+					actor_kind: "user",
+					actor_id: "alice",
+					setting: "acme/gallery.zoom",
+					value: 2,
+				},
+			},
+			{
+				relation: "core.workspace_setting_values",
+				content: { setting: "acme/gallery.cover", value: "sunset" },
 			},
 			{
 				relation: "plugin_acme__gallery.pictures",
