@@ -1,12 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	defineEvent,
+	defineEventSubscription,
+	defineJob,
+	defineOperation,
+	definePlugin,
+	eventSubscriptionCapability,
+	type OperationInvocation,
+	type OperationInvoker,
+} from "@workbench/sdk";
 import { z } from "zod";
+import type { ArtifactDescription } from "./artifact-format.ts";
 import {
 	type OperationHarness,
 	type OperationResult,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { tarball } from "./testing/tarballs.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -43,6 +55,16 @@ const KANBAN: PluginPackage = {
 		}),
 };
 
+const GALLERY: PluginPackage = {
+	packageName: "@acme/plugin-gallery",
+	pluginId: "acme/gallery",
+	version: "1.0.0",
+	loadDefinition: async () =>
+		definePlugin({
+			manifest: { name: "acme/gallery", requires: { "acme/maps": "^1.0.0" } },
+		}),
+};
+
 const NOTES_DIGEST = "a".repeat(64);
 
 const BOARD_DIGEST = "b".repeat(64);
@@ -51,6 +73,10 @@ const KANBAN_DIGEST = "c".repeat(64);
 
 const WEATHER_DIGEST = "d".repeat(64);
 
+const FORECAST_DIGEST = "e".repeat(64);
+
+const GALLERY_DIGEST = "f".repeat(64);
+
 const INSTALLED_AT = new Date("2026-01-01T00:00:00.000Z");
 
 type InstalledPlugin = {
@@ -58,6 +84,7 @@ type InstalledPlugin = {
 	readonly version: string;
 	readonly digest: string;
 	readonly isMarkedActive: boolean;
+	readonly requires: Readonly<Record<string, string>> | "not_described";
 };
 
 const INSTALLED: readonly InstalledPlugin[] = [
@@ -66,26 +93,100 @@ const INSTALLED: readonly InstalledPlugin[] = [
 		version: "1.0.0",
 		digest: NOTES_DIGEST,
 		isMarkedActive: true,
+		requires: {},
 	},
 	{
 		id: "acme/board",
 		version: "1.0.0",
 		digest: BOARD_DIGEST,
 		isMarkedActive: true,
+		requires: { "acme/notes": "^1.0.0" },
 	},
 	{
 		id: "acme/kanban",
 		version: "1.0.0",
 		digest: KANBAN_DIGEST,
 		isMarkedActive: true,
+		requires: "not_described",
 	},
 	{
 		id: "acme/weather",
 		version: "2.1.0",
 		digest: WEATHER_DIGEST,
 		isMarkedActive: false,
+		requires: "not_described",
 	},
 ];
+
+const INSTALLED_GALLERY: InstalledPlugin = {
+	id: "acme/gallery",
+	version: "1.0.0",
+	digest: GALLERY_DIGEST,
+	isMarkedActive: true,
+	requires: { "acme/maps": "^1.0.0" },
+};
+
+type InstanceSetup = {
+	readonly plugins: readonly PluginPackage[];
+	readonly installed: readonly InstalledPlugin[];
+	readonly rejectedPlugins: readonly string[];
+};
+
+const INSTANCE: InstanceSetup = {
+	plugins: [NOTES, BOARD, KANBAN],
+	installed: INSTALLED,
+	rejectedPlugins: [],
+};
+
+const INSTANCE_REJECTING_GALLERY: InstanceSetup = {
+	plugins: [NOTES, BOARD, KANBAN, GALLERY],
+	installed: [...INSTALLED, INSTALLED_GALLERY],
+	rejectedPlugins: ["acme/gallery"],
+};
+
+function forecast(
+	requires: Readonly<Record<string, string>>,
+	isMarkedActive = false,
+): InstalledPlugin {
+	return {
+		id: "acme/forecast",
+		version: "1.0.0",
+		digest: FORECAST_DIGEST,
+		isMarkedActive,
+		requires,
+	};
+}
+
+function artifactOf({
+	id,
+	version,
+	requires,
+}: InstalledPlugin): Uint8Array<ArrayBuffer> {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: id,
+		version,
+		essential: false,
+		...(requires === "not_described" ? {} : { requires }),
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: "export default {};" },
+	]);
+}
+
+async function install(
+	harness: OperationHarness,
+	plugin: InstalledPlugin,
+): Promise<void> {
+	const [publisher, name] = plugin.id.split("/");
+	await harness.sql`
+		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+		VALUES (${publisher}, ${name}, ${plugin.version}, ${plugin.digest}, 'built_in', ${plugin.isMarkedActive}, ${artifactOf(plugin)}, ${INSTALLED_AT})`;
+}
 
 const harnesses: OperationHarness[] = [];
 
@@ -93,19 +194,19 @@ afterEach(async () => {
 	for (const harness of harnesses.splice(0)) await harness.stop();
 });
 
-async function startInstance(): Promise<OperationHarness> {
+async function startInstance({
+	plugins,
+	installed,
+	rejectedPlugins,
+}: InstanceSetup = INSTANCE): Promise<OperationHarness> {
 	const harness = await startOperationHarness({
-		plugins: [NOTES, BOARD, KANBAN],
+		plugins,
+		rejectedPlugins,
 		instanceAdmins: [ADMIN],
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	for (const plugin of INSTALLED) {
-		const [publisher, name] = plugin.id.split("/");
-		await harness.sql`
-			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
-			VALUES (${publisher}, ${name}, ${plugin.version}, ${plugin.digest}, 'built_in', ${plugin.isMarkedActive}, ${new Uint8Array([1])}, ${INSTALLED_AT})`;
-	}
+	for (const plugin of installed) await install(harness, plugin);
 	return harness;
 }
 
@@ -186,6 +287,19 @@ describe("deactivating a plugin", () => {
 		});
 	});
 
+	test("that the kernel rejected at the start reports a pending restart", async () => {
+		const harness = await startInstance(INSTANCE_REJECTING_GALLERY);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/gallery" }),
+		);
+
+		expect(output).toMatchObject({
+			isMarkedActive: false,
+			isRestartPending: true,
+		});
+	});
+
 	test("is rejected while active plugins require it, naming them", async () => {
 		const harness = await startInstance();
 
@@ -201,6 +315,30 @@ describe("deactivating a plugin", () => {
 			},
 		});
 		expect(await isMarkedActive(harness, "acme/notes")).toBe(true);
+	});
+
+	test("is rejected while a plugin activated since the start requires it, naming it", async () => {
+		const harness = await startInstance();
+		await install(harness, forecast({ "acme/weather": "^2.0.0" }));
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/forecast" }),
+		);
+
+		const result = await call(harness, ADMIN, "core.deactivatePlugin", {
+			plugin: "acme/weather",
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_required",
+				detail: expect.stringContaining('"acme/forecast"'),
+			},
+		});
+		expect(await isMarkedActive(harness, "acme/weather")).toBe(true);
 	});
 
 	test("succeeds once the plugins requiring it are marked inactive", async () => {
@@ -234,6 +372,65 @@ describe("activating a plugin", () => {
 			digest: WEATHER_DIGEST,
 			isMarkedActive: true,
 			isRestartPending: true,
+		});
+	});
+
+	test.each([
+		{
+			case: "is not marked active",
+			requires: { "acme/weather": "^2.0.0" },
+			named: '"acme/weather"',
+		},
+		{
+			case: "is not installed",
+			requires: { "acme/radar": "^1.0.0" },
+			named: '"acme/radar"',
+		},
+		{
+			case: "is active in a version outside the range",
+			requires: { "acme/notes": "^2.0.0" },
+			named: '"acme/notes"',
+		},
+		{
+			case: "is the plugin itself",
+			requires: { "acme/forecast": "^1.0.0" },
+			named: '"acme/forecast" (^1.0.0) is the plugin itself',
+		},
+	])(
+		"that was not loaded is rejected while a plugin it requires $case, naming it",
+		async ({ requires, named }) => {
+			const harness = await startInstance();
+			await install(harness, forecast(requires));
+
+			const result = await call(harness, ADMIN, "core.activatePlugin", {
+				plugin: "acme/forecast",
+			});
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: {
+					code: "core.plugin_requirements_unmet",
+					detail: expect.stringContaining(named),
+				},
+			});
+			expect(await isMarkedActive(harness, "acme/forecast")).toBe(false);
+		},
+	);
+
+	test("that was not loaded succeeds once the plugins it requires are marked active", async () => {
+		const harness = await startInstance();
+		await install(harness, forecast({ "acme/weather": "^2.0.0" }));
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/forecast" }),
+		);
+
+		expect(output).toMatchObject({
+			plugin: "acme/forecast",
+			isMarkedActive: true,
 		});
 	});
 
@@ -377,5 +574,433 @@ describe("restarting the instance", () => {
 				},
 			],
 		});
+	});
+});
+
+describe("listing the installed plugins", () => {
+	test("names each with publisher, name, version and state, by plugin ID", async () => {
+		const harness = await startInstance();
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toEqual({
+			isRestartPending: false,
+			plugins: [
+				{
+					plugin: "acme/board",
+					publisher: "acme",
+					name: "board",
+					version: "1.0.0",
+					isMarkedActive: true,
+					isLoaded: true,
+					isRestartPending: false,
+					loadFailure: null,
+				},
+				{
+					plugin: "acme/kanban",
+					publisher: "acme",
+					name: "kanban",
+					version: "1.0.0",
+					isMarkedActive: true,
+					isLoaded: true,
+					isRestartPending: false,
+					loadFailure: null,
+				},
+				{
+					plugin: "acme/notes",
+					publisher: "acme",
+					name: "notes",
+					version: "1.0.0",
+					isMarkedActive: true,
+					isLoaded: true,
+					isRestartPending: false,
+					loadFailure: null,
+				},
+				{
+					plugin: "acme/weather",
+					publisher: "acme",
+					name: "weather",
+					version: "2.1.0",
+					isMarkedActive: false,
+					isLoaded: false,
+					isRestartPending: false,
+					loadFailure: null,
+				},
+			],
+		});
+	});
+
+	test("reports a plugin that the kernel rejected at the start as not loaded with its load failure, without a pending restart", async () => {
+		const harness = await startInstance(INSTANCE_REJECTING_GALLERY);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toMatchObject({
+			isRestartPending: false,
+			plugins: [
+				{ plugin: "acme/board" },
+				{
+					plugin: "acme/gallery",
+					isMarkedActive: true,
+					isLoaded: false,
+					isRestartPending: false,
+					loadFailure: { reason: "missing_dependency" },
+				},
+				{ plugin: "acme/kanban" },
+				{ plugin: "acme/notes" },
+				{ plugin: "acme/weather" },
+			],
+		});
+	});
+
+	test("reports the restart that a deactivated plugin waits for", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/kanban" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toMatchObject({
+			isRestartPending: true,
+			plugins: [
+				{ plugin: "acme/board", isRestartPending: false },
+				{
+					plugin: "acme/kanban",
+					isMarkedActive: false,
+					isLoaded: true,
+					isRestartPending: true,
+				},
+				{ plugin: "acme/notes", isRestartPending: false },
+				{ plugin: "acme/weather", isRestartPending: false },
+			],
+		});
+	});
+
+	test("reports the restart that an activated plugin waits for", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(output).toMatchObject({
+			isRestartPending: true,
+			plugins: [
+				{ plugin: "acme/board" },
+				{ plugin: "acme/kanban" },
+				{ plugin: "acme/notes" },
+				{
+					plugin: "acme/weather",
+					isMarkedActive: true,
+					isLoaded: false,
+					isRestartPending: true,
+				},
+			],
+		});
+	});
+
+	test("is denied to an actor who is not an instance admin", async () => {
+		const harness = await startInstance();
+
+		const result = await call(harness, ALICE, "core.listInstalledPlugins", {});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "not_instance_admin" },
+		});
+		expect(await auditEntries(harness)).toMatchObject({
+			entries: [
+				{
+					operation: "core.listInstalledPlugins",
+					actor: ALICE,
+					result: "denied",
+				},
+			],
+		});
+	});
+});
+
+describe("the restart status of the instance", () => {
+	test("has nothing pending right after the start", async () => {
+		const harness = await startInstance();
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.getRestartStatus", {}),
+		);
+
+		expect(output).toEqual({ isRestartPending: false, pendingPlugins: [] });
+	});
+
+	test("lists a loaded plugin once it is deactivated", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/kanban" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.getRestartStatus", {}),
+		);
+
+		expect(output).toEqual({
+			isRestartPending: true,
+			pendingPlugins: [{ plugin: "acme/kanban", isMarkedActive: false }],
+		});
+	});
+
+	test("has nothing pending once a deactivated loaded plugin is activated again", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/kanban" }),
+		);
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/kanban" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.getRestartStatus", {}),
+		);
+
+		expect(output).toEqual({ isRestartPending: false, pendingPlugins: [] });
+	});
+
+	test("lists a plugin that is not loaded once it is activated", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.getRestartStatus", {}),
+		);
+
+		expect(output).toEqual({
+			isRestartPending: true,
+			pendingPlugins: [{ plugin: "acme/weather", isMarkedActive: true }],
+		});
+	});
+
+	test("lists every pending plugin sorted by plugin ID", async () => {
+		const harness = await startInstance();
+		await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/weather" }),
+		);
+		await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/kanban" }),
+		);
+		await succeeded(
+			call(harness, ADMIN, "core.deactivatePlugin", { plugin: "acme/board" }),
+		);
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.getRestartStatus", {}),
+		);
+
+		expect(output).toEqual({
+			isRestartPending: true,
+			pendingPlugins: [
+				{ plugin: "acme/board", isMarkedActive: false },
+				{ plugin: "acme/kanban", isMarkedActive: false },
+				{ plugin: "acme/weather", isMarkedActive: true },
+			],
+		});
+	});
+
+	test("is denied to an actor who is not an instance admin", async () => {
+		const harness = await startInstance();
+
+		const result = await call(harness, ALICE, "core.getRestartStatus", {});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "not_instance_admin" },
+		});
+		expect(await auditEntries(harness)).toMatchObject({
+			entries: [
+				{ operation: "core.getRestartStatus", actor: ALICE, result: "denied" },
+			],
+		});
+	});
+});
+
+const RESTART_ANNOUNCED = defineEvent({
+	plugin: "acme/upkeep",
+	name: "RestartAnnounced",
+	version: 1,
+	payload: z.object({}),
+});
+
+const UPKEEP_SERVICE_ACCOUNT: Actor = {
+	kind: "service_account",
+	id: "00000000-0000-4000-9000-000000000001",
+};
+
+const INSTANCE_INVOCATION: OperationInvocation = JSON.parse(
+	'{"workspace":null,"input":{}}',
+);
+
+function upkeep(afterAskingToRestart: () => Promise<void>): PluginPackage {
+	const askToRestart = async (ctx: {
+		readonly invoke: OperationInvoker["invoke"];
+	}) => {
+		await ctx.invoke("core.restartInstance", INSTANCE_INVOCATION);
+		await afterAskingToRestart();
+	};
+	const restartLater = defineJob({
+		name: "restartLater",
+		payload: z.object({}),
+		maxAttempts: 3,
+		run: (_job, ctx) => askToRestart(ctx),
+	});
+	const scheduleRestart = defineOperation({
+		name: "scheduleRestart",
+		kind: "mutation",
+		target: "workspace",
+		right: "acme/upkeep.restart.schedule",
+		input: z.object({}),
+		output: z.object({}),
+		execute: async (_input, ctx) => {
+			await ctx.enqueue(restartLater, {});
+			return {};
+		},
+	});
+	const announceRestart = defineOperation({
+		...scheduleRestart,
+		name: "announceRestart",
+		execute: async (_input, ctx) => {
+			await ctx.publish(RESTART_ANNOUNCED, {});
+			return {};
+		},
+	});
+	return {
+		packageName: "@acme/plugin-upkeep",
+		pluginId: "acme/upkeep",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: {
+					name: "acme/upkeep",
+					capabilities: [eventSubscriptionCapability(RESTART_ANNOUNCED)],
+				},
+				rights: [
+					{ name: "acme/upkeep.restart.schedule", defaultRoles: ["owner"] },
+				],
+				operations: [scheduleRestart, announceRestart],
+				events: [RESTART_ANNOUNCED],
+				jobs: [restartLater],
+				subscriptions: [
+					defineEventSubscription({
+						event: RESTART_ANNOUNCED,
+						handle: (_event, ctx) => askToRestart(ctx),
+					}),
+				],
+			}),
+	};
+}
+
+type Upkept = {
+	readonly harness: OperationHarness;
+	readonly workspace: string;
+};
+
+async function startUpkeep(
+	afterAskingToRestart: () => Promise<void>,
+): Promise<Upkept> {
+	const harness = await startOperationHarness({
+		plugins: [upkeep(afterAskingToRestart)],
+		instanceAdmins: [ALICE, UPKEEP_SERVICE_ACCOUNT],
+	});
+	harnesses.push(harness);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	const workspace = await harness.createWorkspace("Alpha", [
+		{ actor: ALICE, role: "owner" },
+	]);
+	return { harness, workspace };
+}
+
+function callUpkeep(
+	{ harness, workspace }: Upkept,
+	operation: "scheduleRestart" | "announceRestart",
+): Promise<unknown> {
+	return succeeded(
+		harness.call({
+			actor: ALICE,
+			workspace,
+			operation: `acme/upkeep.${operation}`,
+			input: {},
+		}),
+	);
+}
+
+async function failing(): Promise<void> {
+	throw new Error("the hook broke after asking to restart");
+}
+
+describe("restarting the instance from a job", () => {
+	test("requests one restart once the job has completed, not while it runs", async () => {
+		const asked = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const upkept = await startUpkeep(async () => {
+			asked.resolve();
+			await finish.promise;
+		});
+		await callUpkeep(upkept, "scheduleRestart");
+
+		const running = upkept.harness.runJobs();
+		await asked.promise;
+		const requestedWhileRunning = upkept.harness.restartsRequested();
+		finish.resolve();
+		await running;
+
+		expect(requestedWhileRunning).toBe(0);
+		expect(upkept.harness.restartsRequested()).toBe(1);
+	});
+
+	test("requests no restart when the job fails after asking for it", async () => {
+		const upkept = await startUpkeep(failing);
+		await callUpkeep(upkept, "scheduleRestart");
+
+		await upkept.harness.runJobs();
+
+		expect(upkept.harness.restartsRequested()).toBe(0);
+	});
+});
+
+describe("restarting the instance from an event handler", () => {
+	test("requests one restart once the event is delivered, not while the handler runs", async () => {
+		const asked = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const upkept = await startUpkeep(async () => {
+			asked.resolve();
+			await finish.promise;
+		});
+		await callUpkeep(upkept, "announceRestart");
+
+		const delivering = upkept.harness.deliverEvents();
+		await asked.promise;
+		const requestedWhileHandling = upkept.harness.restartsRequested();
+		finish.resolve();
+		await delivering;
+
+		expect(requestedWhileHandling).toBe(0);
+		expect(upkept.harness.restartsRequested()).toBe(1);
+	});
+
+	test("requests no restart when the handler fails after asking for it", async () => {
+		const upkept = await startUpkeep(failing);
+		await callUpkeep(upkept, "announceRestart");
+
+		await upkept.harness.deliverEvents();
+
+		expect(upkept.harness.restartsRequested()).toBe(0);
 	});
 });

@@ -18,7 +18,11 @@ import { composeInstance } from "./instance-composition.ts";
 import { createInstanceStart } from "./instance-start.ts";
 import { startPlugins } from "./kernel.ts";
 import { createLogger, type Logger } from "./logger.ts";
-import { prepareArtifactCache } from "./plugin-artifacts.ts";
+import {
+	type ArtifactCache,
+	prepareArtifactCache,
+	thisInstanceProcess,
+} from "./plugin-cache.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
@@ -32,11 +36,8 @@ import {
 	type ServerOptions,
 	startServer,
 } from "./server.ts";
-import {
-	type ExitCode,
-	reportFailedStart,
-	shutDownInstance,
-} from "./shutdown.ts";
+import { reportFailedStart, shutDownInstance } from "./shutdown.ts";
+import { shutDownOnce } from "./shutdown-trigger.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 
@@ -104,9 +105,12 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 async function prepareArtifactCacheOrExit(
 	cacheDirectory: string,
 	logger: Logger,
-): Promise<void> {
+): Promise<ArtifactCache> {
 	try {
-		await prepareArtifactCache(cacheDirectory);
+		return await prepareArtifactCache(
+			cacheDirectory,
+			await thisInstanceProcess(),
+		);
 	} catch (error) {
 		logger.error("plugin cache unusable", {
 			cacheDirectory,
@@ -128,7 +132,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		write: (line) => process.stdout.write(`${line}\n`),
 	});
 	const { sourcesDirectory, cacheDirectory } = config.builtInSources;
-	await prepareArtifactCacheOrExit(cacheDirectory, logger);
+	const cache = await prepareArtifactCacheOrExit(cacheDirectory, logger);
 	const checkDatabase = createPostgresCheck({
 		url: config.databaseUrl,
 		timeoutMs: config.readinessTimeoutMs,
@@ -166,10 +170,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 				),
 			startPlugins: async (stopSignal) => {
 				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
-				const { active, plugins } = await loadActivePlugins(
-					sql,
-					cacheDirectory,
-				);
+				const { active, plugins } = await loadActivePlugins(sql, cache);
 				const running = await startPlugins({
 					discover: async () => plugins.discovery,
 					enabledPlugins: active,
@@ -234,38 +235,31 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 
 	const plugins = reportFailedStart(instance.run(), logger);
 
-	let shutdown: Promise<ExitCode> | undefined;
-	const shutDown = (cause: ShutdownCause): void => {
-		if (shutdown !== undefined) return;
-		logger.info("shutting down", cause);
-		shutdown = shutDownInstance(
-			{
-				stopStartingPlugins: instance.stop,
-				server,
-				eventDelivery,
-				jobQueue,
-				realtime,
-				plugins,
-				database: {
-					close: async () => {
-						await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
-						await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+	shutDownOnce({
+		signals: process,
+		restartRequested: restart.promise,
+		restartDelay: { ms: RESTART_DELAY_MS, setTimer: setSystemTimer },
+		logger,
+		shutDown: () => {
+			void shutDownInstance(
+				{
+					stopStartingPlugins: instance.stop,
+					server,
+					eventDelivery,
+					jobQueue,
+					realtime,
+					plugins,
+					database: {
+						close: async () => {
+							await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+							await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+						},
 					},
 				},
-			},
-			logger,
-		);
-		void shutdown.then((exitCode) => process.exit(exitCode));
-	};
-	for (const signal of ["SIGTERM", "SIGINT"] as const)
-		process.once(signal, () => shutDown({ signal }));
-	void restart.promise.then(() =>
-		setSystemTimer(() => shutDown({ reason: "restart" }), RESTART_DELAY_MS),
-	);
+				logger,
+			).then((exitCode) => process.exit(exitCode));
+		},
+	});
 }
-
-type ShutdownCause =
-	| { readonly signal: "SIGTERM" | "SIGINT" }
-	| { readonly reason: "restart" };
 
 if (import.meta.main) await runInstance("install_on_first_start");

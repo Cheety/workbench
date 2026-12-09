@@ -1,3 +1,4 @@
+import { PLUGIN_FILES_PATH_PREFIX } from "./client/shell-release.ts";
 import {
 	type ClientAssets,
 	clientResponse,
@@ -120,8 +121,8 @@ async function route(
 		return Response.json({ status: HEALTH_STATUS.alive });
 	if (request.method === "GET" && path === READINESS_PATH)
 		return readiness(options, logger);
+	const startup = options.startupStatus();
 	if (path.startsWith(API_PATH_PREFIX)) {
-		const startup = options.startupStatus();
 		if (startup !== "started")
 			return problemResponse(
 				REQUEST_PROBLEMS.instance_not_ready[startup],
@@ -134,6 +135,11 @@ async function route(
 	}
 	if (!READ_METHODS.has(request.method))
 		return problemResponse(REQUEST_PROBLEMS.route_not_found, correlationId);
+	if (path.startsWith(PLUGIN_FILES_PATH_PREFIX) && startup !== "started")
+		return problemResponse(
+			REQUEST_PROBLEMS.instance_not_ready[startup],
+			correlationId,
+		);
 	const file =
 		pluginFileResponse(options.pluginFiles, path) ??
 		(options.client === null

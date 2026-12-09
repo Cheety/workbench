@@ -79,6 +79,7 @@ export async function composeInstance(
 			eventsCommitted: () => eventDelivery.wake(),
 		}),
 	});
+	const isInstanceAdmin = isInstanceAdminOf(config.instanceAdmins);
 	const pipeline = createOperationPipeline({
 		sql,
 		registry: instance.operations,
@@ -100,7 +101,7 @@ export async function composeInstance(
 		newInvitationToken: () => newInvitationToken(options.randomBytes),
 		secretsKey: config.secretsKey,
 		execTimer: setTimer,
-		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
+		isInstanceAdmin,
 		presenceIn: realtime.presenceIn,
 		logger,
 	});
@@ -152,6 +153,7 @@ export async function composeInstance(
 			newId,
 			newSessionToken: () => newSessionToken(options.randomBytes),
 		}),
+		isInstanceAdmin,
 		oidc:
 			config.oidc === null
 				? null

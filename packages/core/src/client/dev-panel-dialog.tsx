@@ -3,7 +3,7 @@ import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import type { ClientPlugins } from "./client-plugins.ts";
 import { type DevPanelPlugin, devPanelOf } from "./dev-panel.ts";
 import { latestRequest } from "./latest-request.ts";
-import { SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
+import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
 import { listOverrides } from "./overrides.ts";
 import { listPluginRegistrations } from "./registrations-api.ts";
 import { reportDefect, type Session } from "./session.ts";
@@ -220,14 +220,5 @@ function Registrations({
 				</ul>
 			)}
 		</>
-	);
-}
-
-function filled(
-	text: string,
-	values: Readonly<Record<string, string>>,
-): string {
-	return text.replaceAll(/\{(\w+)\}/g, (placeholder, name: string) =>
-		Object.hasOwn(values, name) ? (values[name] ?? placeholder) : placeholder,
 	);
 }

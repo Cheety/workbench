@@ -42,9 +42,13 @@ export function chunksOf(packages: readonly PluginPackage[]): PluginChunks {
 			pluginPackage.clientEntry,
 		]),
 	);
-	return new PluginChunks(async (chunk) => {
-		const entry = entries.get(chunk);
-		if (entry === undefined) throw new Error(`no client part at ${chunk}`);
-		return import(entry);
-	});
+	return new PluginChunks(
+		async (chunk) => {
+			const entry = entries.get(chunk);
+			if (entry === undefined) throw new Error(`no client part at ${chunk}`);
+			return import(entry);
+		},
+		async (chunk) => (entries.has(chunk) ? 200 : 404),
+		() => {},
+	);
 }

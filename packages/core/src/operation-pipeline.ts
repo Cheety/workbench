@@ -134,6 +134,7 @@ export type NestedCalls = {
 		reauthorization: Reauthorization,
 	): Promise<ReauthorizationResult>;
 	recordDenials(): Promise<void>;
+	committed(): void;
 };
 
 export type OperationPipeline = {
@@ -490,17 +491,22 @@ export function createOperationPipeline(
 			invoke(call, options, {
 				begin: inOwnTransaction(options.sql),
 				recordDenial: recordNow,
+				restartRequested: options.restartRequested,
 			}),
 		listExecutableOperations: (request) =>
 			listExecutableOperations(request, options),
 		nestedCalls: () => {
 			const denials: NewAuditEntry[] = [];
+			let isRestartRequested = false;
 			return {
 				invokeWithin: (transaction, call) =>
 					invoke(call, options, {
 						begin: inSavepointOf(transaction),
 						recordDenial: async (entry) => {
 							denials.push(entry);
+						},
+						restartRequested: () => {
+							isRestartRequested = true;
 						},
 					}),
 				authorizeWithin: (transaction, reauthorization) =>
@@ -515,6 +521,11 @@ export function createOperationPipeline(
 						for (const entry of pending)
 							await recordAuditEntry(transaction, entry);
 					});
+				},
+				committed: () => {
+					if (!isRestartRequested) return;
+					isRestartRequested = false;
+					options.restartRequested();
 				},
 			};
 		},
@@ -583,6 +594,7 @@ async function deactivationOf(
 type CallSetting = {
 	readonly begin: BeginCall;
 	recordDenial(entry: NewAuditEntry): Promise<void>;
+	restartRequested(): void;
 };
 
 type ScopedCall =
@@ -671,7 +683,7 @@ async function invoke(
 		});
 		if (publisher.hasPublished()) options.eventsCommitted();
 		if (enqueuer.hasEnqueued()) options.jobsCommitted();
-		if (restart.isRequested()) options.restartRequested();
+		if (restart.isRequested()) setting.restartRequested();
 		return { ok: true, output };
 	} catch (error) {
 		if (error instanceof CallFailedError && error.denial !== null)

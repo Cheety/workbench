@@ -16,3 +16,12 @@ export function regionName(region: Region, messages: ShellMessages): string {
 	};
 	return names[region];
 }
+
+export function filled(
+	text: string,
+	values: Readonly<Record<string, string>>,
+): string {
+	return text.replaceAll(/\{(\w+)\}/g, (placeholder, name: string) =>
+		Object.hasOwn(values, name) ? (values[name] ?? placeholder) : placeholder,
+	);
+}

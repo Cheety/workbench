@@ -102,7 +102,8 @@ Beispiel: Mandant `firma` unter `firma.example.org`.
 Zu sichern sind je Mandant die Datenbank, das Verzeichnis `secrets` und, mit Caddy-Profil, das Volume `caddy-data`. Ohne `secrets/secrets_key` sind die [Secrets](../README.md#secrets) im Dump nicht mehr zu entschlüsseln; mit ihm entschlüsselt sie jeder, der den Dump hat. Deshalb landet `secrets_key` nicht in `~/backup`, sondern in `~/backup-key`. Als `wb-firma` im Verzeichnis des Mandanten, während er läuft:
 
 ```sh
-mkdir -m 700 -p ~/backup ~/backup-key
+mkdir -p ~/backup ~/backup-key
+chmod 700 ~/backup ~/backup-key
 docker compose exec -T postgres pg_dump --username workbench --dbname workbench --format custom > ~/backup/workbench.dump
 docker compose run --rm --no-deps -T --entrypoint tar caddy -C /data -cf - . > ~/backup/caddy-data.tar
 tar -C secrets --exclude secrets_key -cf ~/backup/secrets.tar .
@@ -111,7 +112,7 @@ cp secrets/secrets_key ~/backup-key/secrets_key
 
 - `pg_dump` liefert einen konsistenten Stand der laufenden Datenbank, mit allen Schemas von Core und Plugins; das Volume `postgres-data` wird nicht als Dateien kopiert, weil eine Kopie eines laufenden Postgres nicht konsistent ist.
 - Der zweite Befehl startet einen kurzlebigen Container aus dem Caddy-Image, der `caddy-data` als Tar auf die Standardausgabe schreibt; ohne Caddy-Profil entfällt er. `caddy-config` braucht kein Backup, Caddy schreibt es beim Start neu.
-- Dump und Tars tragen Passwort-Hashes und verschlüsselte Secrets; `mkdir -m 700` macht beide Verzeichnisse nur für `wb-firma` lesbar. Gab es sie schon, setzt `chmod 700 ~/backup ~/backup-key` die Rechte nach.
+- Dump und Tars tragen Passwort-Hashes und verschlüsselte Secrets; `chmod 700` macht beide Verzeichnisse nur für `wb-firma` lesbar, auch wenn es sie schon gab, bevor Dump und Tars hineingeschrieben werden.
 - `secrets.tar` enthält die übrigen Secrets (`postgres_password`, `database_url`, gegebenenfalls `oidc_client_secret`), aber nicht `secrets_key`.
 - Die Dateien liegen danach auf dem Host des Mandanten; der Betreiber bringt sie auf ein anderes System und hält eine Aufbewahrungsfrist ein. `~/backup-key` kommt auf einen anderen Speicher als `~/backup`, auf den nicht dieselben Zugänge führen; wer nur eines der beiden Backups erbeutet, liest keine Secrets.
 
@@ -150,3 +151,5 @@ docker compose up --detach --wait
 ```
 
 Beim Start wendet die Instanz die Migrationen des neuen Images an; `up --wait` kehrt zurück, wenn sie bereit ist. Folgt `WORKBENCH_IMAGE` einem wandernden Tag wie `1.2` oder `latest`, reicht es, die beiden Befehle auszuführen. Ändern sich `compose.yaml` oder `Caddyfile` mit der Version, holt der Betreiber sie wie in Schritt 4. Ein Downgrade gibt es nicht, weil Migrationen nur vorwärts laufen; zurück geht es per [Restore](#restore) des Backups in eine frische Instanz mit dem alten Image.
+
+Nach dem Upgrade auf eine Version mit `0005_record_document_of_notes.sql` des Referenz-Plugins ruft je Workspace ein `owner` einmal `workbench/reference.bindNoteDocuments` auf (Eingabe `{}`), damit ältere Notizen ein Kollaborations-Dokument bekommen und in der Suche stehen; den Rest erledigt ein Job. Landet dieser Job im Dead-Letter (Log-Eintrag `job dead-lettered` mit `job` `workbench/reference.bindRemainingNoteDocuments`, siehe [README](../README.md#ausführen)), bleibt der Rest ohne Dokument; ein neuer Aufruf der Mutation durch einen `owner` setzt fort.

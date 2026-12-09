@@ -15,7 +15,7 @@ import type {
 import type { ComponentType } from "react";
 import { type CommandName, commandName } from "../command-name.ts";
 import type { PluginClient, ValidClientCatalog } from "./client-catalog.ts";
-import type { PluginChunks } from "./plugin-chunks.ts";
+import { MissingChunkError, type PluginChunks } from "./plugin-chunks.ts";
 import {
 	lazyLayout,
 	lazyPart,
@@ -27,6 +27,20 @@ export type ActivePlugin = {
 	readonly name: string;
 	readonly client: PluginClient | null;
 };
+
+export function isSamePluginSet(
+	loaded: readonly ActivePlugin[],
+	active: readonly ActivePlugin[],
+): boolean {
+	return (
+		loaded.length === active.length &&
+		loaded.every(
+			(plugin, index) =>
+				plugin.name === active[index]?.name &&
+				plugin.client?.chunk === active[index]?.client?.chunk,
+		)
+	);
+}
 
 export type LayoutPlugin = {
 	readonly plugin: string;
@@ -227,7 +241,14 @@ async function loadCode<Code>(
 ): Promise<{ readonly code: ClientPlugin; readonly commandCode: Code }> {
 	chunks.forgetFailure(chunk);
 	const loaded = await chunks.load(chunk);
-	if (loaded.kind === "failed") throw loaded.error;
+	switch (loaded.kind) {
+		case "missing":
+			throw new MissingChunkError(chunk, loaded.error);
+		case "failed":
+			throw loaded.error;
+		case "loaded":
+			break;
+	}
 	const commandCode = part.of(loaded.code);
 	if (commandCode === undefined)
 		throw new MissingPluginCodeError(chunk, part.id);

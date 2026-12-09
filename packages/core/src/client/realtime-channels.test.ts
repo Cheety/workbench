@@ -378,6 +378,58 @@ describe("the channels of the shell", () => {
 	});
 });
 
+describe("the reconnects of the shell", () => {
+	test("hold the socket for a watcher and tell it each time the socket opens again after it was lost", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		let reconnects = 0;
+		channels.watchReconnects(() => {
+			reconnects += 1;
+		});
+		server.accept();
+		server.drop();
+		timer.expire();
+		server.drop();
+
+		timer.expire();
+		server.accept();
+
+		expect([server.sockets.length, reconnects]).toEqual([3, 1]);
+	});
+
+	test("neither tell a watcher that stopped watching nor reconnect for it", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		let reconnects = 0;
+		const stop = channels.watchReconnects(() => {
+			reconnects += 1;
+		});
+		server.accept();
+
+		stop();
+		server.drop();
+
+		expect([timer.isPending(), reconnects]).toEqual([false, 0]);
+	});
+
+	test("tell a watcher about a reconnect of the socket the channels hold open", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		channels.subscribe(WORKSPACE, NOTES, listener());
+		server.accept();
+		let reconnects = 0;
+		channels.watchReconnects(() => {
+			reconnects += 1;
+		});
+
+		server.drop();
+		timer.expire();
+		server.accept();
+
+		expect([server.sockets.length, reconnects]).toEqual([2, 1]);
+	});
+});
+
 describe("the object presence of the shell", () => {
 	test("enters an object once the socket is open, sends cursor/selection updates, and delivers presence frames", () => {
 		const server = new FakeServer();

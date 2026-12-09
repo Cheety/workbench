@@ -113,6 +113,11 @@ const NO_PLUGINS: StartedPlugins = {
 	deactivate: async () => "clean",
 };
 
+const PLUGINS_NOT_STARTED: StartedPlugins = {
+	...NO_PLUGINS,
+	deactivate: async () => "incomplete",
+};
+
 export function createInstanceStart(
 	steps: InstanceStartSteps,
 	logger: Logger,
@@ -157,7 +162,7 @@ export function createInstanceStart(
 			started = await startPluginsWithServiceAccounts(steps, signal);
 		} catch (error) {
 			fail("plugins_not_started", { error: describeThrown(error) });
-			throw error;
+			return PLUGINS_NOT_STARTED;
 		}
 		const { plugins } = started;
 		if (started.serviceAccounts === "not_provided") {

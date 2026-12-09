@@ -36,7 +36,7 @@ import {
 	registerOperations,
 } from "./operation-registry.ts";
 import { declaredOverridesOf } from "./overrides.ts";
-import { loadedPluginsOf } from "./plugin-administration.ts";
+import { attemptedPluginsOf } from "./plugin-administration.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { BUILT_IN_CAPABILITIES, type ValidPlugin } from "./plugin-manifest.ts";
 import { activeRegistrationsOf } from "./plugin-registrations.ts";
@@ -135,7 +135,7 @@ export async function startPlugins(
 					active.flatMap((plugin) => plugin.overrides),
 				),
 				registrations: activeRegistrationsOf(active, acceptedContributions),
-				loaded: loadedPluginsOf(active),
+				attempted: attemptedPluginsOf(active, failures.all),
 			}),
 			...active.flatMap((plugin) => plugin.operations),
 		]),

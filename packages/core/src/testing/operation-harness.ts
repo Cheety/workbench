@@ -68,6 +68,7 @@ export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
 export type OperationHarnessOptions = {
 	readonly plugins: readonly PluginPackage[];
+	readonly rejectedPlugins?: readonly string[];
 	readonly now?: () => Date;
 	readonly newId?: () => string;
 	readonly newAuditEntryId?: () => string;
@@ -219,7 +220,10 @@ export async function startOperationHarness(
 			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
 			logger,
 		});
-		const [failure] = plugins.failures;
+		const rejected = new Set(options.rejectedPlugins);
+		const failure = plugins.failures.find(
+			(failure) => !rejected.has(failure.plugin),
+		);
 		if (failure !== undefined) {
 			await plugins.deactivate();
 			throw new HarnessStartError(failure.detail);

@@ -47,8 +47,8 @@ import {
 } from "./overrides.ts";
 import { CORE_OWNER } from "./owner.ts";
 import {
+	type AttemptedPlugins,
 	instanceRestart,
-	type LoadedPlugins,
 	pluginAdministrationOperationsOf,
 	pluginManage,
 	restartInstanceOperation,
@@ -128,7 +128,7 @@ export type CoreOperationsInput = {
 	readonly linkTypes: ReadonlySet<string>;
 	readonly overrides: DeclaredOverrides;
 	readonly registrations: ActiveRegistrations;
-	readonly loaded: LoadedPlugins;
+	readonly attempted: AttemptedPlugins;
 };
 
 /**
@@ -141,9 +141,9 @@ export function coreOperations({
 	linkTypes,
 	overrides,
 	registrations,
-	loaded,
+	attempted,
 }: CoreOperationsInput): readonly RegisteredOperation[] {
-	const plugin = pluginAdministrationOperationsOf(loaded);
+	const plugin = pluginAdministrationOperationsOf(attempted);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);
 	const override = overrideOperationsOf(overrides);
@@ -284,8 +284,14 @@ export function coreOperations({
 		instanceOperationOf(CORE_OWNER, override.approveOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.revokeOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.listOverrides, EVERY_ACTOR),
+		instanceOperationOf(
+			CORE_OWNER,
+			plugin.listInstalledPlugins,
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(CORE_OWNER, plugin.activatePlugin, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, plugin.deactivatePlugin, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, plugin.getRestartStatus, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, restartInstanceOperation, INSTANCE_ADMIN),
 		instanceOperationOf(
 			CORE_OWNER,
