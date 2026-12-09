@@ -102,6 +102,7 @@ export type JobQueueOptions = {
 	readonly sql: SQL;
 	readonly cancellation: SQL;
 	readonly jobs: JobRegistry;
+	/** The jobs of `jobs` this process takes from the Job-Queue. */
 	readonly share: JobShare;
 	readonly hasCoreSchema: () => boolean;
 	readonly now: () => Date;

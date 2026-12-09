@@ -7,8 +7,13 @@ import type { Logger } from "./logger.ts";
 import { PLUGIN_ID_SEPARATOR } from "./plugin-id.ts";
 import { isCoreSchemaMigrated } from "./schema-migrations.ts";
 
+/**
+ * The channel on which the main process tells the Worker-Prozesse that the
+ * active plugins in `core.plugins` changed, or that it started the ones there.
+ */
 export const INSTALLED_PLUGINS_CHANNEL = "core_installed_plugins";
 
+/** An active plugin as a process loads it: its ID, version and artifact digest. */
 export type LoadedPlugin = {
 	readonly plugin: string;
 	readonly version: string;
@@ -32,10 +37,16 @@ function loadedPluginsOf(rows: Iterable<unknown>): readonly LoadedPlugin[] {
 	}));
 }
 
+/**
+ * Tells every Worker-Prozess to compare the plugins it loaded with the active
+ * ones and with the ones the main process announced as started. Inside a
+ * transaction the notification goes out once it commits.
+ */
 export async function notifyInstalledPluginsChanged(sql: Sql): Promise<void> {
 	await sql`SELECT pg_notify(${INSTALLED_PLUGINS_CHANNEL}, '')`;
 }
 
+/** The active plugins in `core.plugins`, ordered by ID. */
 export async function readActivePlugins(
 	sql: SQL,
 ): Promise<readonly LoadedPlugin[]> {
@@ -69,6 +80,11 @@ export function isSamePlugins(
 	);
 }
 
+/**
+ * Records, after the main process started, which plugins it started; stamps
+ * every pending job of a started plugin with the version it started, so that
+ * a Worker-Prozess of that version takes it; and tells the Worker-Prozesse.
+ */
 export async function announceStartedPlugins(
 	sql: SQL,
 	started: readonly LoadedPlugin[],
@@ -103,10 +119,20 @@ export type MainProcessWatchOptions = {
 	readonly logger: Logger;
 };
 
+/** What a Worker-Prozess learns about the main process from the database. */
 export type MainProcessWatch = {
+	/**
+	 * Waits until the main process migrated the core schema and started the
+	 * active plugins, and returns them; `"stopped"` once `stopSignal` aborts.
+	 */
 	untilPluginsStarted(
 		stopSignal: AbortSignal,
 	): Promise<readonly LoadedPlugin[] | "stopped">;
+	/**
+	 * Calls `changed` with the active plugins once they, or the plugins the
+	 * main process announced as started, differ from `loaded`, and only once.
+	 * A later call replaces the earlier `changed`.
+	 */
 	whenActivePluginsDiffer(
 		loaded: readonly LoadedPlugin[],
 		changed: (active: readonly LoadedPlugin[]) => void,

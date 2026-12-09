@@ -40,6 +40,13 @@ export type PluginManifest = {
 	readonly requires?: Readonly<Record<string, string>>;
 	readonly optional?: Readonly<Record<string, string>>;
 	readonly capabilities?: readonly string[];
+	/**
+	 * The Job-Klasse the plugin suggests for its jobs, such as `"heavy"`: lowercase
+	 * letters and digits, single hyphens between them, at most 63 characters.
+	 * The operator decides
+	 * which Job-Klassen a Worker-Prozess runs; without one, every job of the
+	 * plugin runs in the main process.
+	 */
 	readonly jobClass?: string;
 };
 

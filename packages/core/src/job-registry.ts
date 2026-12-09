@@ -30,6 +30,10 @@ export type RegisteredCronJob = {
 
 export type RegisteredJob = RegisteredEnqueuedJob | RegisteredCronJob;
 
+/**
+ * The plugin that declares a job, as the instance loaded it: its ID, its
+ * version and the Job-Klasse its manifest suggests (`null` without one).
+ */
 export type JobPlugin = {
 	readonly name: string;
 	readonly version: string;
@@ -40,6 +44,7 @@ export type JobRegistry = {
 	find(name: string): RegisteredJob | undefined;
 	names(): readonly string[];
 	cronJobs(): readonly RegisteredCronJob[];
+	/** The loaded plugin that declares the job; `null` for a job of the core or of no loaded plugin. */
 	pluginOf(name: string): JobPlugin | null;
 };
 
