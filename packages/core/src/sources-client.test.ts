@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import {
+	type SourceFetcher,
 	type SourcesClient,
 	type SourceToken,
 	sourcesClientOf,
@@ -433,6 +434,61 @@ describe("a private source", () => {
 		]);
 	});
 
+	test("drops the token when the source redirects from HTTPS to HTTP on the same host", async () => {
+		const secure = recordingFetcher({
+			"https://source.test/workbench-source.json": () =>
+				redirectTo("http://source.test/workbench-source.json"),
+			"http://source.test/workbench-source.json": () =>
+				new Response(ACME_SOURCE),
+		});
+		const url = new URL("https://source.test/workbench-source.json");
+
+		const fetched = await clientOver(secure.fetch).fetchSource(
+			url,
+			tokenFor(url),
+		);
+
+		expect(fetched).toMatchObject({ kind: "fetched" });
+		expect(secure.requests()).toEqual([
+			{
+				url: "https://source.test/workbench-source.json",
+				authorization: `Bearer ${TOKEN}`,
+			},
+			{ url: "http://source.test/workbench-source.json", authorization: null },
+		]);
+	});
+
+	test.each([
+		[
+			"/other/workbench-source.json",
+			"https://source.test/other/workbench-source.json",
+		],
+		["../moved.json", "https://source.test/private/moved.json"],
+	])(
+		"resolves the relative redirect %s against the source and keeps the token there",
+		async (location, resolved) => {
+			const secure = recordingFetcher({
+				"https://source.test/private/acme/workbench-source.json": () =>
+					redirectTo(location),
+				[resolved]: () => new Response(ACME_SOURCE),
+			});
+			const url = new URL(
+				"https://source.test/private/acme/workbench-source.json",
+			);
+
+			const fetched = await clientOver(secure.fetch).fetchSource(
+				url,
+				tokenFor(url),
+			);
+
+			expect(fetched).toMatchObject({ kind: "fetched" });
+			expect(secure.requests().at(-1)).toEqual({
+				url: resolved,
+				authorization: `Bearer ${TOKEN}`,
+			});
+		},
+	);
+
 	test("sends the token for an artifact at the origin of the source", async () => {
 		source.serve(ARTIFACT_FILE, new Uint8Array([1, 2, 3]));
 		const token = tokenFor(source.urlOf(SOURCE_FILE));
@@ -458,6 +514,43 @@ describe("a private source", () => {
 		expect(foreign.authorizationsOf(ARTIFACT_FILE)).toEqual([null]);
 	});
 });
+
+const TEMPORARY_REDIRECT = 307;
+
+const redirectTo = (location: string): Response =>
+	new Response(null, {
+		status: TEMPORARY_REDIRECT,
+		headers: { location },
+	});
+
+type RecordedRequest = {
+	readonly url: string;
+	readonly authorization: string | null;
+};
+
+function recordingFetcher(answers: Readonly<Record<string, () => Response>>): {
+	readonly fetch: SourceFetcher;
+	requests(): readonly RecordedRequest[];
+} {
+	const recorded: RecordedRequest[] = [];
+	return {
+		fetch: async (url, init) => {
+			recorded.push({
+				url: url.href,
+				authorization: new Headers(init.headers).get("authorization"),
+			});
+			return answers[url.href]?.() ?? new Response(null, { status: 404 });
+		},
+		requests: () => [...recorded],
+	};
+}
+
+const clientOver = (fetch: SourceFetcher): SourcesClient =>
+	sourcesClientOf({
+		fetch,
+		setTimer: timer.setTimer,
+		maxArtifactBytes: 1024 * 1024,
+	});
 
 describe("redirects", () => {
 	test("follows up to 5 redirects", async () => {
