@@ -13,6 +13,7 @@ import {
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -47,7 +48,9 @@ const VALID_CATALOG = {
 type ArtifactOptions = {
 	readonly plugin?: string;
 	readonly version?: string;
+	readonly workbench?: string;
 	readonly requires?: Readonly<Record<string, string>>;
+	readonly optional?: Readonly<Record<string, string>>;
 	readonly catalog?: unknown;
 	readonly catalogFile?: string;
 	readonly extraEntries?: readonly TarEntry[];
@@ -60,7 +63,11 @@ function artifactOf(options: ArtifactOptions = {}): Uint8Array<ArrayBuffer> {
 		plugin,
 		version: options.version ?? "1.0.0",
 		essential: false,
+		...(options.workbench === undefined
+			? {}
+			: { workbench: options.workbench }),
 		...(options.requires === undefined ? {} : { requires: options.requires }),
+		...(options.optional === undefined ? {} : { optional: options.optional }),
 		server: "server/plugin.js",
 		migrations: [],
 		client: {
@@ -652,6 +659,50 @@ describe("the checks of an artifact", () => {
 			ok: false,
 			failure: { kind: "rejected", code: "core.artifact_invalid" },
 		});
+	});
+});
+
+describe("the workbench range of an installation", () => {
+	test("rejects a plugin whose workbench range the version of the instance misses, installing nothing", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf({ workbench: `>${WORKBENCH_VERSION}` });
+		const digest = await offerGallery(instance, bytes, {});
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.plugin_incompatible_workbench",
+				detail: expect.stringContaining(WORKBENCH_VERSION),
+			},
+		});
+		expect(await installedPlugins(instance.harness)).toEqual([]);
+	});
+
+	test("installs a plugin whose workbench range the version of the instance meets", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf({ workbench: `^${WORKBENCH_VERSION}` });
+		const digest = await offerGallery(instance, bytes, {});
+
+		await succeeded(install(instance, digest));
+
+		expect(
+			(await installedPlugins(instance.harness)).map(({ plugin }) => plugin),
+		).toEqual([GALLERY]);
+	});
+});
+
+describe("the optional plugins of an installation", () => {
+	test("are not demanded, even when no source offers them", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf({ optional: { [MAPS]: "^1.0.0" } });
+		const digest = await offerGallery(instance, bytes, {});
+
+		const installed = await succeeded(install(instance, digest));
+
+		expect(installed).toMatchObject({ missingRequirements: [] });
 	});
 });
 

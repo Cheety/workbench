@@ -225,6 +225,7 @@
 	"pluginNotOffered": "The source no longer offers this plugin.",
 	"pluginAlreadyInstalled": "This plugin is already installed.",
 	"pluginRequirementsUnavailable": "No source offers a plugin this plugin requires, so it cannot be installed.",
+	"pluginIncompatibleWorkbench": "This version of the plugin does not fit the version of this workbench.",
 	"artifactDigestMismatch": "The artifact does not match the digest the source names.",
 	"artifactTooLarge": "The artifact is larger than the instance accepts.",
 	"artifactUnsafePath": "The artifact contains a path outside its directory.",

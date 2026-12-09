@@ -5,6 +5,7 @@ import {
 	type InvalidArtifactProblem,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
+import type { ArtifactDescription } from "./artifact-format.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
 	defineInstanceOperation,
@@ -24,6 +25,7 @@ import type {
 	ArtifactFailureReason,
 	SourcePluginOffer,
 } from "./sources-client.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -177,15 +179,32 @@ export async function downloaded(
 	return outcome.bytes;
 }
 
-export function requirementsIn(
+/**
+ * Verifies the artifact of an offer and yields its description. Fails with
+ * `plugin_incompatible_workbench` when the `workbench` range of the artifact
+ * misses the version of this instance (ADR-0074).
+ */
+export function installableDescriptionOf(
+	bytes: Uint8Array,
+	offer: SourcePluginOffer,
+): ArtifactDescription {
+	const description = verifiedDescriptionOf(bytes, offer);
+	const range = description.workbench;
+	if (range !== undefined && !Bun.semver.satisfies(WORKBENCH_VERSION, range))
+		throw new OperationError(
+			"rejected",
+			"plugin_incompatible_workbench",
+			`${quote(offer.id)} ${offer.version} needs a workbench in a version matching ${range}, but this instance is ${WORKBENCH_VERSION}`,
+		);
+	return description;
+}
+
+function verifiedDescriptionOf(
 	bytes: Uint8Array,
 	{ id, version }: SourcePluginOffer,
-): Readonly<Record<string, string>> {
+): ArtifactDescription {
 	try {
-		return (
-			verifyArtifact(bytes, { pluginId: id, version }).description.requires ??
-			{}
-		);
+		return verifyArtifact(bytes, { pluginId: id, version }).description;
 	} catch (error) {
 		if (error instanceof UnsafeArtifactError)
 			throw new OperationError(
@@ -270,7 +289,7 @@ export const installPluginOperation = defineInstanceOperation<
 		return {
 			sourceUrl: url,
 			bytes,
-			requires: requirementsIn(bytes, offer),
+			requires: installableDescriptionOf(bytes, offer).requires ?? {},
 			offers: source.plugins,
 		};
 	},

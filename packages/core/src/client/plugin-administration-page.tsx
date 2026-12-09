@@ -103,6 +103,7 @@ const INSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.plugin_not_offered": "pluginNotOffered",
 	"core.plugin_already_installed": "pluginAlreadyInstalled",
 	"core.plugin_requirements_unavailable": "pluginRequirementsUnavailable",
+	"core.plugin_incompatible_workbench": "pluginIncompatibleWorkbench",
 	"core.artifact_digest_mismatch": "artifactDigestMismatch",
 	"core.artifact_too_large": "artifactTooLarge",
 	"core.artifact_unsafe_path": "artifactUnsafePath",

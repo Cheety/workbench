@@ -25,9 +25,9 @@ import {
 	confirmedInstallation,
 	confirmedOffer,
 	downloaded,
+	installableDescriptionOf,
 	missingRequirementsOf,
 	requirement,
-	requirementsIn,
 	sourceMoved,
 } from "./plugin-installation.ts";
 import {
@@ -378,7 +378,7 @@ export function updatePluginOperationOf(attempted: AttemptedPlugins) {
 				sourceId: installed.sourceId,
 				sourceUrl: installed.url,
 				bytes,
-				requires: requirementsIn(bytes, offer),
+				requires: installableDescriptionOf(bytes, offer).requires ?? {},
 				offers,
 			};
 		},

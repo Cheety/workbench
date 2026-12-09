@@ -225,6 +225,7 @@
 	"pluginNotOffered": "Die Quelle bietet dieses Plugin nicht mehr an.",
 	"pluginAlreadyInstalled": "Dieses Plugin ist bereits installiert.",
 	"pluginRequirementsUnavailable": "Keine Quelle bietet ein Plugin an, das dieses Plugin voraussetzt; es ist nicht installierbar.",
+	"pluginIncompatibleWorkbench": "Diese Version des Plugins passt nicht zur Version dieser Workbench.",
 	"artifactDigestMismatch": "Das Artefakt passt nicht zum Digest, den die Quelle nennt.",
 	"artifactTooLarge": "Das Artefakt ist größer, als die Instanz annimmt.",
 	"artifactUnsafePath": "Das Artefakt enthält einen Pfad außerhalb seines Verzeichnisses.",
