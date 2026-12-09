@@ -100,7 +100,10 @@ export function startFakeSource(): FakeSource {
 		fetch: (url, init) => {
 			if (init.signal) signals.push(init.signal);
 			const response = fetch(url, init);
-			response.then(() => answers.resolve(), () => {});
+			response.then(
+				() => answers.resolve(),
+				() => {},
+			);
 			return response;
 		},
 		answered: () => answers.promise,
