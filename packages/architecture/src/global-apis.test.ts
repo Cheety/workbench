@@ -158,12 +158,7 @@ describe("uses of a global API", () => {
 });
 
 // Known uses outside the owners, each with the reason it stays for now.
-const TOLERATED_USES: readonly Omit<GlobalApiUse, "line">[] = [
-	// Forwards the whole environment unchanged to the `bun install` and
-	// `workbench-build` child processes of the release check; it reads no
-	// configuration of its own.
-	{ file: "build/src/release/example-monorepo.ts", api: "environment" },
-];
+const TOLERATED_USES: readonly Omit<GlobalApiUse, "line">[] = [];
 
 function isTolerated(use: GlobalApiUse): boolean {
 	return TOLERATED_USES.some(

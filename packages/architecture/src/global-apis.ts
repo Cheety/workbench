@@ -44,6 +44,9 @@ export const GLOBAL_API_OWNERS: GlobalApiOwners = {
 		// Reads the registry token of the release workflow, which runs outside
 		// any instance and so outside config.ts.
 		"build/src/release/check-dependencies.ts",
+		// Hands the environment of the release workflow to the child processes
+		// of the install check, which runs outside any instance.
+		"build/src/release/check-install.ts",
 	],
 	clock: ENTRY_POINTS,
 	randomness: ENTRY_POINTS,
