@@ -10,6 +10,7 @@ import {
 	Suspense,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useMemo,
 	useRef,
 	useState,
@@ -97,13 +98,6 @@ type ShellState =
 	  }
 	| { readonly kind: "failed"; readonly session: Session | null };
 
-function stateOfSession(session: Session): ShellState {
-	return session.isInstanceAdmin &&
-		isPluginAdministrationAddress(window.location.search)
-		? { kind: "administering_plugins", session }
-		: { kind: "loading_plugins", session };
-}
-
 export type ShellProps = {
 	readonly loadChunk: LoadChunk;
 	readonly requestChunkStatus: RequestChunkStatus;
@@ -138,34 +132,26 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 	);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
+	const [wasOnline, setWasOnline] = useState(isOnline);
+	if (isOnline !== wasOnline) {
+		setWasOnline(isOnline);
+		if (isOnline && state.kind === "failed")
+			setState({ kind: "checking_session" });
+	}
 
-	const isCheckingSession = state.kind === "checking_session";
-	useEffect(() => {
-		if (!isCheckingSession) return;
-		findSession().then(
-			(session) =>
-				setState(
-					session === null ? { kind: "logged_out" } : stateOfSession(session),
-				),
-			() => setState({ kind: "failed", session: null }),
-		);
-	}, [isCheckingSession]);
-
-	useEffect(() => {
-		if (isOnline)
-			setState((current) =>
-				current.kind === "failed" ? { kind: "checking_session" } : current,
-			);
-	}, [isOnline]);
-
-	const isLoggedOut = state.kind === "logged_out";
-	useEffect(() => {
-		if (isLoggedOut) showDefaultTheme(document, themeHintsOf(window));
-	}, [isLoggedOut]);
-
-	const session = state.kind === "loading_plugins" ? state.session : null;
-	useEffect(() => {
-		if (session === null) return;
+	const showLoggedOut = () => {
+		showDefaultTheme(document, themeHintsOf(window));
+		setState({ kind: "logged_out" });
+	};
+	const openSession = (session: Session) => {
+		if (
+			session.isInstanceAdmin &&
+			isPluginAdministrationAddress(window.location.search)
+		) {
+			setState({ kind: "administering_plugins", session });
+			return;
+		}
+		setState({ kind: "loading_plugins", session });
 		let active: readonly ActivePlugin[] = [];
 		loadShellPlugins(
 			{
@@ -182,7 +168,12 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 			(plugins) => setState({ kind: "ready", session, active, plugins }),
 			() => setState({ kind: "failed", session }),
 		);
-	}, [session, chunks, stylesheets, locale]);
+	};
+	useSessionCheck(state.kind === "checking_session", {
+		onChecked: (session) =>
+			session === null ? showLoggedOut() : openSession(session),
+		onFailed: () => setState({ kind: "failed", session: null }),
+	});
 
 	if (!isOnline && state.kind !== "ready")
 		return <Notice text={messages.offline} />;
@@ -197,9 +188,7 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 				<FailedShell session={state.session} />
 			);
 		case "logged_out":
-			return (
-				<LoginForm onLoggedIn={(opened) => setState(stateOfSession(opened))} />
-			);
+			return <LoginForm onLoggedIn={openSession} />;
 		case "administering_plugins":
 			return <AdministeringPlugins session={state.session} />;
 		case "ready":
@@ -209,7 +198,7 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 						active={state.active}
 						plugins={state.plugins}
 						session={state.session}
-						onLoggedOut={() => setState({ kind: "logged_out" })}
+						onLoggedOut={showLoggedOut}
 						onFailed={() =>
 							setState({ kind: "failed", session: state.session })
 						}
@@ -225,6 +214,27 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 				</>
 			);
 	}
+}
+
+type SessionCheck = {
+	readonly onChecked: (session: Session | null) => void;
+	readonly onFailed: () => void;
+};
+
+/**
+ * Asks the instance for the session of the browser each time `isChecking`
+ * turns true, and reports the session found, or null without one.
+ */
+function useSessionCheck(isChecking: boolean, check: SessionCheck): void {
+	const onChecked = useEffectEvent(check.onChecked);
+	const onFailed = useEffectEvent(check.onFailed);
+	useEffect(() => {
+		if (!isChecking) return;
+		findSession().then(
+			(session) => onChecked(session),
+			() => onFailed(),
+		);
+	}, [isChecking]);
 }
 
 function reloadShell(): void {
