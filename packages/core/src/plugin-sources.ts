@@ -32,9 +32,9 @@ const sourceUrl = z
 
 const publisherName = z.string().regex(PUBLISHER_PATTERN);
 
-const addedSource = z.object({ publisher: z.string(), url: z.string() });
+const sourceSummary = z.object({ publisher: z.string(), url: z.string() });
 
-type AddedSource = z.infer<typeof addedSource>;
+type SourceSummary = z.infer<typeof sourceSummary>;
 
 const offeredPlugin = z.object({
 	id: z.string(),
@@ -79,21 +79,21 @@ const FAILURE_CODES: Readonly<Record<SourceFailureReason, string>> = {
 
 const sourceAudit = (
 	_input: unknown,
-	{ publisher, url }: AddedSource,
+	{ publisher, url }: SourceSummary,
 ): AuditSubject => ({ ...NO_AUDIT_SUBJECT, source: { publisher, url } });
 
 async function fetched(
 	ctx: PreparationContext,
 	url: string,
 ): Promise<FetchedSource> {
-	const fetch = await ctx.sources.fetchSource(new URL(url));
-	if (fetch.kind === "failed")
+	const outcome = await ctx.sources.fetchSource(new URL(url));
+	if (outcome.kind === "failed")
 		throw new OperationError(
 			"rejected",
-			FAILURE_CODES[fetch.reason],
-			fetch.detail,
+			FAILURE_CODES[outcome.reason],
+			outcome.detail,
 		);
-	return fetch.source;
+	return outcome.source;
 }
 
 function offeredOf(source: FetchedSource): string {
@@ -164,7 +164,7 @@ export const pluginSourceOperations = {
 		kind: "mutation",
 		right: pluginManage.name,
 		input: z.object({ url: sourceUrl }),
-		output: addedSource,
+		output: sourceSummary,
 		auditSubject: sourceAudit,
 		prepare: async ({ url }, ctx) => {
 			const source = await fetched(ctx, url);
@@ -205,7 +205,7 @@ export const pluginSourceOperations = {
 		kind: "mutation",
 		right: pluginManage.name,
 		input: z.object({ publisher: publisherName, url: sourceUrl }),
-		output: addedSource,
+		output: sourceSummary,
 		auditSubject: sourceAudit,
 		prepare: async ({ publisher, url }, ctx) => {
 			const [current] = await ctx.sql`
@@ -235,11 +235,11 @@ export const pluginSourceOperations = {
 		kind: "mutation",
 		right: pluginManage.name,
 		input: z.object({ publisher: publisherName }),
-		output: addedSource,
+		output: sourceSummary,
 		auditSubject: sourceAudit,
 		execute: async ({ publisher }, ctx) => {
 			const [removed] = z
-				.array(addedSource)
+				.array(sourceSummary)
 				.max(1)
 				.parse(
 					await ctx.sql`
