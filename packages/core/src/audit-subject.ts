@@ -24,7 +24,6 @@ export type AuditedSource = {
 	readonly url: string;
 };
 
-/** What an uninstallation did with the data of the plugin: `kept` or `deleted` at the next start. */
 export const AUDITED_PLUGIN_DATA = ["kept", "deleted"] as const;
 
 export type AuditedPluginData = (typeof AUDITED_PLUGIN_DATA)[number];

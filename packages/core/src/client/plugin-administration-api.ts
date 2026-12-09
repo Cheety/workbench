@@ -65,7 +65,6 @@ const uninstallationPreviewSchema = z.object({
 
 export type UninstallationPreview = z.infer<typeof uninstallationPreviewSchema>;
 
-/** What happens to the data of an uninstalled plugin. */
 export type DataChoice = "keep" | "delete";
 
 const uninstalledSchema = z.object({

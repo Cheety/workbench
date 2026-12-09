@@ -48,7 +48,6 @@ export function attemptedPluginsOf(
 	};
 }
 
-/** Whether the kernel tried to load `plugin` at the last start. */
 export function wasAttempted(
 	{ loaded, rejected }: AttemptedPlugins,
 	plugin: string,
@@ -59,7 +58,6 @@ export function wasAttempted(
 	);
 }
 
-/** The error for an operation on a plugin that is not installed. */
 export function pluginNotInstalled(plugin: string): OperationError {
 	return new OperationError(
 		"not_found",
@@ -350,11 +348,6 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 	};
 }
 
-/**
- * The plugins marked active whose `requires` names `plugin`, sorted by ID.
- * Reads the requirements from each stored artifact; for an artifact that is
- * not readable, from the running plugin of the same ID.
- */
 export async function activePluginsRequiring(
 	sql: Sql,
 	plugin: string,

@@ -99,12 +99,6 @@ const uninstallationAudit = (
 	pluginData: data,
 });
 
-/**
- * Uninstalling a plugin and previewing what deleting its data removes. Both
- * take effect at the next start, like every plugin administration: the
- * installation is gone at once, but the running plugin keeps its data until
- * the start step deletes it.
- */
 export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 	const { loaded } = attempted;
 	return {

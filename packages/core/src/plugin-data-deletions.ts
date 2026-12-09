@@ -9,11 +9,6 @@ const queuedPlugin = z.object({ plugin: z.string() });
 
 const dependentObject = z.object({ dependent: z.string() });
 
-/**
- * Objects outside the schema of `plugin` depend on objects inside it, so
- * dropping the schema would drop them, or a column with its values, as well.
- * `dependents` describes them as Postgres does, ordered.
- */
 class PluginSchemaDependedOnError extends Error {
 	readonly plugin: string;
 	readonly dependents: readonly string[];
@@ -28,7 +23,6 @@ class PluginSchemaDependedOnError extends Error {
 	}
 }
 
-/** The plugins whose data the next start deletes, ordered by plugin ID. */
 export async function pluginsWithDataDeletion(
 	sql: Sql,
 ): Promise<readonly string[]> {
@@ -40,10 +34,6 @@ export async function pluginsWithDataDeletion(
 		.map(({ plugin }) => plugin);
 }
 
-/**
- * Queues the deletion of all data of `plugin` for the next start. Queuing it
- * twice keeps one deletion.
- */
 export async function queuePluginDataDeletion(
 	sql: Sql,
 	plugin: string,
@@ -55,7 +45,6 @@ export async function queuePluginDataDeletion(
 		ON CONFLICT (plugin) DO UPDATE SET requested_at = EXCLUDED.requested_at`;
 }
 
-/** Withdraws a queued deletion of the data of `plugin`, if there is one. */
 export async function withdrawPluginDataDeletion(
 	sql: Sql,
 	plugin: string,
@@ -63,18 +52,6 @@ export async function withdrawPluginDataDeletion(
 	await sql`DELETE FROM core.plugin_data_deletions WHERE plugin = ${plugin}`;
 }
 
-/**
- * Deletes the data of every plugin queued for it: its schema with its
- * migration history, its objects with their links and documents, the links of
- * its link types, its setting values and locks, its jobs, the event deliveries
- * to its handlers, the approvals of its overrides and the shortcuts of its
- * commands. Runs at the start
- * before the kernel loads plugins, so no running plugin still writes the data.
- * Each plugin goes in its own transaction; a deletion that fails stays queued
- * and fails the start. It fails with `PluginSchemaDependedOnError` while an
- * object outside the plugin's schema, such as a view, a column of one of its
- * types or a foreign key in another plugin's schema, depends on it.
- */
 export async function deleteDataOfUninstalledPlugins(
 	sql: SQL,
 	logger: Logger,
