@@ -2,7 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
+import { Secret } from "./config.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
+import { withMigrationLock } from "./schema-migrations.ts";
 import {
 	type FakeSource,
 	manualTimer,
@@ -12,6 +15,7 @@ import {
 	startFakeSource,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
@@ -259,6 +263,23 @@ async function storedGallery({ harness }: Instance) {
 	);
 }
 
+async function untilWaitingForALock(
+	{ harness }: Instance,
+	call: Promise<OperationResult>,
+): Promise<"waiting for a lock" | "ended"> {
+	let hasEnded = false;
+	void call.then(() => {
+		hasEnded = true;
+	});
+	while (!hasEnded) {
+		const waiting = await harness.sql`
+			SELECT pid FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+		if (waiting.length > 0) return "waiting for a lock";
+	}
+	return "ended";
+}
+
 async function auditEntries({ harness }: Instance): Promise<unknown> {
 	return succeeded(
 		call(harness, ADMIN, "core.listInstanceAuditEntries", {
@@ -426,6 +447,39 @@ describe("updating a plugin", () => {
 		expect((await listedPlugins(instance)).plugins).toMatchObject([
 			{ plugin: GALLERY, version: "2.0.0", availableUpdate: null },
 		]);
+	});
+
+	test("waits while a start holds the migration lock and stores the version once it is released", async () => {
+		const instance = await startWithGalleryUpdateFound();
+		const held = Promise.withResolvers<void>();
+		const released = Promise.withResolvers<void>();
+		const start = withMigrationLock(
+			{
+				databaseUrl: new Secret(instance.harness.databaseUrl),
+				connectionTimeoutMs: 2_000,
+				statementTimeoutMs: 5_000,
+				lockRetryDelayMs: () => 0,
+				setTimer: setSystemTimer,
+				logger: recordingLogger().logger,
+			},
+			new AbortController().signal,
+			async () => {
+				held.resolve();
+				await released.promise;
+			},
+		);
+		await held.promise;
+
+		const updating = update(instance, confirmed("2.0.0", GALLERY_2));
+		const whileLocked = await untilWaitingForALock(instance, updating);
+		const storedWhileLocked = await storedGallery(instance);
+		released.resolve();
+		await start;
+
+		expect(whileLocked).toBe("waiting for a lock");
+		expect(storedWhileLocked).toMatchObject([{ version: "1.0.0" }]);
+		expect(await updating).toMatchObject({ ok: true });
+		expect(await storedGallery(instance)).toMatchObject([{ version: "2.0.0" }]);
 	});
 
 	test("records an audit entry naming plugin, new version, digest and source", async () => {

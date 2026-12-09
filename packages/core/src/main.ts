@@ -175,10 +175,17 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 			startPlugins: async (stopSignal) => {
 				await deleteDataOfUninstalledPlugins(sql, logger);
 				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
-				await withMigrationLock(migrationRunner, stopSignal, (connection) =>
-					takePluginSnapshots(connection, { now, logger }),
+				const locked = await withMigrationLock(
+					migrationRunner,
+					stopSignal,
+					async (connection) => {
+						await takePluginSnapshots(connection, { now, logger });
+						return loadActivePlugins(sql, cache);
+					},
 				);
-				const { active, plugins } = await loadActivePlugins(sql, cache);
+				const { active, plugins } = locked.stopped
+					? await loadActivePlugins(sql, cache)
+					: locked.value;
 				const running = await startPlugins({
 					discover: async () => plugins.discovery,
 					enabledPlugins: active,

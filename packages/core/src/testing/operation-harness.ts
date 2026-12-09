@@ -130,6 +130,7 @@ export type HarnessClient = {
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
 	readonly sql: SQL;
+	readonly databaseUrl: string;
 	restartsRequested(): number;
 	createWorkspace(
 		name: string,
@@ -342,6 +343,7 @@ function harnessOf(
 		logEntries: entries,
 		restartsRequested: () => restartsRequested,
 		sql: database.sql,
+		databaseUrl: database.url,
 		createWorkspace: async (name, members) => {
 			const id = newId();
 			const createdAt = now();

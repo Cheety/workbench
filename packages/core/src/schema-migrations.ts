@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import type { Sql } from "@workbench/sdk";
 import { type ReservedSQL, SQL } from "bun";
 import type { Secret } from "./config.ts";
 import { pauseUnlessStopped } from "./database-wait.ts";
@@ -154,6 +155,16 @@ export async function withMigrationLock<T>(
 	} finally {
 		await sql.close();
 	}
+}
+
+/**
+ * Makes the open transaction of `sql` wait for the advisory lock that
+ * `withMigrationLock` holds and keeps it until the transaction ends, so its
+ * writes never fall between the Snapshots of a start and the read of the
+ * plugins that start loads (ADR-0072).
+ */
+export async function waitForMigrationLock(sql: Sql): Promise<void> {
+	await sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`;
 }
 
 async function acquireLock(

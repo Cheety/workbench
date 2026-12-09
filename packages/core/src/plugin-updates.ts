@@ -36,6 +36,7 @@ import {
 } from "./plugin-sources.ts";
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
+import { waitForMigrationLock } from "./schema-migrations.ts";
 import type {
 	FetchedSource,
 	SourcePluginOffer,
@@ -350,6 +351,7 @@ export function updatePluginOperationOf(attempted: AttemptedPlugins) {
 			};
 		},
 		execute: async (input, ctx, checked) => {
+			await waitForMigrationLock(ctx.sql);
 			await ctx.sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
 			const { publisher, name } = pluginIdParts(pluginId(input.plugin));
 			const [source] = z
