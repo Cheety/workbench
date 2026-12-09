@@ -7,10 +7,12 @@ import type {
 import { LocaleProvider, useMessages } from "@workbench/ui";
 import { ShellWorkspaceProvider } from "@workbench/ui/shell";
 import {
+	type Ref,
 	Suspense,
 	useCallback,
 	useEffect,
 	useEffectEvent,
+	useImperativeHandle,
 	useMemo,
 	useRef,
 	useState,
@@ -479,6 +481,10 @@ function ReadyShell({
 		],
 		[messages, workspaceLayout, plugins.commands],
 	);
+	const saveRegions = useCallback(
+		(regions: ArrangedRegions) => workspaceLayout.save(regions),
+		[workspaceLayout],
+	);
 
 	switch (state.kind) {
 		case "loading":
@@ -507,7 +513,7 @@ function ReadyShell({
 										saved={state.saved}
 										session={session}
 										arranged={arranged}
-										onChange={(regions) => workspaceLayout.save(regions)}
+										onChange={saveRegions}
 										onLoggedOut={onLoggedOut}
 										onFailed={() => onFailed(session)}
 									/>
@@ -567,28 +573,14 @@ function ArrangedLayout({
 	readonly views: readonly ShellView[];
 	readonly saved: SavedRegions | null;
 	readonly session: Session;
-	readonly arranged: { current: LayoutApi | null };
+	readonly arranged: Ref<LayoutApi>;
+	/** Stable across renders: a new function arranges the regions anew. */
 	readonly onChange: (arranged: ArrangedRegions) => void;
 	readonly onLoggedOut: () => void;
 	readonly onFailed: () => void;
 }) {
-	const latestOnChange = useRef(onChange);
-	latestOnChange.current = onChange;
-	const reportChange = useCallback(
-		(arranged: ArrangedRegions) => latestOnChange.current(arranged),
-		[],
-	);
-	const { docking, layout } = useDockingLayout({
-		views,
-		saved,
-		onChange: reportChange,
-	});
-	useEffect(() => {
-		arranged.current = layout;
-		return () => {
-			arranged.current = null;
-		};
-	}, [arranged, layout]);
+	const { docking, layout } = useDockingLayout({ views, saved, onChange });
+	useImperativeHandle(arranged, () => layout, [layout]);
 	return (
 		<DockingProvider docking={docking}>
 			<Layout
