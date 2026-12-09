@@ -1,4 +1,5 @@
-import { Button, useMessages } from "@workbench/ui";
+import type { Locale } from "@workbench/sdk/client";
+import { Button, useLocale, useMessages } from "@workbench/ui";
 import {
 	type RefObject,
 	useCallback,
@@ -15,7 +16,12 @@ import {
 	type OfferedPlugin,
 } from "./install-plugin-dialog.tsx";
 import { latestRequest } from "./latest-request.ts";
-import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
+import {
+	filled,
+	pluralForm,
+	SHELL_MESSAGES,
+	type ShellMessages,
+} from "./messages.ts";
 import {
 	activatePlugin,
 	addSource,
@@ -156,6 +162,7 @@ export function PluginAdministrationPage({
 	session,
 	channels,
 }: PluginAdministrationPageProps) {
+	const locale = useLocale();
 	const messages = useMessages(SHELL_MESSAGES);
 	const headingId = useId();
 	const [notice, setNotice] = useState<ActionNotice>({ kind: "none" });
@@ -331,7 +338,9 @@ export function PluginAdministrationPage({
 			<p>{messages.pluginsTakeEffectAfterRestart}</p>
 			<div role="status" aria-busy={listing.kind === "loading"}>
 				<p>{listingText(listing, messages)}</p>
-				{notice.kind === "none" ? null : <p>{noticeText(notice, messages)}</p>}
+				{notice.kind === "none" ? null : (
+					<p>{noticeText(notice, messages, locale)}</p>
+				)}
 			</div>
 			{listing.kind === "shown" ? (
 				<InstalledPluginsTable
@@ -632,6 +641,7 @@ function listingText(listing: ListingState, messages: ShellMessages): string {
 function noticeText(
 	notice: Exclude<ActionNotice, { readonly kind: "none" }>,
 	messages: ShellMessages,
+	locale: Locale,
 ): string {
 	switch (notice.kind) {
 		case "plugin_required":
@@ -672,7 +682,7 @@ function noticeText(
 		case "checking_updates":
 			return messages.updatesChecking;
 		case "updates_checked":
-			return updatesCheckedText(notice.check, messages);
+			return updatesCheckedText(notice.check, messages, locale);
 		case "updates_check_failed":
 			return messages.updatesCheckFailed;
 		case "updated":
@@ -721,19 +731,30 @@ function installedText(
 	});
 }
 
-function updatesCheckedText(
+export function updatesCheckedText(
 	{ sources, updates }: UpdatesCheck,
 	messages: ShellMessages,
+	locale: Locale,
 ): string {
 	const count = String(updates.length);
 	const unchecked = sources
 		.filter(({ failure }) => failure !== null)
 		.map(({ publisher }) => publisher);
-	if (unchecked.length === 0) return filled(messages.updatesChecked, { count });
-	return filled(messages.updatesCheckedWithFailures, {
-		count,
-		publishers: unchecked.join(", "),
-	});
+	if (unchecked.length === 0)
+		return filled(
+			pluralForm(updates.length, locale, {
+				one: messages.updatesCheckedOne,
+				other: messages.updatesCheckedOther,
+			}),
+			{ count },
+		);
+	return filled(
+		pluralForm(updates.length, locale, {
+			one: messages.updatesCheckedWithFailuresOne,
+			other: messages.updatesCheckedWithFailuresOther,
+		}),
+		{ count, publishers: unchecked.join(", ") },
+	);
 }
 
 function updatedText(
