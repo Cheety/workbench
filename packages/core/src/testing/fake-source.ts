@@ -7,21 +7,13 @@ const NOT_SERVED = 404;
 
 const SERVER_ERROR = 503;
 
-/**
- * A source of a publisher on 127.0.0.1 that serves files byte for byte, as a
- * release with its assets would, and can be made to misbehave for one path.
- */
 export type FakeSource = {
 	urlOf(path: string): URL;
 	serve(path: string, bytes: Uint8Array | string): void;
-	/** Serves every file of the directory under its name. */
 	serveDirectory(directory: string): Promise<void>;
 	answerWithServerError(path: string): void;
-	/** Accepts requests for the path but never answers them. */
 	hang(path: string): void;
-	/** Streams an endless body without Content-Length for the path. */
 	serveEndlessly(path: string): void;
-	/** The path of every request so far, in the order they arrived. */
 	requestedPaths(): readonly string[];
 	stop(): Promise<void>;
 };
@@ -98,7 +90,6 @@ function endlessBody(): ReadableStream<Uint8Array> {
 	});
 }
 
-/** A sources client for instances that never add a source in a test. */
 export const OFFLINE_SOURCES: SourcesClient = {
 	fetchSource: async (url) => ({
 		kind: "failed",
@@ -107,6 +98,5 @@ export const OFFLINE_SOURCES: SourcesClient = {
 	}),
 };
 
-/** A fetch for composed test instances that never add a source. */
 export const OFFLINE_SOURCE_FETCH: SourceFetcher = () =>
 	Promise.reject(new Error("the test instance is offline"));

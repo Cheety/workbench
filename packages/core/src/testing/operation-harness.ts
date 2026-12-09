@@ -86,7 +86,6 @@ export type OperationHarnessOptions = {
 	readonly instanceAdmins?: readonly Actor[];
 	readonly connections?: number;
 	readonly execTimer?: SetTimer;
-	/** Defaults to a client that reports every source unreachable. */
 	readonly sources?: SourcesClient;
 };
 

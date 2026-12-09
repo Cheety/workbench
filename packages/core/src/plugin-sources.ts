@@ -29,8 +29,6 @@ const sourceUrl = z
 			url.password === ""
 		);
 	}, "Not an HTTP or HTTPS URL without credentials")
-	// The URL is fetched, stored and answered as its normalized href, which the
-	// table checks case-sensitively and may be longer than the input.
 	.transform((value) => new URL(value).href)
 	.pipe(z.string().max(MAX_URL_LENGTH));
 
@@ -129,12 +127,6 @@ async function isPublisherTaken(sql: Sql, publisher: string): Promise<boolean> {
 	return taken !== undefined;
 }
 
-/**
- * Fetching happens in the preparation, after the pipeline authorized the call,
- * so that no actor without the right can make the instance send a request, and
- * before the transaction opens, so that a slow source holds no connection and
- * no lock.
- */
 export const pluginSourceOperations = {
 	listSources: defineInstanceOperation({
 		name: "listSources",
@@ -196,8 +188,6 @@ export const pluginSourceOperations = {
 					ON CONFLICT (publisher) DO NOTHING
 					RETURNING 1`;
 			if (added === undefined) throw taken;
-			// The publisher is unique in the instance, so plugins installed from an
-			// earlier source of it, which was removed, belong to this one.
 			await ctx.sql`
 					UPDATE core.plugins SET source_id = ${id}
 					WHERE publisher = ${publisher} AND source = 'added' AND source_id IS NULL`;

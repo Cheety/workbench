@@ -721,19 +721,6 @@ type AdmissionOf =
 			readonly admit: (transaction: SQL) => Promise<Admission>;
 	  };
 
-/**
- * Authorizes the call, validates its input and, on the instance, prepares the
- * operation. An instance operation is authorized without reading the database,
- * so all of this happens before its transaction opens and its preparation may
- * fetch over the network; a nested call runs inside the transaction of its
- * caller, which stays open meanwhile. A workspace operation is authorized
- * against the database, inside its transaction.
- *
- * An instance call whose idempotency key already holds a stored answer is
- * replayed before the preparation, so a retry neither fetches again nor fails
- * on a fetch the first call has done. Finding none claims nothing: the claim in
- * the transaction still decides between concurrent calls.
- */
 async function admissionOf(
 	scoped: ScopedCall,
 	call: OperationCall,

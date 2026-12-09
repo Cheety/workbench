@@ -20,7 +20,6 @@ const PLUGIN_SCHEMA_SEPARATOR = "__";
 
 export const PLUGIN_ID_SEGMENT_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*";
 
-/** A publisher, such as the first segment of a plugin ID. */
 export const PUBLISHER_PATTERN = new RegExp(`^${PLUGIN_ID_SEGMENT_PATTERN}$`);
 
 export const PLUGIN_ID_SEPARATOR = "/";

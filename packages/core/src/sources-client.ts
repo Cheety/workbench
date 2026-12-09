@@ -9,11 +9,6 @@ import {
 } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
-/**
- * The limits for fetching a `workbench-source.json`. The connect timeout runs
- * until the status and headers of the answer arrive; the total timeout runs
- * until the whole document is read.
- */
 export const SOURCE_LIMITS = {
 	connectTimeoutMs: 5_000,
 	totalTimeoutMs: 15_000,
@@ -46,11 +41,9 @@ export type SourceFetch =
 	| {
 			readonly kind: "failed";
 			readonly reason: SourceFailureReason;
-			/** For the operator; may name the URL, never a credential. */
 			readonly detail: string;
 	  };
 
-/** Fetches the `workbench-source.json` of a publisher; never throws. */
 export type SourcesClient = {
 	fetchSource(url: URL): Promise<SourceFetch>;
 };
@@ -173,7 +166,6 @@ function refusalOf(url: URL, response: Response): Failure | null {
 	return null;
 }
 
-/** Yields null as soon as the body exceeds the size limit. */
 async function readLimited(response: Response): Promise<Uint8Array | null> {
 	if (response.body === null) return new Uint8Array();
 	const chunks: Uint8Array[] = [];

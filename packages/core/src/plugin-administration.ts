@@ -103,7 +103,6 @@ const installedPlugin = z.object({
 	isLoaded: z.boolean(),
 	isRestartPending: z.boolean(),
 	loadFailure: z.object({ reason: z.string() }).nullable(),
-	/** Installed from a source the instance no longer has. */
 	hasNoMoreUpdates: z.boolean(),
 });
 

@@ -61,13 +61,6 @@ export type InstanceContext = {
 	requestRestart(): void;
 };
 
-/**
- * What the preparation of an instance operation may use. It runs after the
- * pipeline authorized the call and validated its input, before the transaction
- * of the operation opens, so that network requests hold no connection and no
- * lock. Its reads are not part of that transaction: the execution checks again
- * what it relies on.
- */
 export type PreparationContext = {
 	readonly sql: Sql;
 	readonly sources: SourcesClient;
@@ -116,11 +109,6 @@ export type AuditedBy<Input, Output> =
 			auditSubject(input: Input, output: Output): AuditSubject;
 	  };
 
-/**
- * An operation on the instance. Its optional preparation does the work that
- * must not happen inside a transaction, such as fetching over the network, and
- * hands its result to the execution.
- */
 export type InstanceOperationDefinition<Input, Output, Prepared = undefined> = {
 	readonly name: string;
 	readonly right: string;

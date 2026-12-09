@@ -5,7 +5,6 @@ export type ManualTimer = {
 	readonly delaysMs: readonly number[];
 	isPending(): boolean;
 	pendingCount(): number;
-	/** The delays of the timers still pending, in the order they were set. */
 	pendingDelaysMs(): readonly number[];
 	set(): Promise<void>;
 	expire(): void;

@@ -6,7 +6,6 @@ import type { AvailablePlugin, Source } from "./plugin-administration-api.ts";
 export type PluginSourcesSectionProps = {
 	readonly sources: readonly Source[];
 	readonly messages: ShellMessages;
-	/** Resolves whether the source was added, so the form can clear its URL. */
 	readonly onAdd: (url: string) => Promise<boolean>;
 	readonly onChangeUrl: (publisher: string, url: string) => void;
 	readonly onRemove: (publisher: string) => void;
