@@ -13,7 +13,12 @@ import { join } from "node:path";
 import type { Subprocess } from "bun";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { buildBuiltInSource } from "./built-in-source-build.ts";
+import { registerJobs } from "./job-registry.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
+import {
+	announceStartedPlugins,
+	readActivePlugins,
+} from "./started-plugins.ts";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
@@ -32,7 +37,7 @@ const WORKSPACE = {
 
 const HEAVY_JOB = "00000000-0000-4000-b000-000000000001";
 const LIGHT_JOB = "00000000-0000-4000-b000-000000000002";
-const EARLIER_HEAVY_JOB = "00000000-0000-4000-b000-000000000003";
+const NEWER_HEAVY_JOB = "00000000-0000-4000-b000-000000000003";
 
 const processes: Subprocess[] = [];
 const databases: FreshDatabase[] = [];
@@ -202,9 +207,11 @@ async function enqueue(
 }
 
 async function announceActivePlugins(database: FreshDatabase): Promise<void> {
-	await database.sql`
-		INSERT INTO core.started_plugins (publisher, name, version, digest)
-		SELECT publisher, name, version, digest FROM core.plugins WHERE active`;
+	await announceStartedPlugins(
+		database.sql,
+		await readActivePlugins(database.sql),
+		registerJobs([], []),
+	);
 }
 
 function completedJob(entries: readonly LogEntry[]): unknown {
@@ -252,16 +259,16 @@ describe("a Worker-Prozess", () => {
 		"takes no job of a plugin version other than the one it loaded",
 		async () => {
 			const database = await databaseWithHeavyAndLightPlugins();
-			await enqueue(database, EARLIER_HEAVY_JOB, "acme/heavy.run", "0.9.0");
-			await enqueue(database, HEAVY_JOB, "acme/heavy.run", "1.0.0");
 			await announceActivePlugins(database);
+			await enqueue(database, NEWER_HEAVY_JOB, "acme/heavy.run", "2.0.0");
+			await enqueue(database, HEAVY_JOB, "acme/heavy.run", "1.0.0");
 			const worker = spawnProcess(database, HEAVY_WORKER);
 
 			const ran = await worker.log.until("job completed");
 
 			expect(completedJob(ran)).toBe(HEAVY_JOB);
 			expect([
-				...(await database.sql`SELECT state FROM core.jobs WHERE id = ${EARLIER_HEAVY_JOB}`),
+				...(await database.sql`SELECT state FROM core.jobs WHERE id = ${NEWER_HEAVY_JOB}`),
 			]).toEqual([{ state: "pending" }]);
 		},
 		PROCESSES_TIMEOUT_MS,
