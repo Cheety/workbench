@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
+import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
 import {
 	type FakeSource,
@@ -35,6 +36,8 @@ const NOTES = "acme/notes";
 const INSTALLED_AT = new Date("2026-12-01T08:00:00.000Z");
 
 const TAKEN_AT = new Date("2026-12-02T04:00:00.000Z");
+
+const RESTORED_AT = new Date("2026-12-03T04:00:00.000Z");
 
 type Instance = {
 	readonly harness: OperationHarness;
@@ -255,15 +258,22 @@ const storedRow = z.object({
 	digest: z.string(),
 	artifact: z.instanceof(Uint8Array),
 	active: z.boolean(),
-	is_restore_queued: z.boolean(),
 });
 
 async function storedGallery({ harness }: Instance) {
 	return z.array(storedRow).parse(
 		await harness.sql`
-			SELECT version, digest, artifact, active, snapshot_to_restore IS NOT NULL AS is_restore_queued
+			SELECT version, digest, artifact, active
 			FROM core.plugins
 			WHERE publisher = 'acme' AND name = 'gallery'`,
+	);
+}
+
+async function restoreAtNextStart({ harness }: Instance) {
+	const { logger, entries } = recordingLogger(() => RESTORED_AT);
+	await restorePluginSnapshots(harness.sql, logger);
+	return entries.filter(
+		({ message }) => message === "plugin snapshot restored",
 	);
 }
 
@@ -297,8 +307,10 @@ describe("downgrading a plugin", () => {
 				digest: sha256Of(GALLERY_1),
 				artifact: GALLERY_1,
 				active: true,
-				is_restore_queued: true,
 			},
+		]);
+		expect(await restoreAtNextStart(instance)).toMatchObject([
+			{ plugin: GALLERY, version: "1.0.0", takenAt: TAKEN_AT.toISOString() },
 		]);
 	});
 
@@ -394,8 +406,9 @@ describe("downgrading a plugin", () => {
 			failure: { code: "not_instance_admin" },
 		});
 		expect(await storedGallery(instance)).toMatchObject([
-			{ version: "2.0.0", is_restore_queued: false },
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
 		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
 		expect(await auditEntries(instance)).toMatchObject({
 			entries: [
 				{ operation: "core.downgradePlugin", actor: ALICE, result: "denied" },
@@ -418,8 +431,9 @@ describe("the confirmation of a downgrade", () => {
 			failure: { code: "invalid_input" },
 		});
 		expect(await storedGallery(instance)).toMatchObject([
-			{ version: "2.0.0", is_restore_queued: false },
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
 		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});
 
 	test("is refused for a version without a Snapshot", async () => {
@@ -432,8 +446,9 @@ describe("the confirmation of a downgrade", () => {
 			failure: { code: "core.plugin_snapshot_not_found" },
 		});
 		expect(await storedGallery(instance)).toMatchObject([
-			{ version: "2.0.0", is_restore_queued: false },
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
 		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});
 
 	test("is refused for a version that is not older than the installed one", async () => {
@@ -458,8 +473,9 @@ describe("the confirmation of a downgrade", () => {
 			failure: { code: "core.plugin_data_deletion_pending" },
 		});
 		expect(await storedGallery(instance)).toMatchObject([
-			{ version: "2.0.0", is_restore_queued: false },
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
 		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});
 
 	test("is refused for a Snapshot naming an applied migration its artifact lacks", async () => {
@@ -479,8 +495,9 @@ describe("the confirmation of a downgrade", () => {
 			},
 		});
 		expect(await storedGallery(instance)).toMatchObject([
-			{ version: "2.0.0", is_restore_queued: false },
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
 		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});
 
 	test("is refused for a plugin that is not installed", async () => {
@@ -511,7 +528,8 @@ describe("the confirmation of a downgrade", () => {
 			},
 		});
 		expect(await storedGallery(instance)).toMatchObject([
-			{ version: "2.0.0", is_restore_queued: false },
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
 		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});
 });
