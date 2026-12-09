@@ -2,6 +2,7 @@ import type { DiscoveredPlugins, PluginLoad } from "./discovered-plugins.ts";
 import type { LoadFailure, LoadFailures } from "./load-failures.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
+import { unmetWorkbenchRange } from "./workbench-version.ts";
 
 export type LoadWarning = {
 	readonly plugin: string;
@@ -140,7 +141,7 @@ export async function resolvePlugins(
 			return dependencyCycle(plugin, cycle);
 		const load = loads.get(dependency);
 		if (load === undefined) return "absent";
-		if (load.loaded && !Bun.semver.satisfies(load.plugin.version, range)) {
+		if (load.loaded && !isMatchingOptional(load, range)) {
 			warnings.push({
 				plugin: plugin.name,
 				reason: "optional_dependency_mismatch",
@@ -169,15 +170,13 @@ function incompatibleWorkbench(
 	plugin: ValidPlugin,
 	workbenchVersion: string,
 ): LoadFailure | undefined {
-	if (
-		plugin.workbench === null ||
-		Bun.semver.satisfies(workbenchVersion, plugin.workbench)
-	)
-		return undefined;
+	if (plugin.workbench === null) return undefined;
+	const unmet = unmetWorkbenchRange(plugin.workbench, workbenchVersion);
+	if (unmet === undefined) return undefined;
 	return {
 		plugin: plugin.name,
 		reason: "incompatible_workbench",
-		detail: `plugin ${quote(plugin.name)} needs a workbench in a version matching ${plugin.workbench}, but this instance is ${workbenchVersion}`,
+		detail: `plugin ${quote(plugin.name)} ${unmet}`,
 	};
 }
 
@@ -257,14 +256,23 @@ function dependenciesOf(
 	loads: ReadonlyMap<string, PluginLoad>,
 ): readonly string[] {
 	const matchingOptional = [...plugin.optional].flatMap(
-		([dependency, range]) => {
-			const load = loads.get(dependency);
-			return load?.loaded && Bun.semver.satisfies(load.plugin.version, range)
-				? [dependency]
-				: [];
-		},
+		([dependency, range]) =>
+			isMatchingOptional(loads.get(dependency), range) ? [dependency] : [],
 	);
 	return [...plugin.requires.keys(), ...matchingOptional];
+}
+
+/**
+ * Whether an optional dependency counts as present: loaded in a version its
+ * range allows. Any other optional dependency counts as missing.
+ */
+function isMatchingOptional(
+	load: PluginLoad | undefined,
+	range: string,
+): boolean {
+	return (
+		load?.loaded === true && Bun.semver.satisfies(load.plugin.version, range)
+	);
 }
 
 function dependencyCycle(plugin: ValidPlugin, cycle: string): LoadFailure {

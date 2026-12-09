@@ -25,7 +25,7 @@ import type {
 	ArtifactFailureReason,
 	SourcePluginOffer,
 } from "./sources-client.ts";
-import { WORKBENCH_VERSION } from "./workbench-version.ts";
+import { unmetWorkbenchRange, WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -189,12 +189,13 @@ export function installableDescriptionOf(
 	offer: SourcePluginOffer,
 ): ArtifactDescription {
 	const description = verifiedDescriptionOf(bytes, offer);
-	const range = description.workbench;
-	if (range !== undefined && !Bun.semver.satisfies(WORKBENCH_VERSION, range))
+	if (description.workbench === undefined) return description;
+	const unmet = unmetWorkbenchRange(description.workbench, WORKBENCH_VERSION);
+	if (unmet !== undefined)
 		throw new OperationError(
 			"rejected",
 			"plugin_incompatible_workbench",
-			`${quote(offer.id)} ${offer.version} needs a workbench in a version matching ${range}, but this instance is ${WORKBENCH_VERSION}`,
+			`${quote(offer.id)} ${offer.version} ${unmet}`,
 		);
 	return description;
 }
