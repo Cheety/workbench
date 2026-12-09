@@ -141,16 +141,10 @@ async function findSecretValue(
 
 const namedSealedRow = sealedRow.extend({ name: z.string() });
 
-/** A secret of the instance as read: its value, or that the key cannot open it. */
 export type InstanceSecretReading =
 	| { readonly kind: "opened"; readonly secret: Secret }
 	| { readonly kind: "unopenable" };
 
-/**
- * Reads the secrets of the instance under `names` in one query and opens each
- * on its own, so a secret sealed under another key spoils only its own entry;
- * a missing name is absent from the map.
- */
 export async function findInstanceSecretReadings(
 	sql: Sql,
 	key: SecretsKey,
@@ -185,10 +179,6 @@ function openedOrUnopenable(
 	}
 }
 
-/**
- * Reads the secrets of the instance under `names`; a missing name is absent
- * from the map. Throws `UnopenableSecretError` if the key cannot open one.
- */
 export async function findInstanceSecrets(
 	sql: Sql,
 	key: SecretsKey,

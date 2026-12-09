@@ -131,10 +131,6 @@ export function sourceTokenOf(url: string, secret: Secret): SourceToken {
 	return { origin: new URL(url).origin, secret };
 }
 
-/**
- * The tokens of `sources`, read from the secrets of the instance, by the URL
- * of their source; a source without a token is absent from the map.
- */
 export async function findSourceTokens(
 	sql: Sql,
 	key: SecretsKey,

@@ -67,11 +67,6 @@ export type ArtifactFetch =
 			readonly detail: string;
 	  };
 
-/**
- * The token of a private source. The client sends it as a bearer token only
- * to `origin`, the origin of the source, and drops it for the rest of a
- * transfer once a redirect leaves that origin.
- */
 export type SourceToken = { readonly origin: string; readonly secret: Secret };
 
 export type SourcesClient = {
@@ -232,8 +227,6 @@ type Followed =
 	| { readonly kind: "answered"; readonly response: Response }
 	| TransferFailure;
 
-// Redirects are followed by hand so that the token reaches no other origin,
-// whatever the injected fetch does on a redirect.
 async function followed(
 	fetch: SourceFetcher,
 	url: URL,

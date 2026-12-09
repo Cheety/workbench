@@ -52,7 +52,6 @@ import type {
 	SourceToken,
 } from "./sources-client.ts";
 
-/** What reading the sources of the instance takes: the client and the key to the tokens of private sources. */
 export type SourceReading = {
 	readonly sources: SourcesClient;
 	readonly secretsKey: SecretsKey;
