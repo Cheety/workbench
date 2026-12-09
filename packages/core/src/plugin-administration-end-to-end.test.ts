@@ -896,7 +896,7 @@ describe("the plugin administration in a browser", () => {
 	);
 
 	test(
-		"loads the view of an installed plugin from its chunk only once it is shown, renders it with the React of the shell and styles it with the stylesheet of its artifact",
+		"loads the view of an installed plugin from its chunk only once it is shown, keeps its state while another tab is shown, renders it with the React of the shell and styles it with the stylesheet of its artifact",
 		async () => {
 			const source = await startNotesSource();
 			const prepared = await prepareDatabase([LAYOUT, REFERENCE]);
@@ -947,6 +947,23 @@ describe("the plugin administration in a browser", () => {
 			await heading.waitFor();
 			await shell.getByRole("button", { name: "Counted 0" }).click();
 			await shell.getByRole("button", { name: "Counted 1" }).waitFor();
+			await shell
+				.getByRole("main")
+				.getByRole("tab", { name: "Reference", exact: true })
+				.click();
+			await shell
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			await shell
+				.getByRole("main")
+				.getByRole("tab", { name: "Notes", exact: true })
+				.click();
+			await heading.waitFor();
+			const counterOnceShownAgain = await shell
+				.getByRole("main")
+				.getByRole("button", { name: /^Counted / })
+				.textContent();
 			const imports = importMapSchema.parse(
 				await shell.evaluate(
 					`JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports`,
@@ -959,6 +976,7 @@ describe("the plugin administration in a browser", () => {
 			expect({
 				chunksBeforeShown,
 				chunksOnceShown: await notesChunksIn(scripts),
+				counterOnceShownAgain,
 				reactCopies,
 				reactOfImportMap: imports.react,
 				fontSize: await shell.evaluate(
@@ -967,6 +985,7 @@ describe("the plugin administration in a browser", () => {
 			}).toEqual({
 				chunksBeforeShown: [],
 				chunksOnceShown: [expect.stringMatching(PLUGIN_CHUNK)],
+				counterOnceShownAgain: "Counted 1",
 				reactCopies: [expect.stringMatching(/^\/assets\/shell-/)],
 				reactOfImportMap: expect.stringMatching(/^\/assets\//),
 				fontSize: NOTES_FONT_SIZE,
