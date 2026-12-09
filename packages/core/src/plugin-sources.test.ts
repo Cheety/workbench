@@ -250,6 +250,28 @@ describe("adding a source", () => {
 		});
 	});
 
+	test("rejects a publisher of an installed built-in plugin and names it in the detail", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await instance.harness.sql`
+			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+			VALUES ('acme', 'notes', '1.0.0', ${DIGEST}, 'built_in', true, ${tarball([{ path: "artifact.json", content: "{}" }])}, ${INSTALLED_AT})`;
+
+		const result = await call(instance.harness, ADMIN, "core.addSource", {
+			url: instance.source.urlOf(SOURCE_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "conflict",
+				code: "core.source_publisher_taken",
+				detail: expect.stringContaining("built-in plugin"),
+			},
+		});
+		expect(await listSources(instance.harness)).toEqual({ sources: [] });
+	});
+
 	test("rejects the publisher workbench, which the instance reserves for its built-in plugins", async () => {
 		const instance = await startInstance();
 		instance.source.serve(SOURCE_FILE, WORKBENCH_SOURCE);
