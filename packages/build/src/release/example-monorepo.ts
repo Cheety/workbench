@@ -19,6 +19,9 @@ export type CommandRun = {
 	readonly stderr: string;
 };
 
+/** The variables of a process environment by name. */
+export type Environment = Readonly<Record<string, string | undefined>>;
+
 export type ExampleMonorepo = {
 	readonly directory: string;
 	readonly output: string;
@@ -64,8 +67,14 @@ export default defineClientPlugin(catalog, { views: { notes: Notes } });
 `,
 };
 
+/**
+ * Installs the build tool from `buildToolTarball` into an example monorepo of
+ * plugins and builds it, running `bun install` and `workbench-build` with
+ * `environment` and the directory of the running bun on the PATH.
+ */
 export async function buildExampleMonorepo(
 	buildToolTarball: string,
+	environment: Environment,
 ): Promise<ExampleMonorepo> {
 	const scratch = await mkdtemp(join(tmpdir(), "workbench-example-"));
 	const remove = () => rm(scratch, { recursive: true, force: true });
@@ -87,7 +96,7 @@ export async function buildExampleMonorepo(
 					"--cache-dir",
 					join(scratch, "install-cache"),
 				],
-				directory,
+				{ cwd: directory, environment },
 			);
 			const output = join(directory, "dist", "artifacts");
 			const build = await run(
@@ -100,7 +109,7 @@ export async function buildExampleMonorepo(
 					"--base-url",
 					BASE_URL,
 				],
-				directory,
+				{ cwd: directory, environment },
 			);
 			return { directory, output, installation, build, remove };
 		} finally {
@@ -142,15 +151,18 @@ async function writeMonorepo(
 
 async function run(
 	command: readonly string[],
-	cwd: string,
+	{
+		cwd,
+		environment,
+	}: { readonly cwd: string; readonly environment: Environment },
 ): Promise<CommandRun> {
 	const child = Bun.spawn([...command], {
 		cwd,
 		stdout: "pipe",
 		stderr: "pipe",
 		env: {
-			...Bun.env,
-			PATH: `${dirname(process.execPath)}:${Bun.env.PATH ?? ""}`,
+			...environment,
+			PATH: `${dirname(process.execPath)}:${environment.PATH ?? ""}`,
 		},
 	});
 	const [exitCode, stdout, stderr] = await Promise.all([

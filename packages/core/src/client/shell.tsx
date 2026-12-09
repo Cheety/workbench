@@ -47,7 +47,7 @@ import {
 	type RequestChunkStatus,
 } from "./plugin-chunks.ts";
 import { PluginStylesheets } from "./plugin-stylesheets.ts";
-import { browserChannels, type RealtimeChannels } from "./realtime-channels.ts";
+import type { OpenChannels, RealtimeChannels } from "./realtime-channels.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
 	findSession,
@@ -104,6 +104,7 @@ type ShellState =
 export type ShellProps = {
 	readonly loadChunk: LoadChunk;
 	readonly requestChunkStatus: RequestChunkStatus;
+	readonly openChannels: OpenChannels;
 	readonly locale: Locale;
 };
 
@@ -115,7 +116,12 @@ export function Shell(props: ShellProps) {
 	);
 }
 
-function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
+function ShellContent({
+	loadChunk,
+	requestChunkStatus,
+	openChannels,
+	locale,
+}: ShellProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const stylesheets = useMemo(() => new PluginStylesheets(document), []);
 	const chunks = useMemo(
@@ -192,12 +198,17 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 			return state.session === null ? (
 				<Notice text={messages.loadFailed} />
 			) : (
-				<FailedShell session={state.session} />
+				<FailedShell session={state.session} openChannels={openChannels} />
 			);
 		case "logged_out":
 			return <LoginForm onLoggedIn={openSession} />;
 		case "administering_plugins":
-			return <AdministeringPlugins session={state.session} />;
+			return (
+				<AdministeringPlugins
+					session={state.session}
+					openChannels={openChannels}
+				/>
+			);
 		case "ready":
 			return (
 				<>
@@ -205,6 +216,7 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 						active={state.active}
 						plugins={state.plugins}
 						session={state.session}
+						openChannels={openChannels}
 						onLoggedOut={showLoggedOut}
 						onFailed={showFailed}
 					/>
@@ -348,11 +360,11 @@ type RealtimeConnection = {
  * The realtime channels to the instance, opened when the first and only
  * subscriber subscribes and closed when it unsubscribes.
  */
-function realtimeConnection(): RealtimeConnection {
+function realtimeConnection(openChannels: OpenChannels): RealtimeConnection {
 	let open: RealtimeChannels | null = null;
 	return {
 		subscribe: (onChange) => {
-			const opened = browserChannels();
+			const opened = openChannels();
 			open = opened;
 			onChange();
 			return () => {
@@ -365,8 +377,8 @@ function realtimeConnection(): RealtimeConnection {
 }
 
 /** The realtime channels to the instance while mounted, null until open. */
-function useChannels(): RealtimeChannels | null {
-	const [connection] = useState(realtimeConnection);
+function useChannels(openChannels: OpenChannels): RealtimeChannels | null {
+	const [connection] = useState(() => realtimeConnection(openChannels));
 	return useSyncExternalStore(connection.subscribe, connection.channels);
 }
 
@@ -395,17 +407,29 @@ function useReloadOnReconnect(channels: RealtimeChannels | null): void {
 	);
 }
 
-function AdministeringPlugins({ session }: { readonly session: Session }) {
+function AdministeringPlugins({
+	session,
+	openChannels,
+}: {
+	readonly session: Session;
+	readonly openChannels: OpenChannels;
+}) {
 	useTheme(session);
-	const channels = useChannels();
+	const channels = useChannels(openChannels);
 	return channels === null ? null : (
 		<PluginAdministrationPage session={session} channels={channels} />
 	);
 }
 
-function FailedShell({ session }: { readonly session: Session }) {
+function FailedShell({
+	session,
+	openChannels,
+}: {
+	readonly session: Session;
+	readonly openChannels: OpenChannels;
+}) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const channels = useChannels();
+	const channels = useChannels(openChannels);
 	useReloadOnReconnect(channels);
 	return (
 		<main className="flex min-h-screen flex-col items-center justify-center gap-2 p-4">
@@ -428,12 +452,14 @@ function ReadyShell({
 	active,
 	plugins,
 	session,
+	openChannels,
 	onLoggedOut,
 	onFailed,
 }: {
 	readonly active: readonly ActivePlugin[];
 	readonly plugins: ClientPlugins;
 	readonly session: Session;
+	readonly openChannels: OpenChannels;
 	readonly onLoggedOut: () => void;
 	readonly onFailed: (session: Session) => void;
 }) {
@@ -452,7 +478,7 @@ function ReadyShell({
 			]),
 		[messages, plugins.settingLabels],
 	);
-	const channels = useChannels();
+	const channels = useChannels(openChannels);
 	useReloadOnOtherPlugins(channels, active);
 	const shownWorkspace = state.kind === "shown" ? state.workspace : null;
 	const workspace = useMemo(

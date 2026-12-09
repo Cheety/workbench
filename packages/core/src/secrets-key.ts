@@ -3,7 +3,6 @@ import {
 	createDecipheriv,
 	createSecretKey,
 	type KeyObject,
-	randomBytes,
 } from "node:crypto";
 import { UnopenableSecretError } from "@workbench/sdk";
 
@@ -19,6 +18,12 @@ const BASE64_OF_32_BYTES = /^[A-Za-z0-9+/]{43}=$/;
 
 const REDACTED = "[redacted]";
 
+/**
+ * Returns `length` fresh bytes from a cryptographically secure source; the
+ * entry points fill it from the Web Crypto API.
+ */
+export type RandomBytes = (length: number) => Uint8Array;
+
 export type SealedSecret = {
 	readonly nonce: Uint8Array;
 	readonly ciphertext: Uint8Array;
@@ -33,20 +38,31 @@ export class InvalidSecretsKeyError extends Error {
 	}
 }
 
+/** Whether `text` is a secrets key that `SecretsKey.fromBase64` accepts. */
+export function isSecretsKeyText(text: string): boolean {
+	return BASE64_OF_32_BYTES.test(text);
+}
+
 export class SecretsKey {
 	readonly #key: KeyObject;
+	readonly #randomBytes: RandomBytes;
 
-	private constructor(key: KeyObject) {
+	private constructor(key: KeyObject, randomBytes: RandomBytes) {
 		this.#key = key;
+		this.#randomBytes = randomBytes;
 	}
 
-	static fromBase64(text: string): SecretsKey {
-		if (!BASE64_OF_32_BYTES.test(text)) throw new InvalidSecretsKeyError();
-		return new SecretsKey(createSecretKey(Buffer.from(text, "base64")));
+	/** Each seal draws its nonce from `randomBytes`. */
+	static fromBase64(text: string, randomBytes: RandomBytes): SecretsKey {
+		if (!isSecretsKeyText(text)) throw new InvalidSecretsKeyError();
+		return new SecretsKey(
+			createSecretKey(Buffer.from(text, "base64")),
+			randomBytes,
+		);
 	}
 
 	seal(value: string, binding: string): SealedSecret {
-		const nonce = randomBytes(SECRET_NONCE_BYTES);
+		const nonce = this.#randomBytes(SECRET_NONCE_BYTES);
 		const cipher = createCipheriv(CIPHER, this.#key, nonce, {
 			authTagLength: SECRET_TAG_BYTES,
 		});

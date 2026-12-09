@@ -46,7 +46,8 @@ const REFERENCE_MIGRATIONS_DIRECTORY = new URL(
 ).pathname;
 
 const REFERENCE_SCHEMA = "plugin_workbench__reference";
-const FOUR_STARTS_TIMEOUT_MS = 30_000;
+// Each start of a real instance process gets the default timeout of a test.
+const START_TIMEOUT_MS = 5_000;
 
 const COMMAND_LINE = new URL("./cli.ts", import.meta.url).pathname;
 
@@ -307,6 +308,14 @@ async function startInstance(env: Record<string, string>) {
 	const startup = await log.until("instance started");
 	const url = `http://127.0.0.1:${serverStarted(startup).port}`;
 	return { instance, log, startup, url };
+}
+
+// Stops like the container's restart does. core.restartInstance shuts down
+// the same way but only after its delay of 1 s (ADR-0062), which a test about
+// what the next start does would spend on every restart.
+async function stopInstance(instance: Subprocess): Promise<void> {
+	instance.kill("SIGTERM");
+	await instance.exited;
 }
 
 const pluginList = z.object({
@@ -840,46 +849,50 @@ describe("plugins of an instance", () => {
 		});
 	});
 
-	test("are not installed again on a later start, which activates the plugins marked active from their stored artifacts", async () => {
-		const database = await freshDatabase();
-		const env = {
-			DATABASE_URL: database.url,
-			SECRETS_KEY: TEST_SECRETS_KEY,
-			PORT: "0",
-		};
-		const first = spawnInstance(env);
-		await readLog(first.stdout).until("plugins started");
-		first.kill("SIGTERM");
-		await first.exited;
-		await database.sql`
+	test(
+		"are not installed again on a later start, which activates the plugins marked active from their stored artifacts",
+		async () => {
+			const database = await freshDatabase();
+			const env = {
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+				PORT: "0",
+			};
+			const first = spawnInstance(env);
+			await readLog(first.stdout).until("plugins started");
+			first.kill("SIGTERM");
+			await first.exited;
+			await database.sql`
 			UPDATE core.plugins SET active = true
 			WHERE publisher = 'workbench' AND name = 'reference'`;
-		const installedBefore = await installedPlugins(database);
-		const second = spawnInstance({
-			...env,
-			BUILT_IN_SOURCES_DIRECTORY: join(
-				tmpdir(),
-				`workbench-absent-${crypto.randomUUID()}`,
-			),
-		});
+			const installedBefore = await installedPlugins(database);
+			const second = spawnInstance({
+				...env,
+				BUILT_IN_SOURCES_DIRECTORY: join(
+					tmpdir(),
+					`workbench-absent-${crypto.randomUUID()}`,
+				),
+			});
 
-		const startup = await readLog(second.stdout).until("plugins started");
+			const startup = await readLog(second.stdout).until("plugins started");
 
-		const messages = startup.map((entry) => entry.message);
-		expect(messages).not.toContain("plugins installed");
-		expect(messages).not.toContain("built-in sources missing");
-		expect(await installedPlugins(database)).toEqual(installedBefore);
-		expect(startup).toContainEqual(
-			expect.objectContaining({
-				message: "plugin activated",
-				plugin: "workbench/reference",
-			}),
-		);
-		expect(startup.at(-1)).toMatchObject({
-			active: ["workbench/default-layout", "workbench/reference"],
-			notLoaded: [],
-		});
-	});
+			const messages = startup.map((entry) => entry.message);
+			expect(messages).not.toContain("plugins installed");
+			expect(messages).not.toContain("built-in sources missing");
+			expect(await installedPlugins(database)).toEqual(installedBefore);
+			expect(startup).toContainEqual(
+				expect.objectContaining({
+					message: "plugin activated",
+					plugin: "workbench/reference",
+				}),
+			);
+			expect(startup.at(-1)).toMatchObject({
+				active: ["workbench/default-layout", "workbench/reference"],
+				notLoaded: [],
+			});
+		},
+		2 * START_TIMEOUT_MS,
+	);
 
 	test("deactivate on shutdown", async () => {
 		const database = await freshDatabase();
@@ -907,94 +920,102 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
-	test("stay loaded after the instance admin deactivates one on the command line, until a restart over HTTP unloads it", async () => {
-		const database = await freshDatabase();
-		await markActivePlugins(database, sourcesDirectory, [
-			"workbench/default-layout",
-			"workbench/reference",
-		]);
-		const admin = await instanceAdmin(database);
-		const env = instanceAdminEnvironment(database, admin);
-		const first = await startInstance(env);
-		const deactivated = await runCommandLine(
-			[
-				"core",
-				"deactivate-plugin",
-				"--input",
-				JSON.stringify({ plugin: "workbench/reference" }),
-			],
-			{ url: first.url, token: admin.token },
-		);
-		const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
-		const restartAnswer = await restartOverHttp(first.url, admin.token);
-		const exitCode = await first.instance.exited;
-		const shutdown = await first.log.rest();
+	test(
+		"stay loaded after the instance admin deactivates one on the command line, until a restart over HTTP unloads it",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/default-layout",
+				"workbench/reference",
+			]);
+			const admin = await instanceAdmin(database);
+			const env = instanceAdminEnvironment(database, admin);
+			const first = await startInstance(env);
+			const deactivated = await runCommandLine(
+				[
+					"core",
+					"deactivate-plugin",
+					"--input",
+					JSON.stringify({ plugin: "workbench/reference" }),
+				],
+				{ url: first.url, token: admin.token },
+			);
+			const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
+			const restartAnswer = await restartOverHttp(first.url, admin.token);
+			const exitCode = await first.instance.exited;
+			const shutdown = await first.log.rest();
 
-		const second = await startInstance(env);
+			const second = await startInstance(env);
 
-		expect(JSON.parse(deactivated)).toMatchObject({
-			plugin: "workbench/reference",
-			isMarkedActive: false,
-			isRestartPending: true,
-		});
-		expect(loadedBeforeRestart).toEqual([
-			"workbench/default-layout",
-			"workbench/reference",
-		]);
-		expect(restartAnswer).toEqual({});
-		expect(shutdown).toContainEqual(
-			expect.objectContaining({
-				message: "shutting down",
-				reason: "restart",
-			}),
-		);
-		expect(exitCode).toBe(0);
-		expect(pluginsStarted(second.startup)).toMatchObject({
-			active: ["workbench/default-layout"],
-		});
-		expect(await loadedPlugins(second.url, admin.token)).toEqual([
-			"workbench/default-layout",
-		]);
-	});
+			expect(JSON.parse(deactivated)).toMatchObject({
+				plugin: "workbench/reference",
+				isMarkedActive: false,
+				isRestartPending: true,
+			});
+			expect(loadedBeforeRestart).toEqual([
+				"workbench/default-layout",
+				"workbench/reference",
+			]);
+			expect(restartAnswer).toEqual({});
+			expect(shutdown).toContainEqual(
+				expect.objectContaining({
+					message: "shutting down",
+					reason: "restart",
+				}),
+			);
+			expect(exitCode).toBe(0);
+			expect(pluginsStarted(second.startup)).toMatchObject({
+				active: ["workbench/default-layout"],
+			});
+			expect(await loadedPlugins(second.url, admin.token)).toEqual([
+				"workbench/default-layout",
+			]);
+		},
+		2 * START_TIMEOUT_MS,
+	);
 
-	test("are not loaded after the instance admin activates one over HTTP, until a restart loads it", async () => {
-		const database = await freshDatabase();
-		await markActivePlugins(database, sourcesDirectory, [
-			"workbench/default-layout",
-		]);
-		const admin = await instanceAdmin(database);
-		const env = instanceAdminEnvironment(database, admin);
-		const first = await startInstance(env);
-		const activated = await fetch(
-			`${first.url}/api/operations/core.activatePlugin`,
-			{
-				method: "POST",
-				headers: { Authorization: `Bearer ${admin.token}` },
-				body: JSON.stringify({ plugin: "workbench/reference" }),
-			},
-		);
-		const activateAnswer = await activated.json();
-		const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
-		await restartOverHttp(first.url, admin.token);
-		await first.instance.exited;
+	test(
+		"are not loaded after the instance admin activates one over HTTP, until a restart loads it",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/default-layout",
+			]);
+			const admin = await instanceAdmin(database);
+			const env = instanceAdminEnvironment(database, admin);
+			const first = await startInstance(env);
+			const activated = await fetch(
+				`${first.url}/api/operations/core.activatePlugin`,
+				{
+					method: "POST",
+					headers: { Authorization: `Bearer ${admin.token}` },
+					body: JSON.stringify({ plugin: "workbench/reference" }),
+				},
+			);
+			const activateAnswer = await activated.json();
+			const loadedBeforeRestart = await loadedPlugins(first.url, admin.token);
+			await restartOverHttp(first.url, admin.token);
+			await first.instance.exited;
 
-		const second = await startInstance(env);
+			const second = await startInstance(env);
 
-		expect(activateAnswer).toMatchObject({
-			plugin: "workbench/reference",
-			isMarkedActive: true,
-			isRestartPending: true,
-		});
-		expect(loadedBeforeRestart).toEqual(["workbench/default-layout"]);
-		expect(pluginsStarted(second.startup)).toMatchObject({
-			active: ["workbench/default-layout", "workbench/reference"],
-			notLoaded: [],
-		});
-		expect(await loadedPlugins(second.url, admin.token)).toEqual([
-			"workbench/default-layout",
-			"workbench/reference",
-		]);
-	});
+			expect(activateAnswer).toMatchObject({
+				plugin: "workbench/reference",
+				isMarkedActive: true,
+				isRestartPending: true,
+			});
+			expect(loadedBeforeRestart).toEqual(["workbench/default-layout"]);
+			expect(pluginsStarted(second.startup)).toMatchObject({
+				active: ["workbench/default-layout", "workbench/reference"],
+				notLoaded: [],
+			});
+			expect(await loadedPlugins(second.url, admin.token)).toEqual([
+				"workbench/default-layout",
+				"workbench/reference",
+			]);
+		},
+		2 * START_TIMEOUT_MS,
+	);
 
 	test("keep running and tell the operator why a plugin marked active was not loaded", async () => {
 		const database = await freshDatabase();
@@ -1072,346 +1093,361 @@ describe("plugins of an instance", () => {
 		});
 	});
 
-	test("leave nothing of one behind once the instance admin uninstalled it with its data and restarted the instance, while another plugin keeps its data", async () => {
-		const database = await freshDatabase();
-		await markActivePlugins(database, sourcesDirectory, [
-			"workbench/reference",
-			"workbench/tasks",
-		]);
-		const admin = await instanceAdmin(database);
-		await createWorkspace(database.sql, WORKSPACE);
-		await grantMembership(database.sql, {
-			workspace: WORKSPACE.id,
-			actor: { kind: "service_account", id: admin.serviceAccount },
-			role: roleName("owner"),
-			createdAt: WORKSPACE.createdAt,
-		});
-		const artifact = galleryArtifact();
-		const digest = sha256Of(artifact);
-		const source = startGallerySource(digest, artifact);
-		const env = instanceAdminEnvironment(database, admin);
-		const first = await startInstance(env);
-		const asAdmin = (operation: string, input: unknown) =>
-			callInstanceOperation(first.url, admin.token, operation, input);
-		await asAdmin("core.addSource", { url: source.urlOf(SOURCE_FILE).href });
-		await asAdmin("core.installPlugin", {
-			plugin: GALLERY,
-			version: GALLERY_VERSION,
-			digest,
-			isFullAccessAcknowledged: true,
-		});
-		await asAdmin("core.activatePlugin", { plugin: GALLERY });
-		await restartOverHttp(first.url, admin.token);
-		await first.instance.exited;
-		const second = await startInstance(env);
-		const inInstance = (operation: string, input: unknown) =>
-			callInstanceOperation(second.url, admin.token, operation, input);
-		const inWorkspace = (operation: string, input: unknown) =>
-			callWorkspaceOperation(second.url, admin.token, operation, input);
-		await inWorkspace(`${GALLERY}.addPicture`, { id: "sunset" });
-		await inWorkspace(`${GALLERY}.addPicture`, { id: "dawn" });
-		const { id: chores } = z
-			.object({ id: z.string() })
-			.parse(
-				await inWorkspace("workbench/tasks.createTask", { title: "Chores" }),
-			);
-		const { id: errands } = z
-			.object({ id: z.string() })
-			.parse(
-				await inWorkspace("workbench/tasks.createTask", { title: "Errands" }),
-			);
-		const sunset = { plugin: GALLERY, type: "picture", id: "sunset" };
-		const dawn = { plugin: GALLERY, type: "picture", id: "dawn" };
-		const choresTask = { plugin: "workbench/tasks", type: "task", id: chores };
-		const errandsTask = {
-			plugin: "workbench/tasks",
-			type: "task",
-			id: errands,
-		};
-		await inWorkspace("core.linkObjects", {
-			from: sunset,
-			to: dawn,
-			type: `${GALLERY}.similar-to`,
-		});
-		await inWorkspace("core.linkObjects", {
-			from: choresTask,
-			to: sunset,
-			type: "workbench/tasks.derived-from",
-		});
-		await inWorkspace("core.linkObjects", {
-			from: choresTask,
-			to: errandsTask,
-			type: "workbench/tasks.derived-from",
-		});
-		await inWorkspace("core.linkObjects", {
-			from: errandsTask,
-			to: choresTask,
-			type: `${GALLERY}.similar-to`,
-		});
-		await inInstance("core.setInstanceSetting", {
-			setting: `${GALLERY}.columns`,
-			value: 4,
-		});
-		await inWorkspace("core.setWorkspaceSetting", {
-			setting: `${GALLERY}.columns`,
-			value: 5,
-		});
-		await inInstance("core.setUserSetting", {
-			setting: `${GALLERY}.columns`,
-			value: 6,
-		});
-		await inInstance("core.lockSetting", { setting: `${GALLERY}.columns` });
-		await inInstance("core.setInstanceSetting", {
-			setting: "workbench/reference.noteOrder",
-			value: "oldestFirst",
-		});
-		await inInstance("core.approveOverride", {
-			plugin: GALLERY,
-			kind: "view",
-			target: "workbench/reference.notes",
-		});
-		await inInstance("core.setShortcut", {
-			command: `${GALLERY}.addPicture`,
-			shortcut: "Ctrl+G",
-		});
-		const galleryBefore = await dataOf(database, GALLERY);
-		const tasksBefore = await dataOf(database, "workbench/tasks");
-		const referenceBefore = await dataOf(database, "workbench/reference");
-		await inInstance("core.uninstallPlugin", {
-			plugin: GALLERY,
-			data: "delete",
-		});
-		await restartOverHttp(second.url, admin.token);
-		await second.instance.exited;
-
-		const third = await startInstance(env);
-
-		const ready = await fetch(`${third.url}/health/ready`);
-		expect(galleryBefore).toEqual({
-			schemas: 1,
-			migrations: 1,
-			objects: 2,
-			links: 3,
-			instanceSettingValues: 1,
-			workspaceSettingValues: 1,
-			userSettingValues: 1,
-			settingLocks: 1,
-			jobs: 2,
-			eventDeliveries: 2,
-			overrideApprovals: 1,
-			shortcuts: 1,
-		});
-		expect(await dataOf(database, GALLERY)).toEqual({
-			schemas: 0,
-			migrations: 0,
-			objects: 0,
-			links: 0,
-			instanceSettingValues: 0,
-			workspaceSettingValues: 0,
-			userSettingValues: 0,
-			settingLocks: 0,
-			jobs: 0,
-			eventDeliveries: 0,
-			overrideApprovals: 0,
-			shortcuts: 0,
-		});
-		expect(tasksBefore).toMatchObject({ schemas: 1, objects: 2, links: 3 });
-		expect(await dataOf(database, "workbench/tasks")).toEqual({
-			...tasksBefore,
-			links: 1,
-		});
-		expect(referenceBefore).toMatchObject({
-			schemas: 1,
-			instanceSettingValues: 1,
-		});
-		expect(await dataOf(database, "workbench/reference")).toEqual(
-			referenceBefore,
-		);
-		expect([
-			...(await database.sql`SELECT plugin FROM core.plugin_data_deletions`),
-		]).toEqual([]);
-		expect(third.startup).toContainEqual(
-			expect.objectContaining({
-				message: "plugin data deleted",
+	test(
+		"leave nothing of one behind once the instance admin uninstalled it with its data and restarted the instance, while another plugin keeps its data",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/reference",
+				"workbench/tasks",
+			]);
+			const admin = await instanceAdmin(database);
+			await createWorkspace(database.sql, WORKSPACE);
+			await grantMembership(database.sql, {
+				workspace: WORKSPACE.id,
+				actor: { kind: "service_account", id: admin.serviceAccount },
+				role: roleName("owner"),
+				createdAt: WORKSPACE.createdAt,
+			});
+			const artifact = galleryArtifact();
+			const digest = sha256Of(artifact);
+			const source = startGallerySource(digest, artifact);
+			const env = instanceAdminEnvironment(database, admin);
+			const first = await startInstance(env);
+			const asAdmin = (operation: string, input: unknown) =>
+				callInstanceOperation(first.url, admin.token, operation, input);
+			await asAdmin("core.addSource", { url: source.urlOf(SOURCE_FILE).href });
+			await asAdmin("core.installPlugin", {
 				plugin: GALLERY,
-			}),
-		);
-		expect(ready.status).toBe(200);
-	});
+				version: GALLERY_VERSION,
+				digest,
+				isFullAccessAcknowledged: true,
+			});
+			await asAdmin("core.activatePlugin", { plugin: GALLERY });
+			await stopInstance(first.instance);
+			const second = await startInstance(env);
+			const inInstance = (operation: string, input: unknown) =>
+				callInstanceOperation(second.url, admin.token, operation, input);
+			const inWorkspace = (operation: string, input: unknown) =>
+				callWorkspaceOperation(second.url, admin.token, operation, input);
+			await inWorkspace(`${GALLERY}.addPicture`, { id: "sunset" });
+			await inWorkspace(`${GALLERY}.addPicture`, { id: "dawn" });
+			const { id: chores } = z
+				.object({ id: z.string() })
+				.parse(
+					await inWorkspace("workbench/tasks.createTask", { title: "Chores" }),
+				);
+			const { id: errands } = z
+				.object({ id: z.string() })
+				.parse(
+					await inWorkspace("workbench/tasks.createTask", { title: "Errands" }),
+				);
+			const sunset = { plugin: GALLERY, type: "picture", id: "sunset" };
+			const dawn = { plugin: GALLERY, type: "picture", id: "dawn" };
+			const choresTask = {
+				plugin: "workbench/tasks",
+				type: "task",
+				id: chores,
+			};
+			const errandsTask = {
+				plugin: "workbench/tasks",
+				type: "task",
+				id: errands,
+			};
+			await inWorkspace("core.linkObjects", {
+				from: sunset,
+				to: dawn,
+				type: `${GALLERY}.similar-to`,
+			});
+			await inWorkspace("core.linkObjects", {
+				from: choresTask,
+				to: sunset,
+				type: "workbench/tasks.derived-from",
+			});
+			await inWorkspace("core.linkObjects", {
+				from: choresTask,
+				to: errandsTask,
+				type: "workbench/tasks.derived-from",
+			});
+			await inWorkspace("core.linkObjects", {
+				from: errandsTask,
+				to: choresTask,
+				type: `${GALLERY}.similar-to`,
+			});
+			await inInstance("core.setInstanceSetting", {
+				setting: `${GALLERY}.columns`,
+				value: 4,
+			});
+			await inWorkspace("core.setWorkspaceSetting", {
+				setting: `${GALLERY}.columns`,
+				value: 5,
+			});
+			await inInstance("core.setUserSetting", {
+				setting: `${GALLERY}.columns`,
+				value: 6,
+			});
+			await inInstance("core.lockSetting", { setting: `${GALLERY}.columns` });
+			await inInstance("core.setInstanceSetting", {
+				setting: "workbench/reference.noteOrder",
+				value: "oldestFirst",
+			});
+			await inInstance("core.approveOverride", {
+				plugin: GALLERY,
+				kind: "view",
+				target: "workbench/reference.notes",
+			});
+			await inInstance("core.setShortcut", {
+				command: `${GALLERY}.addPicture`,
+				shortcut: "Ctrl+G",
+			});
+			const galleryBefore = await dataOf(database, GALLERY);
+			const tasksBefore = await dataOf(database, "workbench/tasks");
+			const referenceBefore = await dataOf(database, "workbench/reference");
+			await inInstance("core.uninstallPlugin", {
+				plugin: GALLERY,
+				data: "delete",
+			});
+			await stopInstance(second.instance);
 
-	test("start one installed again after the instance admin uninstalled it with its data on a freshly migrated schema without its old data", async () => {
-		const database = await freshDatabase();
-		await markActivePlugins(database, sourcesDirectory, [
-			"workbench/reference",
-		]);
-		const admin = await instanceAdmin(database);
-		await createWorkspace(database.sql, WORKSPACE);
-		await grantMembership(database.sql, {
-			workspace: WORKSPACE.id,
-			actor: { kind: "service_account", id: admin.serviceAccount },
-			role: roleName("owner"),
-			createdAt: WORKSPACE.createdAt,
-		});
-		const artifact = galleryArtifact();
-		const digest = sha256Of(artifact);
-		const source = startGallerySource(digest, artifact);
-		const installation = {
-			plugin: GALLERY,
-			version: GALLERY_VERSION,
-			digest,
-			isFullAccessAcknowledged: true,
-		};
-		const env = instanceAdminEnvironment(database, admin);
-		const first = await startInstance(env);
-		await callInstanceOperation(first.url, admin.token, "core.addSource", {
-			url: source.urlOf(SOURCE_FILE).href,
-		});
-		await callInstanceOperation(
-			first.url,
-			admin.token,
-			"core.installPlugin",
-			installation,
-		);
-		await callInstanceOperation(first.url, admin.token, "core.activatePlugin", {
-			plugin: GALLERY,
-		});
-		await restartOverHttp(first.url, admin.token);
-		await first.instance.exited;
-		const second = await startInstance(env);
-		const inInstance = (operation: string, input: unknown) =>
-			callInstanceOperation(second.url, admin.token, operation, input);
-		await callWorkspaceOperation(
-			second.url,
-			admin.token,
-			`${GALLERY}.addPicture`,
-			{ id: "sunset" },
-		);
-		await inInstance("core.uninstallPlugin", {
-			plugin: GALLERY,
-			data: "delete",
-		});
-		await inInstance("core.installPlugin", installation);
-		await inInstance("core.activatePlugin", { plugin: GALLERY });
-		await restartOverHttp(second.url, admin.token);
-		await second.instance.exited;
-		const third = await startInstance(env);
+			const third = await startInstance(env);
 
-		const added = await callWorkspaceOperation(
-			third.url,
-			admin.token,
-			`${GALLERY}.addPicture`,
-			{ id: "sunset" },
-		);
+			const ready = await fetch(`${third.url}/health/ready`);
+			expect(galleryBefore).toEqual({
+				schemas: 1,
+				migrations: 1,
+				objects: 2,
+				links: 3,
+				instanceSettingValues: 1,
+				workspaceSettingValues: 1,
+				userSettingValues: 1,
+				settingLocks: 1,
+				jobs: 2,
+				eventDeliveries: 2,
+				overrideApprovals: 1,
+				shortcuts: 1,
+			});
+			expect(await dataOf(database, GALLERY)).toEqual({
+				schemas: 0,
+				migrations: 0,
+				objects: 0,
+				links: 0,
+				instanceSettingValues: 0,
+				workspaceSettingValues: 0,
+				userSettingValues: 0,
+				settingLocks: 0,
+				jobs: 0,
+				eventDeliveries: 0,
+				overrideApprovals: 0,
+				shortcuts: 0,
+			});
+			expect(tasksBefore).toMatchObject({ schemas: 1, objects: 2, links: 3 });
+			expect(await dataOf(database, "workbench/tasks")).toEqual({
+				...tasksBefore,
+				links: 1,
+			});
+			expect(referenceBefore).toMatchObject({
+				schemas: 1,
+				instanceSettingValues: 1,
+			});
+			expect(await dataOf(database, "workbench/reference")).toEqual(
+				referenceBefore,
+			);
+			expect([
+				...(await database.sql`SELECT plugin FROM core.plugin_data_deletions`),
+			]).toEqual([]);
+			expect(third.startup).toContainEqual(
+				expect.objectContaining({
+					message: "plugin data deleted",
+					plugin: GALLERY,
+				}),
+			);
+			expect(ready.status).toBe(200);
+		},
+		3 * START_TIMEOUT_MS,
+	);
 
-		expect({
-			added,
-			pictures: [
-				...(await database.sql`SELECT id FROM plugin_acme__gallery.pictures`),
-			],
-			data: await dataOf(database, GALLERY),
-		}).toMatchObject({
-			added: { id: "sunset" },
-			pictures: [{ id: "sunset" }],
-			data: { schemas: 1, migrations: 1, objects: 1 },
-		});
-	});
+	test(
+		"start one installed again after the instance admin uninstalled it with its data on a freshly migrated schema without its old data",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/reference",
+			]);
+			const admin = await instanceAdmin(database);
+			await createWorkspace(database.sql, WORKSPACE);
+			await grantMembership(database.sql, {
+				workspace: WORKSPACE.id,
+				actor: { kind: "service_account", id: admin.serviceAccount },
+				role: roleName("owner"),
+				createdAt: WORKSPACE.createdAt,
+			});
+			const artifact = galleryArtifact();
+			const digest = sha256Of(artifact);
+			const source = startGallerySource(digest, artifact);
+			const installation = {
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				digest,
+				isFullAccessAcknowledged: true,
+			};
+			const env = instanceAdminEnvironment(database, admin);
+			const first = await startInstance(env);
+			await callInstanceOperation(first.url, admin.token, "core.addSource", {
+				url: source.urlOf(SOURCE_FILE).href,
+			});
+			await callInstanceOperation(
+				first.url,
+				admin.token,
+				"core.installPlugin",
+				installation,
+			);
+			await callInstanceOperation(
+				first.url,
+				admin.token,
+				"core.activatePlugin",
+				{
+					plugin: GALLERY,
+				},
+			);
+			await stopInstance(first.instance);
+			const second = await startInstance(env);
+			const inInstance = (operation: string, input: unknown) =>
+				callInstanceOperation(second.url, admin.token, operation, input);
+			await callWorkspaceOperation(
+				second.url,
+				admin.token,
+				`${GALLERY}.addPicture`,
+				{ id: "sunset" },
+			);
+			await inInstance("core.uninstallPlugin", {
+				plugin: GALLERY,
+				data: "delete",
+			});
+			await inInstance("core.installPlugin", installation);
+			await inInstance("core.activatePlugin", { plugin: GALLERY });
+			await stopInstance(second.instance);
+			const third = await startInstance(env);
 
-	test("keep exactly one Snapshot of an updated plugin, taken before its new version migrates, when two instances start at once", async () => {
-		const database = await freshDatabase();
-		await markActivePlugins(database, sourcesDirectory, [
-			"workbench/reference",
-		]);
-		const admin = await instanceAdmin(database);
-		await createWorkspace(database.sql, WORKSPACE);
-		await grantMembership(database.sql, {
-			workspace: WORKSPACE.id,
-			actor: { kind: "service_account", id: admin.serviceAccount },
-			role: roleName("owner"),
-			createdAt: WORKSPACE.createdAt,
-		});
-		const artifact = galleryArtifact();
-		const source = startGallerySource(sha256Of(artifact), artifact);
-		const env = instanceAdminEnvironment(database, admin);
-		const first = await startInstance(env);
-		const inFirst = (operation: string, input: unknown) =>
-			callInstanceOperation(first.url, admin.token, operation, input);
-		await inFirst("core.addSource", { url: source.urlOf(SOURCE_FILE).href });
-		await inFirst("core.installPlugin", {
-			plugin: GALLERY,
-			version: GALLERY_VERSION,
-			digest: sha256Of(artifact),
-			isFullAccessAcknowledged: true,
-		});
-		await inFirst("core.activatePlugin", { plugin: GALLERY });
-		await restartOverHttp(first.url, admin.token);
-		await first.instance.exited;
-		const second = await startInstance(env);
-		const inSecond = (operation: string, input: unknown) =>
-			callInstanceOperation(second.url, admin.token, operation, input);
-		await callWorkspaceOperation(
-			second.url,
-			admin.token,
-			`${GALLERY}.addPicture`,
-			{ id: "sunset" },
-		);
-		const update = galleryUpdateArtifact();
-		offerGalleryUpdate(source, update);
-		await inSecond("core.checkForUpdates", {});
-		await inSecond("core.updatePlugin", {
-			plugin: GALLERY,
-			version: GALLERY_UPDATE_VERSION,
-			digest: sha256Of(update),
-			isFullAccessAcknowledged: true,
-		});
-		const pending = await inSecond("core.getRestartStatus", {});
-		await restartOverHttp(second.url, admin.token);
-		await second.instance.exited;
+			const added = await callWorkspaceOperation(
+				third.url,
+				admin.token,
+				`${GALLERY}.addPicture`,
+				{ id: "sunset" },
+			);
 
-		const startups = await Promise.all([
-			startInstance(env),
-			startInstance(env),
-		]);
+			expect({
+				added,
+				pictures: [
+					...(await database.sql`SELECT id FROM plugin_acme__gallery.pictures`),
+				],
+				data: await dataOf(database, GALLERY),
+			}).toMatchObject({
+				added: { id: "sunset" },
+				pictures: [{ id: "sunset" }],
+				data: { schemas: 1, migrations: 1, objects: 1 },
+			});
+		},
+		3 * START_TIMEOUT_MS,
+	);
 
-		const entries = startups.flatMap(({ startup }) => startup);
-		const snapshots = [
-			...(await database.sql`
+	test(
+		"keep exactly one Snapshot of an updated plugin, taken before its new version migrates, when two instances start at once",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/reference",
+			]);
+			const admin = await instanceAdmin(database);
+			await createWorkspace(database.sql, WORKSPACE);
+			await grantMembership(database.sql, {
+				workspace: WORKSPACE.id,
+				actor: { kind: "service_account", id: admin.serviceAccount },
+				role: roleName("owner"),
+				createdAt: WORKSPACE.createdAt,
+			});
+			const artifact = galleryArtifact();
+			const source = startGallerySource(sha256Of(artifact), artifact);
+			const env = instanceAdminEnvironment(database, admin);
+			const first = await startInstance(env);
+			const inFirst = (operation: string, input: unknown) =>
+				callInstanceOperation(first.url, admin.token, operation, input);
+			await inFirst("core.addSource", { url: source.urlOf(SOURCE_FILE).href });
+			await inFirst("core.installPlugin", {
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				digest: sha256Of(artifact),
+				isFullAccessAcknowledged: true,
+			});
+			await inFirst("core.activatePlugin", { plugin: GALLERY });
+			await stopInstance(first.instance);
+			const second = await startInstance(env);
+			const inSecond = (operation: string, input: unknown) =>
+				callInstanceOperation(second.url, admin.token, operation, input);
+			await callWorkspaceOperation(
+				second.url,
+				admin.token,
+				`${GALLERY}.addPicture`,
+				{ id: "sunset" },
+			);
+			const update = galleryUpdateArtifact();
+			offerGalleryUpdate(source, update);
+			await inSecond("core.checkForUpdates", {});
+			await inSecond("core.updatePlugin", {
+				plugin: GALLERY,
+				version: GALLERY_UPDATE_VERSION,
+				digest: sha256Of(update),
+				isFullAccessAcknowledged: true,
+			});
+			const pending = await inSecond("core.getRestartStatus", {});
+			await stopInstance(second.instance);
+
+			const startups = await Promise.all([
+				startInstance(env),
+				startInstance(env),
+			]);
+
+			const entries = startups.flatMap(({ startup }) => startup);
+			const snapshots = [
+				...(await database.sql`
 				SELECT snapshot.plugin, snapshot.version, snapshot.replaced_by_version, rows.content
 				FROM core.plugin_snapshots snapshot
 				JOIN core.plugin_snapshot_rows rows ON rows.snapshot_id = snapshot.id
 				WHERE rows.relation = 'plugin_acme__gallery.pictures'`),
-		];
-		expect(pending).toMatchObject({
-			isRestartPending: true,
-			pendingPlugins: [{ plugin: GALLERY, isMarkedActive: true }],
-		});
-		expect(
-			entries.filter(({ message }) => message === "plugin snapshot taken"),
-		).toMatchObject([
-			{
-				plugin: GALLERY,
-				version: GALLERY_VERSION,
-				replacedBy: GALLERY_UPDATE_VERSION,
-			},
-		]);
-		expect(
-			entries.filter(
-				({ message, migration }) =>
-					message === "migration applied" &&
-					migration === "0002_add_captions.sql",
-			),
-		).toHaveLength(1);
-		expect(snapshots).toEqual([
-			{
-				plugin: GALLERY,
-				version: GALLERY_VERSION,
-				replaced_by_version: GALLERY_UPDATE_VERSION,
-				content: { id: "sunset" },
-			},
-		]);
-		expect([
-			...(await database.sql`SELECT id, caption FROM plugin_acme__gallery.pictures`),
-		]).toEqual([{ id: "sunset", caption: null }]);
-	});
+			];
+			expect(pending).toMatchObject({
+				isRestartPending: true,
+				pendingPlugins: [{ plugin: GALLERY, isMarkedActive: true }],
+			});
+			expect(
+				entries.filter(({ message }) => message === "plugin snapshot taken"),
+			).toMatchObject([
+				{
+					plugin: GALLERY,
+					version: GALLERY_VERSION,
+					replacedBy: GALLERY_UPDATE_VERSION,
+				},
+			]);
+			expect(
+				entries.filter(
+					({ message, migration }) =>
+						message === "migration applied" &&
+						migration === "0002_add_captions.sql",
+				),
+			).toHaveLength(1);
+			expect(snapshots).toEqual([
+				{
+					plugin: GALLERY,
+					version: GALLERY_VERSION,
+					replaced_by_version: GALLERY_UPDATE_VERSION,
+					content: { id: "sunset" },
+				},
+			]);
+			expect([
+				...(await database.sql`SELECT id, caption FROM plugin_acme__gallery.pictures`),
+			]).toEqual([{ id: "sunset", caption: null }]);
+		},
+		4 * START_TIMEOUT_MS,
+	);
 
 	test(
 		"put a downgraded plugin's schema and core rows back to its Snapshot and keep the data other plugins wrote since",
@@ -1444,8 +1480,7 @@ describe("plugins of an instance", () => {
 				isFullAccessAcknowledged: true,
 			});
 			await inInstalling("core.activatePlugin", { plugin: GALLERY });
-			await restartOverHttp(installing.url, admin.token);
-			await installing.instance.exited;
+			await stopInstance(installing.instance);
 			const installed = await startInstance(env);
 			await callWorkspaceOperation(
 				installed.url,
@@ -1472,8 +1507,7 @@ describe("plugins of an instance", () => {
 					isFullAccessAcknowledged: true,
 				},
 			);
-			await restartOverHttp(installed.url, admin.token);
-			await installed.instance.exited;
+			await stopInstance(installed.instance);
 			const updated = await startInstance(env);
 			await callWorkspaceOperation(
 				updated.url,
@@ -1502,8 +1536,7 @@ describe("plugins of an instance", () => {
 					isDataLossAcknowledged: true,
 				},
 			);
-			await restartOverHttp(updated.url, admin.token);
-			await updated.instance.exited;
+			await stopInstance(updated.instance);
 
 			const restarted = await startInstance(env);
 
@@ -1542,7 +1575,7 @@ describe("plugins of an instance", () => {
 				SELECT id FROM core.objects WHERE plugin = 'workbench/reference'`),
 			]).toEqual([{ id: note.id }]);
 		},
-		FOUR_STARTS_TIMEOUT_MS,
+		4 * START_TIMEOUT_MS,
 	);
 });
 
@@ -1580,77 +1613,89 @@ describe("migrations at start", () => {
 		).toContainEqual({ table_name: "migrations" });
 	});
 
-	test("apply each migration and install the built-in plugins once when two instances start against the same fresh database", async () => {
-		const database = await freshDatabase();
-		const env = {
-			DATABASE_URL: database.url,
-			SECRETS_KEY: TEST_SECRETS_KEY,
-			PORT: "0",
-		};
-		const first = spawnInstance(env);
-		const second = spawnInstance(env);
+	test(
+		"apply each migration and install the built-in plugins once when two instances start against the same fresh database",
+		async () => {
+			const database = await freshDatabase();
+			const env = {
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+				PORT: "0",
+			};
+			const first = spawnInstance(env);
+			const second = spawnInstance(env);
 
-		const startups = await Promise.all([
-			readLog(first.stdout).until("instance started"),
-			readLog(second.stdout).until("instance started"),
-		]);
+			const startups = await Promise.all([
+				readLog(first.stdout).until("instance started"),
+				readLog(second.stdout).until("instance started"),
+			]);
 
-		const entries = startups.flat();
-		const applied = entries
-			.filter((entry) => entry.message === "migration applied")
-			.map(({ schema, migration }) => ({ schema, migration }));
-		const recorded = await database.sql<
-			{ schema: string; migration: string }[]
-		>`SELECT schema_name AS schema, migration FROM core.migrations ORDER BY schema_name COLLATE "C", migration COLLATE "C"`;
-		const coreOnDisk = await Array.fromAsync(
-			new Glob("*.sql").scan(CORE_MIGRATIONS_DIRECTORY),
-		);
-		expect(applied).toHaveLength(recorded.length);
-		expect(applied).toEqual(expect.arrayContaining([...recorded]));
-		expect([...recorded]).toEqual(
-			coreOnDisk.toSorted().map((migration) => ({ schema: "core", migration })),
-		);
-		expect(
-			entries.filter((entry) => entry.message === "plugins installed"),
-		).toHaveLength(1);
-		expect(await installedPlugins(database)).toHaveLength(
-			(await pluginsOffered()).length,
-		);
-	});
+			const entries = startups.flat();
+			const applied = entries
+				.filter((entry) => entry.message === "migration applied")
+				.map(({ schema, migration }) => ({ schema, migration }));
+			const recorded = await database.sql<
+				{ schema: string; migration: string }[]
+			>`SELECT schema_name AS schema, migration FROM core.migrations ORDER BY schema_name COLLATE "C", migration COLLATE "C"`;
+			const coreOnDisk = await Array.fromAsync(
+				new Glob("*.sql").scan(CORE_MIGRATIONS_DIRECTORY),
+			);
+			expect(applied).toHaveLength(recorded.length);
+			expect(applied).toEqual(expect.arrayContaining([...recorded]));
+			expect([...recorded]).toEqual(
+				coreOnDisk
+					.toSorted()
+					.map((migration) => ({ schema: "core", migration })),
+			);
+			expect(
+				entries.filter((entry) => entry.message === "plugins installed"),
+			).toHaveLength(1);
+			expect(await installedPlugins(database)).toHaveLength(
+				(await pluginsOffered()).length,
+			);
+		},
+		2 * START_TIMEOUT_MS,
+	);
 
-	test("migrate nothing when the instance starts again", async () => {
-		const database = await freshDatabase();
-		await markActivePlugins(database, sourcesDirectory, [
-			"workbench/reference",
-		]);
-		const env = {
-			DATABASE_URL: database.url,
-			SECRETS_KEY: TEST_SECRETS_KEY,
-			PORT: "0",
-		};
-		const first = spawnInstance(env);
-		const firstStartup = await readLog(first.stdout).until("instance started");
-		first.kill("SIGTERM");
-		await first.exited;
-		const recordedBefore =
-			await database.sql`SELECT schema_name, migration, applied_at FROM core.migrations ORDER BY schema_name, migration`;
-		const second = spawnInstance(env);
+	test(
+		"migrate nothing when the instance starts again",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/reference",
+			]);
+			const env = {
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+				PORT: "0",
+			};
+			const first = spawnInstance(env);
+			const firstStartup = await readLog(first.stdout).until(
+				"instance started",
+			);
+			first.kill("SIGTERM");
+			await first.exited;
+			const recordedBefore =
+				await database.sql`SELECT schema_name, migration, applied_at FROM core.migrations ORDER BY schema_name, migration`;
+			const second = spawnInstance(env);
 
-		const secondStartup = await readLog(second.stdout).until(
-			"instance started",
-		);
+			const secondStartup = await readLog(second.stdout).until(
+				"instance started",
+			);
 
-		const recordedAfter =
-			await database.sql`SELECT schema_name, migration, applied_at FROM core.migrations ORDER BY schema_name, migration`;
-		expect(firstStartup.map((entry) => entry.message)).toContain(
-			"migration applied",
-		);
-		expect(recordedBefore).not.toBeEmpty();
-		expect(secondStartup.map((entry) => entry.message)).not.toContain(
-			"migration applied",
-		);
-		expect(recordedAfter).toEqual(recordedBefore);
-	});
+			const recordedAfter =
+				await database.sql`SELECT schema_name, migration, applied_at FROM core.migrations ORDER BY schema_name, migration`;
+			expect(firstStartup.map((entry) => entry.message)).toContain(
+				"migration applied",
+			);
+			expect(recordedBefore).not.toBeEmpty();
+			expect(secondStartup.map((entry) => entry.message)).not.toContain(
+				"migration applied",
+			);
+			expect(recordedAfter).toEqual(recordedBefore);
+		},
+		2 * START_TIMEOUT_MS,
+	);
 
 	test("wait for an unreachable database, then migrate and report ready", async () => {
 		const database = await freshDatabase();

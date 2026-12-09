@@ -1,17 +1,22 @@
 import { negotiateLocale } from "@workbench/sdk/client";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { setSystemTimer } from "../hook-timeout.ts";
 import { registerServiceWorker } from "./installable-shell.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import {
 	type LoadChunk,
 	requestChunkStatusFromInstance,
 } from "./plugin-chunks.ts";
+import { browserChannels, type OpenChannels } from "./realtime-channels.ts";
 import { Shell } from "./shell.tsx";
 
 const ROOT_ELEMENT_ID = "root";
 
 const loadChunk: LoadChunk = (chunk) => import(chunk);
+
+const openChannels: OpenChannels = () =>
+	browserChannels({ setTimer: setSystemTimer, random: Math.random });
 
 export class MissingRootElementError extends Error {
 	constructor() {
@@ -32,6 +37,7 @@ export function startShell(): void {
 			<Shell
 				loadChunk={loadChunk}
 				requestChunkStatus={requestChunkStatusFromInstance}
+				openChannels={openChannels}
 				locale={locale}
 			/>
 		</StrictMode>,
