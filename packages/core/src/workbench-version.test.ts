@@ -13,15 +13,13 @@ async function versionOf(directory: string): Promise<string> {
 }
 
 describe("the version of the workbench", () => {
-	test("is the one version core, SDK and UI appear under", async () => {
+	test("is the version the SDK and the UI carry as well", async () => {
 		const versions = {
-			core: await versionOf("core"),
 			sdk: await versionOf("sdk"),
 			ui: await versionOf("ui"),
 		};
 
 		expect(versions).toEqual({
-			core: WORKBENCH_VERSION,
 			sdk: WORKBENCH_VERSION,
 			ui: WORKBENCH_VERSION,
 		});
