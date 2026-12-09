@@ -191,6 +191,25 @@ async function startWithGalleryUpdated(): Promise<Instance> {
 	return instance;
 }
 
+async function reinstallAfterUninstallingWithData({
+	harness,
+}: Instance): Promise<void> {
+	await succeeded(
+		call(harness, ADMIN, "core.uninstallPlugin", {
+			plugin: GALLERY,
+			data: "delete",
+		}),
+	);
+	await succeeded(
+		call(harness, ADMIN, "core.installPlugin", {
+			plugin: GALLERY,
+			version: "2.0.0",
+			digest: sha256Of(GALLERY_2),
+			isFullAccessAcknowledged: true,
+		}),
+	);
+}
+
 function confirmedDowngrade(version: string) {
 	return { plugin: GALLERY, version, isDataLossAcknowledged: true };
 }
@@ -289,6 +308,19 @@ describe("downgrading a plugin", () => {
 		});
 	});
 
+	test("offers no downgrade while the deletion of the plugin's data is queued", async () => {
+		const instance = await startWithGalleryUpdated();
+		await reinstallAfterUninstallingWithData(instance);
+
+		const listed = await succeeded(
+			call(instance.harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(listed).toMatchObject({
+			plugins: [{ plugin: GALLERY, version: "2.0.0", downgrades: [] }],
+		});
+	});
+
 	test("records an audit entry naming plugin, restored version and its digest", async () => {
 		const instance = await startWithGalleryUpdated();
 		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
@@ -375,6 +407,21 @@ describe("the confirmation of a downgrade", () => {
 			ok: false,
 			failure: { code: "core.plugin_downgrade_not_older" },
 		});
+	});
+
+	test("is refused while the deletion of the plugin's data is queued", async () => {
+		const instance = await startWithGalleryUpdated();
+		await reinstallAfterUninstallingWithData(instance);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.plugin_data_deletion_pending" },
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", is_restore_queued: false },
+		]);
 	});
 
 	test("is refused for a plugin that is not installed", async () => {

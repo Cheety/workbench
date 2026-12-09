@@ -7,6 +7,7 @@ import {
 	pluginManage,
 	pluginNotInstalled,
 } from "./plugin-administration.ts";
+import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
 import { isPluginId, pluginId, pluginIdParts } from "./plugin-id.ts";
 import { failOnBrokenDependents } from "./plugin-updates.ts";
 import { quote } from "./quote.ts";
@@ -55,6 +56,14 @@ function notOlder(plugin: string, version: string, installed: string) {
 	);
 }
 
+function dataDeletionPending(plugin: string) {
+	return new OperationError(
+		"conflict",
+		"plugin_data_deletion_pending",
+		`the data of the plugin ${quote(plugin)} is deleted at the next start, together with its Snapshots; a downgrade is possible only after that start`,
+	);
+}
+
 function snapshotNotFound(plugin: string, version: string) {
 	return new OperationError(
 		"not_found",
@@ -89,6 +98,8 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 						WHERE publisher = ${publisher} AND name = ${name}`,
 				);
 			if (installed === undefined) throw pluginNotInstalled(plugin);
+			if ((await pluginsWithDataDeletion(ctx.sql)).includes(plugin))
+				throw dataDeletionPending(plugin);
 			if (Bun.semver.order(version, installed.version) >= 0)
 				throw notOlder(plugin, version, installed.version);
 			const [snapshot] = z

@@ -314,9 +314,12 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 									: { reason: loadFailure.reason },
 							hasNoMoreUpdates: row.has_no_more_updates,
 							availableUpdate: updates.get(plugin) ?? null,
-							downgrades: (downgrades.get(plugin) ?? []).filter(
-								(downgrade) => Bun.semver.order(downgrade.version, version) < 0,
-							),
+							downgrades: dataDeletions.has(plugin)
+								? []
+								: (downgrades.get(plugin) ?? []).filter(
+										(downgrade) =>
+											Bun.semver.order(downgrade.version, version) < 0,
+									),
 						};
 					})
 					.toSorted((left, right) =>
