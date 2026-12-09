@@ -2,6 +2,7 @@ import { type Shortcut, shortcutOf } from "@workbench/sdk";
 import type { CommandContext } from "@workbench/sdk/client";
 import { Button, useMessages } from "@workbench/ui";
 import {
+	type RefObject,
 	useCallback,
 	useEffect,
 	useEffectEvent,
@@ -96,9 +97,9 @@ export function CommandCenter({
 	shell,
 }: CommandCenterProps) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const palette = useRef<HTMLDialogElement>(null);
-	const shortcutsDialog = useRef<HTMLDialogElement>(null);
-	const linksDialog = useRef<HTMLDialogElement>(null);
+	const { ref: palette, show: showPalette } = useModalDialog();
+	const { ref: shortcutsDialog, show: showShortcutsDialog } = useModalDialog();
+	const { ref: linksDialog, show: showLinksDialog } = useModalDialog();
 	const [outcome, setOutcome] = useState("");
 	const {
 		operations: executableHere,
@@ -113,8 +114,8 @@ export function CommandCenter({
 
 	const openPalette = useCallback(() => {
 		refreshExecutable();
-		palette.current?.showModal();
-	}, [refreshExecutable]);
+		showPalette();
+	}, [refreshExecutable, showPalette]);
 
 	const allCommands = useMemo(
 		(): readonly ShellCommand[] => [
@@ -125,7 +126,7 @@ export function CommandCenter({
 				defaultShortcut: null,
 				action: {
 					kind: "client",
-					run: async () => shortcutsDialog.current?.showModal(),
+					run: async () => showShortcutsDialog(),
 				},
 			},
 			...(workspace === null
@@ -137,12 +138,12 @@ export function CommandCenter({
 							defaultShortcut: null,
 							action: {
 								kind: "client",
-								run: async () => linksDialog.current?.showModal(),
+								run: async () => showLinksDialog(),
 							},
 						} satisfies ShellCommand,
 					]),
 		],
-		[commands, messages, workspace],
+		[commands, messages, workspace, showShortcutsDialog, showLinksDialog],
 	);
 	const offered = useMemo(
 		() => offeredCommands(allCommands, executableHere),
@@ -221,7 +222,7 @@ export function CommandCenter({
 				variant="outline"
 				size="sm"
 				aria-haspopup="dialog"
-				onClick={() => shortcutsDialog.current?.showModal()}
+				onClick={showShortcutsDialog}
 			>
 				{messages.keyboardShortcuts}
 			</Button>
@@ -230,7 +231,7 @@ export function CommandCenter({
 					variant="outline"
 					size="sm"
 					aria-haspopup="dialog"
-					onClick={() => linksDialog.current?.showModal()}
+					onClick={showLinksDialog}
 				>
 					{messages.links}
 				</Button>
@@ -355,4 +356,18 @@ function useWindowKeyDown(onKeyDown: (event: KeyboardEvent) => void): void {
 		window.addEventListener("keydown", listener);
 		return () => window.removeEventListener("keydown", listener);
 	}, []);
+}
+
+/**
+ * A dialog the command center opens as modal: `ref` goes on its `<dialog>`,
+ * `show()` opens it and is stable across renders. Call `show()` only from
+ * events, since the dialog exists only after the first commit.
+ */
+function useModalDialog(): {
+	readonly ref: RefObject<HTMLDialogElement | null>;
+	readonly show: () => void;
+} {
+	const ref = useRef<HTMLDialogElement>(null);
+	const show = useCallback(() => ref.current?.showModal(), []);
+	return { ref, show };
 }
