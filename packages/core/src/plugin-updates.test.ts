@@ -29,6 +29,8 @@ const GALLERY = "acme/gallery";
 
 const MAPS = "acme/maps";
 
+const NOTES = "acme/notes";
+
 const INSTALLED_AT = new Date("2026-12-01T08:00:00.000Z");
 
 type Offer = {
@@ -171,6 +173,43 @@ async function startWithGalleryInstalled(): Promise<Instance> {
 			confirmed("1.0.0", GALLERY_1),
 		),
 	);
+	return instance;
+}
+
+const NOTES_1 = artifactOf(NOTES, "1.0.0", { [GALLERY]: "^1.0.0" });
+
+async function startWithNotesRequiringGallery(): Promise<Instance> {
+	const instance = await startInstance();
+	offer(instance, [
+		{ id: GALLERY, version: "1.0.0", bytes: GALLERY_1 },
+		{
+			id: NOTES,
+			version: "1.0.0",
+			bytes: NOTES_1,
+			requires: { [GALLERY]: "^1.0.0" },
+		},
+	]);
+	await succeeded(
+		call(instance.harness, ADMIN, "core.addSource", {
+			url: instance.source.urlOf(SOURCE_FILE).href,
+		}),
+	);
+	for (const [plugin, bytes] of [
+		[GALLERY, GALLERY_1],
+		[NOTES, NOTES_1],
+	] as const) {
+		await succeeded(
+			call(instance.harness, ADMIN, "core.installPlugin", {
+				plugin,
+				version: "1.0.0",
+				digest: sha256Of(bytes),
+				isFullAccessAcknowledged: true,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.activatePlugin", { plugin }),
+		);
+	}
 	return instance;
 }
 
@@ -547,6 +586,36 @@ describe("the checks of an update", () => {
 			ok: false,
 			failure: { code: "core.artifact_version_mismatch" },
 		});
+	});
+
+	test("reject a version outside the range an active plugin requires, naming that plugin", async () => {
+		const instance = await startWithNotesRequiringGallery();
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+
+		const result = await update(instance, confirmed("2.0.0", GALLERY_2));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_required",
+				detail: expect.stringContaining(`"${NOTES}" (^1.0.0)`),
+			},
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "1.0.0", artifact: GALLERY_1, active: true },
+		]);
+	});
+
+	test("accept a version inside the range an active plugin requires", async () => {
+		const instance = await startWithNotesRequiringGallery();
+		const compatible = artifactOf(GALLERY, "1.1.0");
+		offer(instance, [{ id: GALLERY, version: "1.1.0", bytes: compatible }]);
+
+		await succeeded(update(instance, confirmed("1.1.0", compatible)));
+
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "1.1.0", active: true },
+		]);
 	});
 
 	test("name the required plugins that are missing but offered", async () => {

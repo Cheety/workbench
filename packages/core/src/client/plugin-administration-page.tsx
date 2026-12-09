@@ -112,6 +112,7 @@ const UPDATE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.plugin_not_installed": "pluginNoLongerInstalled",
 	"core.plugin_update_not_newer": "pluginUpdateNotNewer",
 	"core.plugin_installation_changed": "pluginInstallationChanged",
+	[PLUGIN_REQUIRED]: "pluginStillRequired",
 };
 
 const UNINSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {

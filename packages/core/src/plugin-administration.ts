@@ -366,11 +366,20 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 	};
 }
 
-export async function activePluginsRequiring(
+type ActiveRequirement = {
+	readonly plugin: string;
+	readonly range: string;
+};
+
+/**
+ * The plugins marked active that require the given plugin, each with the
+ * SemVer range it requires, sorted by plugin ID.
+ */
+export async function activeRequirementsOn(
 	sql: Sql,
 	plugin: string,
 	loaded: readonly LoadedPlugin[],
-): Promise<readonly string[]> {
+): Promise<readonly ActiveRequirement[]> {
 	const active = z.array(artifactRow).parse(
 		await sql`
 			SELECT publisher || '/' || name AS plugin, version, artifact
@@ -378,9 +387,21 @@ export async function activePluginsRequiring(
 			WHERE active`,
 	);
 	return active
-		.filter((row) => Object.hasOwn(requirementsOf(row, loaded), plugin))
-		.map((row) => row.plugin)
-		.toSorted(comparePluginIds);
+		.flatMap((row) => {
+			const range = requirementsOf(row, loaded)[plugin];
+			return range === undefined ? [] : [{ plugin: row.plugin, range }];
+		})
+		.toSorted((left, right) => comparePluginIds(left.plugin, right.plugin));
+}
+
+export async function activePluginsRequiring(
+	sql: Sql,
+	plugin: string,
+	loaded: readonly LoadedPlugin[],
+): Promise<readonly string[]> {
+	return (await activeRequirementsOn(sql, plugin, loaded)).map(
+		(requiring) => requiring.plugin,
+	);
 }
 
 function requirementsOf(

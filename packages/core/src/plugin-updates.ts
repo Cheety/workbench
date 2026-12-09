@@ -12,7 +12,12 @@ import {
 	type PreparationContext,
 } from "./operation-registry.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
-import { pluginManage, pluginNotInstalled } from "./plugin-administration.ts";
+import {
+	type AttemptedPlugins,
+	activeRequirementsOn,
+	pluginManage,
+	pluginNotInstalled,
+} from "./plugin-administration.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import {
 	type ConfirmedInstallation,
@@ -263,6 +268,23 @@ function installationChanged(plugin: string): OperationError {
 	);
 }
 
+async function failOnBrokenDependents(
+	sql: Sql,
+	attempted: AttemptedPlugins,
+	plugin: string,
+	version: string,
+): Promise<void> {
+	const broken = (
+		await activeRequirementsOn(sql, plugin, attempted.loaded)
+	).filter(({ range }) => !Bun.semver.satisfies(version, range));
+	if (broken.length > 0)
+		throw new OperationError(
+			"conflict",
+			"plugin_required",
+			`the plugin ${quote(plugin)} stays in its installed version while the active plugins ${broken.map(({ plugin: requiring, range }) => `${quote(requiring)} (${range})`).join(", ")} require it in a range ${version} does not satisfy; deactivate them first`,
+		);
+}
+
 async function installedFromSource(
 	ctx: PreparationContext,
 	plugin: string,
@@ -288,86 +310,95 @@ async function installedFromSource(
 	};
 }
 
-export const updatePluginOperation = defineInstanceOperation<
-	ConfirmedInstallation,
-	UpdatedPlugin,
-	CheckedUpdate
->({
-	name: "updatePlugin",
-	kind: "mutation",
-	right: pluginManage.name,
-	input: confirmedInstallation,
-	output: updatedPlugin,
-	auditSubject: updateAudit,
-	prepare: async (input, ctx) => {
-		const installed = await installedFromSource(ctx, input.plugin);
-		if (Bun.semver.order(input.version, installed.version) <= 0)
-			throw notNewer(input.plugin, input.version, installed.version);
-		const outcome = await checkOf(ctx.sources, {
-			id: installed.sourceId,
-			publisher: pluginIdParts(pluginId(input.plugin)).publisher,
-			url: installed.url,
-		});
-		if (outcome.outcome.kind === "failed")
-			throw new OperationError(
-				"rejected",
-				outcome.outcome.failure.code,
-				outcome.outcome.failure.detail,
-			);
-		const offers = outcome.outcome.fetched.plugins;
-		const offer = confirmedOffer(offers, input);
-		const bytes = await downloaded(ctx, offer);
-		return {
-			installedVersion: installed.version,
-			sourceId: installed.sourceId,
-			sourceUrl: installed.url,
-			bytes,
-			requires: requirementsIn(bytes, offer),
-			offers,
-		};
-	},
-	execute: async (input, ctx, checked) => {
-		const { publisher, name } = pluginIdParts(pluginId(input.plugin));
-		const [source] = z
-			.array(sourceRow)
-			.max(1)
-			.parse(
-				await ctx.sql`
-					SELECT id, publisher, url FROM core.plugin_sources
-					WHERE id = ${checked.sourceId}
-					FOR SHARE`,
-			);
-		if (source === undefined) throw sourceNotFound(publisher);
-		if (source.url !== checked.sourceUrl)
-			throw sourceMoved(input.plugin, {
-				fetched: checked.sourceUrl,
-				current: source.url,
+export function updatePluginOperationOf(attempted: AttemptedPlugins) {
+	return defineInstanceOperation<
+		ConfirmedInstallation,
+		UpdatedPlugin,
+		CheckedUpdate
+	>({
+		name: "updatePlugin",
+		kind: "mutation",
+		right: pluginManage.name,
+		input: confirmedInstallation,
+		output: updatedPlugin,
+		auditSubject: updateAudit,
+		prepare: async (input, ctx) => {
+			const installed = await installedFromSource(ctx, input.plugin);
+			if (Bun.semver.order(input.version, installed.version) <= 0)
+				throw notNewer(input.plugin, input.version, installed.version);
+			const outcome = await checkOf(ctx.sources, {
+				id: installed.sourceId,
+				publisher: pluginIdParts(pluginId(input.plugin)).publisher,
+				url: installed.url,
 			});
-		const missingRequirements = await missingRequirementsOf(
-			ctx.sql,
-			checked.requires,
-			checked.offers,
-		);
-		const [updated] = await ctx.sql`
-			UPDATE core.plugins
-			SET version = ${input.version},
-				digest = ${input.digest},
-				artifact = ${checked.bytes},
-				replaced_version = COALESCE(replaced_version, version),
-				replaced_digest = COALESCE(replaced_digest, digest),
-				replaced_artifact = COALESCE(replaced_artifact, artifact)
-			WHERE publisher = ${publisher} AND name = ${name}
-				AND version = ${checked.installedVersion}
-				AND source_id = ${source.id}
-			RETURNING 1`;
-		if (updated === undefined) throw installationChanged(input.plugin);
-		return {
-			plugin: input.plugin,
-			version: input.version,
-			digest: input.digest,
-			replacedVersion: checked.installedVersion,
-			source: { publisher, url: source.url },
-			missingRequirements: [...missingRequirements],
-		};
-	},
-});
+			if (outcome.outcome.kind === "failed")
+				throw new OperationError(
+					"rejected",
+					outcome.outcome.failure.code,
+					outcome.outcome.failure.detail,
+				);
+			const offers = outcome.outcome.fetched.plugins;
+			const offer = confirmedOffer(offers, input);
+			const bytes = await downloaded(ctx, offer);
+			return {
+				installedVersion: installed.version,
+				sourceId: installed.sourceId,
+				sourceUrl: installed.url,
+				bytes,
+				requires: requirementsIn(bytes, offer),
+				offers,
+			};
+		},
+		execute: async (input, ctx, checked) => {
+			await ctx.sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
+			const { publisher, name } = pluginIdParts(pluginId(input.plugin));
+			const [source] = z
+				.array(sourceRow)
+				.max(1)
+				.parse(
+					await ctx.sql`
+						SELECT id, publisher, url FROM core.plugin_sources
+						WHERE id = ${checked.sourceId}
+						FOR SHARE`,
+				);
+			if (source === undefined) throw sourceNotFound(publisher);
+			if (source.url !== checked.sourceUrl)
+				throw sourceMoved(input.plugin, {
+					fetched: checked.sourceUrl,
+					current: source.url,
+				});
+			await failOnBrokenDependents(
+				ctx.sql,
+				attempted,
+				input.plugin,
+				input.version,
+			);
+			const missingRequirements = await missingRequirementsOf(
+				ctx.sql,
+				checked.requires,
+				checked.offers,
+			);
+			const [updated] = await ctx.sql`
+				UPDATE core.plugins
+				SET version = ${input.version},
+					digest = ${input.digest},
+					artifact = ${checked.bytes},
+					replaced_version = COALESCE(replaced_version, version),
+					replaced_digest = COALESCE(replaced_digest, digest),
+					replaced_artifact = COALESCE(replaced_artifact, artifact)
+				WHERE publisher = ${publisher} AND name = ${name}
+					AND version = ${checked.installedVersion}
+					AND source_id = ${source.id}
+				RETURNING 1`;
+			if (updated === undefined) throw installationChanged(input.plugin);
+			return {
+				plugin: input.plugin,
+				version: input.version,
+				digest: input.digest,
+				replacedVersion: checked.installedVersion,
+				source: { publisher, url: source.url },
+				missingRequirements: [...missingRequirements],
+			};
+		},
+	});
+}
