@@ -631,19 +631,13 @@ async function invoke(
 		const publisher = publisherOf(operation, options);
 		const enqueuer = enqueuerOf(operation, options);
 		const restart = restartRequestOf();
+		const admit = await admissionOf(scoped.call, call, options);
 		const output = await setting.begin(operation, async (transaction) => {
-			await authorize(
-				transaction,
-				callerOf(call),
-				scoped.call,
-				options.isInstanceAdmin,
-			);
-			const input = await operation.validateInput(call.input);
-			if (!input.valid) throw failedCall(invalidInput(input.issues));
+			const { input, prepared } = await admit(transaction);
 			const run = async (): Promise<unknown> => {
 				const executed = await executeScoped(
 					scoped.call,
-					input.value,
+					{ input, prepared },
 					{ call, transaction },
 					{ options, publisher, enqueuer, restart },
 				);
@@ -652,7 +646,7 @@ async function invoke(
 						transaction,
 						newAuditEntryOf(call, operation, options, {
 							result: "succeeded",
-							subject: operation.auditSubjectOf(input.value, executed),
+							subject: operation.auditSubjectOf(input, executed),
 						}),
 					);
 				return executed;
@@ -686,6 +680,65 @@ async function invoke(
 	}
 }
 
+type Admission = {
+	readonly input: unknown;
+	readonly prepared: unknown;
+};
+
+/**
+ * Authorizes the call, validates its input and, on the instance, prepares the
+ * operation. An instance operation is authorized without reading the database,
+ * so all of this happens before its transaction opens and its preparation may
+ * fetch over the network; a nested call runs inside the transaction of its
+ * caller, which stays open meanwhile. A workspace operation is authorized
+ * against the database, inside its transaction.
+ */
+async function admissionOf(
+	scoped: ScopedCall,
+	call: OperationCall,
+	options: OperationPipelineOptions,
+): Promise<(transaction: SQL) => Promise<Admission>> {
+	switch (scoped.scope) {
+		case "instance": {
+			authorizeOnInstance(
+				callerOf(call),
+				scoped.operation,
+				options.isInstanceAdmin,
+			);
+			const input = await validInputOf(scoped.operation, call.input);
+			const prepared = await executedBy(() =>
+				scoped.operation.prepare(input, {
+					sql: statementsIn(options.sql),
+					sources: options.sources,
+				}),
+			);
+			return async () => ({ input, prepared });
+		}
+		case "workspace":
+			return async (transaction) => {
+				await authorizeOnWorkspace(
+					transaction,
+					callerOf(call),
+					scoped,
+					options.isInstanceAdmin,
+				);
+				return {
+					input: await validInputOf(scoped.operation, call.input),
+					prepared: undefined,
+				};
+			};
+	}
+}
+
+async function validInputOf(
+	operation: RegisteredOperation,
+	value: unknown,
+): Promise<unknown> {
+	const input = await operation.validateInput(value);
+	if (!input.valid) throw failedCall(invalidInput(input.issues));
+	return input.value;
+}
+
 type CallEffects = {
 	readonly options: OperationPipelineOptions;
 	readonly publisher: Publisher;
@@ -710,7 +763,7 @@ function restartRequestOf(): RestartRequest {
 
 async function executeScoped(
 	scoped: ScopedCall,
-	input: unknown,
+	{ input, prepared }: Admission,
 	{
 		call,
 		transaction,
@@ -790,7 +843,7 @@ async function executeScoped(
 			);
 		}
 		case "instance":
-			return executeOnInstance(scoped.operation, input, {
+			return executeOnInstance(scoped.operation, input, prepared, {
 				actor,
 				apiToken: call.apiToken,
 				sql: statementsIn(transaction),
@@ -807,7 +860,6 @@ async function executeScoped(
 				secretsKey: options.secretsKey,
 				publish: publisher.publishInWorkspacesOf(transaction),
 				requestRestart: restart.request,
-				sources: options.sources,
 			});
 	}
 }
@@ -1365,11 +1417,12 @@ async function executeOnWorkspace(
 async function executeOnInstance(
 	operation: InstanceOperation,
 	input: unknown,
+	prepared: unknown,
 	ctx: InstanceContext,
 ): Promise<unknown> {
 	return validOutputOf(
 		operation,
-		await executedBy(() => operation.execute(input, ctx)),
+		await executedBy(() => operation.execute(input, ctx, prepared)),
 	);
 }
 

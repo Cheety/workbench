@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
 	defineInstanceOperation,
-	type InstanceContext,
+	type PreparationContext,
 } from "./operation-registry.ts";
 import { pluginManage } from "./plugin-administration.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
@@ -81,7 +81,7 @@ const sourceAudit = (
 ): AuditSubject => ({ ...NO_AUDIT_SUBJECT, source: { publisher, url } });
 
 async function fetched(
-	ctx: InstanceContext,
+	ctx: PreparationContext,
 	url: string,
 ): Promise<FetchedSource> {
 	const fetch = await ctx.sources.fetchSource(new URL(url));
@@ -124,9 +124,10 @@ async function isPublisherTaken(sql: Sql, publisher: string): Promise<boolean> {
 }
 
 /**
- * Fetching happens inside the transaction, after the pipeline authorized the
- * call, so that no actor without the right can make the instance send a
- * request; the timeouts of the sources client bound how long it stays open.
+ * Fetching happens in the preparation, after the pipeline authorized the call,
+ * so that no actor without the right can make the instance send a request, and
+ * before the transaction opens, so that a slow source holds no connection and
+ * no lock.
  */
 export const pluginSourceOperations = {
 	listSources: defineInstanceOperation({
@@ -163,15 +164,18 @@ export const pluginSourceOperations = {
 		input: z.object({ url: sourceUrl }),
 		output: addedSource,
 		auditSubject: sourceAudit,
-		execute: async ({ url }, ctx) => {
+		prepare: async ({ url }, ctx) => {
 			const source = await fetched(ctx, url);
-			const { publisher } = source;
-			if (publisher === RESERVED_PUBLISHER)
+			if (source.publisher === RESERVED_PUBLISHER)
 				throw new OperationError(
 					"rejected",
 					"source_publisher_reserved",
-					`the source at ${url} names the publisher ${quote(publisher)}, which the instance reserves for its built-in plugins`,
+					`the source at ${url} names the publisher ${quote(source.publisher)}, which the instance reserves for its built-in plugins`,
 				);
+			return source;
+		},
+		execute: async ({ url }, ctx, source) => {
+			const { publisher } = source;
 			const taken = new OperationError(
 				"conflict",
 				"source_publisher_taken",
@@ -195,11 +199,9 @@ export const pluginSourceOperations = {
 		input: z.object({ publisher: publisherName, url: sourceUrl }),
 		output: addedSource,
 		auditSubject: sourceAudit,
-		execute: async ({ publisher, url }, ctx) => {
+		prepare: async ({ publisher, url }, ctx) => {
 			const [current] = await ctx.sql`
-					SELECT 1 FROM core.plugin_sources
-					WHERE publisher = ${publisher}
-					FOR UPDATE`;
+					SELECT 1 FROM core.plugin_sources WHERE publisher = ${publisher}`;
 			if (current === undefined) throw sourceNotFound(publisher);
 			const source = await fetched(ctx, url);
 			if (source.publisher !== publisher)
@@ -208,10 +210,15 @@ export const pluginSourceOperations = {
 					"source_publisher_changed",
 					`the source at ${url} names the publisher ${quote(source.publisher)}, not ${quote(publisher)}; add it as a source of its own`,
 				);
-			await ctx.sql`
+			return source;
+		},
+		execute: async ({ publisher, url }, ctx, source) => {
+			const [changed] = await ctx.sql`
 					UPDATE core.plugin_sources
 					SET url = ${url}, offered = ${offeredOf(source)}::text::jsonb, fetched_at = ${ctx.now()}
-					WHERE publisher = ${publisher}`;
+					WHERE publisher = ${publisher}
+					RETURNING 1`;
+			if (changed === undefined) throw sourceNotFound(publisher);
 			return { publisher, url };
 		},
 	}),

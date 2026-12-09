@@ -85,6 +85,7 @@ async function startInstance(): Promise<Instance> {
 	const harness = await startOperationHarness({
 		plugins: [],
 		instanceAdmins: [ADMIN],
+		connections: 2,
 		sources: sourcesClientOf({
 			fetch: (url, init) => fetch(url, init),
 			setTimer: timer.setTimer,
@@ -521,6 +522,38 @@ describe("removing a source", () => {
 			ok: false,
 			failure: { kind: "not_found", code: "core.source_not_found" },
 		});
+	});
+});
+
+describe.each([
+	[
+		"core.addSource",
+		(instance: Instance) => ({ url: instance.source.urlOf(MIRROR_FILE).href }),
+	],
+	[
+		"core.changeSourceUrl",
+		(instance: Instance) => ({
+			publisher: "globex",
+			url: instance.source.urlOf(MIRROR_FILE).href,
+		}),
+	],
+])("%s", (operation, inputOf) => {
+	test("holds no transaction open while it fetches the source", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, GLOBEX_SOURCE);
+		await addSource(instance, SOURCE_FILE);
+		instance.source.hang(MIRROR_FILE);
+		const fetching = instance.timer.set();
+		const result = call(instance.harness, ADMIN, operation, inputOf(instance));
+		await fetching;
+
+		const [open] = await instance.harness.sql`
+			SELECT count(*)::int AS count FROM pg_stat_activity
+			WHERE datname = current_database() AND state LIKE 'idle in transaction%'`;
+
+		instance.timer.expire();
+		await result;
+		expect(open).toEqual({ count: 0 });
 	});
 });
 
