@@ -119,18 +119,27 @@ const HEAVY_WORKER = {
 	WORKER_JOB_CLASSES: "heavy",
 };
 
+type Migration = { readonly path: string; readonly content: string };
+
+const NO_MIGRATIONS: readonly Migration[] = [];
+
+const HEAVY_MIGRATION: Migration = {
+	path: "migrations/0001_create_reports.sql",
+	content: "CREATE TABLE reports (id text PRIMARY KEY);",
+};
+
 function pluginArtifact(
 	plugin: string,
-	version: string,
 	manifest: Record<string, unknown>,
+	migrations: readonly Migration[],
 ): Uint8Array {
 	const description: ArtifactDescription = {
 		format: 1,
 		plugin,
-		version,
+		version: "1.0.0",
 		essential: false,
 		server: "server/plugin.js",
-		migrations: [],
+		migrations: migrations.map((migration) => migration.path),
 		client: null,
 	};
 	const source = `const anything = {
@@ -149,6 +158,7 @@ export default {
 	return tarball([
 		{ path: "artifact.json", content: JSON.stringify(description) },
 		{ path: "server/plugin.js", content: source },
+		...migrations,
 	]);
 }
 
@@ -156,9 +166,10 @@ async function activatePlugin(
 	database: FreshDatabase,
 	plugin: string,
 	manifest: Record<string, unknown>,
+	migrations: readonly Migration[],
 ): Promise<void> {
 	const [publisher, name] = plugin.split("/");
-	const artifact = pluginArtifact(plugin, "1.0.0", manifest);
+	const artifact = pluginArtifact(plugin, manifest, migrations);
 	await database.sql`
 		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
 		VALUES (${publisher}, ${name}, '1.0.0', ${sha256Of(artifact)}, 'added', true, ${artifact}, now())`;
@@ -169,8 +180,13 @@ async function databaseWithHeavyAndLightPlugins(): Promise<FreshDatabase> {
 	const database = await createFreshDatabase();
 	databases.push(database);
 	await markActivePlugins(database, sourcesDirectory, []);
-	await activatePlugin(database, "acme/heavy", { jobClass: "heavy" });
-	await activatePlugin(database, "acme/light", {});
+	await activatePlugin(
+		database,
+		"acme/heavy",
+		{ jobClass: "heavy" },
+		NO_MIGRATIONS,
+	);
+	await activatePlugin(database, "acme/light", {}, NO_MIGRATIONS);
 	await createWorkspace(database.sql, WORKSPACE);
 	return database;
 }
@@ -311,6 +327,36 @@ describe("a Worker-Prozess", () => {
 			expect([
 				...(await database.sql`SELECT replaced_version FROM core.plugins WHERE name = 'heavy'`),
 			]).toEqual([{ replaced_version: "0.9.0" }]);
+		},
+		PROCESSES_TIMEOUT_MS,
+	);
+
+	test(
+		"applies no plugin migration the main process has not applied",
+		async () => {
+			const database = await createFreshDatabase();
+			databases.push(database);
+			await markActivePlugins(database, sourcesDirectory, []);
+			await activatePlugin(
+				database,
+				"acme/heavy",
+				{ jobClass: "heavy", capabilities: ["database"] },
+				[HEAVY_MIGRATION],
+			);
+			await createWorkspace(database.sql, WORKSPACE);
+			await enqueue(database, HEAVY_JOB, "acme/heavy.run", "1.0.0");
+			await announceActivePlugins(database);
+			const worker = spawnProcess(database, HEAVY_WORKER);
+
+			const started = await worker.log.until("plugins started");
+
+			expect(started.at(-1)?.notLoaded).toEqual(["acme/heavy"]);
+			expect([
+				...(await database.sql`SELECT to_regclass('plugin_acme__heavy.reports') AS reports`),
+			]).toEqual([{ reports: null }]);
+			expect([
+				...(await database.sql`SELECT state FROM core.jobs WHERE id = ${HEAVY_JOB}`),
+			]).toEqual([{ state: "pending" }]);
 		},
 		PROCESSES_TIMEOUT_MS,
 	);
