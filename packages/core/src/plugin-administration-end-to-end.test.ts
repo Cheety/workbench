@@ -338,7 +338,6 @@ async function fixtureDirectory(prefix: string): Promise<string> {
 	return directory;
 }
 
-/** Builds the notes plugin of acme with the build CLI a publisher runs, and serves the output as its source. */
 async function startNotesSource(): Promise<FakeSource> {
 	const source = startFakeSource();
 	fakeSources.push(source);

@@ -205,11 +205,6 @@ function DockedView({ api }: IDockviewPanelProps) {
 	);
 }
 
-/**
- * Dockview renders the view of a tab in the background as well. A view
- * renders only once its tab was shown, so the chunk of its plugin loads when
- * the view is needed, and it stays rendered afterwards to keep its state.
- */
 function useHasBeenShown(api: IDockviewPanelProps["api"]): boolean {
 	const [hasBeenShown, setHasBeenShown] = useState(api.isVisible);
 	useEffect(() => {

@@ -35,7 +35,6 @@ export class UnsafeArtifactError extends Error {
 	}
 }
 
-/** What is wrong with an invalid artifact; `malformed` covers everything but the named checks. */
 export type InvalidArtifactProblem =
 	| "malformed"
 	| "name_mismatch"

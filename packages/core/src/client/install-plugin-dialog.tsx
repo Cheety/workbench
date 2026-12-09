@@ -12,7 +12,6 @@ export type InstallPluginDialogProps = {
 	readonly onConfirm: (plugin: OfferedPlugin) => void;
 };
 
-/** Asks the instance admin to confirm publisher, version and digest of a plugin, and that it sees all data of the instance. */
 export function InstallPluginDialog({
 	dialog,
 	plugin,

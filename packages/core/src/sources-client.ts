@@ -15,7 +15,6 @@ export const SOURCE_LIMITS = {
 	maxBytes: 1024 * 1024,
 } as const;
 
-/** The limits of downloading an artifact; its size limit is configured, see `PLUGIN_ARTIFACT_MAX_BYTES`. */
 export const ARTIFACT_TRANSFER_LIMITS = {
 	connectTimeoutMs: 5_000,
 	totalTimeoutMs: 60_000,
@@ -68,7 +67,6 @@ export type ArtifactFetch =
 
 export type SourcesClient = {
 	fetchSource(url: URL): Promise<SourceFetch>;
-	/** Downloads the artifact at `url`, at most the configured number of bytes; it neither unpacks nor checks it. */
 	fetchArtifact(url: URL): Promise<ArtifactFetch>;
 };
 

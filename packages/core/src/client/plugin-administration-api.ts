@@ -133,7 +133,6 @@ export async function removeSource(
 	});
 }
 
-/** Installs the offered plugin the instance admin confirmed, including that it sees all data of the instance. */
 export async function installPlugin(
 	session: Session,
 	{ plugin, version, digest }: AvailablePlugin & { readonly digest: string },
