@@ -29,6 +29,7 @@ import {
 } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
 import { tarball } from "./testing/tarballs.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
@@ -395,6 +396,27 @@ function galleryArtifact(): Uint8Array {
 		{
 			path: "migrations/0001_create_pictures.sql",
 			content: "CREATE TABLE pictures (id text PRIMARY KEY);",
+		},
+	]);
+}
+
+function outdatedGalleryArtifact(): Uint8Array {
+	const workbench = `<${WORKBENCH_VERSION}`;
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: GALLERY,
+		version: GALLERY_VERSION,
+		essential: false,
+		workbench,
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{
+			path: "server/plugin.js",
+			content: `export default { manifest: { name: "${GALLERY}", workbench: "${workbench}" } };\n`,
 		},
 	]);
 }
@@ -980,6 +1002,46 @@ describe("plugins of an instance", () => {
 			notLoaded: ["workbench/tasks"],
 		});
 		expect(live.status).toBe(200);
+	});
+
+	test("load all but the one whose workbench range the updated instance no longer meets", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+			"workbench/tasks",
+		]);
+		const outdated = outdatedGalleryArtifact();
+		const digest = sha256Of(outdated);
+		const sourceId = crypto.randomUUID();
+		await database.sql`
+			INSERT INTO core.plugin_sources (id, publisher, url, offered, fetched_at, added_at)
+			VALUES (${sourceId}, 'acme', 'https://example.org/source.json',
+				${JSON.stringify([{ id: GALLERY, version: GALLERY_VERSION, description: null, requires: {}, optional: {}, sha256: digest }])}::text::jsonb,
+				now(), now())`;
+		await database.sql`
+			INSERT INTO core.plugins (publisher, name, version, digest, source, source_id, active, artifact, installed_at)
+			VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${digest}, 'added', ${sourceId}, true, ${outdated}, now())`;
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		});
+
+		const startup = await readLog(instance.stdout).until("plugins started");
+
+		expect(startup).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "plugin not loaded",
+				plugin: GALLERY,
+				reason: "incompatible_workbench",
+				detail: expect.stringContaining(WORKBENCH_VERSION),
+			}),
+		);
+		expect(startup.at(-1)).toMatchObject({
+			active: ["workbench/reference", "workbench/tasks"],
+			notLoaded: [GALLERY],
+		});
 	});
 
 	test("leave nothing of one behind once the instance admin uninstalled it with its data and restarted the instance, while another plugin keeps its data", async () => {

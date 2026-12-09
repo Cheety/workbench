@@ -74,6 +74,7 @@ export type KernelOptions = {
 	readonly migrateSchemas: MigrateSchemas;
 	readonly hookTimeout: HookTimeout;
 	readonly sources: SourcesClient;
+	readonly workbenchVersion: string;
 	readonly stopSignal?: AbortSignal;
 	readonly logger: Logger;
 };
@@ -138,6 +139,7 @@ export async function startPlugins(
 				),
 				registrations: activeRegistrationsOf(active, acceptedContributions),
 				attempted: attemptedPluginsOf(active, failures.all),
+				workbenchVersion: options.workbenchVersion,
 			}),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
@@ -185,21 +187,28 @@ async function activateEnabledPlugins(
 		});
 		return { active, notActive: [] };
 	}
-	const { valid, activationOrder } = await resolvePlugins(
-		discoveredPluginsOf(
-			discovered,
-			[...BUILT_IN_CAPABILITIES, ...Object.keys(options.capabilityProviders)],
-			options.hookTimeout,
-		),
-		options.enabledPlugins,
-		failures,
-	);
+	const { valid, activationOrder, matchingOptionalDependencies, warnings } =
+		await resolvePlugins(
+			discoveredPluginsOf(
+				discovered,
+				[...BUILT_IN_CAPABILITIES, ...Object.keys(options.capabilityProviders)],
+				options.hookTimeout,
+			),
+			{
+				enabledPlugins: options.enabledPlugins,
+				workbenchVersion: options.workbenchVersion,
+				failures,
+			},
+		);
+	for (const warning of warnings)
+		logger.warn("optional dependency ignored", warning);
 	logger.info("plugins resolved", {
 		activationOrder: activationOrder.map((plugin) => plugin.name),
 	});
 	const migrated = stopSignal?.aborted
 		? activationOrder
 		: await migratePluginSchemas(activationOrder, options, failures);
+	const activeNames = new Set<string>();
 	for (const [position, plugin] of migrated.entries()) {
 		if (stopSignal?.aborted) {
 			logger.info("plugin start stopped", {
@@ -209,12 +218,20 @@ async function activateEnabledPlugins(
 			});
 			break;
 		}
-		const failure = await activate(plugin, options, failures);
+		const failure = await activate(plugin, options, {
+			failures,
+			activeOptionalDependencies: new Set(
+				(matchingOptionalDependencies.get(plugin.name) ?? []).filter(
+					(dependency) => activeNames.has(dependency),
+				),
+			),
+		});
 		if (failure !== undefined) {
 			failures.reject(failure);
 			continue;
 		}
 		active.push(plugin);
+		activeNames.add(plugin.name);
 		logger.info("plugin activated", {
 			plugin: plugin.name,
 			version: plugin.version,
@@ -312,17 +329,26 @@ async function discoverPackages(
 	}
 }
 
+type ActivationState = {
+	readonly failures: LoadFailures;
+	readonly activeOptionalDependencies: ReadonlySet<string>;
+};
+
 async function activate(
 	plugin: ValidPlugin,
 	{ capabilityProviders, hookTimeout }: KernelOptions,
-	failures: LoadFailures,
+	{ failures, activeOptionalDependencies }: ActivationState,
 ): Promise<LoadFailure | undefined> {
 	for (const required of plugin.requires.keys()) {
 		const cause = failures.find(required);
 		if (cause !== undefined)
 			return dependencyNotLoaded(plugin, required, cause);
 	}
-	const provision = provideContext(plugin, capabilityProviders);
+	const provision = provideContext(
+		plugin,
+		capabilityProviders,
+		activeOptionalDependencies,
+	);
 	if (!provision.provided) return provision.failure;
 	try {
 		const outcome = await runWithin(
@@ -353,6 +379,7 @@ type ContextProvision =
 function provideContext(
 	plugin: ValidPlugin,
 	providers: CapabilityProviders,
+	activeOptionalDependencies: ReadonlySet<string>,
 ): ContextProvision {
 	const granted = new Map<string, unknown>();
 	for (const capability of plugin.capabilities) {
@@ -379,6 +406,7 @@ function provideContext(
 					throw new UndeclaredCapabilityError(plugin.name, name);
 				return granted.get(name);
 			},
+			activeOptionalDependencies,
 		},
 	};
 }

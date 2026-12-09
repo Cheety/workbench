@@ -26,7 +26,9 @@ export type CheckedPluginPackage = {
 	readonly version: string;
 	readonly description: string | null;
 	readonly essential: boolean;
+	readonly workbench: string | null;
 	readonly requires: Readonly<Record<string, string>>;
+	readonly optional: Readonly<Record<string, string>>;
 	readonly entry: string;
 	readonly migrations: readonly Migration[];
 	readonly client:
@@ -79,7 +81,9 @@ async function checkDeclaredPlugin(
 			version: manifest.plugin.version,
 			description: declaration.description,
 			essential: manifest.plugin.essential,
+			workbench: manifest.plugin.workbench,
 			requires: Object.fromEntries(manifest.plugin.requires),
+			optional: Object.fromEntries(manifest.plugin.optional),
 			entry: declaration.entry,
 			migrations: migrations.value,
 			client: client.value,
@@ -93,7 +97,10 @@ type Checked<Value> = {
 };
 
 async function checkManifest(declaration: PluginDeclaration): Promise<{
-	readonly plugin?: Pick<ValidPlugin, "version" | "essential" | "requires">;
+	readonly plugin?: Pick<
+		ValidPlugin,
+		"version" | "essential" | "workbench" | "requires" | "optional"
+	>;
 	readonly problems: readonly string[];
 }> {
 	const invalid = (problems: readonly string[]) => ({

@@ -52,19 +52,22 @@ export type VerifiedArtifact = {
 	readonly catalog: ValidClientCatalog | undefined;
 };
 
+const pluginRangesSchema = z.record(
+	z.string().refine(isPluginId, "Not a plugin ID such as workbench/reference"),
+	z.string().refine(isSemVerRange, "Not a SemVer range such as ^1.2.0"),
+);
+
 const descriptionSchema = z.object({
 	format: z.literal(ARTIFACT_FORMAT),
 	plugin: z.string(),
 	version: z.string(),
 	essential: z.boolean(),
-	requires: z
-		.record(
-			z
-				.string()
-				.refine(isPluginId, "Not a plugin ID such as workbench/reference"),
-			z.string().refine(isSemVerRange, "Not a SemVer range such as ^1.2.0"),
-		)
+	workbench: z
+		.string()
+		.refine(isSemVerRange, "Not a SemVer range such as ^1.2.0")
 		.exactOptional(),
+	requires: pluginRangesSchema.exactOptional(),
+	optional: pluginRangesSchema.exactOptional(),
 	server: z.string(),
 	migrations: z.array(z.string()),
 	client: z

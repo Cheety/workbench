@@ -36,6 +36,7 @@ import { manualTimer } from "./testing/manual-timer.ts";
 import { PostgresGate } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const NOW = new Date("2026-11-27T09:00:00.000Z");
 
@@ -95,6 +96,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 					overrides: NO_OVERRIDES,
 					registrations: NO_REGISTRATIONS,
 					attempted: NO_ATTEMPTED_PLUGINS,
+					workbenchVersion: WORKBENCH_VERSION,
 				}),
 			),
 			settings: NO_SETTINGS,

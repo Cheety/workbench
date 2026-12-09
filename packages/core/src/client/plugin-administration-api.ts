@@ -41,6 +41,7 @@ const sourcesSchema = z.object({
 					version: z.string(),
 					description: z.string().nullable(),
 					requires: z.record(z.string(), z.string()),
+					optional: z.record(z.string(), z.string()),
 					digest: z.string().nullable(),
 				}),
 			),

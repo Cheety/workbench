@@ -20,6 +20,8 @@ import {
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
 
+const WORKBENCH_VERSION = "2.4.0";
+
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
 const ALICE: Actor = {
@@ -64,14 +66,14 @@ afterEach(async () => {
 function artifactOf(
 	plugin: string,
 	version: string,
-	requires?: Readonly<Record<string, string>>,
+	declared: Pick<ArtifactDescription, "requires" | "workbench"> = {},
 ): Uint8Array<ArrayBuffer> {
 	const description: ArtifactDescription = {
 		format: 1,
 		plugin,
 		version,
 		essential: false,
-		...(requires === undefined ? {} : { requires }),
+		...declared,
 		server: "server/plugin.js",
 		migrations: [],
 		client: null,
@@ -94,6 +96,7 @@ async function startInstance(): Promise<Instance> {
 		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
+		workbenchVersion: WORKBENCH_VERSION,
 		now: () => now,
 		sources: sourcesClientOf({
 			fetch: source.fetch,
@@ -186,7 +189,9 @@ async function startWithGalleryInstalled(): Promise<Instance> {
 	return instance;
 }
 
-const NOTES_1 = artifactOf(NOTES, "1.0.0", { [GALLERY]: "^1.0.0" });
+const NOTES_1 = artifactOf(NOTES, "1.0.0", {
+	requires: { [GALLERY]: "^1.0.0" },
+});
 
 async function startWithNotesRequiringGallery(): Promise<Instance> {
 	const instance = await startInstance();
@@ -701,7 +706,9 @@ describe("the confirmation of an update", () => {
 describe("the checks of an update", () => {
 	test("reject an artifact whose bytes do not match the digest of the source", async () => {
 		const instance = await startWithGalleryInstalled();
-		const claimed = sha256Of(artifactOf(GALLERY, "2.0.0", { "acme/x": "^1" }));
+		const claimed = sha256Of(
+			artifactOf(GALLERY, "2.0.0", { requires: { "acme/x": "^1" } }),
+		);
 		offer(instance, [
 			{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2, sha256: claimed },
 		]);
@@ -729,6 +736,26 @@ describe("the checks of an update", () => {
 			ok: false,
 			failure: { code: "core.artifact_version_mismatch" },
 		});
+	});
+
+	test("reject a version whose workbench range the version of the instance misses, keeping the installed one", async () => {
+		const instance = await startWithGalleryInstalled();
+		const incompatible = artifactOf(GALLERY, "2.0.0", {
+			workbench: "^3.0.0",
+		});
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: incompatible }]);
+
+		const result = await update(instance, confirmed("2.0.0", incompatible));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.plugin_incompatible_workbench",
+				detail: expect.stringContaining("this instance is 2.4.0"),
+			},
+		});
+		expect(await storedGallery(instance)).toMatchObject([{ version: "1.0.0" }]);
 	});
 
 	test("reject a version outside the range an active plugin requires, naming that plugin", async () => {
@@ -763,7 +790,9 @@ describe("the checks of an update", () => {
 
 	test("name the required plugins that are missing but offered", async () => {
 		const instance = await startWithGalleryInstalled();
-		const requiring = artifactOf(GALLERY, "2.0.0", { [MAPS]: "^1.0.0" });
+		const requiring = artifactOf(GALLERY, "2.0.0", {
+			requires: { [MAPS]: "^1.0.0" },
+		});
 		offer(instance, [
 			{
 				id: GALLERY,

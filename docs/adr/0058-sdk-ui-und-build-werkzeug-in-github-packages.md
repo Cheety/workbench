@@ -66,6 +66,8 @@ Das Werkzeug läuft unter Bun; es nutzt `Bun.build` und `Bun.resolveSync` und ba
 
 SDK, Designsystem und Werkzeug haben je eine eigene Version nach Semantic Versioning, unabhängig voneinander und von der Version der Instanz.
 
+Für SDK und Designsystem abgelöst durch ADR-0074: Core, SDK und UI tragen eine gemeinsame Version, gegen die die Instanz die Range `workbench` eines Plugins prüft. Das Werkzeug behält seine eigene.
+
 - **Major** heißt: Wer das Paket nutzt, muss sich ändern, um mit der neuen Version weiter zu funktionieren. Beim SDK und beim Designsystem ist das ein entfernter, umbenannter oder umgedeuteter Export, eine geänderte Signatur oder ein Token, der wegfällt. Beim Werkzeug ist es eine geänderte oder entfernte Option der CLI, ein neues `format` von `artifact.json` oder `workbench-source.json` oder eine Prüfregel, die ein bisher angenommenes Plugin-Paket ablehnt.
 - **Minor**: etwas kommt hinzu, Bestehendes funktioniert unverändert.
 - **Patch**: eine Korrektur ohne Änderung der API.

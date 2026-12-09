@@ -55,7 +55,11 @@ const ACME_SOURCE = sourceOf("acme", [
 		description: "Notes with a title and a body",
 		requires: {},
 	},
-	{ ...offered("acme/tasks", "0.3.1"), requires: { "acme/notes": "^1.2.0" } },
+	{
+		...offered("acme/tasks", "0.3.1"),
+		requires: { "acme/notes": "^1.2.0" },
+		optional: { "acme/tags": "^2.0.0" },
+	},
 ]);
 
 const ACME_SOURCE_LATER = sourceOf("acme", [offered("acme/notes", "1.3.0")]);
@@ -160,7 +164,7 @@ async function installFromSource(
 }
 
 describe("adding a source", () => {
-	test("lists the plugins it offers with publisher, name, version, description, digest and the plugins they require", async () => {
+	test("lists the plugins it offers with publisher, name, version, description, digest and the plugins they require or use when present", async () => {
 		const instance = await startInstance();
 		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
 		await addSource(instance, SOURCE_FILE);
@@ -180,6 +184,7 @@ describe("adding a source", () => {
 							version: "1.2.0",
 							description: "Notes with a title and a body",
 							requires: {},
+							optional: {},
 							digest: DIGEST,
 						},
 						{
@@ -189,6 +194,7 @@ describe("adding a source", () => {
 							version: "0.3.1",
 							description: null,
 							requires: { "acme/notes": "^1.2.0" },
+							optional: { "acme/tags": "^2.0.0" },
 							digest: DIGEST,
 						},
 					],
@@ -209,6 +215,21 @@ describe("adding a source", () => {
 
 		expect(sources).toMatchObject({
 			sources: [{ plugins: [{ plugin: "acme/notes", digest: null }] }],
+		});
+	});
+
+	test("lists no optional plugins for a plugin whose source was last fetched before the instance kept them", async () => {
+		const instance = await startInstance();
+		await instance.harness.sql`
+			INSERT INTO core.plugin_sources (id, publisher, url, offered, fetched_at, added_at)
+			VALUES (${crypto.randomUUID()}, 'acme', 'https://example.org/source.json',
+				${JSON.stringify([{ id: "acme/notes", version: "1.2.0", description: null, requires: {}, sha256: DIGEST }])}::text::jsonb,
+				${INSTALLED_AT}, ${INSTALLED_AT})`;
+
+		const sources = await listSources(instance.harness);
+
+		expect(sources).toMatchObject({
+			sources: [{ plugins: [{ plugin: "acme/notes", optional: {} }] }],
 		});
 	});
 

@@ -45,6 +45,7 @@ import { shutDownOnce } from "./shutdown-trigger.ts";
 import { sourcesClientOf } from "./sources-client.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const CLOSED_PIPE = "EPIPE";
 
@@ -203,6 +204,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 						setTimer: setSystemTimer,
 						maxArtifactBytes: config.pluginArtifactMaxBytes,
 					}),
+					workbenchVersion: WORKBENCH_VERSION,
 					stopSignal,
 					logger,
 				});

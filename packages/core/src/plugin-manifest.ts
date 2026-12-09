@@ -55,7 +55,9 @@ export type ValidPlugin = {
 	readonly name: string;
 	readonly version: string;
 	readonly essential: boolean;
+	readonly workbench: string | null;
 	readonly requires: ReadonlyMap<string, string>;
+	readonly optional: ReadonlyMap<string, string>;
 	readonly capabilities: readonly string[];
 	readonly operations: readonly RegisteredOperation[];
 	readonly settings: readonly DeclaredSetting[];
@@ -111,7 +113,9 @@ export async function validatePlugin(
 		};
 	}
 	const essential = readEssential(definition.manifest);
-	const requires = readRequires(definition.manifest);
+	const workbench = readWorkbench(definition.manifest);
+	const requires = readPluginRanges(definition.manifest, "requires");
+	const optional = readPluginRanges(definition.manifest, "optional");
 	const capabilities = readCapabilities(
 		definition.manifest,
 		offeredCapabilities,
@@ -144,7 +148,10 @@ export async function validatePlugin(
 	const problems = [
 		...nameProblems(definition.manifest, declaredId),
 		...essential.problems,
+		...workbench.problems,
 		...requires.problems,
+		...optional.problems,
+		...bothRequiredAndOptional(requires.value, optional.value),
 		...capabilities.problems,
 		...migrationProblems(loadMigrations, capabilities.value),
 		...hookProblems(definition, "activate"),
@@ -172,7 +179,9 @@ export async function validatePlugin(
 			name: declaredId,
 			version,
 			essential: essential.value,
+			workbench: workbench.value,
 			requires: requires.value,
+			optional: optional.value,
 			capabilities: capabilities.value,
 			operations: operations.value,
 			settings: settings.value,
@@ -225,31 +234,57 @@ function readEssential(manifest: unknown): Read<boolean> {
 	return { value: essential, problems: [] };
 }
 
-function readRequires(manifest: unknown): Read<ReadonlyMap<string, string>> {
-	const requires = isRecord(manifest) ? manifest.requires : undefined;
-	if (requires === undefined) return { value: new Map(), problems: [] };
-	if (!isRecord(requires)) {
+function readWorkbench(manifest: unknown): Read<string | null> {
+	const workbench = isRecord(manifest) ? manifest.workbench : undefined;
+	if (workbench === undefined) return { value: null, problems: [] };
+	if (!isSemVerRange(workbench))
+		return {
+			value: null,
+			problems: ['manifest.workbench must be a SemVer range such as "^1.2.0"'],
+		};
+	return { value: workbench, problems: [] };
+}
+
+function readPluginRanges(
+	manifest: unknown,
+	field: "requires" | "optional",
+): Read<ReadonlyMap<string, string>> {
+	const ranges = isRecord(manifest) ? manifest[field] : undefined;
+	if (ranges === undefined) return { value: new Map(), problems: [] };
+	if (!isRecord(ranges)) {
 		return {
 			value: new Map(),
-			problems: ["manifest.requires must be an object"],
+			problems: [`manifest.${field} must be an object`],
 		};
 	}
 	const value = new Map<string, string>();
 	const problems: string[] = [];
-	for (const [required, range] of Object.entries(requires)) {
-		if (!isPluginId(required)) {
+	for (const [plugin, range] of Object.entries(ranges)) {
+		if (!isPluginId(plugin)) {
 			problems.push(
-				`manifest.requires names ${quote(required)}, which is not a plugin ID`,
+				`manifest.${field} names ${quote(plugin)}, which is not a plugin ID`,
 			);
 		} else if (!isSemVerRange(range)) {
 			problems.push(
-				`manifest.requires.${required} must be a SemVer range such as "^1.2.0"`,
+				`manifest.${field}.${plugin} must be a SemVer range such as "^1.2.0"`,
 			);
 		} else {
-			value.set(required, range);
+			value.set(plugin, range);
 		}
 	}
 	return { value, problems };
+}
+
+function bothRequiredAndOptional(
+	requires: ReadonlyMap<string, string>,
+	optional: ReadonlyMap<string, string>,
+): readonly string[] {
+	return [...optional.keys()]
+		.filter((plugin) => requires.has(plugin))
+		.map(
+			(plugin) =>
+				`manifest.optional names ${quote(plugin)}, which manifest.requires already names`,
+		);
 }
 
 function readCapabilities(

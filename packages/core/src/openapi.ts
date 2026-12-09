@@ -44,6 +44,7 @@ import {
 	SESSION_PATH,
 } from "./session-api.ts";
 import { declaredSettingsOf } from "./settings.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 export const OPENAPI_DOCUMENT_PATH = fileURLToPath(
 	new URL("../../../docs/openapi.json", import.meta.url),
@@ -722,6 +723,7 @@ async function operationsOf(
 			),
 			registrations: NO_REGISTRATIONS,
 			attempted: NO_ATTEMPTED_PLUGINS,
+			workbenchVersion: WORKBENCH_VERSION,
 		}),
 		...plugins.flatMap((plugin) => plugin.operations),
 	];

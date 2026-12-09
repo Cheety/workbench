@@ -8473,6 +8473,11 @@
 																	"propertyNames": { "type": "string" },
 																	"additionalProperties": { "type": "string" }
 																},
+																"optional": {
+																	"type": "object",
+																	"propertyNames": { "type": "string" },
+																	"additionalProperties": { "type": "string" }
+																},
 																"digest": { "type": ["string", "null"] }
 															},
 															"required": [
@@ -8482,6 +8487,7 @@
 																"version",
 																"description",
 																"requires",
+																"optional",
 																"digest"
 															],
 															"additionalProperties": false
