@@ -1,7 +1,11 @@
 import { readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SOURCE_FILE } from "./artifact-format.ts";
-import { isStagingDirectory, stagingDirectoryOf } from "./built-in-sources.ts";
+import {
+	removeEndedStagingDirectories,
+	stagingDirectoryOf,
+} from "./built-in-sources.ts";
+import { type InstanceProcess, thisInstanceProcess } from "./plugin-cache.ts";
 import { readPluginDeclaration } from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
@@ -36,11 +40,12 @@ export async function buildBuiltInSource({
 		throw new BuiltInSourceBuildError([
 			`no plugin package found in ${repository}`,
 		]);
-	await removeStagingDirectories(sourcesDirectory);
+	const builder = await thisInstanceProcess();
+	await removeEndedStagingDirectories(sourcesDirectory, builder);
 	const problems: string[] = [];
 	for (const publisher of publishers) {
 		try {
-			await buildSource(repository, sourcesDirectory, publisher);
+			await buildSource({ repository, sourcesDirectory }, publisher, builder);
 		} catch (error) {
 			if (!(error instanceof BuiltInSourceBuildError)) throw error;
 			problems.push(...error.problems);
@@ -80,14 +85,6 @@ async function removeSourcesOfOtherPublishers(
 			await rm(directory, { recursive: true, force: true });
 }
 
-async function removeStagingDirectories(
-	sourcesDirectory: string,
-): Promise<void> {
-	for (const directory of await subdirectoriesOf(sourcesDirectory))
-		if (isStagingDirectory(directory))
-			await rm(directory, { recursive: true, force: true });
-}
-
 async function subdirectoriesOf(directory: string): Promise<readonly string[]> {
 	try {
 		const entries = await readdir(directory, { withFileTypes: true });
@@ -101,12 +98,12 @@ async function subdirectoriesOf(directory: string): Promise<readonly string[]> {
 }
 
 async function buildSource(
-	repository: string,
-	sourcesDirectory: string,
+	{ repository, sourcesDirectory }: BuiltInSourceBuildOptions,
 	publisher: string,
+	builder: InstanceProcess,
 ): Promise<void> {
 	const source = join(sourcesDirectory, publisher);
-	const staging = stagingDirectoryOf(sourcesDirectory, publisher);
+	const staging = stagingDirectoryOf(sourcesDirectory, publisher, builder);
 	try {
 		await runBuild(repository, staging, publisher);
 		await rm(source, { recursive: true, force: true });

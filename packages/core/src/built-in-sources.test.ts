@@ -10,7 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
-import { readBuiltInSources } from "./built-in-sources.ts";
+import {
+	readBuiltInSources,
+	removeEndedStagingDirectories,
+	stagingDirectoryOf,
+} from "./built-in-sources.ts";
 import type { PluginPackage } from "./discovered-plugins.ts";
 import { type LoadedPlugins, loadArtifacts } from "./plugin-artifacts.ts";
 import { prepareArtifactCache, thisInstanceProcess } from "./plugin-cache.ts";
@@ -694,5 +698,80 @@ describe("a stored artifact the instance loads", () => {
 				detail: expect.stringContaining(sha256(installed)),
 			},
 		]);
+	});
+});
+
+const THIS_PROCESS = await thisInstanceProcess();
+
+async function endedProcess(): Promise<number> {
+	const ended = Bun.spawn([process.execPath, "--version"], {
+		stdout: "ignore",
+	});
+	await ended.exited;
+	return ended.pid;
+}
+
+async function leaveStagingDirectory(directory: string): Promise<void> {
+	await mkdir(directory);
+	await Bun.write(join(directory, "acme-notes-1.2.0.tar.gz"), notesArtifact());
+}
+
+describe("staging directories of builds", () => {
+	test("are removed once the process of their build has ended", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		await leaveStagingDirectory(
+			stagingDirectoryOf(sources, "acme", {
+				...THIS_PROCESS,
+				pid: await endedProcess(),
+			}),
+		);
+
+		await removeEndedStagingDirectories(sources, THIS_PROCESS);
+
+		expect(await readdir(sources)).toEqual([]);
+	});
+
+	test("are removed when they name no build process", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		await leaveStagingDirectory(join(sources, ".acme.staging"));
+
+		await removeEndedStagingDirectories(sources, THIS_PROCESS);
+
+		expect(await readdir(sources)).toEqual([]);
+	});
+
+	test("are kept while the process of their build runs", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		const staging = stagingDirectoryOf(sources, "acme", THIS_PROCESS);
+		await leaveStagingDirectory(staging);
+
+		await removeEndedStagingDirectories(sources, THIS_PROCESS);
+
+		expect(await readdir(staging)).toEqual(["acme-notes-1.2.0.tar.gz"]);
+	});
+
+	test("are kept when their build ran on another host", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		const staging = stagingDirectoryOf(sources, "acme", {
+			host: "elsewhere.example",
+			pid: await endedProcess(),
+		});
+		await leaveStagingDirectory(staging);
+
+		await removeEndedStagingDirectories(sources, THIS_PROCESS);
+
+		expect(await readdir(staging)).toEqual(["acme-notes-1.2.0.tar.gz"]);
+	});
+
+	test("leave sources and a missing sources directory alone", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		await writeSource(sources, "acme", [
+			{ id: "acme/notes", bytes: notesArtifact() },
+		]);
+
+		await removeEndedStagingDirectories(sources, THIS_PROCESS);
+		await removeEndedStagingDirectories(join(sources, "absent"), THIS_PROCESS);
+
+		expect(await readdir(sources)).toEqual(["acme"]);
 	});
 });

@@ -9,13 +9,15 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
 	BuiltInSourceBuildError,
 	buildBuiltInSource,
 } from "./built-in-source-build.ts";
+import { stagingDirectoryOf } from "./built-in-sources.ts";
 import type { BuiltInSourcesConfig } from "./config.ts";
 import type { LoadedPlugins } from "./plugin-artifacts.ts";
+import { thisInstanceProcess } from "./plugin-cache.ts";
 import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 
 const REPOSITORY = join(import.meta.dir, "..", "..", "..");
@@ -148,6 +150,24 @@ describe("building the built-in source", () => {
 		});
 
 		expect(await readdir(sourcesDirectory)).toEqual(["acme"]);
+	});
+
+	test("keeps the staging directory of a build whose process still runs", async () => {
+		const sourcesDirectory = await temporaryDirectory("workbench-sources-");
+		const running = stagingDirectoryOf(sourcesDirectory, "globex", {
+			...(await thisInstanceProcess()),
+			pid: process.ppid,
+		});
+		await mkdir(running);
+
+		await buildBuiltInSource({
+			repository: await monorepoWith(["acme/tasks"]),
+			sourcesDirectory,
+		});
+
+		expect((await readdir(sourcesDirectory)).toSorted()).toEqual(
+			[basename(running), "acme"].toSorted(),
+		);
 	});
 
 	test("keeps the last built source of each publisher when a rebuild fails", async () => {

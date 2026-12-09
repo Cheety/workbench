@@ -18,6 +18,13 @@ import {
 	sha256Of,
 	verifyArtifact,
 } from "./plugin-artifacts.ts";
+import {
+	hasEnded,
+	type InstanceProcess,
+	ownerIn,
+	ownerLabel,
+	removeLeftDirectory,
+} from "./plugin-cache.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";
@@ -65,18 +72,23 @@ const STAGING_PREFIX = ".";
 
 const STAGING_SUFFIX = ".staging";
 
+const STAGING_NAME = /^\.[^.]+\.(?<owner>.+)\.staging$/;
+
 /**
- * The directory a build fills with the source of `publisher` before it
- * replaces that source. A reader never takes it for a source, so a build that
- * crashed while filling it leaves the built-in sources as they were.
+ * The directory the build process `builder` fills with the source of
+ * `publisher` before it replaces that source. A reader never takes it for a
+ * source, so a build that crashed while filling it leaves the built-in
+ * sources as they were; `removeEndedStagingDirectories` removes it once
+ * `builder` has ended.
  */
 export function stagingDirectoryOf(
 	sourcesDirectory: string,
 	publisher: string,
+	builder: InstanceProcess,
 ): string {
 	return join(
 		sourcesDirectory,
-		`${STAGING_PREFIX}${publisher}${STAGING_SUFFIX}`,
+		`${STAGING_PREFIX}${publisher}.${ownerLabel(builder)}${STAGING_SUFFIX}`,
 	);
 }
 
@@ -85,14 +97,34 @@ export function isStagingDirectory(directory: string): boolean {
 	return name.startsWith(STAGING_PREFIX) && name.endsWith(STAGING_SUFFIX);
 }
 
+/**
+ * Removes the staging directories in `sourcesDirectory` whose build process
+ * has ended as far as `observer` can tell, and those that name no build
+ * process. Staging directories of builds still running stay, and so do those
+ * this process may not remove.
+ */
+export async function removeEndedStagingDirectories(
+	sourcesDirectory: string,
+	observer: InstanceProcess,
+): Promise<void> {
+	for (const directory of (await subdirectoriesIn(sourcesDirectory)) ?? []) {
+		if (!isStagingDirectory(directory)) continue;
+		const label = STAGING_NAME.exec(basename(directory))?.groups?.owner;
+		const builder = label === undefined ? null : ownerIn(label);
+		if (builder === null || hasEnded(builder, observer))
+			await removeLeftDirectory(directory);
+	}
+}
+
 export async function readBuiltInSources(
 	sourcesDirectory: string,
 ): Promise<BuiltInSourcesRead> {
-	const directories = await sourceDirectoriesIn(sourcesDirectory);
+	const directories = await subdirectoriesIn(sourcesDirectory);
 	if (directories === null) return { kind: "missing" };
 	const sources: SourceRead[] = [];
 	for (const directory of directories)
-		sources.push(await readSource(directory));
+		if (!isStagingDirectory(directory))
+			sources.push(await readSource(directory));
 	const artifacts = sources.flatMap((source) =>
 		source.kind === "read" ? source.artifacts : [],
 	);
@@ -110,7 +142,7 @@ export async function readBuiltInSources(
 	};
 }
 
-async function sourceDirectoriesIn(
+async function subdirectoriesIn(
 	sourcesDirectory: string,
 ): Promise<readonly string[] | null> {
 	try {
@@ -118,7 +150,6 @@ async function sourceDirectoriesIn(
 		return entries
 			.filter((entry) => entry.isDirectory())
 			.map((entry) => join(sourcesDirectory, entry.name))
-			.filter((directory) => !isStagingDirectory(directory))
 			.sort();
 	} catch (error) {
 		if (systemFailureReason(error) === "ENOENT") return null;
