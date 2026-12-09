@@ -17,6 +17,7 @@ const ACME_SOURCE = JSON.stringify({
 			version: "1.2.0",
 			description: "Notes with a title and a body",
 			requires: {},
+			optional: { "acme/tags": "^2.0.0" },
 			artifact: {
 				url: "https://example.org/acme-notes-1.2.0.tar.gz",
 				sha256: DIGEST,
@@ -54,7 +55,7 @@ afterEach(async () => {
 });
 
 describe("fetching a source", () => {
-	test("yields its publisher and plugins, with no requirements where a plugin lists none and no description where it names none", async () => {
+	test("yields its publisher and plugins, with no required or optional plugins where a plugin lists none and no description where it names none", async () => {
 		source.serve(SOURCE_FILE, ACME_SOURCE);
 
 		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE));
@@ -69,6 +70,7 @@ describe("fetching a source", () => {
 						version: "1.2.0",
 						description: "Notes with a title and a body",
 						requires: {},
+						optional: { "acme/tags": "^2.0.0" },
 						artifact: {
 							url: "https://example.org/acme-notes-1.2.0.tar.gz",
 							sha256: DIGEST,
@@ -79,6 +81,7 @@ describe("fetching a source", () => {
 						version: "0.3.1",
 						description: null,
 						requires: {},
+						optional: {},
 						artifact: {
 							url: "https://example.org/acme-tasks-0.3.1.tar.gz",
 							sha256: DIGEST,

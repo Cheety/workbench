@@ -63,13 +63,13 @@ Fehlt `--output` oder `--base-url`, ist eine Option unbekannt oder die Basis-URL
 
 Je Plugin `<herausgeber>-<name>-<version>.tar.gz` mit:
 
-| Pfad            | Inhalt                                                                                                                                                                                                                                                                                                           |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifact.json` | `format` (1), `plugin`, `version`, `essential`, `requires` (Plugin-ID auf SemVer-Range wie im Manifest, sonst `{}`), `server`, `migrations`, `client` (`entry`, `stylesheet`, `catalog` oder `null`); Pfade relativ zur Wurzel des Artefakts                                                                     |
-| `server/`       | der Server-Teil, gebündelt für Bun; `@workbench/sdk` bleibt extern                                                                                                                                                                                                                                               |
-| `client/`       | die Chunks des Client-Teils, gebündelt für den Browser; `react`, `react-dom`, `@workbench/ui` und `@workbench/sdk/client` bleiben samt Unterpfaden extern. Dazu das Stylesheet mit den Utilities der Klassen der Module, die der Client-Teil bündelt, auf den Tokens von `@workbench/ui`, ohne die Tokens selbst |
-| `migrations/`   | die SQL-Dateien unverändert                                                                                                                                                                                                                                                                                      |
-| `catalog.json`  | der Katalog als Daten, wie ihn die Shell erhält                                                                                                                                                                                                                                                                  |
+| Pfad            | Inhalt                                                                                                                                                                                                                                                                                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifact.json` | `format` (1), `plugin`, `version`, `essential`, `workbench` (SemVer-Range der passenden Workbench-Versionen wie im Manifest, fehlt ohne Angabe), `requires` und `optional` (je Plugin-ID auf SemVer-Range wie im Manifest, sonst `{}`), `server`, `migrations`, `client` (`entry`, `stylesheet`, `catalog` oder `null`); Pfade relativ zur Wurzel des Artefakts |
+| `server/`       | der Server-Teil, gebündelt für Bun; `@workbench/sdk` bleibt extern                                                                                                                                                                                                                                                                                              |
+| `client/`       | die Chunks des Client-Teils, gebündelt für den Browser; `react`, `react-dom`, `@workbench/ui` und `@workbench/sdk/client` bleiben samt Unterpfaden extern. Dazu das Stylesheet mit den Utilities der Klassen der Module, die der Client-Teil bündelt, auf den Tokens von `@workbench/ui`, ohne die Tokens selbst                                                |
+| `migrations/`   | die SQL-Dateien unverändert                                                                                                                                                                                                                                                                                                                                     |
+| `catalog.json`  | der Katalog als Daten, wie ihn die Shell erhält                                                                                                                                                                                                                                                                                                                 |
 
 Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus: Derselbe Stand ergibt dieselben Bytes und damit denselben Digest.
 
@@ -85,6 +85,7 @@ Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus:
 			"version": "1.2.0",
 			"description": "Notizen mit Titel und Text",
 			"requires": { "acme/tags": "^2.0.0" },
+			"optional": { "acme/maps": "^1.0.0" },
 			"artifact": {
 				"url": "https://github.com/acme/plugins/releases/download/v1.2.0/acme-notes-1.2.0.tar.gz",
 				"sha256": "<SHA-256 der Artefakt-Datei, Hex>"
@@ -95,7 +96,7 @@ Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus:
 }
 ```
 
-`plugins` ist nach ID sortiert. `description` ist die `description` der `package.json` des Plugin-Pakets und fehlt, wenn sie keine nennt; `requires` sind die Plugins, die das Manifest verlangt, mit ihrem Versionsbereich, `{}` für keine. Eine Instanz zeigt beides in der Liste der verfügbaren Plugins; fehlt `requires` in einer älteren Quelle, gilt das als keine Anforderung (ADR-0065). `signature` ist für eine Signatur der Quelle reserviert und bis dahin `null`.
+`plugins` ist nach ID sortiert. `description` ist die `description` der `package.json` des Plugin-Pakets und fehlt, wenn sie keine nennt; `requires` sind die Plugins, die das Manifest verlangt, mit ihrem Versionsbereich, `{}` für keine; `optional` ebenso die Plugins, die das Manifest nutzt, wenn sie da sind. Eine Instanz zeigt alle drei in der Liste der verfügbaren Plugins; fehlt `requires` oder `optional` in einer älteren Quelle, gilt das als keines (ADR-0065, ADR-0074). `signature` ist für eine Signatur der Quelle reserviert und bis dahin `null`.
 
 ## GitHub-Workflow
 

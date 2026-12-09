@@ -43,6 +43,7 @@ const offeredPlugin = z.object({
 	version: z.string(),
 	description: z.string().nullable(),
 	requires: z.record(z.string(), z.string()),
+	optional: z.record(z.string(), z.string()).default({}),
 	sha256: z.string().optional(),
 });
 
@@ -59,6 +60,7 @@ const availablePlugin = z.object({
 	version: z.string(),
 	description: z.string().nullable(),
 	requires: z.record(z.string(), z.string()),
+	optional: z.record(z.string(), z.string()),
 	digest: z.string().nullable(),
 });
 
@@ -104,13 +106,16 @@ export async function fetchedSource(
 
 export function offeredOf(source: FetchedSource): string {
 	return JSON.stringify(
-		source.plugins.map(({ id, version, description, requires, artifact }) => ({
-			id,
-			version,
-			description,
-			requires,
-			sha256: artifact.sha256,
-		})),
+		source.plugins.map(
+			({ id, version, description, requires, optional, artifact }) => ({
+				id,
+				version,
+				description,
+				requires,
+				optional,
+				sha256: artifact.sha256,
+			}),
+		),
 	);
 }
 
@@ -151,12 +156,13 @@ export const pluginSourceOperations = {
 					publisher,
 					url,
 					plugins: offered.map(
-						({ id, version, description, requires, sha256 }) => ({
+						({ id, version, description, requires, optional, sha256 }) => ({
 							plugin: id,
 							...pluginIdParts(pluginId(id)),
 							version,
 							description,
 							requires,
+							optional,
 							digest: sha256 ?? null,
 						}),
 					),

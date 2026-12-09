@@ -195,6 +195,7 @@
 	"availablePlugins": "Available plugins",
 	"pluginDescription": "Description",
 	"pluginRequirements": "Requirements",
+	"pluginOptionalDependencies": "Optional plugins",
 	"noPluginDescription": "No description",
 	"noPluginRequirements": "None",
 	"sourcePublisherTaken": "The instance already has a source or a built-in plugin of this publisher; change the URL of that source instead.",

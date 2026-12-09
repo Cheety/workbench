@@ -505,6 +505,33 @@ describe("an artifact the built-in sources refuse", () => {
 			},
 			"requires",
 		],
+		[
+			"an optional plugin that names no plugin ID",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					optional: { board: "^1.0.0" },
+				}),
+			},
+			"optional",
+		],
+		[
+			"an optional plugin without a SemVer range",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					optional: { "acme/board": "latest" },
+				}),
+			},
+			"optional",
+		],
+		[
+			"a workbench range that is no SemVer range",
+			{
+				bytes: notesArtifact({ ...NOTES_DESCRIPTION, workbench: "latest" }),
+			},
+			"workbench",
+		],
 		["bytes that are no archive", { bytes: new Uint8Array([1, 2, 3]) }, "gzip"],
 	])("is invalid with %s", async (_, change, named) => {
 		const sources = await temporaryDirectory("workbench-sources-");

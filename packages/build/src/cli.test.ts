@@ -42,7 +42,9 @@ const artifactDescriptionSchema = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	essential: z.boolean(),
+	workbench: z.string().optional(),
 	requires: z.record(z.string(), z.string()),
+	optional: z.record(z.string(), z.string()),
 	server: z.string(),
 	migrations: z.array(z.string()),
 	client: z
@@ -63,6 +65,7 @@ const sourceSchema = z.object({
 			version: z.string(),
 			description: z.string().optional(),
 			requires: z.record(z.string(), z.string()),
+			optional: z.record(z.string(), z.string()),
 			artifact: z.object({ url: z.string(), sha256: z.string() }),
 		}),
 	),
@@ -215,7 +218,9 @@ function tasksPlugin(options: {
 	readonly manifestName: string;
 	readonly pluginId?: string;
 	readonly packageName?: string;
+	readonly workbench?: string;
 	readonly requires?: Readonly<Record<string, string>>;
+	readonly optional?: Readonly<Record<string, string>>;
 }): PluginFiles {
 	return {
 		"package.json": packageJson(
@@ -225,7 +230,7 @@ function tasksPlugin(options: {
 		),
 		"src/plugin.ts": `import { definePlugin } from "@workbench/sdk";
 
-export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)}, requires: ${JSON.stringify(options.requires ?? {})} } });
+export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)},${options.workbench === undefined ? "" : ` workbench: ${JSON.stringify(options.workbench)},`} requires: ${JSON.stringify(options.requires ?? {})}, optional: ${JSON.stringify(options.optional ?? {})} } });
 `,
 	};
 }
@@ -308,7 +313,9 @@ describe("building the plugins of a monorepo", () => {
 			"plugin-notes": notesPlugin({ catalog: VALID_NOTES_CATALOG }),
 			"plugin-tasks": tasksPlugin({
 				manifestName: "acme/tasks",
+				workbench: "^0.1.0",
 				requires: { "acme/notes": "^1.2.0" },
+				optional: { "acme/tags": "^2.0.0" },
 			}),
 		});
 		output = await temporaryDirectory("workbench-artifacts-");
@@ -350,6 +357,20 @@ describe("building the plugins of a monorepo", () => {
 		expect([notes.description.requires, tasks.description.requires]).toEqual([
 			{},
 			{ "acme/notes": "^1.2.0" },
+		]);
+	});
+
+	test("records in each artifact the plugins its manifest uses when present", () => {
+		expect([notes.description.optional, tasks.description.optional]).toEqual([
+			{},
+			{ "acme/tags": "^2.0.0" },
+		]);
+	});
+
+	test("records in an artifact the workbench range its manifest names and none where it names none", () => {
+		expect([notes.description.workbench, tasks.description.workbench]).toEqual([
+			undefined,
+			"^0.1.0",
 		]);
 	});
 
@@ -418,7 +439,7 @@ describe("building the plugins of a monorepo", () => {
 		}
 	});
 
-	test("lists publisher, plugins, versions, descriptions, requirements, artifact URLs and matching digests in the workbench-source.json", async () => {
+	test("lists publisher, plugins, versions, descriptions, required and optional plugins, artifact URLs and matching digests in the workbench-source.json", async () => {
 		const source = sourceSchema.parse(
 			await Bun.file(join(output, "workbench-source.json")).json(),
 		);
@@ -433,6 +454,7 @@ describe("building the plugins of a monorepo", () => {
 					version: "1.2.0",
 					description: "Notes with a title and a body",
 					requires: {},
+					optional: {},
 					artifact: {
 						url: `${BASE_URL}acme-notes-1.2.0.tar.gz`,
 						sha256: sha256(notes.bytes),
@@ -442,6 +464,7 @@ describe("building the plugins of a monorepo", () => {
 					id: "acme/tasks",
 					version: "0.3.1",
 					requires: { "acme/notes": "^1.2.0" },
+					optional: { "acme/tags": "^2.0.0" },
 					artifact: {
 						url: `${BASE_URL}acme-tasks-0.3.1.tar.gz`,
 						sha256: sha256(tasks.bytes),
@@ -483,6 +506,7 @@ describe("building the plugins of a monorepo", () => {
 							version: "1.2.0",
 							description: "Notes with a title and a body",
 							requires: {},
+							optional: {},
 							artifact: {
 								url: `${BASE_URL}acme-notes-1.2.0.tar.gz`,
 								sha256: sha256(notes.bytes),
@@ -493,6 +517,7 @@ describe("building the plugins of a monorepo", () => {
 							version: "0.3.1",
 							description: null,
 							requires: { "acme/notes": "^1.2.0" },
+							optional: { "acme/tags": "^2.0.0" },
 							artifact: {
 								url: `${BASE_URL}acme-tasks-0.3.1.tar.gz`,
 								sha256: sha256(tasks.bytes),

@@ -31,6 +31,7 @@ export type SourcePluginOffer = {
 	readonly version: string;
 	readonly description: string | null;
 	readonly requires: Readonly<Record<string, string>>;
+	readonly optional: Readonly<Record<string, string>>;
 	readonly artifact: { readonly url: string; readonly sha256: string };
 };
 
@@ -82,6 +83,7 @@ const sourceSchema = z
 				version: z.string().min(1),
 				description: z.string().optional(),
 				requires: z.record(z.string(), z.string()).optional(),
+				optional: z.record(z.string(), z.string()).optional(),
 				artifact: z.object({
 					url: z.url({ protocol: /^https?$/ }),
 					sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -265,11 +267,12 @@ function parsed(url: URL, bytes: Uint8Array): SourceFetch {
 		source: {
 			publisher: source.data.publisher,
 			plugins: source.data.plugins.map(
-				({ id, version, description, requires, artifact }) => ({
+				({ id, version, description, requires, optional, artifact }) => ({
 					id,
 					version,
 					description: description ?? null,
 					requires: requires ?? {},
+					optional: optional ?? {},
 					artifact,
 				}),
 			),

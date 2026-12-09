@@ -191,6 +191,9 @@ function AvailablePluginsTable({
 					<th scope="col" className="py-1 pr-4">
 						{messages.pluginRequirements}
 					</th>
+					<th scope="col" className="py-1 pr-4">
+						{messages.pluginOptionalDependencies}
+					</th>
 					<th scope="col" className="py-1">
 						{messages.pluginAction}
 					</th>
@@ -205,7 +208,12 @@ function AvailablePluginsTable({
 						<td className="py-1 pr-4">
 							{plugin.description ?? messages.noPluginDescription}
 						</td>
-						<td className="py-1 pr-4">{requirementsText(plugin, messages)}</td>
+						<td className="py-1 pr-4">
+							{rangesText(plugin.requires, messages)}
+						</td>
+						<td className="py-1 pr-4">
+							{rangesText(plugin.optional, messages)}
+						</td>
 						<td className="py-1">
 							<InstallAction
 								plugin={plugin}
@@ -254,14 +262,12 @@ function urlIn(form: HTMLFormElement): string {
 	return String(new FormData(form).get("url") ?? "");
 }
 
-function requirementsText(
-	{ requires }: AvailablePlugin,
+function rangesText(
+	ranges: AvailablePlugin["requires"],
 	messages: ShellMessages,
 ): string {
-	const requirements = Object.entries(requires).map(
+	const named = Object.entries(ranges).map(
 		([plugin, range]) => `${plugin} ${range}`,
 	);
-	return requirements.length === 0
-		? messages.noPluginRequirements
-		: requirements.join(", ");
+	return named.length === 0 ? messages.noPluginRequirements : named.join(", ");
 }

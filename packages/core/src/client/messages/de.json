@@ -195,6 +195,7 @@
 	"availablePlugins": "Verfügbare Plugins",
 	"pluginDescription": "Beschreibung",
 	"pluginRequirements": "Voraussetzungen",
+	"pluginOptionalDependencies": "Optionale Plugins",
 	"noPluginDescription": "Keine Beschreibung",
 	"noPluginRequirements": "Keine",
 	"sourcePublisherTaken": "Die Instanz hat schon eine Quelle oder ein eingebautes Plugin dieses Herausgebers; ändere stattdessen die URL dieser Quelle.",

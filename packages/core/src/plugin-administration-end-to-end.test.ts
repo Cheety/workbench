@@ -62,6 +62,7 @@ const GALLERY_OFFER = JSON.stringify({
 			version: GALLERY_VERSION,
 			description: "Pictures in a grid",
 			requires: { "acme/maps": "^1.0.0" },
+			optional: { "acme/tags": "^2.0.0" },
 			artifact: {
 				url: "https://example.org/acme/plugins/acme-gallery-1.0.0.tar.gz",
 				sha256: "0".repeat(64),
@@ -804,7 +805,7 @@ describe("the plugin administration in a browser", () => {
 	);
 
 	test(
-		"lets the instance admin add a source by keyboard and shows its available plugins with publisher, name, version, description and requirements",
+		"lets the instance admin add a source by keyboard and shows its available plugins with publisher, name, version, description, required and optional plugins",
 		async () => {
 			const instance = await startInstance([LAYOUT]);
 			const source = startGallerySource();
@@ -828,6 +829,7 @@ describe("the plugin administration in a browser", () => {
 						GALLERY_VERSION,
 						"Pictures in a grid",
 						"acme/maps ^1.0.0",
+						"acme/tags ^2.0.0",
 						"Install",
 					],
 				],
