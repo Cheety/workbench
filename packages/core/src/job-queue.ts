@@ -34,6 +34,7 @@ import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
+import { isInShare, type JobShare, takenJobsOf } from "./worker-jobs.ts";
 import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export class UndeclaredJobError extends Error {
@@ -89,14 +90,20 @@ export async function enqueueJob(
 	if (!payload.valid) throw new InvalidJobPayloadError(name, payload.issues);
 	const { trigger } = enqueueing;
 	await transaction`
-		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
-		VALUES (${enqueueing.id}, ${name}, ${payload.json}::text::jsonb, ${enqueueing.workspace}, ${enqueueing.enqueuedAt}, ${enqueueing.enqueuedAt}, ${trigger?.actor.kind ?? null}, ${trigger?.actor.id ?? null}, ${trigger?.operation ?? null})`;
+		INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation, plugin_version)
+		VALUES (${enqueueing.id}, ${name}, ${payload.json}::text::jsonb, ${enqueueing.workspace}, ${enqueueing.enqueuedAt}, ${enqueueing.enqueuedAt}, ${trigger?.actor.kind ?? null}, ${trigger?.actor.id ?? null}, ${trigger?.operation ?? null}, ${pluginVersionOf(jobs, name)})`;
+}
+
+function pluginVersionOf(jobs: JobRegistry, name: string): string | null {
+	return jobs.pluginOf(name)?.version ?? null;
 }
 
 export type JobQueueOptions = {
 	readonly sql: SQL;
 	readonly cancellation: SQL;
 	readonly jobs: JobRegistry;
+	/** The jobs of `jobs` this process takes from the Job-Queue. */
+	readonly share: JobShare;
 	readonly hasCoreSchema: () => boolean;
 	readonly now: () => Date;
 	readonly newId: () => string;
@@ -258,9 +265,10 @@ export function createJobQueue(options: JobQueueOptions): JobQueue {
 function dueCronJobEnqueuerOf({
 	sql,
 	jobs,
+	share,
 	newJobId,
 	logger,
-}: Pick<JobQueueOptions, "sql" | "jobs" | "newJobId" | "logger">): (
+}: Pick<JobQueueOptions, "sql" | "jobs" | "share" | "newJobId" | "logger">): (
 	dueBy: Date,
 ) => Promise<void> {
 	const enqueuedDue = new Map<string, number>();
@@ -270,13 +278,14 @@ function dueCronJobEnqueuerOf({
 	};
 	return async (dueBy) => {
 		for (const job of jobs.cronJobs()) {
+			if (!isInShare(share, jobs.pluginOf(job.name))) continue;
 			if (isEnqueuedBeyond(job, dueBy)) continue;
 			const next = job.schedule.nextAfter(dueBy);
 			const missed = await missedDueTimesOf(sql, job, dueBy);
 			const dueTimes = [...missed.caughtUp, next];
 			await sql`
-				INSERT INTO core.jobs (id, name, due_at, enqueued_at, next_attempt_at)
-				SELECT due.id, ${job.name}, due.at::timestamptz, ${dueBy}, due.at::timestamptz
+				INSERT INTO core.jobs (id, name, due_at, enqueued_at, next_attempt_at, plugin_version)
+				SELECT due.id, ${job.name}, due.at::timestamptz, ${dueBy}, due.at::timestamptz, ${pluginVersionOf(jobs, job.name)}
 				FROM unnest(
 					${sql.array(
 						dueTimes.map(() => newJobId()),
@@ -379,9 +388,10 @@ async function claimNext(
 	{
 		sql,
 		jobs,
+		share,
 		now,
 		runTimeout,
-	}: Pick<JobQueueOptions, "sql" | "jobs" | "now" | "runTimeout">,
+	}: Pick<JobQueueOptions, "sql" | "jobs" | "share" | "now" | "runTimeout">,
 	dueBy: Date,
 ): Promise<ClaimedJob | undefined> {
 	const claimedAt = now();
@@ -395,7 +405,12 @@ async function claimNext(
 			SELECT job.id FROM core.jobs AS job
 			WHERE job.state = 'pending'
 				AND job.next_attempt_at <= ${dueBy}
-				AND job.name = ANY(${sql.array([...jobs.names()], "TEXT")}::text[])
+				AND EXISTS (
+					SELECT FROM jsonb_to_recordset(${JSON.stringify(takenJobsOf(jobs, share))}::text::jsonb)
+						AS taken (name text, version text)
+					WHERE taken.name = job.name
+						AND (taken.version IS NULL OR taken.version = job.plugin_version)
+				)
 				AND NOT EXISTS (
 					SELECT FROM core.workspaces trashed
 					WHERE trashed.id = job.workspace_id AND trashed.deleted_at IS NOT NULL

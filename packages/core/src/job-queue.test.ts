@@ -10,7 +10,12 @@ import { z } from "zod";
 import { Secret } from "./config.ts";
 import { type HookTimeout, setSystemTimer } from "./hook-timeout.ts";
 import { createJobQueue, enqueueJob } from "./job-queue.ts";
-import { type JobRegistry, readJobs, registerJobs } from "./job-registry.ts";
+import {
+	type JobPlugin,
+	type JobRegistry,
+	readJobs,
+	registerJobs,
+} from "./job-registry.ts";
 import { pluginOwner } from "./owner.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -26,6 +31,7 @@ import {
 	TEST_DATABASE_URL,
 } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
+import { EVERY_JOB, type JobShare } from "./worker-jobs.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const NOW = new Date("2026-11-27T09:00:00.000Z");
@@ -131,6 +137,7 @@ type QueueScenario = {
 	readonly runTimeout?: HookTimeout;
 	readonly newJobId?: () => string;
 	readonly hasCoreSchema?: () => boolean;
+	readonly share?: JobShare;
 };
 
 function queueOf(scenario: QueueScenario) {
@@ -140,6 +147,7 @@ function queueOf(scenario: QueueScenario) {
 		sql: scenario.sql,
 		cancellation: scenario.cancellation,
 		jobs: scenario.jobs,
+		share: scenario.share ?? EVERY_JOB,
 		hasCoreSchema: scenario.hasCoreSchema ?? (() => true),
 		now,
 		newId: () => "00000000-0000-4000-8000-000000000001",
@@ -1740,5 +1748,219 @@ describe("the job queue", () => {
 			JOB,
 			"00000000-0000-4000-b000-000000000002",
 		]);
+	});
+});
+
+const MAILER_1_0: JobPlugin = {
+	name: "acme/mailer",
+	version: "1.0.0",
+	jobClass: "heavy",
+};
+
+const MAILER_2_0: JobPlugin = { ...MAILER_1_0, version: "2.0.0" };
+
+const HEAVY_WORKER: JobShare = {
+	role: "worker",
+	workerJobs: { jobClasses: ["heavy"], plugins: [] },
+};
+
+const MAIN_BESIDE_HEAVY_WORKER: JobShare = { ...HEAVY_WORKER, role: "main" };
+
+function recordingReminders(ran: string[]): SendReminder {
+	return sendingReminders(async (job) => {
+		ran.push(job.id);
+	});
+}
+
+function mailerJobs(plugin: JobPlugin, definition: SendReminder): JobRegistry {
+	return registerJobs(
+		readJobs(pluginOwner(plugin.name), {
+			jobs: [definition],
+			cronJobs: undefined,
+		}).value,
+		[plugin],
+	);
+}
+
+async function pluginVersionsOfJobs(sql: SQL): Promise<unknown[]> {
+	const rows: unknown[] =
+		await sql`SELECT name, plugin_version FROM core.jobs ORDER BY name`;
+	return [...rows];
+}
+
+describe("the plugin version of a job", () => {
+	test("is the version of the loaded plugin that enqueued it", async () => {
+		const { sql } = await migratedDatabase();
+
+		await enqueueReminder(
+			sql,
+			mailerJobs(MAILER_1_0, recordingReminders([])),
+			JOB,
+		);
+
+		expect(await pluginVersionsOfJobs(sql)).toEqual([
+			{ name: "acme/mailer.sendReminder", plugin_version: "1.0.0" },
+		]);
+	});
+
+	test("is the version of the loaded plugin whose cron job fell due", async () => {
+		const database = await migratedDatabase();
+		const jobs = registerJobs(everyMinute([]).cronJobs(), [MAILER_1_0]);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(await pluginVersionsOfJobs(database.sql)).toContainEqual({
+			name: "acme/mailer.sendDigest",
+			plugin_version: "1.0.0",
+		});
+	});
+});
+
+describe("a Worker-Prozess", () => {
+	test("runs the jobs of the Job-Klasse it was given", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		const jobs = mailerJobs(MAILER_1_0, recordingReminders(ran));
+		await enqueueReminder(database.sql, jobs, JOB);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+			share: HEAVY_WORKER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(ran).toEqual([JOB]);
+	});
+
+	test("runs the jobs of the plugin it was given, whatever Job-Klasse the plugin suggests", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		const jobs = mailerJobs(
+			{ ...MAILER_1_0, jobClass: null },
+			recordingReminders(ran),
+		);
+		await enqueueReminder(database.sql, jobs, JOB);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+			share: {
+				role: "worker",
+				workerJobs: { jobClasses: [], plugins: ["acme/mailer"] },
+			},
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(ran).toEqual([JOB]);
+	});
+
+	test("leaves the jobs of other Job-Klassen to the main process", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		const jobs = mailerJobs(
+			{ ...MAILER_1_0, jobClass: "light" },
+			recordingReminders(ran),
+		);
+		await enqueueReminder(database.sql, jobs, JOB);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+			share: HEAVY_WORKER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(ran).toEqual([]);
+	});
+
+	test("takes no job that carries another version of its plugin than the one it loaded", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		await enqueueReminder(
+			database.sql,
+			mailerJobs(MAILER_2_0, recordingReminders([])),
+			JOB,
+		);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs: mailerJobs(MAILER_1_0, recordingReminders(ran)),
+			share: HEAVY_WORKER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect({ ran, pending: await failureOf(database.sql) }).toEqual({
+			ran: [],
+			pending: [{ state: "pending", attempts: 0, failure_reason: null }],
+		});
+	});
+
+	test("enqueues no due time of a cron job it does not run", async () => {
+		const database = await migratedDatabase();
+		const jobs = registerJobs(everyMinute([]).cronJobs(), [
+			{ ...MAILER_1_0, jobClass: null },
+		]);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+			share: HEAVY_WORKER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(await pluginVersionsOfJobs(database.sql)).toEqual([]);
+	});
+});
+
+describe("the main process beside a Worker-Prozess", () => {
+	test("leaves the jobs of the worker's Job-Klasse to the worker", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		const jobs = mailerJobs(MAILER_1_0, recordingReminders(ran));
+		await enqueueReminder(database.sql, jobs, JOB);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+			share: MAIN_BESIDE_HEAVY_WORKER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(ran).toEqual([]);
+	});
+
+	test("runs the jobs of other Job-Klassen whatever plugin version they carry", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		await enqueueReminder(
+			database.sql,
+			mailerJobs({ ...MAILER_2_0, jobClass: "light" }, recordingReminders([])),
+			JOB,
+		);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs: mailerJobs(
+				{ ...MAILER_1_0, jobClass: "light" },
+				recordingReminders(ran),
+			),
+			share: MAIN_BESIDE_HEAVY_WORKER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(ran).toEqual([JOB]);
 	});
 });

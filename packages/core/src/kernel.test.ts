@@ -393,6 +393,12 @@ describe("plugin kernel", () => {
 			["manifest.workbench", "SemVer range"],
 		],
 		[
+			"a Job-Klasse that is not a lowercase name",
+			{ manifest: { name: "acme/board", jobClass: "Heavy Work" } },
+			"1.0.0",
+			["manifest.jobClass", "lowercase letters and digits"],
+		],
+		[
 			"an optional dependency that is not a plugin ID",
 			{
 				manifest: { name: "acme/board", optional: { "Not A Name": "^1.0.0" } },
@@ -3190,6 +3196,47 @@ describe("jobs of a plugin", () => {
 			expect.objectContaining({ name: "acme/board.archiveCards" }),
 		);
 		expect(plugins.jobs.find("archiveCards")).toBeUndefined();
+	});
+
+	test("knows the version and the Job-Klasse of the plugin that declares a job", async () => {
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board", jobClass: "heavy" },
+						jobs: [archiveCards],
+					}),
+					"2.1.0",
+				),
+			],
+			enabledPlugins: ["acme/board"],
+		});
+
+		expect(plugins.jobs.pluginOf("acme/board.archiveCards")).toEqual({
+			name: "acme/board",
+			version: "2.1.0",
+			jobClass: "heavy",
+		});
+	});
+
+	test("knows no Job-Klasse of a plugin whose manifest suggests none", async () => {
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board" },
+						jobs: [archiveCards],
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board"],
+		});
+
+		expect(plugins.jobs.pluginOf("acme/board.archiveCards")).toEqual({
+			name: "acme/board",
+			version: "1.0.0",
+			jobClass: null,
+		});
 	});
 
 	test("registers no job of a plugin that is not loaded", async () => {

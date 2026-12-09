@@ -37,6 +37,7 @@ import { PostgresGate } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
+import { EVERY_JOB } from "./worker-jobs.ts";
 
 const NOW = new Date("2026-11-27T09:00:00.000Z");
 
@@ -113,6 +114,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 			secretsKey: testSecretsKey(),
 			instanceAdmins: [],
 			oidc: composition.oidc,
+			jobShare: EVERY_JOB,
 		},
 		now: () => NOW,
 		newId: () => "00000000-0000-4000-a000-000000000001",

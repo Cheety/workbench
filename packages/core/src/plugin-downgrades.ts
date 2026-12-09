@@ -13,6 +13,7 @@ import { migrationsToRestore } from "./plugin-snapshot-restores.ts";
 import { failOnBrokenDependents } from "./plugin-updates.ts";
 import { quote } from "./quote.ts";
 import { waitForMigrationLock } from "./schema-migrations.ts";
+import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
 
 const confirmedDowngrade = z.object({
 	plugin: z.string().refine(isPluginId, "Not a plugin ID"),
@@ -139,6 +140,7 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 					replaced_digest = NULL,
 					replaced_artifact = NULL
 				WHERE publisher = ${publisher} AND name = ${name}`;
+			await notifyInstalledPluginsChanged(ctx.sql);
 			return {
 				plugin,
 				version,

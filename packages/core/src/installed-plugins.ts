@@ -8,6 +8,7 @@ import type { Logger } from "./logger.ts";
 import { type LoadedPlugins, loadArtifacts } from "./plugin-artifacts.ts";
 import type { ArtifactCache } from "./plugin-cache.ts";
 import { PLUGIN_ID_SEPARATOR, pluginId, pluginIdParts } from "./plugin-id.ts";
+import type { LoadedPlugin } from "./started-plugins.ts";
 
 const BUILT_IN_SOURCE = "built_in";
 
@@ -19,6 +20,7 @@ export type BuiltInInstallation = {
 
 export type ActivePlugins = {
 	readonly active: readonly string[];
+	readonly loaded: readonly LoadedPlugin[];
 	readonly plugins: LoadedPlugins;
 };
 
@@ -83,6 +85,11 @@ export async function loadActivePlugins(
 	}));
 	return {
 		active: artifacts.map((artifact) => artifact.pluginId),
+		loaded: artifacts.map(({ pluginId, version, digest }) => ({
+			plugin: pluginId,
+			version,
+			digest,
+		})),
 		plugins: await loadArtifacts(cache, artifacts),
 	};
 }

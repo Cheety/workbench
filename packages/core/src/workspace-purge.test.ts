@@ -31,6 +31,7 @@ import {
 import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
+import { EVERY_JOB } from "./worker-jobs.ts";
 import {
 	PURGE_LIMITS,
 	type PurgeLimits,
@@ -445,6 +446,7 @@ async function startLimitedPurge(limits: PurgeLimits): Promise<LimitedPurge> {
 	const jobs = createJobQueue({
 		sql: database.sql,
 		cancellation: database.cancellation,
+		share: EVERY_JOB,
 		jobs: registerJobs(purge.value),
 		hasCoreSchema: () => true,
 		now: () => now,

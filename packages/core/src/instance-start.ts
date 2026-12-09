@@ -222,6 +222,7 @@ export function createInstanceStart(
 			find: (name) => jobs.find(name),
 			names: () => jobs.names(),
 			cronJobs: () => jobs.cronJobs(),
+			pluginOf: (name) => jobs.pluginOf(name),
 		},
 		pluginClients: { get: (name) => clients.get(name) },
 		pluginFiles: { get: (path) => files.get(path) },

@@ -6,6 +6,7 @@ import { sha256Of } from "./plugin-artifacts.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type FakeSource,
 	manualTimer,
@@ -312,6 +313,16 @@ describe("downgrading a plugin", () => {
 		expect(await restoreAtNextStart(instance)).toMatchObject([
 			{ plugin: GALLERY, version: "1.0.0", takenAt: TAKEN_AT.toISOString() },
 		]);
+	});
+
+	test("tells the Worker-Prozesse that the active plugins changed", async () => {
+		const instance = await startWithGalleryUpdated();
+		const change = await listenForActivePluginsChange(instance.harness.sql);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		await change.notified;
+		await change.stop();
 	});
 
 	test("makes a restart pending until the Snapshot is restored, even for an inactive plugin", async () => {

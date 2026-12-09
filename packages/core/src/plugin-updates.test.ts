@@ -8,6 +8,7 @@ import { sha256Of } from "./plugin-artifacts.ts";
 import { checkForUpdatesJob } from "./plugin-updates.ts";
 import { withMigrationLock } from "./schema-migrations.ts";
 import type { SourceFetch, SourcesClient } from "./sources-client.ts";
+import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type FakeSource,
 	manualTimer,
@@ -618,6 +619,16 @@ describe("updating a plugin", () => {
 		expect((await listedPlugins(instance)).plugins).toMatchObject([
 			{ plugin: GALLERY, version: "2.0.0", availableUpdate: null },
 		]);
+	});
+
+	test("tells the Worker-Prozesse that the installed plugins changed", async () => {
+		const instance = await startWithGalleryUpdateFound();
+		const change = await listenForActivePluginsChange(instance.harness.sql);
+
+		await succeeded(update(instance, confirmed("2.0.0", GALLERY_2)));
+
+		await change.notified;
+		await change.stop();
 	});
 
 	test("waits while a start holds the migration lock and stores the version once it is released", async () => {

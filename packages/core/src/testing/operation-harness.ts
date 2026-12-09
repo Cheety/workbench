@@ -72,6 +72,9 @@ export {
 	OFFLINE_SOURCES,
 	startFakeSource,
 } from "./fake-source.ts";
+
+import { EVERY_JOB } from "../worker-jobs.ts";
+
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
 export type OperationHarnessOptions = {
@@ -329,6 +332,7 @@ function harnessOf(
 	const jobQueue = createJobQueue({
 		sql: database.sql,
 		cancellation: database.cancellation,
+		share: EVERY_JOB,
 		jobs: plugins.jobs,
 		hasCoreSchema: () => true,
 		now,

@@ -6,12 +6,20 @@ import { MAX_ARTIFACT_ARCHIVE_BYTES } from "./artifact-archive.ts";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
+import { isPluginId } from "./plugin-id.ts";
+import { quote } from "./quote.ts";
 import {
 	InvalidSecretsKeyError,
 	SECRETS_KEY_BYTES,
 	SecretsKey,
 } from "./secrets-key.ts";
 import { systemFailureReason } from "./system-error.ts";
+import {
+	isJobClass,
+	JOB_CLASS_EXPECTATION,
+	type JobShare,
+	PROCESS_ROLES,
+} from "./worker-jobs.ts";
 
 const REDACTED = "[redacted]";
 
@@ -63,6 +71,7 @@ export type Config = {
 	readonly oidc: OidcConfig | null;
 	readonly clientDirectory: string;
 	readonly builtInSources: BuiltInSourcesConfig;
+	readonly jobShare: JobShare;
 };
 
 export type ClientBuildConfig = {
@@ -150,12 +159,15 @@ function integerExpectation(range: IntegerRange): string {
 	return `must be a decimal integer between ${range.min} and ${range.max}`;
 }
 
-const actorIds = z
-	.string()
-	.transform((value) =>
-		value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
-	)
-	.pipe(z.array(z.uuid()));
+function commaList() {
+	return z
+		.string()
+		.transform((value) =>
+			value.trim() === "" ? [] : value.split(",").map((item) => item.trim()),
+		);
+}
+
+const actorIds = commaList().pipe(z.array(z.uuid()));
 
 function absolutePath(fallback: string) {
 	return z
@@ -207,6 +219,13 @@ const schema = z.object({
 	CLIENT_DIRECTORY: clientDirectory,
 	BUILT_IN_SOURCES_DIRECTORY: builtInSourcesDirectory,
 	PLUGIN_CACHE_DIRECTORY: absolutePath(DEFAULT_PLUGIN_CACHE_DIRECTORY),
+	PROCESS_ROLE: z.enum(PROCESS_ROLES).default("main"),
+	WORKER_JOB_CLASSES: commaList()
+		.pipe(z.array(z.string().refine(isJobClass)))
+		.default([]),
+	WORKER_PLUGINS: commaList()
+		.pipe(z.array(z.string().refine(isPluginId)))
+		.default([]),
 });
 
 const OIDC_VARIABLES = [
@@ -240,6 +259,9 @@ const EXPECTATIONS: Record<Variable, string> = {
 	CLIENT_DIRECTORY: ABSOLUTE_PATH_EXPECTATION,
 	BUILT_IN_SOURCES_DIRECTORY: ABSOLUTE_PATH_EXPECTATION,
 	PLUGIN_CACHE_DIRECTORY: ABSOLUTE_PATH_EXPECTATION,
+	PROCESS_ROLE: `must be one of ${PROCESS_ROLES.join(", ")}`,
+	WORKER_JOB_CLASSES: `must be a comma-separated list of Job-Klassen, each ${JOB_CLASS_EXPECTATION}`,
+	WORKER_PLUGINS: `must be a comma-separated list of plugin IDs, such as ${quote("acme/gallery")}`,
 };
 
 type ValueOrigin = "variable" | "secretFile";
@@ -331,6 +353,9 @@ function resolveVariables(
 			"BUILT_IN_SOURCES_DIRECTORY",
 		),
 		PLUGIN_CACHE_DIRECTORY: resolvePlain(source, "PLUGIN_CACHE_DIRECTORY"),
+		PROCESS_ROLE: resolvePlain(source, "PROCESS_ROLE"),
+		WORKER_JOB_CLASSES: resolvePlain(source, "WORKER_JOB_CLASSES"),
+		WORKER_PLUGINS: resolvePlain(source, "WORKER_PLUGINS"),
 	};
 }
 
@@ -353,6 +378,18 @@ function incompleteOidcIssues(
 		variable: given.reportedAs,
 		problem: INCOMPLETE_OIDC_PROBLEM,
 	}));
+}
+
+const IDLE_WORKER_PROBLEM =
+	"or WORKER_PLUGINS is required when PROCESS_ROLE is worker";
+
+function idleWorkerIssues(
+	parsed: z.output<typeof schema> | undefined,
+): ConfigIssue[] {
+	if (parsed === undefined || parsed.PROCESS_ROLE !== "worker") return [];
+	if (parsed.WORKER_JOB_CLASSES.length > 0 || parsed.WORKER_PLUGINS.length > 0)
+		return [];
+	return [{ variable: "WORKER_JOB_CLASSES", problem: IDLE_WORKER_PROBLEM }];
 }
 
 export function loadConfig(source: ConfigSource): Config {
@@ -382,7 +419,11 @@ export function loadConfig(source: ConfigSource): Config {
 			},
 		];
 	});
-	const allIssues = [...issues, ...incompleteOidcIssues(variables)];
+	const allIssues = [
+		...issues,
+		...incompleteOidcIssues(variables),
+		...idleWorkerIssues(parsed.success ? parsed.data : undefined),
+	];
 	if (!parsed.success || allIssues.length > 0)
 		throw new InvalidConfigError(allIssues);
 	const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_REDIRECT_URL } =
@@ -420,6 +461,13 @@ export function loadConfig(source: ConfigSource): Config {
 		builtInSources: {
 			sourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
 			cacheDirectory: parsed.data.PLUGIN_CACHE_DIRECTORY,
+		},
+		jobShare: {
+			role: parsed.data.PROCESS_ROLE,
+			workerJobs: {
+				jobClasses: parsed.data.WORKER_JOB_CLASSES,
+				plugins: parsed.data.WORKER_PLUGINS,
+			},
 		},
 	};
 }

@@ -17,6 +17,8 @@ services:
       PLUGIN_HOOK_TIMEOUT_MS: ${PLUGIN_HOOK_TIMEOUT_MS:-}
       INSTANCE_ADMIN_SERVICE_ACCOUNTS: ${INSTANCE_ADMIN_SERVICE_ACCOUNTS:-}
       INSTANCE_ADMIN_USERS: ${INSTANCE_ADMIN_USERS:-}
+      WORKER_JOB_CLASSES: ${WORKER_JOB_CLASSES:-}
+      WORKER_PLUGINS: ${WORKER_PLUGINS:-}
     secrets:
       - database_url
       - secrets_key
@@ -43,6 +45,36 @@ services:
       retries: 3
       start_period: 120s
       start_interval: 1s
+
+  worker:
+    image: ${WORKBENCH_IMAGE:?WORKBENCH_IMAGE is required}
+    profiles:
+      - worker
+    restart: unless-stopped
+    depends_on:
+      workbench:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      SECRETS_KEY_FILE: /run/secrets/secrets_key
+      PROCESS_ROLE: worker
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      PLUGIN_HOOK_TIMEOUT_MS: ${PLUGIN_HOOK_TIMEOUT_MS:-}
+      WORKER_JOB_CLASSES: ${WORKER_JOB_CLASSES:-}
+      WORKER_PLUGINS: ${WORKER_PLUGINS:-}
+    secrets:
+      - database_url
+      - secrets_key
+    networks:
+      - default
+      - database
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
   postgres:
     image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9

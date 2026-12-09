@@ -18,6 +18,7 @@ import { type PollLoop, startPollLoop } from "./poll-loop.ts";
 import { createRealtimeHub, type RealtimeHub } from "./realtime-hub.ts";
 import { createSessions, newSessionToken } from "./sessions.ts";
 import { type SourceFetcher, sourcesClientOf } from "./sources-client.ts";
+import type { ProcessRole } from "./worker-jobs.ts";
 
 const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
 
@@ -46,6 +47,7 @@ export type InstanceCompositionOptions = {
 		| "instanceAdmins"
 		| "oidc"
 		| "secretsKey"
+		| "jobShare"
 	>;
 	readonly oidcFetch: OidcFetch;
 	readonly sourceFetch: SourceFetcher;
@@ -57,6 +59,18 @@ export type InstanceCompositionOptions = {
 	readonly setTimer: SetTimer;
 	readonly restartRequested: () => void;
 	readonly logger: Logger;
+};
+
+const NO_EVENT_DELIVERY: PollLoop = { wake: () => {}, stop: async () => {} };
+
+// Events reach their subscribers from the main process only; a Worker-Prozess
+// runs jobs and leaves the events its jobs commit to the main process.
+const EVENT_DELIVERY_OF: Record<
+	ProcessRole,
+	(start: () => PollLoop) => PollLoop
+> = {
+	main: (start) => start(),
+	worker: () => NO_EVENT_DELIVERY,
 };
 
 export type ComposedInstance = {
@@ -129,17 +143,20 @@ export async function composeInstance(
 		collabReader: collabReaderOf,
 		logger,
 	});
-	const eventDelivery = startPollLoop({
-		run: (stopSignal) => dueDeliveries.deliverDue(stopSignal),
-		failureMessage: "event delivery failed",
-		pollIntervalMs: EVENT_DELIVERY_POLL_INTERVAL_MS,
-		setTimer,
-		logger,
-	});
+	const eventDelivery = EVENT_DELIVERY_OF[config.jobShare.role](() =>
+		startPollLoop({
+			run: (stopSignal) => dueDeliveries.deliverDue(stopSignal),
+			failureMessage: "event delivery failed",
+			pollIntervalMs: EVENT_DELIVERY_POLL_INTERVAL_MS,
+			setTimer,
+			logger,
+		}),
+	);
 	const dueJobs = createJobQueue({
 		sql,
 		cancellation,
 		jobs: instance.jobs,
+		share: config.jobShare,
 		hasCoreSchema: instance.hasCoreSchema,
 		now,
 		newId,

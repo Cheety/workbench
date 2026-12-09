@@ -39,6 +39,7 @@ import {
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { EVERY_JOB } from "./worker-jobs.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
@@ -342,6 +343,7 @@ async function startLedgerComposedAsInstance() {
 			instanceAdmins: [],
 			oidc: null,
 			secretsKey: testSecretsKey(),
+			jobShare: EVERY_JOB,
 		},
 		now: () => new Date("2026-11-27T09:00:00.000Z"),
 		newId: () => crypto.randomUUID(),

@@ -1,3 +1,4 @@
+import type { SQL } from "bun";
 import { Secret } from "../config.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
 import { installBuiltInPluginsOnFirstStart } from "../installed-plugins.ts";
@@ -6,6 +7,7 @@ import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
 } from "../schema-migrations.ts";
+import { INSTALLED_PLUGINS_CHANNEL } from "../started-plugins.ts";
 import type { FreshDatabase } from "./postgres.ts";
 import { recordingLogger } from "./recording-logger.ts";
 
@@ -43,4 +45,19 @@ export async function markActivePlugins(
 				WHERE publisher = ${publisher} AND name = ${name}`;
 		}
 	});
+}
+
+/**
+ * Resolves `notified` once the Worker-Prozesse are told that the active
+ * plugins changed; `stop` ends the listening.
+ */
+export async function listenForActivePluginsChange(sql: SQL): Promise<{
+	readonly notified: Promise<void>;
+	readonly stop: () => Promise<void>;
+}> {
+	const notified = Promise.withResolvers<void>();
+	const listening = await sql.listen(INSTALLED_PLUGINS_CHANNEL, () =>
+		notified.resolve(),
+	);
+	return { notified: notified.promise, stop: () => listening.unlisten() };
 }

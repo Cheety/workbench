@@ -16,6 +16,7 @@ import { pipelineWithoutOperations } from "./testing/pipeline-without-operations
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { EVERY_JOB } from "./worker-jobs.ts";
 
 const NOT_STOPPED = new AbortController().signal;
 
@@ -74,6 +75,7 @@ async function startCoreJobs(): Promise<CoreJobs> {
 	const jobs = createJobQueue({
 		sql: database.sql,
 		cancellation: database.cancellation,
+		share: EVERY_JOB,
 		jobs: registerJobs(
 			coreJobs(
 				registerEvents({ active: [CORE_EVENTS], notActive: [] }),

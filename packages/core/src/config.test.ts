@@ -553,6 +553,75 @@ describe("loadConfig", () => {
 	});
 });
 
+describe("loadConfig with Worker-Prozesse", () => {
+	test("runs every job in the main process unless told otherwise", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL, SECRETS_KEY },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.jobShare).toEqual({
+			role: "main",
+			workerJobs: { jobClasses: [], plugins: [] },
+		});
+	});
+
+	test("reads the role of the process and the jobs of the Worker-Prozesse", () => {
+		const config = loadConfig({
+			env: {
+				DATABASE_URL,
+				SECRETS_KEY,
+				PROCESS_ROLE: "worker",
+				WORKER_JOB_CLASSES: "heavy, media",
+				WORKER_PLUGINS: "acme/gallery",
+			},
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.jobShare).toEqual({
+			role: "worker",
+			workerJobs: { jobClasses: ["heavy", "media"], plugins: ["acme/gallery"] },
+		});
+	});
+
+	test("refuses to start a Worker-Prozess that was given no jobs", () => {
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			SECRETS_KEY,
+			PROCESS_ROLE: "worker",
+		});
+
+		expect(error.issues).toEqual([
+			{
+				variable: "WORKER_JOB_CLASSES",
+				problem: "or WORKER_PLUGINS is required when PROCESS_ROLE is worker",
+			},
+		]);
+	});
+
+	test.each([
+		["PROCESS_ROLE", "helper", "must be one of main, worker"],
+		[
+			"WORKER_JOB_CLASSES",
+			"Heavy",
+			'must be a comma-separated list of Job-Klassen, each of lowercase letters and digits, single hyphens between them, such as "heavy", with at most 63 characters',
+		],
+		[
+			"WORKER_PLUGINS",
+			"gallery",
+			'must be a comma-separated list of plugin IDs, such as "acme/gallery"',
+		],
+	])("rejects %s=%s", (variable, value, problem) => {
+		const error = captureInvalidConfig({
+			DATABASE_URL,
+			SECRETS_KEY,
+			[variable]: value,
+		});
+
+		expect(error.issues).toEqual([{ variable, problem }]);
+	});
+});
+
 describe("loadConfig with the secrets key", () => {
 	test("refuses to start without SECRETS_KEY", () => {
 		const error = captureInvalidConfig({ DATABASE_URL });
