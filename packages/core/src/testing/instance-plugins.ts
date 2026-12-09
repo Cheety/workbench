@@ -10,6 +10,7 @@ import type { Logger } from "../logger.ts";
 import { providePluginServiceAccounts } from "../plugin-service-accounts.ts";
 import { type MigrationRunner, migrateSchemas } from "../schema-migrations.ts";
 import type { SourcesClient } from "../sources-client.ts";
+import { WORKBENCH_VERSION } from "../workbench-version.ts";
 import { OFFLINE_SOURCES } from "./fake-source.ts";
 
 export type InstancePluginsStart = {
@@ -41,6 +42,7 @@ export async function startInstancePlugins(
 						migrateSchemas(runner, schemas, NOT_STOPPED),
 					hookTimeout: { ms: HOOK_TIMEOUT_MS, setTimer: setSystemTimer },
 					sources: sources ?? OFFLINE_SOURCES,
+					workbenchVersion: WORKBENCH_VERSION,
 					logger,
 				}),
 			providePluginServiceAccounts: (active) =>

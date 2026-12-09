@@ -47,7 +47,7 @@ Der Name eines Plugins in der Form `herausgeber/name`, etwa `workbench/reference
 _Avoid_: Plugin-Name (ohne Herausgeber), Paketname (das ist der Name des Plugin-Pakets, etwa `@workbench/plugin-reference`), Slug
 
 **Manifest**:
-Die Selbstbeschreibung eines Plugins, die der Kernel vor der Aktivierung prüft: Plugin-ID, vorausgesetzte Plugins (`requires`) und Capabilities.
+Die Selbstbeschreibung eines Plugins, die der Kernel vor der Aktivierung prüft: Plugin-ID, passende Versionen der Workbench (`workbench`), vorausgesetzte (`requires`) und optionale Plugins (`optional`) und Capabilities.
 _Avoid_: Plugin-Config, Descriptor
 
 **Instanz-Config**:

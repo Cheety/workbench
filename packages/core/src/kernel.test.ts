@@ -42,6 +42,7 @@ import {
 	PostgresGate,
 } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 function packageOf(
 	definition: PluginDefinition,
@@ -130,6 +131,7 @@ type Scenario = {
 	readonly migrateSchemas?: MigrateSchemas;
 	readonly hookTimeout?: HookTimeout;
 	readonly stopSignal?: AbortSignal;
+	readonly workbenchVersion?: string;
 };
 
 const NEVER_EXPIRING: HookTimeout = { ms: 10_000, setTimer: () => () => {} };
@@ -159,6 +161,7 @@ async function start(scenario: Scenario) {
 		migrateSchemas: scenario.migrateSchemas ?? migratingIntoFreshDatabase(),
 		hookTimeout: scenario.hookTimeout ?? NEVER_EXPIRING,
 		sources: OFFLINE_SOURCES,
+		workbenchVersion: scenario.workbenchVersion ?? WORKBENCH_VERSION,
 		...(scenario.stopSignal === undefined
 			? {}
 			: { stopSignal: scenario.stopSignal }),
@@ -380,6 +383,40 @@ describe("plugin kernel", () => {
 			{ manifest: { name: "acme/board", capabilities: ["exec:-rf"] } },
 			"1.0.0",
 			["manifest.capabilities", '"exec:-rf"', "does not offer"],
+		],
+		[
+			"a workbench range that is not SemVer",
+			{ manifest: { name: "acme/board", workbench: "soon" } },
+			"1.0.0",
+			["manifest.workbench", "SemVer range"],
+		],
+		[
+			"an optional dependency that is not a plugin ID",
+			{
+				manifest: { name: "acme/board", optional: { "Not A Name": "^1.0.0" } },
+			},
+			"1.0.0",
+			["manifest.optional", '"Not A Name"', "not a plugin ID"],
+		],
+		[
+			"an optional dependency whose range is not SemVer",
+			{
+				manifest: { name: "acme/board", optional: { "acme/notes": "latest" } },
+			},
+			"1.0.0",
+			["manifest.optional.acme/notes", "SemVer range"],
+		],
+		[
+			"a plugin both required and optional",
+			{
+				manifest: {
+					name: "acme/board",
+					requires: { "acme/notes": "^1.0.0" },
+					optional: { "acme/notes": "^1.0.0" },
+				},
+			},
+			"1.0.0",
+			["manifest.optional", '"acme/notes"', "manifest.requires"],
 		],
 		[
 			"an essential mark that is not true or false",
@@ -1444,6 +1481,7 @@ describe("plugin kernel", () => {
 			migrateSchemas: migratingIntoFreshDatabase(),
 			hookTimeout: NEVER_EXPIRING,
 			sources: OFFLINE_SOURCES,
+			workbenchVersion: WORKBENCH_VERSION,
 			logger,
 		});
 
@@ -1776,6 +1814,7 @@ describe("plugin kernel", () => {
 			migrateSchemas: migratingIntoFreshDatabase(),
 			hookTimeout: NEVER_EXPIRING,
 			sources: OFFLINE_SOURCES,
+			workbenchVersion: WORKBENCH_VERSION,
 			logger,
 		});
 
@@ -1789,6 +1828,189 @@ describe("plugin kernel", () => {
 					message: "packages is not iterable",
 					stack: expect.stringContaining("kernel.test.ts"),
 				},
+			}),
+		);
+	});
+});
+
+describe("optional dependencies of a plugin", () => {
+	test("activates an active optional dependency first and tells the plugin it is active and matching", async () => {
+		const journal: string[] = [];
+		const contexts = new Map<string, PluginContext>();
+		const capturing = (
+			manifest: PluginDefinition["manifest"],
+		): PluginDefinition =>
+			definePlugin({
+				manifest,
+				activate: (ctx) => {
+					journal.push(`activate ${manifest.name}`);
+					contexts.set(manifest.name, ctx);
+				},
+			});
+
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					capturing({
+						name: "acme/board",
+						optional: { "acme/notes": "^1.0.0", "acme/tags": "^1.0.0" },
+					}),
+				),
+				packageOf(capturing({ name: "acme/notes" }), "1.4.0"),
+			],
+			enabledPlugins: ["acme/board", "acme/notes"],
+		});
+
+		expect(journal).toEqual(["activate acme/notes", "activate acme/board"]);
+		expect(plugins.active).toEqual(["acme/notes", "acme/board"]);
+		expect([
+			...(contexts.get("acme/board")?.activeOptionalDependencies ?? []),
+		]).toEqual(["acme/notes"]);
+		expect([
+			...(contexts.get("acme/notes")?.activeOptionalDependencies ?? []),
+		]).toEqual([]);
+	});
+
+	test("loads a plugin whose optional dependency has an unsuitable version, warns of it in the log and tells the plugin it is not there", async () => {
+		const contexts = new Map<string, PluginContext>();
+
+		const { plugins, entries } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: {
+							name: "acme/board",
+							optional: { "acme/notes": "^2.0.0" },
+						},
+						activate: (ctx) => {
+							contexts.set("acme/board", ctx);
+						},
+					}),
+				),
+				packageOf(definePlugin({ manifest: { name: "acme/notes" } }), "1.4.0"),
+			],
+			enabledPlugins: ["acme/board", "acme/notes"],
+		});
+
+		expect(plugins.active.toSorted()).toEqual(["acme/board", "acme/notes"]);
+		expect(plugins.failures).toEqual([]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "optional dependency ignored",
+				plugin: "acme/board",
+				reason: "optional_dependency_mismatch",
+				detail: naming('"acme/board"', '"acme/notes"', "^2.0.0", "1.4.0"),
+			}),
+		);
+		expect([
+			...(contexts.get("acme/board")?.activeOptionalDependencies ?? []),
+		]).toEqual([]);
+	});
+
+	test("loads a plugin whose optional dependency failed to activate and tells the plugin it is not there", async () => {
+		const contexts = new Map<string, PluginContext>();
+
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board", optional: { "acme/notes": "*" } },
+						activate: (ctx) => {
+							contexts.set("acme/board", ctx);
+						},
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/notes" },
+						activate: () => {
+							throw new Error("notes are broken");
+						},
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/notes"],
+		});
+
+		expect(plugins.active).toEqual(["acme/board"]);
+		expect(
+			plugins.failures.map(({ plugin, reason }) => ({ plugin, reason })),
+		).toEqual([{ plugin: "acme/notes", reason: "activation_failed" }]);
+		expect([
+			...(contexts.get("acme/board")?.activeOptionalDependencies ?? []),
+		]).toEqual([]);
+	});
+
+	test("does not load plugins in a cycle through an optional dependency", async () => {
+		const journal: string[] = [];
+
+		const { plugins } = await start({
+			packages: [
+				packageOf(
+					recordingPlugin(journal, {
+						name: "acme/board",
+						optional: { "acme/notes": "^1.0.0" },
+					}),
+				),
+				packageOf(
+					recordingPlugin(journal, {
+						name: "acme/notes",
+						requires: { "acme/board": "^1.0.0" },
+					}),
+				),
+			],
+			enabledPlugins: ["acme/board", "acme/notes"],
+		});
+
+		expect(byPlugin(plugins.failures)).toEqual([
+			{
+				plugin: "acme/board",
+				reason: "dependency_cycle",
+				detail: naming("acme/board -> acme/notes -> acme/board"),
+			},
+			{
+				plugin: "acme/notes",
+				reason: "dependency_cycle",
+				detail: naming("acme/board -> acme/notes -> acme/board"),
+			},
+		]);
+		expect(journal).toEqual([]);
+	});
+});
+
+describe("the workbench range of a plugin", () => {
+	test("keeps only a plugin out whose range the version of the instance does not satisfy, and loads the others", async () => {
+		const { plugins, entries } = await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/board", workbench: "^1.0.0" },
+					}),
+				),
+				packageOf(
+					definePlugin({
+						manifest: { name: "acme/notes", workbench: "^2.0.0" },
+					}),
+				),
+				packageOf(definePlugin({ manifest: { name: "acme/tags" } })),
+			],
+			enabledPlugins: ["acme/board", "acme/notes", "acme/tags"],
+			workbenchVersion: "2.1.0",
+		});
+
+		const failure: LoadFailure = {
+			plugin: "acme/board",
+			reason: "incompatible_workbench",
+			detail: naming('"acme/board"', "^1.0.0", "2.1.0"),
+		};
+		expect(plugins.failures).toEqual([failure]);
+		expect(plugins.active).toEqual(["acme/notes", "acme/tags"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "plugin not loaded",
+				...failure,
 			}),
 		);
 	});
