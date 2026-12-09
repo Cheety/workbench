@@ -235,6 +235,23 @@ describe("downloading an artifact", () => {
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
 
+	test("accepts an artifact of exactly the configured size from a source that declares no length", async () => {
+		const bytes = new Uint8Array(1024 * 1024).fill(0x2a);
+		source.serveWithoutLength(ARTIFACT_FILE, bytes);
+
+		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+
+		expect(fetched).toEqual({ kind: "fetched", bytes });
+	});
+
+	test("reports an artifact larger than the configured size as too large while reading it, when the source declares no length", async () => {
+		source.serveWithoutLength(ARTIFACT_FILE, new Uint8Array(1024 * 1024 + 1));
+
+		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+
+		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
+	});
+
 	test("waits 60 seconds in total for an artifact whose body stalls, then gives up", async () => {
 		source.stallAfterHeaders(ARTIFACT_FILE);
 		const fetching = client.fetchArtifact(source.urlOf(ARTIFACT_FILE));

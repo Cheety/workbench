@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { SourceFetcher, SourcesClient } from "../sources-client.ts";
 
-const OVERSIZED_CHUNK_BYTES = 64 * 1024;
+const CHUNK_BYTES = 64 * 1024;
 
 const NOT_SERVED = 404;
 
@@ -15,6 +15,7 @@ export type FakeSource = {
 		bytes: Uint8Array,
 		before: () => Promise<void>,
 	): void;
+	serveWithoutLength(path: string, bytes: Uint8Array): void;
 	serveDirectory(directory: string): Promise<void>;
 	answerWithServerError(path: string): void;
 	hang(path: string): void;
@@ -35,6 +36,7 @@ type Behavior =
 			readonly bytes: Uint8Array;
 			readonly before: () => Promise<void>;
 	  }
+	| { readonly kind: "file_without_length"; readonly bytes: Uint8Array }
 	| { readonly kind: "server_error" }
 	| { readonly kind: "hang" }
 	| { readonly kind: "endless" }
@@ -69,6 +71,8 @@ export function startFakeSource(): FakeSource {
 					return new Response(behavior.bytes);
 				case "file_after":
 					return behavior.before().then(() => new Response(behavior.bytes));
+				case "file_without_length":
+					return new Response(chunkedBody(behavior.bytes));
 				case "server_error":
 					return new Response("unavailable", { status: SERVER_ERROR });
 				case "hang":
@@ -96,6 +100,8 @@ export function startFakeSource(): FakeSource {
 			}),
 		serveAfter: (path, bytes, before) =>
 			set(path, { kind: "file_after", bytes, before }),
+		serveWithoutLength: (path, bytes) =>
+			set(path, { kind: "file_without_length", bytes }),
 		serveDirectory: async (directory) => {
 			for (const name of await Array.fromAsync(
 				new Bun.Glob("*").scan({ cwd: directory }),
@@ -130,9 +136,26 @@ export function startFakeSource(): FakeSource {
 }
 
 function endlessBody(): ReadableStream<Uint8Array> {
-	const chunk = new Uint8Array(OVERSIZED_CHUNK_BYTES).fill(0x20);
+	const chunk = new Uint8Array(CHUNK_BYTES).fill(0x20);
 	return new ReadableStream({
 		pull: (controller) => controller.enqueue(chunk),
+	});
+}
+
+// A stream that yields its chunks one pull at a time makes Bun.serve answer
+// with Transfer-Encoding: chunked instead of a Content-Length, as a server
+// does that streams a file whose size it does not announce.
+function chunkedBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
+	let offset = 0;
+	return new ReadableStream({
+		pull: (controller) => {
+			if (offset >= bytes.length) {
+				controller.close();
+				return;
+			}
+			controller.enqueue(bytes.slice(offset, offset + CHUNK_BYTES));
+			offset += CHUNK_BYTES;
+		},
 	});
 }
 
