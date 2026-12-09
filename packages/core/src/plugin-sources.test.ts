@@ -972,28 +972,33 @@ describe("a private source", () => {
 		});
 	});
 
-	test("moves to a new URL with its token", async () => {
+	test("moves to a new URL on another host and sends its token there", async () => {
 		const instance = await startInstance();
+		const mirror = startFakeSource();
+		stops.push(mirror.stop);
 		instance.source.requireToken(TOKEN);
 		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
-		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		mirror.requireToken(TOKEN);
+		mirror.serve(SOURCE_FILE, ACME_SOURCE_LATER);
 		await succeeded(addPrivateSource(instance, TOKEN));
 
 		await succeeded(
 			call(instance.harness, ADMIN, "core.changeSourceUrl", {
 				publisher: "acme",
-				url: instance.source.urlOf(MIRROR_FILE).href,
+				url: mirror.urlOf(SOURCE_FILE).href,
 			}),
 		);
 
 		expect(await listSources(instance.harness)).toMatchObject({
 			sources: [
 				{
+					url: mirror.urlOf(SOURCE_FILE).href,
 					hasToken: true,
 					plugins: [{ plugin: "acme/notes", version: "1.3.0" }],
 				},
 			],
 		});
+		expect(mirror.authorizationsOf(SOURCE_FILE)).toEqual([`Bearer ${TOKEN}`]);
 	});
 
 	test("takes its token along when it is removed", async () => {
