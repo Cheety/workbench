@@ -156,6 +156,8 @@ const GALLERY_1 = artifactOf(GALLERY, "1.0.0");
 
 const GALLERY_2 = artifactOf(GALLERY, "2.0.0");
 
+const GALLERY_3 = artifactOf(GALLERY, "3.0.0");
+
 function confirmed(version: string, bytes: Uint8Array) {
 	return {
 		plugin: GALLERY,
@@ -378,21 +380,33 @@ describe("checking the sources for updates", () => {
 		});
 	});
 
-	test("runs every day as a cron job of the core", async () => {
+	test("runs every day at 04:00 UTC as a cron job of the core", async () => {
 		const instance = await startWithGalleryInstalled();
-		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
 		await instance.harness.runJobs();
-		const sameDay = await listedPlugins(instance);
-		instance.advanceTo(new Date("2026-12-02T08:00:00.000Z"));
+		const availableAt = async (at: string) => {
+			instance.advanceTo(new Date(at));
+			await instance.harness.runJobs();
+			const [gallery] = (await listedPlugins(instance)).plugins;
+			return gallery?.availableUpdate?.version ?? null;
+		};
 
-		await instance.harness.runJobs();
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+		const beforeFirstDay = await availableAt("2026-12-02T03:59:00.000Z");
+		const onFirstDay = await availableAt("2026-12-02T04:00:00.000Z");
+		offer(instance, [{ id: GALLERY, version: "3.0.0", bytes: GALLERY_3 }]);
+		const beforeSecondDay = await availableAt("2026-12-03T03:59:00.000Z");
+		const onSecondDay = await availableAt("2026-12-03T04:00:00.000Z");
 
 		expect({
-			sameDay: sameDay.plugins,
-			nextDay: (await listedPlugins(instance)).plugins,
-		}).toMatchObject({
-			sameDay: [{ plugin: GALLERY, availableUpdate: null }],
-			nextDay: [{ plugin: GALLERY, availableUpdate: { version: "2.0.0" } }],
+			beforeFirstDay,
+			onFirstDay,
+			beforeSecondDay,
+			onSecondDay,
+		}).toEqual({
+			beforeFirstDay: null,
+			onFirstDay: "2.0.0",
+			beforeSecondDay: "2.0.0",
+			onSecondDay: "3.0.0",
 		});
 	});
 
