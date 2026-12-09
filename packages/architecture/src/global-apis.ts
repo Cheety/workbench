@@ -84,6 +84,15 @@ const PATTERNS: Readonly<Record<GlobalApi, readonly RegExp[]>> = {
 	timer: [/(?<![\w$])set(?:Timeout|Interval)(?![\w$])/],
 };
 
+function linesUsing(api: GlobalApi, text: string): ReadonlySet<number> {
+	const lines = new Set<number>();
+	text.split("\n").forEach((line, index) => {
+		if (PATTERNS[api].some((pattern) => pattern.test(line)))
+			lines.add(index + 1);
+	});
+	return lines;
+}
+
 const API_ORDER: readonly GlobalApi[] = [
 	"environment",
 	"clock",
@@ -114,15 +123,10 @@ export async function findGlobalApiUses(
 	const uses: GlobalApiUse[] = [];
 	for await (const file of SOURCE_FILES.scan(packagesDirectory)) {
 		if (isInstalledDependency(file) || isTestFile(file)) continue;
-		const lines = (await Bun.file(join(packagesDirectory, file)).text()).split(
-			"\n",
-		);
+		const text = await Bun.file(join(packagesDirectory, file)).text();
 		for (const api of API_ORDER) {
 			if (owners[api].includes(file)) continue;
-			lines.forEach((text, index) => {
-				if (PATTERNS[api].some((pattern) => pattern.test(text)))
-					uses.push({ file, line: index + 1, api });
-			});
+			for (const line of linesUsing(api, text)) uses.push({ file, line, api });
 		}
 	}
 	return uses.sort(
