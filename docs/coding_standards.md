@@ -6,6 +6,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 - `bun run check` wird grün, indem der Code korrekt wird. Regeln in `biome.json`, Flags in `tsconfig.json`, die Architekturtests in `packages/architecture` und die Tests selbst bleiben, wie sie sind. Muss eine Regel sich ändern, geschieht das in einem eigenen Commit mit Begründung und nach Rückfrage.
 - Strenger machen ist erwünscht: Wer ein fachliches Plugin anlegt, trägt dessen Kernbegriffe in Einzahl und Mehrzahl in `packages/architecture/src/domain-language.ts` ein (ADR-0009).
+- Wer denselben Fehler zum zweiten Mal korrigiert, bei einem Menschen oder einem Agenten, macht daraus eine Prüfung (Biome-Regel, Architekturtest, Typ) statt eines weiteren Satzes in dieser Datei. Die Meldung der Prüfung nennt den richtigen Weg.
 
 ## Namen
 
@@ -37,6 +38,11 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 ## Globale APIs
 
 - Jede globale API hat einen Besitzer: `process.env` liest nur `config.ts` (in Tests `testing/postgres.ts`), Uhr (`new Date()`, `Date.now()`) und Zufall (`Math.random`) erzeugt ein Einstiegspunkt wie `main.ts` und reicht sie als Parameter hinein, eine Frist, deren Ablauf ein Test steuern muss, kommt als `SetTimer` aus `hook-timeout.ts` herein, und statt `console` schreibt jeder über den `Logger`. So steuert ein Test Zeit, Zufall und Fristen, statt auf sie zu warten. Umgebung, Uhr und Zufall prüft ein Architekturtest; die Besitzer nennt `packages/architecture/src/global-apis.ts`, geduldete Ausnahmen mit Grund sein Test.
+
+## Client
+
+- Ein Effect (`useEffect`, `useLayoutEffect`) synchronisiert nur mit einem externen System: einem Abo, einer Sitzung, einem DOM-Listener. Abgeleitete Werte entstehen im Render, Folgen einer Nutzeraktion im Event-Handler, ein externer Store kommt über `useSyncExternalStore`, ein Dialog öffnet aus seinem Event. Ein nötiger Effect steckt in einem Hook, der nach dem System heißt, mit dem er synchronisiert (`useLiveNotes`, `useWindowKeyDown`). Biome verbietet den Import außerhalb der in `biome.json` genannten Dateien; die Liste wächst nur nach Rückfrage.
+- Der Client-Code besteht `nursery/useReactCompiler`: keine Refs im Render lesen oder schreiben, kein `setState` synchron im Effect, `useMemo` nur mit Inline-Callback.
 
 ## Kommentare
 
