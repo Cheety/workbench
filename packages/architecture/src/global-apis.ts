@@ -5,7 +5,7 @@ import {
 	SOURCE_FILES,
 } from "./source-files.ts";
 
-export type GlobalApi = "environment" | "clock" | "randomness";
+export type GlobalApi = "environment" | "clock" | "randomness" | "timer";
 
 /** Files, relative to the packages directory, that may use each global API. */
 export type GlobalApiOwners = Readonly<Record<GlobalApi, readonly string[]>>;
@@ -55,6 +55,10 @@ export const GLOBAL_API_OWNERS: GlobalApiOwners = {
 		// same time against one server never share a database.
 		"core/src/testing/postgres.ts",
 	],
+	// A timer is its own global API rather than part of the clock: a deadline
+	// comes in as a SetTimer that a test fires at will, and setSystemTimer is
+	// the one SetTimer on the system timer that the entry points hand in.
+	timer: ["core/src/hook-timeout.ts"],
 };
 
 // The patterns match comments and strings too, except a string that starts with
@@ -77,9 +81,15 @@ const PATTERNS: Readonly<Record<GlobalApi, readonly RegExp[]>> = {
 		/(?<![\w$])crypto\s*\.\s*(?:randomUUID|getRandomValues)(?![\w$])/,
 		/(?<![\w$])Bun\s*\.\s*randomUUIDv7(?![\w$])/,
 	],
+	timer: [/(?<![\w$])set(?:Timeout|Interval)(?![\w$])/],
 };
 
-const API_ORDER: readonly GlobalApi[] = ["environment", "clock", "randomness"];
+const API_ORDER: readonly GlobalApi[] = [
+	"environment",
+	"clock",
+	"randomness",
+	"timer",
+];
 
 const REMEDIES: Readonly<Record<GlobalApi, string>> = {
 	environment:
@@ -88,6 +98,8 @@ const REMEDIES: Readonly<Record<GlobalApi, string>> = {
 		"reads the clock: take the clock as a parameter from the entry point, as core/src/main.ts does",
 	randomness:
 		"draws randomness: take randomness and new IDs as parameters from the entry point, as core/src/main.ts does",
+	timer:
+		"sets a timer: take a SetTimer as a parameter, which the entry point fills with setSystemTimer from core/src/hook-timeout.ts",
 };
 
 /**

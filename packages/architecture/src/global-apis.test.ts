@@ -24,6 +24,7 @@ const OWNERS: GlobalApiOwners = {
 	environment: ["core/src/config.ts"],
 	clock: ["core/src/main.ts"],
 	randomness: ["core/src/main.ts"],
+	timer: ["core/src/hook-timeout.ts"],
 };
 
 async function packagesDirectoryWith(
@@ -57,6 +58,10 @@ describe("uses of a global API", () => {
 		["randomness", "const newId = { newId: crypto . randomUUID };"],
 		["randomness", "const bytes = crypto.getRandomValues(new Uint8Array(32));"],
 		["randomness", "const id = Bun.randomUUIDv7();"],
+		["timer", "const timer = setTimeout(expire, delayMs);"],
+		["timer", "const poll = setInterval(check, 1_000);"],
+		["timer", "window.setTimeout(expire, delayMs);"],
+		["timer", "const timeout = { ms: 100, setTimer: setTimeout };"],
 	] as const)(
 		"are found outside the owner of the %s: %s",
 		async (api, source) => {
@@ -75,6 +80,7 @@ describe("uses of a global API", () => {
 			"core/src/config.ts": "export const env = process.env;",
 			"core/src/main.ts":
 				"const now = () => new Date();\nconst random = Math.random;",
+			"core/src/hook-timeout.ts": "const timer = setTimeout(expire, delayMs);",
 		});
 
 		expect(await findGlobalApiUses(packages, OWNERS)).toEqual([]);
@@ -102,6 +108,10 @@ describe("uses of a global API", () => {
 		["const id = parseRandomUUID(text);"],
 		["const bytes = randomBytes(32);"],
 		['const digest = await crypto.subtle.digest("SHA-256", data);'],
+		["const cancel = timeout.setTimer(expire, timeout.ms);"],
+		["clearTimeout(timer);"],
+		["const setTimeoutMs = 100;"],
+		["const timeout: HookTimeout = { ms: 100, setTimer: setSystemTimer };"],
 		["const environment = config.env;"],
 		['define: { "process.env.NODE_ENV": JSON.stringify("production") },'],
 	])("are not found where no global API is used: %s", async (source) => {
@@ -156,6 +166,10 @@ describe("uses of a global API", () => {
 			"randomness",
 			"core/src/jobs.ts:3 draws randomness: take randomness and new IDs as parameters from the entry point, as core/src/main.ts does",
 		],
+		[
+			"timer",
+			"core/src/jobs.ts:3 sets a timer: take a SetTimer as a parameter, which the entry point fills with setSystemTimer from core/src/hook-timeout.ts",
+		],
 	] as const)(
 		"are described with the path to the owner of the %s",
 		(api, description) => {
@@ -191,7 +205,7 @@ describe("the packages of this repository", () => {
 		});
 	});
 
-	test("use the environment, the clock and randomness only in their owners", async () => {
+	test("use the environment, the clock, randomness and timers only in their owners", async () => {
 		const uses = await findGlobalApiUses(packages, GLOBAL_API_OWNERS);
 
 		expect(
