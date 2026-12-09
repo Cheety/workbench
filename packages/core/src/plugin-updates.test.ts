@@ -386,6 +386,37 @@ describe("checking the sources for updates", () => {
 		});
 	});
 
+	test("fetches a private source with its token and names the update it offers", async () => {
+		const token = "token-of-acme";
+		const instance = await startInstance();
+		instance.source.requireToken(token);
+		offer(instance, [{ id: GALLERY, version: "1.0.0", bytes: GALLERY_1 }]);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: instance.source.urlOf(SOURCE_FILE).href,
+				token,
+			}),
+		);
+		await succeeded(
+			call(
+				instance.harness,
+				ADMIN,
+				"core.installPlugin",
+				confirmed("1.0.0", GALLERY_1),
+			),
+		);
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+
+		const checked = await succeeded(
+			call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+		);
+
+		expect(checked).toMatchObject({
+			sources: [{ publisher: "acme", failure: null }],
+			updates: [{ plugin: GALLERY, version: "2.0.0" }],
+		});
+	});
+
 	test("counts a private source whose token cannot be opened as not served and still checks the others", async () => {
 		const token = "token-of-beta";
 		const instance = await startWithGalleryInstalled();
