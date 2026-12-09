@@ -1389,12 +1389,16 @@ describe("plugins of an instance", () => {
 			{ id: "noon" },
 		);
 		await database.sql`UPDATE plugin_acme__gallery.pictures SET caption = 'Evening'`;
-		const note = await callWorkspaceOperation(
-			updated.url,
-			admin.token,
-			"workbench/reference.createNote",
-			{ title: "Plan" },
-		);
+		const note = z
+			.object({ id: z.string() })
+			.parse(
+				await callWorkspaceOperation(
+					updated.url,
+					admin.token,
+					"workbench/reference.createNote",
+					{ title: "Plan" },
+				),
+			);
 		const downgraded = await callInstanceOperation(
 			updated.url,
 			admin.token,
@@ -1438,12 +1442,10 @@ describe("plugins of an instance", () => {
 				WHERE publisher = 'acme' AND name = 'gallery'`),
 		]).toEqual([{ version: GALLERY_VERSION, snapshot_to_restore: null }]);
 		expect(await loadedPlugins(restarted.url, admin.token)).toContain(GALLERY);
-		expect(note).toMatchObject({ title: "Plan" });
 		expect([
 			...(await database.sql`
-				SELECT count(*)::int AS notes FROM core.objects
-				WHERE plugin = 'workbench/reference'`),
-		]).toEqual([{ notes: 1 }]);
+				SELECT id FROM core.objects WHERE plugin = 'workbench/reference'`),
+		]).toEqual([{ id: note.id }]);
 	});
 });
 
