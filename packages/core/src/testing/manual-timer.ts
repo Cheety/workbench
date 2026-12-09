@@ -5,12 +5,15 @@ export type ManualTimer = {
 	readonly delaysMs: readonly number[];
 	isPending(): boolean;
 	pendingCount(): number;
+	/** The delays of the timers still pending, in the order they were set. */
+	pendingDelaysMs(): readonly number[];
 	set(): Promise<void>;
 	expire(): void;
 };
 
 type PendingTimer = {
 	readonly expire: () => void;
+	readonly delayMs: number;
 	readonly deadlineMs: number;
 };
 
@@ -22,7 +25,7 @@ export function manualTimer(): ManualTimer {
 	return {
 		setTimer: (expire, delayMs) => {
 			delaysMs.push(delayMs);
-			const timer = { expire, deadlineMs: nowMs + delayMs };
+			const timer = { expire, delayMs, deadlineMs: nowMs + delayMs };
 			pending.push(timer);
 			announce?.();
 			announce = undefined;
@@ -34,6 +37,7 @@ export function manualTimer(): ManualTimer {
 		delaysMs,
 		isPending: () => pending.length > 0,
 		pendingCount: () => pending.length,
+		pendingDelaysMs: () => pending.map(({ delayMs }) => delayMs),
 		set: () =>
 			new Promise<void>((resolve) => {
 				announce = resolve;

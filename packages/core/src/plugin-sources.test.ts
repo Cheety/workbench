@@ -7,6 +7,7 @@ import {
 	manualTimer,
 	type OperationHarness,
 	type OperationResult,
+	type SourceFetcher,
 	sourcesClientOf,
 	startFakeSource,
 	startOperationHarness,
@@ -78,7 +79,9 @@ afterEach(async () => {
 	for (const stop of stops.splice(0)) await stop();
 });
 
-async function startInstance(): Promise<Instance> {
+async function startInstance(
+	fetchSource: SourceFetcher = (url, init) => fetch(url, init),
+): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
@@ -87,7 +90,7 @@ async function startInstance(): Promise<Instance> {
 		instanceAdmins: [ADMIN],
 		connections: 2,
 		sources: sourcesClientOf({
-			fetch: (url, init) => fetch(url, init),
+			fetch: fetchSource,
 			setTimer: timer.setTimer,
 		}),
 	});
@@ -333,6 +336,114 @@ describe("adding a source", () => {
 			failure: { kind: "rejected", code: "core.source_timed_out" },
 		});
 		expect(await listSources(instance.harness)).toEqual({ sources: [] });
+	});
+
+	test("rejects a URL the source does not serve", async () => {
+		const instance = await startInstance();
+
+		const result = await call(instance.harness, ADMIN, "core.addSource", {
+			url: instance.source.urlOf(SOURCE_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "rejected", code: "core.source_not_served" },
+		});
+		expect(await listSources(instance.harness)).toEqual({ sources: [] });
+	});
+
+	test("rejects a workbench-source.json that is not JSON", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, "<html>not a source</html>");
+
+		const result = await call(instance.harness, ADMIN, "core.addSource", {
+			url: instance.source.urlOf(SOURCE_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "rejected", code: "core.source_invalid" },
+		});
+		expect(await listSources(instance.harness)).toEqual({ sources: [] });
+	});
+
+	test("rejects a source that cannot be reached", async () => {
+		const instance = await startInstance();
+		const gone = startFakeSource();
+		const url = gone.urlOf(SOURCE_FILE).href;
+		await gone.stop();
+
+		const result = await call(instance.harness, ADMIN, "core.addSource", {
+			url,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "rejected", code: "core.source_unreachable" },
+		});
+		expect(await listSources(instance.harness)).toEqual({ sources: [] });
+	});
+
+	test("rejects a URL with credentials without fetching it", async () => {
+		const instance = await startInstance();
+		const url = instance.source.urlOf(SOURCE_FILE);
+		url.username = "acme";
+		url.password = "secret";
+
+		const result = await call(instance.harness, ADMIN, "core.addSource", {
+			url: url.href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "invalid_input" },
+		});
+		expect(instance.source.requestedPaths()).toEqual([]);
+	});
+
+	test("times out after 5 s while the source sends no headers", async () => {
+		const instance = await startInstance();
+		instance.source.hang(SOURCE_FILE);
+		const fetching = instance.timer.set();
+		const result = call(instance.harness, ADMIN, "core.addSource", {
+			url: instance.source.urlOf(SOURCE_FILE).href,
+		});
+		await fetching;
+		expect(instance.timer.pendingDelaysMs()).toEqual([15_000, 5_000]);
+
+		instance.timer.expire();
+
+		expect(await result).toMatchObject({
+			ok: false,
+			failure: { code: "core.source_timed_out" },
+		});
+	});
+
+	test("times out after 15 s in total while the body stalls after the headers", async () => {
+		const reading = Promise.withResolvers<void>();
+		const instance = await startInstance(async (_url, { signal }) => {
+			const body = new ReadableStream<Uint8Array>({
+				pull: () => {
+					reading.resolve();
+					return new Promise<void>((_resolve, reject) => {
+						signal?.addEventListener("abort", () => reject(signal.reason));
+					});
+				},
+			});
+			return new Response(body);
+		});
+		const result = call(instance.harness, ADMIN, "core.addSource", {
+			url: instance.source.urlOf(SOURCE_FILE).href,
+		});
+		await reading.promise;
+		expect(instance.timer.pendingDelaysMs()).toEqual([15_000]);
+
+		instance.timer.expire();
+
+		expect(await result).toMatchObject({
+			ok: false,
+			failure: { code: "core.source_timed_out" },
+		});
 	});
 
 	test("rejects a URL that is neither HTTP nor HTTPS without fetching it", async () => {

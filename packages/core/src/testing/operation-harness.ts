@@ -66,7 +66,7 @@ export type {
 } from "@workbench/sdk";
 export type { ServerFrame } from "../realtime-frames.ts";
 export type { ValidationIssue } from "../schema-validation.ts";
-export type { SourcesClient } from "../sources-client.ts";
+export type { SourceFetcher, SourcesClient } from "../sources-client.ts";
 export { sourcesClientOf } from "../sources-client.ts";
 export {
 	type FakeSource,
