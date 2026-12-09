@@ -142,9 +142,6 @@ function endlessBody(): ReadableStream<Uint8Array> {
 	});
 }
 
-// A stream that yields its chunks one pull at a time makes Bun.serve answer
-// with Transfer-Encoding: chunked instead of a Content-Length, as a server
-// does that streams a file whose size it does not announce.
 function chunkedBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
 	let offset = 0;
 	return new ReadableStream({
