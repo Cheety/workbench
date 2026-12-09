@@ -63,8 +63,6 @@ const OPERATION_STATEMENT_TIMEOUT_MS = 60_000;
 
 const DATABASE_CLOSE_TIMEOUT_S = 5;
 
-const RESTART_DELAY_MS = 1_000;
-
 const now = (): Date => new Date();
 
 const randomBytes = (length: number): Uint8Array =>
@@ -284,7 +282,6 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 	shutDownOnce({
 		signals: process,
 		restartRequested: restart.promise,
-		restartDelay: { ms: RESTART_DELAY_MS, setTimer: setSystemTimer },
 		logger,
 		shutDown: () => {
 			void shutDownInstance(
