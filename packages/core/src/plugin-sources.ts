@@ -6,12 +6,14 @@ import {
 	type PreparationContext,
 } from "./operation-registry.ts";
 import { pluginManage } from "./plugin-administration.ts";
-import { pluginId, pluginIdParts } from "./plugin-id.ts";
+import {
+	isReservedPublisher,
+	PUBLISHER_PATTERN,
+	pluginId,
+	pluginIdParts,
+} from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import type { FetchedSource, SourceFailureReason } from "./sources-client.ts";
-
-/** The publisher of the built-in plugins; no added source may claim it. */
-export const RESERVED_PUBLISHER = "workbench";
 
 const MAX_URL_LENGTH = 2048;
 
@@ -28,7 +30,7 @@ const sourceUrl = z
 		);
 	}, "Not an HTTP or HTTPS URL without credentials");
 
-const publisherName = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+const publisherName = z.string().regex(PUBLISHER_PATTERN);
 
 const addedSource = z.object({ publisher: z.string(), url: z.string() });
 
@@ -166,7 +168,7 @@ export const pluginSourceOperations = {
 		auditSubject: sourceAudit,
 		prepare: async ({ url }, ctx) => {
 			const source = await fetched(ctx, url);
-			if (source.publisher === RESERVED_PUBLISHER)
+			if (isReservedPublisher(source.publisher))
 				throw new OperationError(
 					"rejected",
 					"source_publisher_reserved",

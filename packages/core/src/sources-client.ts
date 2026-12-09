@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { SOURCE_FORMAT } from "./artifact-format.ts";
 import type { SetTimer } from "./hook-timeout.ts";
-import { isPluginId, pluginId, pluginIdParts } from "./plugin-id.ts";
+import {
+	isPluginId,
+	PUBLISHER_PATTERN,
+	pluginId,
+	pluginIdParts,
+} from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 /**
@@ -51,8 +56,6 @@ export type SourcesClient = {
 };
 
 export type SourceFetcher = (url: URL, init: RequestInit) => Promise<Response>;
-
-const PUBLISHER_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const sourceSchema = z
 	.object({
