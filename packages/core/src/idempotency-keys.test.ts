@@ -545,6 +545,7 @@ async function startCoreJobQueue(
 			coreJobs(
 				registerEvents({ active: [CORE_EVENTS], notActive: [] }),
 				OFFLINE_SOURCES,
+				{ ms: 10_000, setTimer: setSystemTimer },
 				logger,
 			),
 		),

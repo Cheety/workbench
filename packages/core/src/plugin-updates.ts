@@ -6,6 +6,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import type { HookTimeout } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
 import {
 	defineInstanceOperation,
@@ -48,6 +49,8 @@ const CHECK_JOB_NAME = "checkForUpdates";
 const CHECK_SCHEDULE = "0 4 * * *";
 
 const CHECK_MAX_ATTEMPTS = 3;
+
+const CHECK_FETCH_SHARE_OF_ATTEMPT = 0.5;
 
 const sourceRow = z.object({
 	id: z.string(),
@@ -170,6 +173,42 @@ async function fetchSources(
 	);
 }
 
+function notCheckedWithin(source: SourceRow, deadlineMs: number): SourceCheck {
+	return {
+		source,
+		outcome: {
+			kind: "failed",
+			failure: {
+				code: SOURCE_FAILURE_CODES.timed_out,
+				detail: `the source at ${source.url} did not answer within the ${deadlineMs} ms an attempt of the daily check leaves it`,
+			},
+		},
+	};
+}
+
+async function fetchSourcesWithin(
+	sql: Sql,
+	sources: SourcesClient,
+	{ ms, setTimer }: HookTimeout,
+): Promise<readonly SourceCheck[]> {
+	const rows = await sourcesOf(sql);
+	const deadlineMs = Math.floor(ms * CHECK_FETCH_SHARE_OF_ATTEMPT);
+	const expired = Promise.withResolvers<void>();
+	const cancel = setTimer(() => expired.resolve(), deadlineMs);
+	try {
+		return await Promise.all(
+			rows.map((source) =>
+				Promise.race([
+					checkOf(sources, source),
+					expired.promise.then(() => notCheckedWithin(source, deadlineMs)),
+				]),
+			),
+		);
+	} finally {
+		cancel();
+	}
+}
+
 /**
  * Stores what each fetched source offers, unless its URL changed meanwhile,
  * and names the updates the stored offers now hold.
@@ -218,10 +257,13 @@ export const checkForUpdatesOperation = defineInstanceOperation<
 
 /**
  * The daily check of all sources. It fetches inside the transaction of its
- * attempt, so the attempt timeout of jobs bounds it (ADR-0072).
+ * attempt and gives the sources half of `attemptTimeout`; a source that has
+ * not answered by then counts as timed out and keeps its last offer, while
+ * the offers of the others are stored (ADR-0072).
  */
 export function checkForUpdatesJob(
 	sources: SourcesClient,
+	attemptTimeout: HookTimeout,
 	logger: Logger,
 ): CronJobDefinition {
 	return defineCronJob({
@@ -231,7 +273,7 @@ export function checkForUpdatesJob(
 		run: async (_job, ctx) => {
 			const checked = await storeChecks(
 				ctx.sql,
-				await fetchSources(ctx.sql, sources),
+				await fetchSourcesWithin(ctx.sql, sources, attemptTimeout),
 				ctx.now(),
 			);
 			for (const { publisher, url, failure } of checked.sources)

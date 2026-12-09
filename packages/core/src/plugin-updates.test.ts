@@ -5,7 +5,9 @@ import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
+import { checkForUpdatesJob } from "./plugin-updates.ts";
 import { withMigrationLock } from "./schema-migrations.ts";
+import type { SourceFetch, SourcesClient } from "./sources-client.ts";
 import {
 	type FakeSource,
 	manualTimer,
@@ -36,6 +38,8 @@ const MAPS = "acme/maps";
 const NOTES = "acme/notes";
 
 const INSTALLED_AT = new Date("2026-12-01T08:00:00.000Z");
+
+const ATTEMPT_TIMEOUT_MS = 10_000;
 
 type Offer = {
 	readonly id: string;
@@ -390,6 +394,77 @@ describe("checking the sources for updates", () => {
 			sameDay: [{ plugin: GALLERY, availableUpdate: null }],
 			nextDay: [{ plugin: GALLERY, availableUpdate: { version: "2.0.0" } }],
 		});
+	});
+
+	test("counts a source slower than an attempt of the daily job allows as not checked and stores what the others offer", async () => {
+		const instance = await startWithGalleryInstalled();
+		const slow = startFakeSource();
+		stops.push(slow.stop);
+		slow.serve(
+			SOURCE_FILE,
+			JSON.stringify({
+				format: 1,
+				publisher: "beta",
+				plugins: [],
+				signature: null,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addSource", {
+				url: slow.urlOf(SOURCE_FILE).href,
+			}),
+		);
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+		const fetching = sourcesClientOf({
+			fetch: instance.source.fetch,
+			setTimer: manualTimer().setTimer,
+			maxArtifactBytes: MAX_ARTIFACT_BYTES,
+		});
+		const healthy = instance.source.urlOf(SOURCE_FILE);
+		const answered = await fetching.fetchSource(healthy);
+		const sources: SourcesClient = {
+			fetchSource: async (url) =>
+				url.href === healthy.href
+					? answered
+					: new Promise<SourceFetch>(() => {}),
+			fetchArtifact: fetching.fetchArtifact,
+		};
+		const attemptTimer = manualTimer();
+		const { logger, entries } = recordingLogger();
+		const job = checkForUpdatesJob(
+			sources,
+			{ ms: ATTEMPT_TIMEOUT_MS, setTimer: attemptTimer.setTimer },
+			logger,
+		);
+		const deadlineSet = attemptTimer.set();
+
+		const running = job.run(
+			{ id: "check", name: job.name, attempt: 1, dueAt: INSTALLED_AT },
+			{
+				sql: instance.harness.sql,
+				now: () => INSTALLED_AT,
+				newId: () => crypto.randomUUID(),
+				random: () => 0.5,
+				invoke: () => Promise.reject(new Error("the check invokes nothing")),
+			},
+		);
+		await deadlineSet;
+		await new Promise(setImmediate);
+		attemptTimer.expire();
+		await running;
+
+		expect(attemptTimer.delaysMs[0]).toBeLessThan(ATTEMPT_TIMEOUT_MS);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "source not checked",
+				publisher: "beta",
+				code: "core.source_timed_out",
+			}),
+		);
+		expect((await listedPlugins(instance)).plugins).toMatchObject([
+			{ plugin: GALLERY, availableUpdate: { version: "2.0.0" } },
+		]);
 	});
 
 	test("denies a user who is not the instance admin, without fetching a source", async () => {
