@@ -25,12 +25,12 @@ export type DeclaredSetting = {
 };
 
 /** The settings of the core and the active plugins by their name, `<plugin>.<key>` or `core.<key>`. */
-export type SettingCatalog = ReadonlyMap<SettingName, DeclaredSetting>;
+export type DeclaredSettings = ReadonlyMap<SettingName, DeclaredSetting>;
 
 /** Finds a setting of the core or an active plugin by its name, `<plugin>.<key>` or `core.<key>`. */
-export type SettingLookup = Pick<SettingCatalog, "get">;
+export type SettingLookup = Pick<DeclaredSettings, "get">;
 
-export const NO_SETTINGS: SettingCatalog = new Map();
+export const NO_SETTINGS: DeclaredSettings = new Map();
 
 /** The setting the text names, or `undefined` if neither the core nor an active plugin declares one by it. */
 export function findSetting(
@@ -41,9 +41,9 @@ export function findSetting(
 	return name === undefined ? undefined : settings.get(name);
 }
 
-export function catalogSettings(
+export function declaredSettingsOf(
 	settings: readonly DeclaredSetting[],
-): SettingCatalog {
+): DeclaredSettings {
 	return new Map(
 		settings
 			.toSorted((left, right) => compareNames(left.name, right.name))

@@ -14,7 +14,7 @@ import type {
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
 import { type CommandName, commandName } from "../command-name.ts";
-import type { ClientCatalogData, PluginClient } from "./client-catalog.ts";
+import type { PluginClient, ValidClientCatalog } from "./client-catalog.ts";
 import { MissingChunkError, type PluginChunks } from "./plugin-chunks.ts";
 import {
 	lazyLayout,
@@ -57,7 +57,7 @@ export type SettingLabels = {
 };
 
 /** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
-export type SettingLabelCatalog = ReadonlyMap<string, SettingLabels>;
+export type SettingLabelsByName = ReadonlyMap<string, SettingLabels>;
 
 export type CommandAction =
 	| {
@@ -87,14 +87,14 @@ export type RegionContribution = {
 export type ClientPlugins = {
 	readonly layouts: readonly LayoutPlugin[];
 	readonly views: readonly ShellView[];
-	readonly settingLabels: SettingLabelCatalog;
+	readonly settingLabels: SettingLabelsByName;
 	readonly commands: readonly ShellCommand[];
 	readonly contributions: readonly RegionContribution[];
 };
 
 type CatalogedPlugin = {
 	readonly plugin: string;
-	readonly catalog: ClientCatalogData;
+	readonly catalog: ValidClientCatalog;
 	readonly chunk: string;
 };
 
@@ -170,7 +170,7 @@ export function clientPluginsOf(
 	};
 }
 
-type CatalogedCommand = ClientCatalogData["commands"][number];
+type CatalogedCommand = ValidClientCatalog["commands"][number];
 
 function actionOf(
 	{ plugin, chunk }: CatalogedPlugin,
@@ -279,7 +279,7 @@ function byOrderThenName(
 }
 
 function translatorOf(
-	catalog: ClientCatalogData,
+	catalog: ValidClientCatalog,
 	locale: Locale,
 ): (key: string) => string {
 	const messages = catalog.messages[locale];

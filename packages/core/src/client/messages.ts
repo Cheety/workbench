@@ -1,8 +1,8 @@
-import type { Catalog, Region } from "@workbench/sdk/client";
+import type { Region, Translations } from "@workbench/sdk/client";
 import de from "./messages/de.json";
 import en from "./messages/en.json";
 
-export const SHELL_MESSAGES = { en, de } satisfies Catalog<typeof en>;
+export const SHELL_MESSAGES = { en, de } satisfies Translations<typeof en>;
 
 export type ShellMessages = (typeof SHELL_MESSAGES)["en"];
 

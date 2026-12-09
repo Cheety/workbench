@@ -34,7 +34,7 @@ export const NO_ATTEMPTED_PLUGINS: AttemptedPlugins = {
 	rejected: [],
 };
 
-export function catalogAttemptedPlugins(
+export function attemptedPluginsOf(
 	active: readonly ValidPlugin[],
 	rejected: readonly LoadFailure[],
 ): AttemptedPlugins {

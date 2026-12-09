@@ -7,7 +7,7 @@ import {
 	useContext,
 	useId,
 } from "react";
-import type { SettingLabelCatalog, SettingLabels } from "./client-plugins.ts";
+import type { SettingLabels, SettingLabelsByName } from "./client-plugins.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import {
 	type JsonValue,
@@ -26,7 +26,7 @@ import type {
 
 export type SettingsPanelProps = {
 	readonly state: SettingsState;
-	readonly labels: SettingLabelCatalog;
+	readonly labels: SettingLabelsByName;
 	readonly onSet: (
 		level: SettingLevel,
 		setting: string,
@@ -80,7 +80,7 @@ const FORBIDDEN_LABELS: Readonly<Record<SettingLevel, keyof ShellMessages>> = {
 
 const NO_LABELS: SettingLabels = { label: null, choices: [] };
 
-const LabelsContext = createContext<SettingLabelCatalog>(new Map());
+const LabelsContext = createContext<SettingLabelsByName>(new Map());
 
 /** The labels the plugin of the setting gives it, or none. */
 function useLabelsOf(setting: ListedSetting): SettingLabels {

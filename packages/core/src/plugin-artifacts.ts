@@ -15,14 +15,14 @@ import {
 	type ArtifactDescription,
 } from "./artifact-format.ts";
 import {
-	type ClientCatalogData,
+	checkClientCatalog,
 	type PluginClient,
-	shellCatalogOf,
+	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
+import type { PluginDiscovery, PluginPackage } from "./discovered-plugins.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { migrationsInOrder } from "./migration-files.ts";
 import type { ArtifactCache } from "./plugin-cache.ts";
-import type { PluginDiscovery, PluginPackage } from "./plugin-catalog.ts";
 import { importDefault } from "./plugin-discovery.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { isSemVerRange } from "./plugin-manifest.ts";
@@ -48,7 +48,7 @@ export type LoadedPlugins = {
 export type VerifiedArtifact = {
 	readonly description: ArtifactDescription;
 	readonly archive: ReadonlyMap<string, Uint8Array>;
-	readonly catalog: ClientCatalogData | undefined;
+	readonly catalog: ValidClientCatalog | undefined;
 };
 
 const descriptionSchema = z.object({
@@ -287,10 +287,10 @@ function describedArtifact(
 function catalogOf(
 	archive: ReadonlyMap<string, Uint8Array>,
 	description: ArtifactDescription,
-): ClientCatalogData | undefined {
+): ValidClientCatalog | undefined {
 	if (description.client === null) return undefined;
 	const { catalog } = description.client;
-	const checked = shellCatalogOf(jsonIn(archive, catalog));
+	const checked = checkClientCatalog(jsonIn(archive, catalog));
 	if (checked.catalog === undefined)
 		throw new InvalidArtifactError(
 			`the catalog ${quote(catalog)} is invalid: ${checked.problem}`,
@@ -300,7 +300,7 @@ function catalogOf(
 
 function clientOf(
 	description: ArtifactDescription,
-	catalog: ClientCatalogData | undefined,
+	catalog: ValidClientCatalog | undefined,
 	digest: string,
 ): PluginClient | undefined {
 	if (description.client === null || catalog === undefined) return undefined;

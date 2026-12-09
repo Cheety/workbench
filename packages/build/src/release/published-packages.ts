@@ -101,7 +101,10 @@ export class PackError extends Error {
 	}
 }
 
-export async function releaseOfTag(tag: string): Promise<PackageRelease> {
+export async function releaseOfTag(
+	tag: string,
+	packagesDirectory: string = PACKAGES_DIRECTORY,
+): Promise<PackageRelease> {
 	const match = RELEASE_TAG.exec(tag);
 	const [, name, version] = match ?? [];
 	if (name === undefined || version === undefined)
@@ -112,7 +115,7 @@ export async function releaseOfTag(tag: string): Promise<PackageRelease> {
 		throw new PackError(
 			`the tag ${JSON.stringify(tag)} names ${JSON.stringify(name)}, which is not one of the published packages ${PUBLISHED_PACKAGES.join(", ")}`,
 		);
-	const manifest = await workspaceManifestOf(name);
+	const manifest = await workspaceManifestOf(name, packagesDirectory);
 	if (manifest.version !== version)
 		throw new PackError(
 			`the tag ${JSON.stringify(tag)} names version ${version}, but packages/${name}/package.json carries ${manifest.version}`,
@@ -128,7 +131,7 @@ export async function packPublishedPackage(
 	name: PublishedPackageName,
 	destination: string,
 ): Promise<PackedPackage> {
-	const manifest = await workspaceManifestOf(name);
+	const manifest = await workspaceManifestOf(name, PACKAGES_DIRECTORY);
 	const staging = await mkdtemp(join(tmpdir(), `workbench-pack-${name}-`));
 	try {
 		const published = await stagePackage(name, manifest, staging);
@@ -304,7 +307,10 @@ async function publishedDependenciesOf(
 		}
 		const workspaceName = workspaceDirectoryOf(dependency);
 		if (workspaceName !== undefined && isPublished(workspaceName)) {
-			const { version } = await workspaceManifestOf(workspaceName);
+			const { version } = await workspaceManifestOf(
+				workspaceName,
+				PACKAGES_DIRECTORY,
+			);
 			dependencies[dependency] =
 				`npm:${publishedNameOf(dependency)}@^${version}`;
 			continue;
@@ -398,13 +404,14 @@ function isPublished(name: string): name is PublishedPackageName {
 }
 
 export async function workspaceVersionOf(directory: string): Promise<string> {
-	return (await workspaceManifestOf(directory)).version;
+	return (await workspaceManifestOf(directory, PACKAGES_DIRECTORY)).version;
 }
 
 async function workspaceManifestOf(
 	directory: string,
+	packagesDirectory: string,
 ): Promise<WorkspaceManifest> {
 	return workspaceManifestSchema.parse(
-		await Bun.file(join(PACKAGES_DIRECTORY, directory, "package.json")).json(),
+		await Bun.file(join(packagesDirectory, directory, "package.json")).json(),
 	);
 }

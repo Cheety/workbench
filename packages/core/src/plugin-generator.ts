@@ -199,12 +199,12 @@ describe(${JSON.stringify(`the plugin ${pluginId}`)}, () => {
 `;
 }
 
-const CLIENT_CATALOG = `import { type Catalog, defineClientCatalog } from "@workbench/sdk/client";
+const CLIENT_CATALOG = `import { type Translations, defineClientCatalog } from "@workbench/sdk/client";
 import de from "./messages/de.json";
 import en from "./messages/en.json";
 
 export default defineClientCatalog({
-	messages: { en, de } satisfies Catalog<typeof en>,
+	messages: { en, de } satisfies Translations<typeof en>,
 	views: [{ id: "overview", title: "viewTitle", regions: ["main"] }],
 });
 `;

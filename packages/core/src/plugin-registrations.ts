@@ -22,14 +22,14 @@ const pluginRegistrations = z.object({
 
 export type PluginRegistrations = z.infer<typeof pluginRegistrations>;
 
-export type RegistrationCatalog = readonly PluginRegistrations[];
+export type ActiveRegistrations = readonly PluginRegistrations[];
 
-export const NO_REGISTRATIONS: RegistrationCatalog = [];
+export const NO_REGISTRATIONS: ActiveRegistrations = [];
 
-export function catalogRegistrations(
+export function activeRegistrationsOf(
 	active: readonly ValidPlugin[],
 	contributions: readonly ListedContribution[],
-): RegistrationCatalog {
+): ActiveRegistrations {
 	const byId = active.toSorted((left, right) =>
 		comparePluginIds(left.name, right.name),
 	);
@@ -56,13 +56,13 @@ const listedRegistrations = z.object({
 	plugins: z.array(pluginRegistrations),
 });
 
-export function listPluginRegistrationsOf(catalog: RegistrationCatalog) {
+export function listPluginRegistrationsOf(registrations: ActiveRegistrations) {
 	return defineInstanceOperation({
 		name: "listPluginRegistrations",
 		kind: "query",
 		right: registrationRead.name,
 		input: z.object({}),
 		output: listedRegistrations,
-		execute: async () => ({ plugins: [...catalog] }),
+		execute: async () => ({ plugins: [...registrations] }),
 	});
 }

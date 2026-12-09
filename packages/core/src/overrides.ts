@@ -34,13 +34,13 @@ export type DeclaredOverride = {
 	readonly replacement: string;
 };
 
-export type OverrideCatalog = readonly DeclaredOverride[];
+export type DeclaredOverrides = readonly DeclaredOverride[];
 
-export const NO_OVERRIDES: OverrideCatalog = [];
+export const NO_OVERRIDES: DeclaredOverrides = [];
 
-export function catalogOverrides(
+export function declaredOverridesOf(
 	overrides: readonly DeclaredOverride[],
-): OverrideCatalog {
+): DeclaredOverrides {
 	return overrides.toSorted(
 		(left, right) =>
 			compare(left.kind, right.kind) ||
@@ -199,10 +199,10 @@ function isSameOverride(left: NamedOverride, right: NamedOverride): boolean {
 }
 
 function getOverride(
-	catalog: OverrideCatalog,
+	overrides: DeclaredOverrides,
 	named: NamedOverride,
 ): DeclaredOverride {
-	const declared = catalog.find((candidate) =>
+	const declared = overrides.find((candidate) =>
 		isSameOverride(candidate, named),
 	);
 	if (declared === undefined)
@@ -214,9 +214,9 @@ function getOverride(
 	return declared;
 }
 
-export function overrideOperationsOf(catalog: OverrideCatalog) {
+export function overrideOperationsOf(overrides: DeclaredOverrides) {
 	const declaringPluginsJson = JSON.stringify([
-		...new Set(catalog.map(({ plugin }) => plugin)),
+		...new Set(overrides.map(({ plugin }) => plugin)),
 	]);
 
 	const listOverrides = defineInstanceOperation({
@@ -232,7 +232,7 @@ export function overrideOperationsOf(catalog: OverrideCatalog) {
 					WHERE plugin IN (SELECT jsonb_array_elements_text(${declaringPluginsJson}::text::jsonb))`,
 			);
 			return {
-				overrides: catalog.map((declared) => ({
+				overrides: overrides.map((declared) => ({
 					...declared,
 					isApproved: approvals.some((approval) =>
 						isSameOverride(approval, declared),
@@ -249,7 +249,7 @@ export function overrideOperationsOf(catalog: OverrideCatalog) {
 		input: namedOverride,
 		output: approvalState,
 		execute: async (named, ctx) => {
-			const { plugin, kind, target } = getOverride(catalog, named);
+			const { plugin, kind, target } = getOverride(overrides, named);
 			await ctx.sql`
 				INSERT INTO core.override_approvals (kind, target, plugin, approved_at)
 				VALUES (${kind}, ${target}, ${plugin}, ${ctx.now()})

@@ -1,6 +1,6 @@
 import {
-	type ClientCatalogData,
-	shellCatalogOf,
+	checkClientCatalog,
+	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { readMigrations } from "./migration-files.ts";
@@ -32,7 +32,7 @@ export type CheckedPluginPackage = {
 	readonly client:
 		| {
 				readonly entry: string;
-				readonly catalog: ClientCatalogData;
+				readonly catalog: ValidClientCatalog;
 		  }
 		| undefined;
 };
@@ -159,7 +159,7 @@ async function checkClient({
 	} catch (error) {
 		return invalid(summarize(describeThrown(error)));
 	}
-	const shaped = shellCatalogOf(catalog);
+	const shaped = checkClientCatalog(catalog);
 	return shaped.problem === undefined
 		? { value: { entry: client.entry, catalog: shaped.catalog }, problems: [] }
 		: invalid(shaped.problem);

@@ -64,7 +64,7 @@ type RequestProblem<C extends RequestProblemCode> = Problem & {
 	readonly code: C;
 };
 
-type RequestProblemCatalogue = {
+type RequestProblemTypes = {
 	readonly [C in Exclude<
 		RequestProblemCode,
 		"instance_not_ready"
@@ -211,7 +211,7 @@ export const REQUEST_PROBLEMS = {
 		"internal",
 		"the request failed for an internal reason",
 	),
-} as const satisfies RequestProblemCatalogue;
+} as const satisfies RequestProblemTypes;
 
 const PROBLEM_TYPE_PREFIX = "urn:workbench:problem:";
 

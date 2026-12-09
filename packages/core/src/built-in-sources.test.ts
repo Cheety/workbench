@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { readBuiltInSources } from "./built-in-sources.ts";
+import type { PluginPackage } from "./discovered-plugins.ts";
 import { type LoadedPlugins, loadArtifacts } from "./plugin-artifacts.ts";
 import { prepareArtifactCache, thisInstanceProcess } from "./plugin-cache.ts";
-import type { PluginPackage } from "./plugin-catalog.ts";
 import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
 

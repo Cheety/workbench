@@ -40,7 +40,7 @@ import {
 	withoutIdempotencyKey,
 } from "./operation-registry.ts";
 import {
-	type OverrideCatalog,
+	type DeclaredOverrides,
 	overrideAdminister,
 	overrideOperationsOf,
 	overrideRead,
@@ -54,8 +54,8 @@ import {
 	restartInstanceOperation,
 } from "./plugin-administration.ts";
 import {
+	type ActiveRegistrations,
 	listPluginRegistrationsOf,
-	type RegistrationCatalog,
 	registrationRead,
 } from "./plugin-registrations.ts";
 import { pluginSourceOperations } from "./plugin-sources.ts";
@@ -82,7 +82,7 @@ import {
 	settingOperationsOf,
 	settingRead,
 } from "./setting-operations.ts";
-import type { SettingCatalog } from "./settings.ts";
+import type { DeclaredSettings } from "./settings.ts";
 import {
 	clearShortcutOperation,
 	listShortcutsOperation,
@@ -124,26 +124,26 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
+export type CoreOperationsInput = {
+	readonly settings: DeclaredSettings;
+	readonly linkTypes: ReadonlySet<string>;
+	readonly overrides: DeclaredOverrides;
+	readonly registrations: ActiveRegistrations;
+	readonly attempted: AttemptedPlugins;
+};
+
 /**
  * The operations of the core, with those on the settings, link types and
  * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
  * the core itself is invalid.
  */
-export type CoreCatalogs = {
-	readonly settings: SettingCatalog;
-	readonly linkTypes: ReadonlySet<string>;
-	readonly overrides: OverrideCatalog;
-	readonly registrations: RegistrationCatalog;
-	readonly attempted: AttemptedPlugins;
-};
-
 export function coreOperations({
 	settings,
 	linkTypes,
 	overrides,
 	registrations,
 	attempted,
-}: CoreCatalogs): readonly RegisteredOperation[] {
+}: CoreOperationsInput): readonly RegisteredOperation[] {
 	const plugin = pluginAdministrationOperationsOf(attempted);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);

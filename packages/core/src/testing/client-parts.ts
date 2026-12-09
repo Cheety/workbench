@@ -1,4 +1,4 @@
-import { shellCatalogOf } from "../client/client-catalog.ts";
+import { checkClientCatalog } from "../client/client-catalog.ts";
 import type { ActivePlugin } from "../client/client-plugins.ts";
 import { PluginChunks } from "../client/plugin-chunks.ts";
 import type { PluginPackage } from "../kernel.ts";
@@ -18,7 +18,7 @@ export async function activePluginsOf(
 		packages.map(async (pluginPackage) => {
 			const { clientCatalog, pluginId } = pluginPackage;
 			if (clientCatalog === undefined) return { name: pluginId, client: null };
-			const shaped = shellCatalogOf((await import(clientCatalog)).default);
+			const shaped = checkClientCatalog((await import(clientCatalog)).default);
 			if (shaped.problem !== undefined)
 				throw new Error(
 					`the catalog of the plugin ${pluginId} in ${clientCatalog} is invalid: ${shaped.problem}`,

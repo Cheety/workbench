@@ -3,6 +3,7 @@ import { DATABASE_CAPABILITY, OPERATION_KINDS } from "@workbench/sdk";
 import { pluginClientSchema } from "./client/client-catalog.ts";
 import { OIDC_CALLBACK_PATH, OIDC_LOGIN_PATH } from "./config.ts";
 import { coreOperations } from "./core-operations.ts";
+import { discoveredPluginsOf } from "./discovered-plugins.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
 	API_VERSION,
@@ -24,9 +25,8 @@ import {
 	type OperationScope,
 	type RegisteredOperation,
 } from "./operation-registry.ts";
-import { catalogOverrides } from "./overrides.ts";
+import { declaredOverridesOf } from "./overrides.ts";
 import { NO_ATTEMPTED_PLUGINS } from "./plugin-administration.ts";
-import { catalogPlugins } from "./plugin-catalog.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
 import {
@@ -43,7 +43,7 @@ import {
 	SESSION_COOKIE,
 	SESSION_PATH,
 } from "./session-api.ts";
-import { catalogSettings } from "./settings.ts";
+import { declaredSettingsOf } from "./settings.ts";
 
 export const OPENAPI_DOCUMENT_PATH = fileURLToPath(
 	new URL("../../../docs/openapi.json", import.meta.url),
@@ -697,7 +697,7 @@ async function operationsOf(
 	packages: readonly PluginPackage[],
 	setTimer: SetTimer,
 ): Promise<readonly RegisteredOperation[]> {
-	const catalog = catalogPlugins(
+	const discovered = discoveredPluginsOf(
 		{ packages, rejected: [] },
 		[DATABASE_CAPABILITY],
 		{
@@ -707,15 +707,17 @@ async function operationsOf(
 	);
 	const plugins: ValidPlugin[] = [];
 	for (const { pluginId } of packages) {
-		const load = await catalog.load(pluginId);
+		const load = await discovered.load(pluginId);
 		if (!load.loaded) throw new HttpApiDescriptionError(load.failure.detail);
 		plugins.push(load.plugin);
 	}
 	return [
 		...coreOperations({
-			settings: catalogSettings(plugins.flatMap((plugin) => plugin.settings)),
+			settings: declaredSettingsOf(
+				plugins.flatMap((plugin) => plugin.settings),
+			),
 			linkTypes: new Set(plugins.flatMap((plugin) => plugin.linkTypes)),
-			overrides: catalogOverrides(
+			overrides: declaredOverridesOf(
 				plugins.flatMap((plugin) => plugin.overrides),
 			),
 			registrations: NO_REGISTRATIONS,
