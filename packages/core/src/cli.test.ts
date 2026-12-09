@@ -278,9 +278,11 @@ async function overHttp(
 
 const REFERENCE_INSTANCE_OPERATIONS = [
 	["core.activatePlugin", "mutation"],
+	["core.addPrivateSource", "mutation"],
 	["core.addSource", "mutation"],
 	["core.adoptWorkspaceLayout", "mutation"],
 	["core.approveOverride", "mutation"],
+	["core.changeSourceToken", "mutation"],
 	["core.changeSourceUrl", "mutation"],
 	["core.checkForUpdates", "mutation"],
 	["core.clearInstanceSetting", "mutation"],

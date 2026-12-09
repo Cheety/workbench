@@ -18,6 +18,7 @@ import {
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { tarball } from "./testing/tarballs.ts";
 
 const WORKBENCH_VERSION = "2.4.0";
@@ -385,6 +386,82 @@ describe("checking the sources for updates", () => {
 		});
 	});
 
+	test("fetches a private source with its token and names the update it offers", async () => {
+		const token = "token-of-acme";
+		const instance = await startInstance();
+		instance.source.requireToken(token);
+		offer(instance, [{ id: GALLERY, version: "1.0.0", bytes: GALLERY_1 }]);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: instance.source.urlOf(SOURCE_FILE).href,
+				token,
+			}),
+		);
+		await succeeded(
+			call(
+				instance.harness,
+				ADMIN,
+				"core.installPlugin",
+				confirmed("1.0.0", GALLERY_1),
+			),
+		);
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+
+		const checked = await succeeded(
+			call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+		);
+
+		expect(checked).toMatchObject({
+			sources: [{ publisher: "acme", failure: null }],
+			updates: [{ plugin: GALLERY, version: "2.0.0" }],
+		});
+	});
+
+	test("counts a private source whose token cannot be opened as not served and still checks the others", async () => {
+		const token = "token-of-beta";
+		const instance = await startWithGalleryInstalled();
+		const beta = startFakeSource();
+		stops.push(beta.stop);
+		beta.requireToken(token);
+		beta.serve(
+			SOURCE_FILE,
+			JSON.stringify({
+				format: 1,
+				publisher: "beta",
+				plugins: [],
+				signature: null,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: beta.urlOf(SOURCE_FILE).href,
+				token,
+			}),
+		);
+		await instance.harness.sql`
+			UPDATE core.secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255)
+			WHERE scope = 'instance' AND name = 'core.source.beta'`;
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+
+		const checked = await succeeded(
+			call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+		);
+
+		expect(checked).toMatchObject({
+			sources: [
+				{ publisher: "acme", failure: null },
+				{
+					publisher: "beta",
+					failure: {
+						code: "core.source_not_served",
+						detail: `the token of the source at ${beta.urlOf(SOURCE_FILE).href} cannot be opened with the SECRETS_KEY of the instance`,
+					},
+				},
+			],
+			updates: [{ plugin: GALLERY, version: "2.0.0" }],
+		});
+	});
+
 	test("runs every day at 04:00 UTC as a cron job of the core", async () => {
 		const instance = await startWithGalleryInstalled();
 		await instance.harness.runJobs();
@@ -440,7 +517,7 @@ describe("checking the sources for updates", () => {
 			maxArtifactBytes: MAX_ARTIFACT_BYTES,
 		});
 		const healthy = instance.source.urlOf(SOURCE_FILE);
-		const answered = await fetching.fetchSource(healthy);
+		const answered = await fetching.fetchSource(healthy, null);
 		const sources: SourcesClient = {
 			fetchSource: async (url) =>
 				url.href === healthy.href
@@ -451,7 +528,7 @@ describe("checking the sources for updates", () => {
 		const attemptTimer = manualTimer();
 		const { logger, entries } = recordingLogger();
 		const job = checkForUpdatesJob(
-			sources,
+			{ sources, secretsKey: testSecretsKey() },
 			{ ms: ATTEMPT_TIMEOUT_MS, setTimer: attemptTimer.setTimer },
 			logger,
 		);
@@ -810,5 +887,88 @@ describe("the checks of an update", () => {
 		expect(updated).toMatchObject({
 			missingRequirements: [{ plugin: MAPS, range: "^1.0.0" }],
 		});
+	});
+});
+
+describe("updating a plugin from a private source", () => {
+	test("fetches the source and the new artifact with the token of the source", async () => {
+		const token = "s3cr3t-token-of-acme";
+		const instance = await startInstance();
+		instance.source.requireToken(token);
+		offer(instance, [{ id: GALLERY, version: "1.0.0", bytes: GALLERY_1 }]);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: instance.source.urlOf(SOURCE_FILE).href,
+				token,
+			}),
+		);
+		await succeeded(
+			call(
+				instance.harness,
+				ADMIN,
+				"core.installPlugin",
+				confirmed("1.0.0", GALLERY_1),
+			),
+		);
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+
+		const updated = await call(
+			instance.harness,
+			ADMIN,
+			"core.updatePlugin",
+			confirmed("2.0.0", GALLERY_2),
+		);
+
+		expect(updated).toMatchObject({
+			ok: true,
+			output: { plugin: GALLERY, version: "2.0.0" },
+		});
+		expect(
+			instance.source.authorizationsOf(
+				`${GALLERY.replace("/", "-")}-2.0.0.tar.gz`,
+			),
+		).toEqual([`Bearer ${token}`]);
+	});
+
+	test("is rejected as not served without a request when the token of the source cannot be opened", async () => {
+		const token = "s3cr3t-token-of-acme";
+		const instance = await startInstance();
+		instance.source.requireToken(token);
+		offer(instance, [{ id: GALLERY, version: "1.0.0", bytes: GALLERY_1 }]);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: instance.source.urlOf(SOURCE_FILE).href,
+				token,
+			}),
+		);
+		await succeeded(
+			call(
+				instance.harness,
+				ADMIN,
+				"core.installPlugin",
+				confirmed("1.0.0", GALLERY_1),
+			),
+		);
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+		await instance.harness.sql`
+			UPDATE core.secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255)
+			WHERE scope = 'instance' AND name = 'core.source.acme'`;
+		const requestedBefore = instance.source.requestedPaths().length;
+
+		const updated = await call(
+			instance.harness,
+			ADMIN,
+			"core.updatePlugin",
+			confirmed("2.0.0", GALLERY_2),
+		);
+
+		expect(updated).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.source_not_served",
+				detail: `the token of the source at ${instance.source.urlOf(SOURCE_FILE).href} cannot be opened with the SECRETS_KEY of the instance`,
+			},
+		});
+		expect(instance.source.requestedPaths()).toHaveLength(requestedBefore);
 	});
 });

@@ -81,10 +81,17 @@ const URL_SPELLINGS: readonly (readonly [
 	["with surrounding whitespace", (normalized) => ` ${normalized} `],
 ];
 
+const STARTED_AT = new Date("2026-11-26T08:00:00.000Z");
+
+const FIRST_NIGHTLY_CHECK = new Date("2026-11-27T04:00:00.000Z");
+
+const SECOND_NIGHTLY_CHECK = new Date("2026-11-28T04:00:00.000Z");
+
 type Instance = {
 	readonly harness: OperationHarness;
 	readonly source: FakeSource;
 	readonly timer: ManualTimer;
+	readonly advanceTo: (at: Date) => void;
 };
 
 const stops: Array<() => Promise<void>> = [];
@@ -97,10 +104,12 @@ async function startInstance(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
+	let now = STARTED_AT;
 	const harness = await startOperationHarness({
 		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
+		now: () => now,
 		sources: sourcesClientOf({
 			fetch: source.fetch,
 			setTimer: timer.setTimer,
@@ -109,7 +118,14 @@ async function startInstance(): Promise<Instance> {
 	});
 	stops.push(harness.stop);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return { harness, source, timer };
+	return {
+		harness,
+		source,
+		timer,
+		advanceTo: (at) => {
+			now = at;
+		},
+	};
 }
 
 function call(
@@ -176,6 +192,7 @@ describe("adding a source", () => {
 				{
 					publisher: "acme",
 					url: instance.source.urlOf(SOURCE_FILE).href,
+					hasToken: false,
 					plugins: [
 						{
 							plugin: "acme/notes",
@@ -814,6 +831,10 @@ describe.each([
 			url: instance.source.urlOf(MIRROR_FILE).href,
 		}),
 	],
+	[
+		"core.changeSourceToken",
+		() => ({ publisher: "acme", token: "token-of-alice" }),
+	],
 	["core.removeSource", () => ({ publisher: "acme" })],
 	["core.listSources", () => ({})],
 ])("%s", (operation, inputOf) => {
@@ -849,5 +870,726 @@ describe.each([
 				{ operation: "core.addSource" },
 			],
 		});
+	});
+});
+
+describe("a private source", () => {
+	const TOKEN = "s3cr3t-token-of-acme";
+
+	async function addPrivateSource(
+		{ harness, source }: Instance,
+		token: string,
+	): Promise<OperationResult> {
+		return call(harness, ADMIN, "core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token,
+		});
+	}
+
+	async function storedSecrets(harness: OperationHarness): Promise<unknown> {
+		return harness.sql`
+			SELECT scope, name, ciphertext FROM core.secrets ORDER BY name`;
+	}
+
+	async function makeTokenUnopenable(harness: OperationHarness): Promise<void> {
+		await harness.sql`
+			UPDATE core.secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255)
+			WHERE scope = 'instance' AND name = 'core.source.acme'`;
+	}
+
+	test("is added with its token and lists the plugins it offers", async () => {
+		const instance = await startInstance();
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		const sources = await listSources(instance.harness);
+
+		expect(sources).toMatchObject({
+			sources: [
+				{
+					publisher: "acme",
+					hasToken: true,
+					plugins: [{ plugin: "acme/notes" }, { plugin: "acme/tasks" }],
+				},
+			],
+		});
+	});
+
+	test.each([
+		["core.addSource", { url: "" }],
+		["core.addPrivateSource", { url: "", token: "wrong-token" }],
+	])(
+		"is not added by %s without its token, nor is any secret kept",
+		async (operation, input) => {
+			const instance = await startInstance();
+			instance.source.requireToken(TOKEN);
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+
+			const result = await call(instance.harness, ADMIN, operation, {
+				...input,
+				url: instance.source.urlOf(SOURCE_FILE).href,
+			});
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { code: "core.source_not_served" },
+			});
+			expect(await listSources(instance.harness)).toEqual({ sources: [] });
+			expect(await storedSecrets(instance.harness)).toEqual([]);
+		},
+	);
+
+	test("keeps its token encrypted as a secret of the instance", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		const secrets = z
+			.array(
+				z.object({
+					scope: z.string(),
+					name: z.string(),
+					ciphertext: z.instanceof(Uint8Array),
+				}),
+			)
+			.parse(await storedSecrets(instance.harness));
+
+		expect(secrets.map(({ scope, name }) => ({ scope, name }))).toEqual([
+			{ scope: "instance", name: "core.source.acme" },
+		]);
+		expect(new TextDecoder().decode(secrets[0]?.ciphertext)).not.toContain(
+			TOKEN,
+		);
+	});
+
+	test("is checked for updates with its token", async () => {
+		const instance = await startInstance();
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+
+		const checked = await succeeded(
+			call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+		);
+
+		expect(checked).toMatchObject({
+			sources: [{ publisher: "acme", failure: null }],
+		});
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [{ plugins: [{ plugin: "acme/notes", version: "1.3.0" }] }],
+		});
+	});
+
+	test("moves to a URL on another origin without sending its token there", async () => {
+		const instance = await startInstance();
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: elsewhere.urlOf(SOURCE_FILE).href,
+			}),
+		);
+
+		expect(elsewhere.authorizationsOf(SOURCE_FILE)).toEqual([null]);
+	});
+
+	test("drops and deletes its token when it moves to another origin", async () => {
+		const instance = await startInstance();
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: elsewhere.urlOf(SOURCE_FILE).href,
+			}),
+		);
+
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [
+				{
+					url: elsewhere.urlOf(SOURCE_FILE).href,
+					hasToken: false,
+					plugins: [{ plugin: "acme/notes", version: "1.3.0" }],
+				},
+			],
+		});
+		expect(await storedSecrets(instance.harness)).toEqual([]);
+	});
+
+	test("keeps its token and sends it when it moves within its origin", async () => {
+		const instance = await startInstance();
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: instance.source.urlOf(MIRROR_FILE).href,
+			}),
+		);
+
+		expect(instance.source.authorizationsOf(MIRROR_FILE)).toEqual([
+			`Bearer ${TOKEN}`,
+		]);
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [
+				{
+					url: instance.source.urlOf(MIRROR_FILE).href,
+					hasToken: true,
+					plugins: [{ plugin: "acme/notes", version: "1.3.0" }],
+				},
+			],
+		});
+		expect(await storedSecrets(instance.harness)).toEqual([
+			expect.objectContaining({ scope: "instance", name: "core.source.acme" }),
+		]);
+	});
+
+	test("is not moved within its origin, without a request, when its token cannot be opened", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+		await makeTokenUnopenable(instance.harness);
+
+		const result = await call(instance.harness, ADMIN, "core.changeSourceUrl", {
+			publisher: "acme",
+			url: instance.source.urlOf(MIRROR_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.source_not_served",
+				detail: `the token of the source at ${instance.source.urlOf(SOURCE_FILE).href} cannot be opened with the SECRETS_KEY of the instance`,
+			},
+		});
+		expect(instance.source.requestedPaths()).not.toContain(MIRROR_FILE);
+	});
+
+	test("moves to another origin and deletes its token when the token cannot be opened", async () => {
+		const instance = await startInstance();
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+		await makeTokenUnopenable(instance.harness);
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: elsewhere.urlOf(SOURCE_FILE).href,
+			}),
+		);
+
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [{ url: elsewhere.urlOf(SOURCE_FILE).href, hasToken: false }],
+		});
+		expect(await storedSecrets(instance.harness)).toEqual([]);
+	});
+
+	test("keeps its URL and token when the source on another origin requires a token", async () => {
+		const instance = await startInstance();
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		elsewhere.requireToken(TOKEN);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		const result = await call(instance.harness, ADMIN, "core.changeSourceUrl", {
+			publisher: "acme",
+			url: elsewhere.urlOf(SOURCE_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.source_not_served" },
+		});
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [
+				{
+					url: instance.source.urlOf(SOURCE_FILE).href,
+					hasToken: true,
+				},
+			],
+		});
+		expect(await storedSecrets(instance.harness)).toEqual([
+			expect.objectContaining({ scope: "instance", name: "core.source.acme" }),
+		]);
+	});
+
+	test("takes its token along when it is removed", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
+		);
+
+		expect(await storedSecrets(instance.harness)).toEqual([]);
+	});
+
+	test("is listed without a token when it is public", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await addSource(instance, SOURCE_FILE);
+
+		const sources = await listSources(instance.harness);
+
+		expect(sources).toMatchObject({ sources: [{ hasToken: false }] });
+	});
+
+	test("rejects a token with other characters than visible ASCII, without naming it", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+
+		const result = await addPrivateSource(
+			instance,
+			`${TOKEN}\r\nX-Injected: 1`,
+		);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "invalid_input" },
+		});
+		expect(JSON.stringify(result)).not.toContain(TOKEN);
+	});
+
+	describe("changing its token", () => {
+		const NEW_TOKEN = "n3w-token-of-acme";
+
+		async function changeSourceToken(
+			harness: OperationHarness,
+			actor: Actor,
+			token: string,
+		): Promise<OperationResult> {
+			return call(harness, actor, "core.changeSourceToken", {
+				publisher: "acme",
+				token,
+			});
+		}
+
+		async function fillInstanceSecrets(
+			harness: OperationHarness,
+		): Promise<void> {
+			await harness.sql`
+				INSERT INTO core.secrets (id, scope, name, nonce, ciphertext, created_at, updated_at)
+				SELECT gen_random_uuid(), 'instance', 'filler-' || index, decode(repeat('00', 12), 'hex'),
+					decode(repeat('00', 17), 'hex'), ${STARTED_AT}, ${STARTED_AT}
+				FROM generate_series(1, 100) AS index`;
+		}
+
+		test("sends the new token from then on and keeps a single secret", async () => {
+			const instance = await startInstance();
+			instance.source.requireToken(TOKEN);
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await succeeded(addPrivateSource(instance, TOKEN));
+			instance.source.requireToken(NEW_TOKEN);
+			await succeeded(changeSourceToken(instance.harness, ADMIN, NEW_TOKEN));
+
+			const checked = await succeeded(
+				call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+			);
+
+			expect(checked).toMatchObject({
+				sources: [{ publisher: "acme", failure: null }],
+			});
+			expect(instance.source.authorizationsOf(SOURCE_FILE).at(-1)).toBe(
+				`Bearer ${NEW_TOKEN}`,
+			);
+			expect(await storedSecrets(instance.harness)).toEqual([
+				expect.objectContaining({
+					scope: "instance",
+					name: "core.source.acme",
+				}),
+			]);
+		});
+
+		test("answers with the publisher and URL of the source", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await succeeded(addPrivateSource(instance, TOKEN));
+
+			const changed = await succeeded(
+				changeSourceToken(instance.harness, ADMIN, NEW_TOKEN),
+			);
+
+			expect(changed).toEqual({
+				publisher: "acme",
+				url: instance.source.urlOf(SOURCE_FILE).href,
+			});
+		});
+
+		test("lists the plugins the source offers with the new token", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await succeeded(addPrivateSource(instance, TOKEN));
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+
+			await succeeded(changeSourceToken(instance.harness, ADMIN, NEW_TOKEN));
+
+			expect(await listSources(instance.harness)).toMatchObject({
+				sources: [{ plugins: [{ plugin: "acme/notes", version: "1.3.0" }] }],
+			});
+		});
+
+		test("keeps and still sends the old token when the source rejects the new one", async () => {
+			const instance = await startInstance();
+			instance.source.requireToken(TOKEN);
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await succeeded(addPrivateSource(instance, TOKEN));
+
+			const result = await changeSourceToken(
+				instance.harness,
+				ADMIN,
+				NEW_TOKEN,
+			);
+			const checked = await succeeded(
+				call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+			);
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { kind: "rejected", code: "core.source_not_served" },
+			});
+			expect(checked).toMatchObject({
+				sources: [{ publisher: "acme", failure: null }],
+			});
+			expect(instance.source.authorizationsOf(SOURCE_FILE).at(-1)).toBe(
+				`Bearer ${TOKEN}`,
+			);
+		});
+
+		test("turns a public source into a private one", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await addSource(instance, SOURCE_FILE);
+			instance.source.requireToken(NEW_TOKEN);
+
+			await succeeded(changeSourceToken(instance.harness, ADMIN, NEW_TOKEN));
+
+			expect(await listSources(instance.harness)).toMatchObject({
+				sources: [{ publisher: "acme", hasToken: true }],
+			});
+			expect(await storedSecrets(instance.harness)).toEqual([
+				expect.objectContaining({
+					scope: "instance",
+					name: "core.source.acme",
+				}),
+			]);
+		});
+
+		test("replaces a token that cannot be opened", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await succeeded(addPrivateSource(instance, TOKEN));
+			await makeTokenUnopenable(instance.harness);
+			instance.source.requireToken(NEW_TOKEN);
+
+			await succeeded(changeSourceToken(instance.harness, ADMIN, NEW_TOKEN));
+
+			expect(
+				await succeeded(
+					call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+				),
+			).toMatchObject({ sources: [{ publisher: "acme", failure: null }] });
+		});
+
+		test("fails for a publisher without a source, without fetching", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+
+			const result = await changeSourceToken(
+				instance.harness,
+				ADMIN,
+				NEW_TOKEN,
+			);
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { kind: "not_found", code: "core.source_not_found" },
+			});
+			expect(instance.source.requestedPaths()).toEqual([]);
+		});
+
+		test("rejects a source that now names another publisher and keeps the old token", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await succeeded(addPrivateSource(instance, TOKEN));
+			instance.source.serve(SOURCE_FILE, GLOBEX_SOURCE);
+			const before = await storedSecrets(instance.harness);
+
+			const result = await changeSourceToken(
+				instance.harness,
+				ADMIN,
+				NEW_TOKEN,
+			);
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { kind: "conflict", code: "core.source_publisher_changed" },
+			});
+			expect(await storedSecrets(instance.harness)).toEqual(before);
+			expect(await listSources(instance.harness)).toMatchObject({
+				sources: [
+					{
+						publisher: "acme",
+						plugins: [{ plugin: "acme/notes" }, { plugin: "acme/tasks" }],
+					},
+				],
+			});
+		});
+
+		test("does not bind the new token to a URL that changed while the source was fetched", async () => {
+			const instance = await startInstance();
+			const elsewhere = startFakeSource();
+			stops.push(elsewhere.stop);
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+			await succeeded(addPrivateSource(instance, TOKEN));
+			instance.source.serveAfter(
+				SOURCE_FILE,
+				new TextEncoder().encode(ACME_SOURCE),
+				async () => {
+					await succeeded(
+						call(instance.harness, ADMIN, "core.changeSourceUrl", {
+							publisher: "acme",
+							url: elsewhere.urlOf(SOURCE_FILE).href,
+						}),
+					);
+				},
+			);
+
+			const result = await changeSourceToken(
+				instance.harness,
+				ADMIN,
+				NEW_TOKEN,
+			);
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: {
+					kind: "conflict",
+					code: "core.source_url_changed",
+					detail: `the source of the publisher "acme" moved from ${instance.source.urlOf(SOURCE_FILE).href} to ${elsewhere.urlOf(SOURCE_FILE).href} while it was fetched; change its token again`,
+				},
+			});
+			expect(await listSources(instance.harness)).toMatchObject({
+				sources: [
+					{
+						url: elsewhere.urlOf(SOURCE_FILE).href,
+						hasToken: false,
+						plugins: [{ plugin: "acme/notes", version: "1.3.0" }],
+					},
+				],
+			});
+			expect(await storedSecrets(instance.harness)).toEqual([]);
+		});
+
+		test("is rejected when the instance keeps as many secrets as it may and the source had no token", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await addSource(instance, SOURCE_FILE);
+			await fillInstanceSecrets(instance.harness);
+
+			const result = await changeSourceToken(
+				instance.harness,
+				ADMIN,
+				NEW_TOKEN,
+			);
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { kind: "rejected", code: "core.too_many_secrets" },
+			});
+			expect(await listSources(instance.harness)).toMatchObject({
+				sources: [{ hasToken: false }],
+			});
+		});
+
+		test("records an audit entry naming the publisher and URL of the source", async () => {
+			const instance = await startInstance();
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+			await succeeded(addPrivateSource(instance, TOKEN));
+			await succeeded(changeSourceToken(instance.harness, ADMIN, NEW_TOKEN));
+
+			const entries = await auditEntries(instance.harness);
+
+			expect(entries).toMatchObject({
+				entries: [
+					{
+						operation: "core.changeSourceToken",
+						result: "succeeded",
+						source: {
+							publisher: "acme",
+							url: instance.source.urlOf(SOURCE_FILE).href,
+						},
+					},
+					{ operation: "core.addPrivateSource" },
+				],
+			});
+		});
+	});
+
+	test("never shows its token in a log entry, an audit entry or an error message", async () => {
+		const instance = await startInstance();
+		const { harness, source } = instance;
+		const foreign = startFakeSource();
+		stops.push(foreign.stop);
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		const wrongToken = "wrong-token-of-acme";
+		const malformedToken = "malformed-token-of-acme";
+		const newToken = "new-token-of-acme";
+		const answers: OperationResult[] = [];
+		const attempt = async (operation: string, input: unknown) => {
+			answers.push(await call(harness, ADMIN, operation, input));
+		};
+		const offering = (version: string) =>
+			sourceOf("acme", [
+				{
+					id: "acme/notes",
+					version,
+					artifact: {
+						url: source.urlOf(`acme-notes-${version}.tar.gz`).href,
+						sha256: DIGEST,
+					},
+				},
+			]);
+		const confirmed = (version: string) => ({
+			plugin: "acme/notes",
+			version,
+			digest: DIGEST,
+			isFullAccessAcknowledged: true,
+		});
+		source.requireToken(TOKEN);
+		source.serve(SOURCE_FILE, offering("1.2.0"));
+		source.serve(MIRROR_FILE, GLOBEX_SOURCE);
+		foreign.requireToken(TOKEN);
+		foreign.serve(MIRROR_FILE, offering("1.2.0"));
+		elsewhere.serve(SOURCE_FILE, offering("1.3.0"));
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token: wrongToken,
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf("missing.json").href,
+			token: TOKEN,
+		});
+		await attempt("core.addPrivateSource", {
+			url: "not a url",
+			token: TOKEN,
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token: `${malformedToken}\r\nX-Injected: 1`,
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token: TOKEN,
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token: TOKEN,
+		});
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: source.urlOf("missing.json").href,
+		});
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: source.urlOf(MIRROR_FILE).href,
+		});
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: foreign.urlOf(MIRROR_FILE).href,
+		});
+		await attempt("core.installPlugin", confirmed("1.2.0"));
+		await installFromSource(harness, "acme", "notes");
+		source.serve(SOURCE_FILE, offering("1.3.0"));
+		source.answerWithServerError("acme-notes-1.3.0.tar.gz");
+		await attempt("core.updatePlugin", confirmed("1.3.0"));
+		await harness.runJobs();
+		source.redirect(SOURCE_FILE, foreign.urlOf(SOURCE_FILE));
+		await attempt("core.checkForUpdates", {});
+		instance.advanceTo(FIRST_NIGHTLY_CHECK);
+		await harness.runJobs();
+		source.answerWithServerError(SOURCE_FILE);
+		await attempt("core.checkForUpdates", {});
+		instance.advanceTo(SECOND_NIGHTLY_CHECK);
+		await harness.runJobs();
+		source.serve(SOURCE_FILE, offering("1.3.0"));
+		source.requireToken(newToken);
+		await attempt("core.changeSourceToken", {
+			publisher: "acme",
+			token: wrongToken,
+		});
+		await attempt("core.changeSourceToken", {
+			publisher: "acme",
+			token: newToken,
+		});
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: elsewhere.urlOf(SOURCE_FILE).href,
+		});
+		await attempt("core.removeSource", { publisher: "acme" });
+
+		const shown = JSON.stringify({
+			logEntries: harness.logEntries,
+			audit:
+				await harness.sql`SELECT to_jsonb(audit_entries) AS entry FROM core.audit_entries`,
+			answers,
+		});
+
+		expect(
+			answers.map((answer) => (answer.ok ? "succeeded" : answer.failure.code)),
+		).toEqual([
+			"core.source_not_served",
+			"core.source_not_served",
+			"invalid_input",
+			"invalid_input",
+			"succeeded",
+			"core.source_publisher_taken",
+			"core.source_not_served",
+			"core.source_publisher_changed",
+			"core.source_not_served",
+			"core.artifact_not_served",
+			"core.artifact_server_error",
+			"succeeded",
+			"succeeded",
+			"core.source_not_served",
+			"succeeded",
+			"succeeded",
+			"succeeded",
+		]);
+		expect(
+			harness.logEntries
+				.filter((entry) => entry.message === "source not checked")
+				.map(({ publisher, code }) => ({ publisher, code })),
+		).toEqual([
+			{ publisher: "acme", code: "core.source_not_served" },
+			{ publisher: "acme", code: "core.source_server_error" },
+		]);
+		expect(
+			[TOKEN, wrongToken, malformedToken, newToken].filter((token) =>
+				shown.includes(token),
+			),
+		).toEqual([]);
 	});
 });

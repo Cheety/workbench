@@ -314,10 +314,24 @@ export function coreOperations({
 			pluginSourceOperations.addSource,
 			INSTANCE_ADMIN,
 		),
+		withoutIdempotencyKey(
+			instanceOperationOf(
+				CORE_OWNER,
+				pluginSourceOperations.addPrivateSource,
+				INSTANCE_ADMIN,
+			),
+		),
 		instanceOperationOf(
 			CORE_OWNER,
 			pluginSourceOperations.changeSourceUrl,
 			INSTANCE_ADMIN,
+		),
+		withoutIdempotencyKey(
+			instanceOperationOf(
+				CORE_OWNER,
+				pluginSourceOperations.changeSourceToken,
+				INSTANCE_ADMIN,
+			),
 		),
 		instanceOperationOf(
 			CORE_OWNER,

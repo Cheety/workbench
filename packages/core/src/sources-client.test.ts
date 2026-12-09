@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
-import { type SourcesClient, sourcesClientOf } from "./sources-client.ts";
+import {
+	type SourceFetcher,
+	type SourcesClient,
+	type SourceToken,
+	sourcesClientOf,
+} from "./sources-client.ts";
 import { type FakeSource, startFakeSource } from "./testing/fake-source.ts";
 import { type ManualTimer, manualTimer } from "./testing/manual-timer.ts";
 
@@ -58,7 +64,7 @@ describe("fetching a source", () => {
 	test("yields its publisher and plugins, with no required or optional plugins where a plugin lists none and no description where it names none", async () => {
 		source.serve(SOURCE_FILE, ACME_SOURCE);
 
-		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
 
 		expect(fetched).toEqual({
 			kind: "fetched",
@@ -94,7 +100,7 @@ describe("fetching a source", () => {
 
 	test("waits 5 seconds for the headers of an answer, then gives up", async () => {
 		source.hang(SOURCE_FILE);
-		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE), null);
 		await source.requestReceived(SOURCE_FILE);
 		timer.advanceBy(4_999);
 		expect(source.isAbandoned()).toBe(false);
@@ -109,7 +115,7 @@ describe("fetching a source", () => {
 
 	test("waits 15 seconds in total for a document whose body stalls after the headers, then gives up", async () => {
 		source.stallAfterHeaders(SOURCE_FILE);
-		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE), null);
 		await source.answered();
 		timer.advanceBy(14_999);
 		expect(source.isAbandoned()).toBe(false);
@@ -126,7 +132,7 @@ describe("fetching a source", () => {
 describe("a source the client cannot use", () => {
 	test("times out when the source never answers", async () => {
 		source.hang(SOURCE_FILE);
-		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetching = client.fetchSource(source.urlOf(SOURCE_FILE), null);
 		await source.requestReceived(SOURCE_FILE);
 
 		timer.expire();
@@ -140,7 +146,7 @@ describe("a source the client cannot use", () => {
 	test("reports a server error when the source answers with a 5xx status", async () => {
 		source.answerWithServerError(SOURCE_FILE);
 
-		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "server_error" });
 	});
@@ -148,7 +154,7 @@ describe("a source the client cannot use", () => {
 	test("reports a document larger than 1 MiB as too large, without reading it to the end", async () => {
 		source.serveEndlessly(SOURCE_FILE);
 
-		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
@@ -168,13 +174,14 @@ describe("a source the client cannot use", () => {
 
 		const fetched = await declaringOversized.fetchSource(
 			source.urlOf(SOURCE_FILE),
+			null,
 		);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
 
 	test("reports another status than success as not served", async () => {
-		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "not_served" });
 	});
@@ -190,7 +197,7 @@ describe("a source the client cannot use", () => {
 	])("reports %s as an invalid source", async (_case, document) => {
 		source.serve(SOURCE_FILE, document);
 
-		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE));
+		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "invalid" });
 	});
@@ -204,7 +211,7 @@ describe("a source the client cannot use", () => {
 			maxArtifactBytes: 1024 * 1024,
 		});
 
-		const fetched = await offline.fetchSource(url);
+		const fetched = await offline.fetchSource(url, null);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "unreachable" });
 	});
@@ -217,7 +224,10 @@ describe("downloading an artifact", () => {
 		const bytes = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff]);
 		source.serve(ARTIFACT_FILE, bytes);
 
-		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		const fetched = await client.fetchArtifact(
+			source.urlOf(ARTIFACT_FILE),
+			null,
+		);
 
 		expect(fetched).toEqual({ kind: "fetched", bytes });
 	});
@@ -225,7 +235,10 @@ describe("downloading an artifact", () => {
 	test("accepts an artifact of exactly the configured size", async () => {
 		source.serve(ARTIFACT_FILE, new Uint8Array(1024 * 1024));
 
-		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		const fetched = await client.fetchArtifact(
+			source.urlOf(ARTIFACT_FILE),
+			null,
+		);
 
 		expect(fetched).toMatchObject({ kind: "fetched" });
 	});
@@ -233,7 +246,10 @@ describe("downloading an artifact", () => {
 	test("reports an artifact larger than the configured size as too large", async () => {
 		source.serve(ARTIFACT_FILE, new Uint8Array(1024 * 1024 + 1));
 
-		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		const fetched = await client.fetchArtifact(
+			source.urlOf(ARTIFACT_FILE),
+			null,
+		);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
@@ -242,7 +258,10 @@ describe("downloading an artifact", () => {
 		const bytes = new Uint8Array(1024 * 1024).fill(0x2a);
 		source.serveWithoutLength(ARTIFACT_FILE, bytes);
 
-		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		const fetched = await client.fetchArtifact(
+			source.urlOf(ARTIFACT_FILE),
+			null,
+		);
 
 		expect(fetched).toEqual({ kind: "fetched", bytes });
 	});
@@ -250,7 +269,10 @@ describe("downloading an artifact", () => {
 	test("reports an artifact larger than the configured size as too large while reading it, when the source declares no length", async () => {
 		source.serveWithoutLength(ARTIFACT_FILE, new Uint8Array(1024 * 1024 + 1));
 
-		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		const fetched = await client.fetchArtifact(
+			source.urlOf(ARTIFACT_FILE),
+			null,
+		);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
 	});
@@ -278,6 +300,7 @@ describe("downloading an artifact", () => {
 
 		const fetching = declaringOversized.fetchArtifact(
 			source.urlOf(ARTIFACT_FILE),
+			null,
 		);
 
 		expect(await body.promise).toBe("cancelled");
@@ -289,7 +312,7 @@ describe("downloading an artifact", () => {
 
 	test("waits 60 seconds in total for an artifact whose body stalls, then gives up", async () => {
 		source.stallAfterHeaders(ARTIFACT_FILE);
-		const fetching = client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		const fetching = client.fetchArtifact(source.urlOf(ARTIFACT_FILE), null);
 		await source.answered();
 		timer.advanceBy(59_999);
 		expect(source.isAbandoned()).toBe(false);
@@ -303,8 +326,276 @@ describe("downloading an artifact", () => {
 	});
 
 	test("reports another status than success as not served", async () => {
-		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		const fetched = await client.fetchArtifact(
+			source.urlOf(ARTIFACT_FILE),
+			null,
+		);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "not_served" });
+	});
+});
+
+describe("a private source", () => {
+	const TOKEN = "s3cr3t-source-token";
+
+	const ARTIFACT_FILE = "acme-notes-1.2.0.tar.gz";
+
+	let foreign: FakeSource;
+
+	beforeEach(() => {
+		foreign = startFakeSource();
+	});
+
+	afterEach(async () => {
+		await foreign.stop();
+	});
+
+	const tokenFor = (url: URL, token = TOKEN): SourceToken => ({
+		origin: url.origin,
+		secret: new Secret(token),
+	});
+
+	test("yields its plugins to the client that sends its token", async () => {
+		source.requireToken(TOKEN);
+		source.serve(SOURCE_FILE, ACME_SOURCE);
+		const url = source.urlOf(SOURCE_FILE);
+
+		const fetched = await client.fetchSource(url, tokenFor(url));
+
+		expect(fetched).toMatchObject({
+			kind: "fetched",
+			source: { publisher: "acme" },
+		});
+	});
+
+	test.each([
+		["no token", null],
+		["another token", "wrong-token"],
+	])("yields nothing to a client that sends %s", async (_case, token) => {
+		source.requireToken(TOKEN);
+		source.serve(SOURCE_FILE, ACME_SOURCE);
+		const url = source.urlOf(SOURCE_FILE);
+
+		const fetched = await client.fetchSource(
+			url,
+			token === null ? null : tokenFor(url, token),
+		);
+
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} answered with status 401`,
+		});
+	});
+
+	test("sends the token as a bearer token to the origin of the source", async () => {
+		source.serve(SOURCE_FILE, ACME_SOURCE);
+		const url = source.urlOf(SOURCE_FILE);
+
+		await client.fetchSource(url, tokenFor(url));
+
+		expect(source.authorizationsOf(SOURCE_FILE)).toEqual([`Bearer ${TOKEN}`]);
+	});
+
+	test("keeps the token on a redirect within the origin of the source", async () => {
+		source.serve("moved/workbench-source.json", ACME_SOURCE);
+		source.redirect(SOURCE_FILE, source.urlOf("moved/workbench-source.json"));
+		const url = source.urlOf(SOURCE_FILE);
+
+		const fetched = await client.fetchSource(url, tokenFor(url));
+
+		expect(fetched).toMatchObject({ kind: "fetched" });
+		expect(source.authorizationsOf("moved/workbench-source.json")).toEqual([
+			`Bearer ${TOKEN}`,
+		]);
+	});
+
+	test("drops the token when the source redirects to another host", async () => {
+		foreign.serve(SOURCE_FILE, ACME_SOURCE);
+		source.redirect(SOURCE_FILE, foreign.urlOf(SOURCE_FILE));
+		const url = source.urlOf(SOURCE_FILE);
+
+		const fetched = await client.fetchSource(url, tokenFor(url));
+
+		expect(fetched).toMatchObject({ kind: "fetched" });
+		expect(foreign.authorizationsOf(SOURCE_FILE)).toEqual([null]);
+	});
+
+	test("drops the token for good once a redirect has left the origin of the source", async () => {
+		source.serve("back/workbench-source.json", ACME_SOURCE);
+		foreign.redirect(SOURCE_FILE, source.urlOf("back/workbench-source.json"));
+		source.redirect(SOURCE_FILE, foreign.urlOf(SOURCE_FILE));
+		const url = source.urlOf(SOURCE_FILE);
+
+		await client.fetchSource(url, tokenFor(url));
+
+		expect(source.authorizationsOf("back/workbench-source.json")).toEqual([
+			null,
+		]);
+	});
+
+	test("drops the token when the source redirects from HTTPS to HTTP on the same host", async () => {
+		const secure = recordingFetcher({
+			"https://source.test/workbench-source.json": () =>
+				redirectTo("http://source.test/workbench-source.json"),
+			"http://source.test/workbench-source.json": () =>
+				new Response(ACME_SOURCE),
+		});
+		const url = new URL("https://source.test/workbench-source.json");
+
+		const fetched = await clientOver(secure.fetch).fetchSource(
+			url,
+			tokenFor(url),
+		);
+
+		expect(fetched).toMatchObject({ kind: "fetched" });
+		expect(secure.requests()).toEqual([
+			{
+				url: "https://source.test/workbench-source.json",
+				authorization: `Bearer ${TOKEN}`,
+			},
+			{ url: "http://source.test/workbench-source.json", authorization: null },
+		]);
+	});
+
+	test.each([
+		[
+			"/other/workbench-source.json",
+			"https://source.test/other/workbench-source.json",
+		],
+		["../moved.json", "https://source.test/private/moved.json"],
+	])(
+		"resolves the relative redirect %s against the source and keeps the token there",
+		async (location, resolved) => {
+			const secure = recordingFetcher({
+				"https://source.test/private/acme/workbench-source.json": () =>
+					redirectTo(location),
+				[resolved]: () => new Response(ACME_SOURCE),
+			});
+			const url = new URL(
+				"https://source.test/private/acme/workbench-source.json",
+			);
+
+			const fetched = await clientOver(secure.fetch).fetchSource(
+				url,
+				tokenFor(url),
+			);
+
+			expect(fetched).toMatchObject({ kind: "fetched" });
+			expect(secure.requests().at(-1)).toEqual({
+				url: resolved,
+				authorization: `Bearer ${TOKEN}`,
+			});
+		},
+	);
+
+	test("sends the token for an artifact at the origin of the source", async () => {
+		source.serve(ARTIFACT_FILE, new Uint8Array([1, 2, 3]));
+		const token = tokenFor(source.urlOf(SOURCE_FILE));
+
+		await client.fetchArtifact(source.urlOf(ARTIFACT_FILE), token);
+
+		expect(source.authorizationsOf(ARTIFACT_FILE)).toEqual([`Bearer ${TOKEN}`]);
+	});
+
+	test("sends no token for an artifact on another host", async () => {
+		foreign.serve(ARTIFACT_FILE, new Uint8Array([1, 2, 3]));
+		const token = tokenFor(source.urlOf(SOURCE_FILE));
+
+		const fetched = await client.fetchArtifact(
+			foreign.urlOf(ARTIFACT_FILE),
+			token,
+		);
+
+		expect(fetched).toEqual({
+			kind: "fetched",
+			bytes: new Uint8Array([1, 2, 3]),
+		});
+		expect(foreign.authorizationsOf(ARTIFACT_FILE)).toEqual([null]);
+	});
+});
+
+const TEMPORARY_REDIRECT = 307;
+
+const redirectTo = (location: string): Response =>
+	new Response(null, {
+		status: TEMPORARY_REDIRECT,
+		headers: { location },
+	});
+
+type RecordedRequest = {
+	readonly url: string;
+	readonly authorization: string | null;
+};
+
+function recordingFetcher(answers: Readonly<Record<string, () => Response>>): {
+	readonly fetch: SourceFetcher;
+	requests(): readonly RecordedRequest[];
+} {
+	const recorded: RecordedRequest[] = [];
+	return {
+		fetch: async (url, init) => {
+			recorded.push({
+				url: url.href,
+				authorization: new Headers(init.headers).get("authorization"),
+			});
+			return answers[url.href]?.() ?? new Response(null, { status: 404 });
+		},
+		requests: () => [...recorded],
+	};
+}
+
+const clientOver = (fetch: SourceFetcher): SourcesClient =>
+	sourcesClientOf({
+		fetch,
+		setTimer: timer.setTimer,
+		maxArtifactBytes: 1024 * 1024,
+	});
+
+describe("redirects", () => {
+	test.each([301, 302, 303, 307, 308] as const)(
+		"follows up to 5 redirects with status %d and keeps the token within the origin of the source",
+		async (status) => {
+			source.requireToken("token-of-the-source");
+			source.serve("hop-5", ACME_SOURCE);
+			for (const hop of [0, 1, 2, 3, 4])
+				source.redirect(`hop-${hop}`, source.urlOf(`hop-${hop + 1}`), status);
+			const url = source.urlOf("hop-0");
+
+			const fetched = await client.fetchSource(url, {
+				origin: url.origin,
+				secret: new Secret("token-of-the-source"),
+			});
+
+			expect(fetched).toMatchObject({ kind: "fetched" });
+		},
+	);
+
+	test("reports a source that redirects more than 5 times as not served", async () => {
+		source.serve("hop-6", ACME_SOURCE);
+		for (const hop of [0, 1, 2, 3, 4, 5])
+			source.redirect(`hop-${hop}`, source.urlOf(`hop-${hop + 1}`));
+		const url = source.urlOf("hop-0");
+
+		const fetched = await client.fetchSource(url, null);
+
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} redirects more than 5 times`,
+		});
+	});
+
+	test("reports a redirect to another scheme than HTTP or HTTPS as not served", async () => {
+		source.redirect(SOURCE_FILE, new URL("file:///etc/passwd"));
+		const url = source.urlOf(SOURCE_FILE);
+
+		const fetched = await client.fetchSource(url, null);
+
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} redirects to file:///etc/passwd, which is not an HTTP or HTTPS URL`,
+		});
 	});
 });

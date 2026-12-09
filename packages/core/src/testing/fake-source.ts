@@ -7,6 +7,12 @@ const NOT_SERVED = 404;
 
 const SERVER_ERROR = 503;
 
+const UNAUTHORIZED = 401;
+
+const FOUND: RedirectStatus = 302;
+
+export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
+
 export type FakeSource = {
 	urlOf(path: string): URL;
 	serve(path: string, bytes: Uint8Array | string): void;
@@ -19,6 +25,9 @@ export type FakeSource = {
 	serveDirectory(directory: string): Promise<void>;
 	answerWithServerError(path: string): void;
 	hang(path: string): void;
+	redirect(path: string, to: URL, status?: RedirectStatus): void;
+	requireToken(token: string): void;
+	authorizationsOf(path: string): readonly (string | null)[];
 	serveEndlessly(path: string): void;
 	stallAfterHeaders(path: string): void;
 	requestedPaths(): readonly string[];
@@ -38,6 +47,11 @@ type Behavior =
 	  }
 	| { readonly kind: "file_without_length"; readonly bytes: Uint8Array }
 	| { readonly kind: "server_error" }
+	| {
+			readonly kind: "redirect";
+			readonly to: URL;
+			readonly status: RedirectStatus;
+	  }
 	| { readonly kind: "hang" }
 	| { readonly kind: "endless" }
 	| { readonly kind: "stalled" };
@@ -46,6 +60,11 @@ export function startFakeSource(): FakeSource {
 	const behaviors = new Map<string, Behavior>();
 	const hanging: Array<() => void> = [];
 	const requested: string[] = [];
+	const authorizations: Array<{
+		readonly path: string;
+		readonly authorization: string | null;
+	}> = [];
+	let requiredAuthorization: string | null = null;
 	const arrivals = new Map<string, PromiseWithResolvers<void>>();
 	const arrivalOf = (path: string) => {
 		const known = arrivals.get(path);
@@ -63,6 +82,13 @@ export function startFakeSource(): FakeSource {
 			const { pathname } = new URL(request.url);
 			requested.push(pathname.slice(1));
 			arrivalOf(pathname.slice(1)).resolve();
+			const authorization = request.headers.get("authorization");
+			authorizations.push({ path: pathname.slice(1), authorization });
+			if (
+				requiredAuthorization !== null &&
+				authorization !== requiredAuthorization
+			)
+				return new Response(null, { status: UNAUTHORIZED });
 			const behavior = behaviors.get(pathname);
 			if (behavior === undefined)
 				return new Response(null, { status: NOT_SERVED });
@@ -75,6 +101,11 @@ export function startFakeSource(): FakeSource {
 					return new Response(chunkedBody(behavior.bytes));
 				case "server_error":
 					return new Response("unavailable", { status: SERVER_ERROR });
+				case "redirect":
+					return new Response(null, {
+						status: behavior.status,
+						headers: { location: behavior.to.href },
+					});
 				case "hang":
 					return new Promise<Response>((resolve) => {
 						hanging.push(() =>
@@ -113,6 +144,15 @@ export function startFakeSource(): FakeSource {
 		},
 		answerWithServerError: (path) => set(path, { kind: "server_error" }),
 		hang: (path) => set(path, { kind: "hang" }),
+		redirect: (path, to, status = FOUND) =>
+			set(path, { kind: "redirect", to, status }),
+		requireToken: (token) => {
+			requiredAuthorization = `Bearer ${token}`;
+		},
+		authorizationsOf: (path) =>
+			authorizations
+				.filter((received) => received.path === path)
+				.map(({ authorization }) => authorization),
 		serveEndlessly: (path) => set(path, { kind: "endless" }),
 		stallAfterHeaders: (path) => set(path, { kind: "stalled" }),
 		requestedPaths: () => [...requested],

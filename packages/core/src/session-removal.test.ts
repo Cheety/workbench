@@ -16,6 +16,7 @@ import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { createUser } from "./users.ts";
 
 const NOT_STOPPED = new AbortController().signal;
@@ -73,7 +74,7 @@ async function startCoreJobs(): Promise<CoreJobs> {
 		jobs: registerJobs(
 			coreJobs(
 				registerEvents({ active: [CORE_EVENTS], notActive: [] }),
-				OFFLINE_SOURCES,
+				{ sources: OFFLINE_SOURCES, secretsKey: testSecretsKey() },
 				{ ms: 10_000, setTimer: setSystemTimer },
 				logger,
 			),

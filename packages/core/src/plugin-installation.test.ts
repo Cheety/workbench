@@ -856,3 +856,79 @@ describe("the required plugins of an installation", () => {
 		});
 	});
 });
+
+describe("installing a plugin from a private source", () => {
+	const TOKEN = "s3cr3t-token-of-acme";
+
+	async function offerGalleryPrivately(
+		instance: Instance,
+		bytes: Uint8Array,
+	): Promise<string> {
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(GALLERY_ARTIFACT, bytes);
+		serveSource(instance, "acme", [
+			{
+				id: GALLERY,
+				version: "1.0.0",
+				file: GALLERY_ARTIFACT,
+				sha256: sha256Of(bytes),
+			},
+		]);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: instance.source.urlOf(SOURCE_FILE).href,
+				token: TOKEN,
+			}),
+		);
+		return sha256Of(bytes);
+	}
+
+	test("stores the artifact it fetched with the token of the source", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf();
+		const digest = await offerGalleryPrivately(instance, bytes);
+
+		await succeeded(install(instance, digest));
+
+		expect(await installedPlugins(instance.harness)).toMatchObject([
+			{ plugin: GALLERY, version: "1.0.0", digest, artifact: bytes },
+		]);
+		expect(instance.source.authorizationsOf(GALLERY_ARTIFACT)).toEqual([
+			`Bearer ${TOKEN}`,
+		]);
+	});
+
+	test("fetches an artifact on another host without the token of the source", async () => {
+		const instance = await startInstance();
+		const foreign = startFakeSource();
+		stops.push(foreign.stop);
+		const bytes = artifactOf();
+		const digest = await offerGalleryPrivately(instance, bytes);
+		foreign.serve(GALLERY_ARTIFACT, bytes);
+		instance.source.redirect(GALLERY_ARTIFACT, foreign.urlOf(GALLERY_ARTIFACT));
+
+		await succeeded(install(instance, digest));
+
+		expect(foreign.authorizationsOf(GALLERY_ARTIFACT)).toEqual([null]);
+	});
+
+	test("is rejected as not served without a request when the token of the source cannot be opened", async () => {
+		const instance = await startInstance();
+		const digest = await offerGalleryPrivately(instance, artifactOf());
+		await instance.harness.sql`
+			UPDATE core.secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255)
+			WHERE scope = 'instance' AND name = 'core.source.acme'`;
+		const requestedBefore = instance.source.requestedPaths().length;
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.source_not_served",
+				detail: `the token of the source at ${instance.source.urlOf(SOURCE_FILE).href} cannot be opened with the SECRETS_KEY of the instance`,
+			},
+		});
+		expect(instance.source.requestedPaths()).toHaveLength(requestedBefore);
+	});
+});

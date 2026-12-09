@@ -19,11 +19,17 @@ import {
 	pluginId,
 	pluginIdParts,
 } from "./plugin-id.ts";
-import { fetchedSource, sourceNotFound } from "./plugin-sources.ts";
+import {
+	fetchedSource,
+	findSourceTokens,
+	findStoredSource,
+	sourceNotFound,
+} from "./plugin-sources.ts";
 import { quote } from "./quote.ts";
 import type {
 	ArtifactFailureReason,
 	SourcePluginOffer,
+	SourceToken,
 } from "./sources-client.ts";
 import { unmetWorkbenchRange } from "./workbench-version.ts";
 
@@ -93,16 +99,14 @@ const installationAudit = (
 	source,
 });
 
-async function sourceUrlOf(sql: Sql, publisher: string): Promise<string> {
-	const [source] = z
-		.array(sourceRow)
-		.max(1)
-		.parse(
-			await sql`
-				SELECT id, url FROM core.plugin_sources WHERE publisher = ${publisher}`,
-		);
+async function sourceOf(
+	ctx: PreparationContext,
+	publisher: string,
+): Promise<{ readonly url: string; readonly token: SourceToken | null }> {
+	const source = await findStoredSource(ctx.sql, publisher);
 	if (source === undefined) throw sourceNotFound(publisher);
-	return source.url;
+	const tokens = await findSourceTokens(ctx.sql, ctx.secretsKey, [source]);
+	return { url: source.url, token: tokens.get(source.url) ?? null };
 }
 
 export function confirmedOffer(
@@ -161,8 +165,12 @@ async function isInstalled(sql: Sql, plugin: string): Promise<boolean> {
 export async function downloaded(
 	ctx: PreparationContext,
 	offer: SourcePluginOffer,
+	token: SourceToken | null,
 ): Promise<Uint8Array> {
-	const outcome = await ctx.sources.fetchArtifact(new URL(offer.artifact.url));
+	const outcome = await ctx.sources.fetchArtifact(
+		new URL(offer.artifact.url),
+		token,
+	);
 	if (outcome.kind === "failed")
 		throw new OperationError(
 			"rejected",
@@ -278,12 +286,12 @@ export function installPluginOperationOf(workbenchVersion: string) {
 		auditSubject: installationAudit,
 		prepare: async (input, ctx) => {
 			const { publisher } = pluginIdParts(pluginId(input.plugin));
-			const url = await sourceUrlOf(ctx.sql, publisher);
+			const { url, token } = await sourceOf(ctx, publisher);
 			if (await isInstalled(ctx.sql, input.plugin))
 				throw alreadyInstalled(input.plugin);
-			const source = await fetchedSource(ctx, url);
+			const source = await fetchedSource(ctx, url, token);
 			const offer = confirmedOffer(source.plugins, input);
-			const bytes = await downloaded(ctx, offer);
+			const bytes = await downloaded(ctx, offer, token);
 			return {
 				sourceUrl: url,
 				bytes,

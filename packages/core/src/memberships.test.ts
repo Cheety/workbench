@@ -113,6 +113,7 @@ async function startBellPipeline(
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
 		sources: OFFLINE_SOURCES,
+		secretsKey: testSecretsKey(),
 		workbenchVersion: WORKBENCH_VERSION,
 		logger,
 	});

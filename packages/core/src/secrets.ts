@@ -9,13 +9,15 @@ import {
 	SecretValue,
 	type Sql,
 	UndeclaredCapabilityError,
+	UnopenableSecretError,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { Secret } from "./config.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import type { SecretsKey } from "./secrets-key.ts";
 
-const MAX_SECRETS_OF_A_HOLDER = 100;
+export const MAX_SECRETS_OF_A_HOLDER = 100;
 
 const MAX_SECRET_NAME_LENGTH = 100;
 
@@ -135,6 +137,46 @@ async function findSecretValue(
 		);
 	if (row === undefined) return undefined;
 	return key.open(row, bindingOf(holder, name));
+}
+
+const namedSealedRow = sealedRow.extend({ name: z.string() });
+
+export type InstanceSecretReading =
+	| { readonly kind: "opened"; readonly secret: Secret }
+	| { readonly kind: "unopenable" };
+
+export async function findInstanceSecretReadings(
+	sql: Sql,
+	key: SecretsKey,
+	names: readonly string[],
+): Promise<ReadonlyMap<string, InstanceSecretReading>> {
+	if (names.length === 0) return new Map();
+	const holder: SecretHolder = { scope: "instance" };
+	const rows = z.array(namedSealedRow).parse(
+		await sql`
+			SELECT name, nonce, ciphertext FROM core.secrets
+			WHERE scope = ${holder.scope} AND holder = ${holderKeyOf(holder)}
+				AND name IN (SELECT jsonb_array_elements_text(${JSON.stringify(names)}::text::jsonb))`,
+	);
+	return new Map(
+		rows.map(({ name, nonce, ciphertext }) => [
+			name,
+			openedOrUnopenable(key, { nonce, ciphertext }, bindingOf(holder, name)),
+		]),
+	);
+}
+
+function openedOrUnopenable(
+	key: SecretsKey,
+	sealed: z.infer<typeof sealedRow>,
+	binding: string,
+): InstanceSecretReading {
+	try {
+		return { kind: "opened", secret: new Secret(key.open(sealed, binding)) };
+	} catch (error) {
+		if (error instanceof UnopenableSecretError) return { kind: "unopenable" };
+		throw error;
+	}
 }
 
 export type KeptSecret = {

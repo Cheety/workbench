@@ -228,6 +228,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 						setTimer: setSystemTimer,
 						maxArtifactBytes: config.pluginArtifactMaxBytes,
 					}),
+					secretsKey: config.secretsKey,
 					workbenchVersion: WORKBENCH_VERSION,
 					stopSignal,
 					logger,

@@ -64,6 +64,7 @@ export type InstanceContext = {
 export type PreparationContext = {
 	readonly sql: Sql;
 	readonly sources: SourcesClient;
+	readonly secretsKey: SecretsKey;
 };
 
 type DescribedOperation = {
