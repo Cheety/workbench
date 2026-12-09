@@ -266,6 +266,35 @@ describe("installing a plugin from a source", () => {
 		]);
 	});
 
+	test("stores the confirmed version when the source lists the plugin in several versions", async () => {
+		const instance = await startInstance();
+		const older = artifactOf({ version: "0.9.0" });
+		const bytes = artifactOf();
+		instance.source.serve("acme-gallery-0.9.0.tar.gz", older);
+		instance.source.serve(GALLERY_ARTIFACT, bytes);
+		serveSource(instance, "acme", [
+			{
+				id: GALLERY,
+				version: "0.9.0",
+				file: "acme-gallery-0.9.0.tar.gz",
+				sha256: sha256Of(older),
+			},
+			{
+				id: GALLERY,
+				version: "1.0.0",
+				file: GALLERY_ARTIFACT,
+				sha256: sha256Of(bytes),
+			},
+		]);
+		await addSource(instance);
+
+		await succeeded(install(instance, sha256Of(bytes)));
+
+		expect(await installedPlugins(instance.harness)).toMatchObject([
+			{ plugin: GALLERY, version: "1.0.0", artifact: bytes },
+		]);
+	});
+
 	test("lets the instance admin activate the installed plugin", async () => {
 		const instance = await startInstance();
 		const digest = await offerGallery(instance, artifactOf(), {});

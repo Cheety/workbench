@@ -107,18 +107,25 @@ export function confirmedOffer(
 	offers: readonly SourcePluginOffer[],
 	{ plugin, version, digest }: ConfirmedInstallation,
 ): SourcePluginOffer {
-	const offer = offers.find(({ id }) => id === plugin);
-	if (offer === undefined)
+	const offered = offers.filter(({ id }) => id === plugin);
+	if (offered.length === 0)
 		throw new OperationError(
 			"not_found",
 			"plugin_not_offered",
 			`the source of the publisher of ${quote(plugin)} does not offer it`,
 		);
-	if (offer.version !== version || offer.artifact.sha256 !== digest)
+	const offer = offered.find((candidate) => candidate.version === version);
+	if (offer === undefined)
 		throw new OperationError(
 			"conflict",
 			"plugin_offer_changed",
-			`the source now offers ${quote(plugin)} ${offer.version} with the digest ${offer.artifact.sha256}, not the confirmed ${version} with ${digest}; confirm the installation again`,
+			`the source no longer offers ${quote(plugin)} ${version} but ${offered.map((candidate) => candidate.version).join(", ")}; confirm the installation again`,
+		);
+	if (offer.artifact.sha256 !== digest)
+		throw new OperationError(
+			"conflict",
+			"plugin_offer_changed",
+			`the source now offers ${quote(plugin)} ${version} with the digest ${offer.artifact.sha256}, not the confirmed ${digest}; confirm the installation again`,
 		);
 	return offer;
 }
