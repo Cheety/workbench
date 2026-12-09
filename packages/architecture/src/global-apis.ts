@@ -49,12 +49,18 @@ export const GLOBAL_API_OWNERS: GlobalApiOwners = {
 		"build/src/release/check-install.ts",
 	],
 	clock: ENTRY_POINTS,
-	randomness: ENTRY_POINTS,
+	randomness: [
+		...ENTRY_POINTS,
+		// Names each fresh test database at random so that tests running at the
+		// same time against one server never share a database.
+		"core/src/testing/postgres.ts",
+	],
 };
 
 // The patterns match comments and strings too, except a string that starts with
 // `process.env`, which names the expression (a bundler `define` key) instead
-// of reading it. A global reached through an alias escapes them.
+// of reading it. A global reached through an alias escapes them, and so does
+// a function imported from node:crypto.
 const PATTERNS: Readonly<Record<GlobalApi, readonly RegExp[]>> = {
 	environment: [
 		/(?<![\w$"'`])process\s*(?:\.\s*env|\[\s*["'`]env["'`]\s*\])(?![\w$])/,
@@ -66,7 +72,11 @@ const PATTERNS: Readonly<Record<GlobalApi, readonly RegExp[]>> = {
 		/(?<![\w$])Date\s*\.\s*now(?![\w$])/,
 		/(?<![\w$.]|new\s+)Date\s*\(/,
 	],
-	randomness: [/(?<![\w$])Math\s*\.\s*random(?![\w$])/],
+	randomness: [
+		/(?<![\w$])Math\s*\.\s*random(?![\w$])/,
+		/(?<![\w$])crypto\s*\.\s*(?:randomUUID|getRandomValues)(?![\w$])/,
+		/(?<![\w$])Bun\s*\.\s*randomUUIDv7(?![\w$])/,
+	],
 };
 
 const API_ORDER: readonly GlobalApi[] = ["environment", "clock", "randomness"];
@@ -77,7 +87,7 @@ const REMEDIES: Readonly<Record<GlobalApi, string>> = {
 	clock:
 		"reads the clock: take the clock as a parameter from the entry point, as core/src/main.ts does",
 	randomness:
-		"draws randomness: take randomness as a parameter from the entry point, as core/src/main.ts does",
+		"draws randomness: take randomness and new IDs as parameters from the entry point, as core/src/main.ts does",
 };
 
 /**

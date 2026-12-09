@@ -52,6 +52,11 @@ describe("uses of a global API", () => {
 		["clock", "const text = Date();"],
 		["randomness", "const roll = Math.random();"],
 		["randomness", "const pick = { random: Math.random };"],
+		["randomness", "const id = crypto.randomUUID();"],
+		["randomness", "const id = globalThis.crypto.randomUUID();"],
+		["randomness", "const newId = { newId: crypto . randomUUID };"],
+		["randomness", "const bytes = crypto.getRandomValues(new Uint8Array(32));"],
+		["randomness", "const id = Bun.randomUUIDv7();"],
 	] as const)(
 		"are found outside the owner of the %s: %s",
 		async (api, source) => {
@@ -93,6 +98,10 @@ describe("uses of a global API", () => {
 		["const due = toDate(row);"],
 		["const now = (): Date => clock();"],
 		["const roll = random();"],
+		["const id = newId();"],
+		["const id = parseRandomUUID(text);"],
+		["const bytes = randomBytes(32);"],
+		['const digest = await crypto.subtle.digest("SHA-256", data);'],
 		["const environment = config.env;"],
 		['define: { "process.env.NODE_ENV": JSON.stringify("production") },'],
 	])("are not found where no global API is used: %s", async (source) => {
@@ -145,7 +154,7 @@ describe("uses of a global API", () => {
 		],
 		[
 			"randomness",
-			"core/src/jobs.ts:3 draws randomness: take randomness as a parameter from the entry point, as core/src/main.ts does",
+			"core/src/jobs.ts:3 draws randomness: take randomness and new IDs as parameters from the entry point, as core/src/main.ts does",
 		],
 	] as const)(
 		"are described with the path to the owner of the %s",
