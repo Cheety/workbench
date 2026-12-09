@@ -25,7 +25,7 @@ import {
 	type RegisteredOperation,
 } from "./operation-registry.ts";
 import { catalogOverrides } from "./overrides.ts";
-import { NO_LOADED_PLUGINS } from "./plugin-administration.ts";
+import { NO_ATTEMPTED_PLUGINS } from "./plugin-administration.ts";
 import { catalogPlugins } from "./plugin-catalog.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
@@ -719,7 +719,7 @@ async function operationsOf(
 				plugins.flatMap((plugin) => plugin.overrides),
 			),
 			registrations: NO_REGISTRATIONS,
-			loaded: NO_LOADED_PLUGINS,
+			attempted: NO_ATTEMPTED_PLUGINS,
 		}),
 		...plugins.flatMap((plugin) => plugin.operations),
 	];

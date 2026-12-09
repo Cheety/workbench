@@ -13,6 +13,7 @@ export type ArtifactDescription = {
 	readonly plugin: string;
 	readonly version: string;
 	readonly essential: boolean;
+	readonly requires?: Readonly<Record<string, string>>;
 	readonly server: string;
 	readonly migrations: readonly string[];
 	readonly client: {

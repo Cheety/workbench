@@ -12,7 +12,12 @@ import type { ComponentType, ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { commandName } from "../command-name.ts";
 import { clientCatalogSchema } from "./client-catalog.ts";
-import { type ActivePlugin, clientPluginsOf } from "./client-plugins.ts";
+import {
+	type ActivePlugin,
+	clientPluginsOf,
+	isSamePluginSet,
+} from "./client-plugins.ts";
+import { runCommand } from "./commands.ts";
 import { PluginChunks } from "./plugin-chunks.ts";
 
 const NOTES_CATALOG = defineClientCatalog({
@@ -119,13 +124,33 @@ const OTHER_LAYOUT = active(
 
 function chunksServing(served: Readonly<Record<string, ClientPlugin>>) {
 	const requested: string[] = [];
-	const chunks = new PluginChunks(async (chunk) => {
-		requested.push(chunk);
-		const code = served[chunk];
-		if (code === undefined) throw new TypeError(`failed to fetch ${chunk}`);
-		return { default: code };
-	});
+	const chunks = new PluginChunks(
+		async (chunk) => {
+			requested.push(chunk);
+			const code = served[chunk];
+			if (code === undefined) throw new TypeError(`failed to fetch ${chunk}`);
+			return { default: code };
+		},
+		async (chunk) => {
+			throw new TypeError(`failed to fetch ${chunk}`);
+		},
+		() => {},
+	);
 	return { chunks, requested };
+}
+
+const NOT_FOUND = 404;
+
+const OK = 200;
+
+function chunksFailingWithStatus(status: number) {
+	return new PluginChunks(
+		async (chunk) => {
+			throw new TypeError(`failed to fetch ${chunk}`);
+		},
+		async () => status,
+		() => {},
+	);
 }
 
 async function markupOf(node: ReactNode): Promise<string> {
@@ -447,6 +472,39 @@ describe("the code of a client part", () => {
 		]);
 	});
 
+	test.each([
+		["is missing after a release", NOT_FOUND, 0],
+		["fails to load", OK, 2],
+	])(
+		"fails a command whose chunk %s and reports only a failed chunk as a defect",
+		async (_case, status, reports) => {
+			const [addNote, showList] = clientPluginsOf(
+				[NOTES],
+				chunksFailingWithStatus(status),
+				"en",
+			).commands;
+			const reported: unknown[] = [];
+			const runner = {
+				shell: { openView: () => {} },
+				callOperation: async () => {},
+				reportError: (error: unknown) => reported.push(error),
+			};
+
+			const outcomes = await Promise.all(
+				[addNote, showList].map((command) =>
+					command === undefined
+						? Promise.resolve("absent")
+						: runCommand(command, runner),
+				),
+			);
+
+			expect({ outcomes, reports: reported.length }).toEqual({
+				outcomes: ["failed", "failed"],
+				reports,
+			});
+		},
+	);
+
 	test("requests a chunk again for a command after it failed to load", async () => {
 		const { chunks, requested } = chunksServing({});
 		const [, showList] = clientPluginsOf([NOTES], chunks, "en").commands;
@@ -459,5 +517,26 @@ describe("the code of a client part", () => {
 		await Promise.allSettled([run()]);
 
 		expect(requested).toEqual([CHUNKS.notes, CHUNKS.notes]);
+	});
+});
+
+describe("the plugin set a shell loaded", () => {
+	test.each([
+		["the same plugins in the same order", [NOTES, LAYOUT], true],
+		["one plugin more", [NOTES, LAYOUT, CLOCK], false],
+		["one plugin less", [LAYOUT], false],
+		["another plugin instead of one", [CLOCK, LAYOUT], false],
+		[
+			"a plugin with another client chunk",
+			[active("acme/notes", NOTES_CATALOG, "/assets/notes-9f9f.js"), LAYOUT],
+			false,
+		],
+		[
+			"a plugin without its client part",
+			[{ name: "acme/notes", client: null }, LAYOUT],
+			false,
+		],
+	])("compared with %s is the same: %p", (_case, active, isSame) => {
+		expect(isSamePluginSet([NOTES, LAYOUT], active)).toBe(isSame);
 	});
 });

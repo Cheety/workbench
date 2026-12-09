@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
 	addressShowing,
+	isPluginAdministrationAddress,
+	PLUGIN_ADMINISTRATION_ADDRESS,
 	readAddress,
 	workspaceLayoutAddress,
 } from "./shell-address.ts";
@@ -55,5 +57,17 @@ describe("the address of the shell", () => {
 			workspace: WORKSPACE,
 			workspaceLayout: null,
 		});
+	});
+});
+
+describe("the address of the plugin administration", () => {
+	test.each([
+		[PLUGIN_ADMINISTRATION_ADDRESS, true],
+		[`${PLUGIN_ADMINISTRATION_ADDRESS}&workspace=${WORKSPACE}`, true],
+		["?page=settings", false],
+		[`?workspace=${WORKSPACE}`, false],
+		["", false],
+	])("is %p: %p", (search, isPluginAdministration) => {
+		expect(isPluginAdministrationAddress(search)).toBe(isPluginAdministration);
 	});
 });

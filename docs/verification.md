@@ -65,7 +65,7 @@ DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SEC
 
 ### Ein Plugin aktivieren
 
-Bis die Plugin-Verwaltung kommt, aktiviert ein `UPDATE` ein installiertes Plugin; es wirkt mit dem nächsten Start. Die meisten Rezepte unten brauchen das Referenz-Plugin; es aktivieren und den Server stoppen:
+Der Instanz-Admin aktiviert ein Plugin in der Plugin-Verwaltung der Shell (`/?page=plugins`) oder mit `core.activatePlugin`; für die Rezepte hier reicht ein `UPDATE` auf ein installiertes Plugin. Es wirkt mit dem nächsten Start. Die meisten Rezepte unten brauchen das Referenz-Plugin; es aktivieren und den Server stoppen:
 
 ```sh
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "UPDATE core.plugins SET active = true WHERE publisher = 'workbench' AND name = 'reference'"

@@ -850,6 +850,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listApiTokens", kind: "query" },
 				{ name: "core.listAuditEntries", kind: "query" },
 				{ name: "core.listBacklinks", kind: "query" },
+				{ name: "core.listInstalledPlugins", kind: "query" },
 				{ name: "core.listInstanceAuditEntries", kind: "query" },
 				{ name: "core.listInstanceSettings", kind: "query" },
 				{ name: "core.listInvitations", kind: "query" },

@@ -12,9 +12,27 @@ import { isRecord } from "../is-record.ts";
 
 export type LoadChunk = (chunk: string) => Promise<unknown>;
 
+export type RequestChunkStatus = (chunk: string) => Promise<number>;
+
+export type ReloadPage = () => void;
+
 export type LoadedChunk =
 	| { readonly kind: "loaded"; readonly code: ClientPlugin }
+	| { readonly kind: "missing"; readonly error: unknown }
 	| { readonly kind: "failed"; readonly error: unknown };
+
+const NOT_FOUND = 404;
+
+export const requestChunkStatusFromInstance: RequestChunkStatus = async (
+	chunk,
+) => (await fetch(chunk, { method: "HEAD", cache: "no-store" })).status;
+
+export class MissingChunkError extends Error {
+	constructor(chunk: string, cause: unknown) {
+		super(`the instance no longer has the chunk ${chunk}`, { cause });
+		this.name = "MissingChunkError";
+	}
+}
 
 export class InvalidClientPluginError extends Error {
 	constructor(chunk: string) {
@@ -57,11 +75,19 @@ const clientPluginSchema = z.object({
 
 export class PluginChunks {
 	readonly #loadChunk: LoadChunk;
+	readonly #requestStatus: RequestChunkStatus;
+	readonly reloadPage: ReloadPage;
 	readonly #loads = new Map<string, Promise<LoadedChunk>>();
 	readonly #failed = new Set<string>();
 
-	constructor(loadChunk: LoadChunk) {
+	constructor(
+		loadChunk: LoadChunk,
+		requestStatus: RequestChunkStatus,
+		reloadPage: ReloadPage,
+	) {
 		this.#loadChunk = loadChunk;
+		this.#requestStatus = requestStatus;
+		this.reloadPage = reloadPage;
 	}
 
 	load(chunk: string): Promise<LoadedChunk> {
@@ -77,16 +103,28 @@ export class PluginChunks {
 	}
 
 	async #request(chunk: string): Promise<LoadedChunk> {
+		let module: unknown;
 		try {
-			const module = await this.#loadChunk(chunk);
-			const code = clientPluginSchema.safeParse(
-				isRecord(module) ? module.default : undefined,
-			);
-			if (!code.success) throw new InvalidClientPluginError(chunk);
-			return { kind: "loaded", code: code.data };
+			module = await this.#loadChunk(chunk);
 		} catch (error) {
 			this.#failed.add(chunk);
-			return { kind: "failed", error };
+			return (await this.#isMissing(chunk))
+				? { kind: "missing", error }
+				: { kind: "failed", error };
+		}
+		const code = clientPluginSchema.safeParse(
+			isRecord(module) ? module.default : undefined,
+		);
+		if (code.success) return { kind: "loaded", code: code.data };
+		this.#failed.add(chunk);
+		return { kind: "failed", error: new InvalidClientPluginError(chunk) };
+	}
+
+	async #isMissing(chunk: string): Promise<boolean> {
+		try {
+			return (await this.#requestStatus(chunk)) === NOT_FOUND;
+		} catch {
+			return false;
 		}
 	}
 }
