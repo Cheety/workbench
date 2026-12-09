@@ -531,6 +531,7 @@ describe("the checks of an artifact", () => {
 	test.each<[string, TarEntry]>([
 		["with ..", { path: "client/../../escape.js", content: "x" }],
 		["absolute", { path: "/etc/escape.js", content: "x" }],
+		["absolute with a drive", { path: "C:/escape.js", content: "x" }],
 		[
 			"of a symlink",
 			{ path: "client/link.js", type: "2", linkTarget: "/etc/passwd" },
