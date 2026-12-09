@@ -190,10 +190,12 @@ function DockedView({ api }: IDockviewPanelProps) {
 		);
 		return () => subscription.dispose();
 	}, [api]);
+	const hasBeenShown = useHasBeenShown(api);
 	const isCompact = isCompactSize(size);
 	const layout = useMemo(() => ({ region, isCompact }), [region, isCompact]);
 	const View = docking.findView(api.id)?.component;
 	if (View === undefined) return <MissingView />;
+	if (!hasBeenShown) return null;
 	return (
 		<ViewLayoutProvider value={layout}>
 			<div className="h-full overflow-auto p-4">
@@ -201,6 +203,24 @@ function DockedView({ api }: IDockviewPanelProps) {
 			</div>
 		</ViewLayoutProvider>
 	);
+}
+
+/**
+ * Dockview renders the view of a tab in the background as well. A view
+ * renders only once its tab was shown, so the chunk of its plugin loads when
+ * the view is needed, and it stays rendered afterwards to keep its state.
+ */
+function useHasBeenShown(api: IDockviewPanelProps["api"]): boolean {
+	const [hasBeenShown, setHasBeenShown] = useState(api.isVisible);
+	useEffect(() => {
+		if (hasBeenShown) return;
+		const subscription = api.onDidVisibilityChange(({ isVisible }) => {
+			if (isVisible) setHasBeenShown(true);
+		});
+		if (api.isVisible) setHasBeenShown(true);
+		return () => subscription.dispose();
+	}, [api, hasBeenShown]);
+	return hasBeenShown;
 }
 
 function MissingView() {
