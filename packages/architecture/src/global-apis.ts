@@ -1,0 +1,117 @@
+import { join } from "node:path";
+import {
+	isInstalledDependency,
+	isTestFile,
+	SOURCE_FILES,
+} from "./source-files.ts";
+
+export type GlobalApi = "environment" | "clock" | "randomness";
+
+/** Files, relative to the packages directory, that may use each global API. */
+export type GlobalApiOwners = Readonly<Record<GlobalApi, readonly string[]>>;
+
+/** A line of a file, relative to the packages directory, that uses a global API. */
+export type GlobalApiUse = {
+	readonly file: string;
+	readonly line: number;
+	readonly api: GlobalApi;
+};
+
+// The processes the repository starts: the scripts of package.json, the bin of
+// the build tool and the release workflow. They build clocks and randomness
+// and hand them to everything they start.
+const ENTRY_POINTS: readonly string[] = [
+	"core/src/main.ts",
+	"core/src/build-client.ts",
+	"core/src/cli.ts",
+	"core/src/create-plugin.ts",
+	"core/src/create-service-account.ts",
+	"core/src/create-user.ts",
+	"core/src/dev.ts",
+	"core/src/link-oidc-identity.ts",
+	"core/src/write-openapi.ts",
+	"build/src/cli.ts",
+	"build/src/release/check-dependencies.ts",
+	"build/src/release/check-install.ts",
+	"build/src/release/pack.ts",
+];
+
+export const GLOBAL_API_OWNERS: GlobalApiOwners = {
+	environment: [
+		"core/src/config.ts",
+		"core/src/testing/postgres.ts",
+		// Reads the registry token of the release workflow, which runs outside
+		// any instance and so outside config.ts.
+		"build/src/release/check-dependencies.ts",
+	],
+	clock: ENTRY_POINTS,
+	randomness: ENTRY_POINTS,
+};
+
+// The patterns match comments and strings too, except a string that starts with
+// `process.env`, which names the expression (a bundler `define` key) instead
+// of reading it. A global reached through an alias escapes them.
+const PATTERNS: Readonly<Record<GlobalApi, readonly RegExp[]>> = {
+	environment: [
+		/(?<![\w$"'`])process\s*(?:\.\s*env|\[\s*["'`]env["'`]\s*\])(?![\w$])/,
+		/(?<![\w$])Bun\s*\.\s*env(?![\w$])/,
+		/(?<![\w$])import\s*\.\s*meta\s*\.\s*env(?![\w$])/,
+	],
+	clock: [
+		/(?<![\w$])new\s+Date\b(?!\s*\((?!\s*\)))/,
+		/(?<![\w$])Date\s*\.\s*now(?![\w$])/,
+		/(?<![\w$.]|new\s+)Date\s*\(/,
+	],
+	randomness: [/(?<![\w$])Math\s*\.\s*random(?![\w$])/],
+};
+
+const API_ORDER: readonly GlobalApi[] = ["environment", "clock", "randomness"];
+
+const REMEDIES: Readonly<Record<GlobalApi, string>> = {
+	environment:
+		"reads the environment: read configuration through core/src/config.ts, in tests through core/src/testing/postgres.ts",
+	clock:
+		"reads the clock: take the clock as a parameter from the entry point, as core/src/main.ts does",
+	randomness:
+		"draws randomness: take randomness as a parameter from the entry point, as core/src/main.ts does",
+};
+
+/**
+ * Finds every line of a source file under `packagesDirectory` that uses a
+ * global API its file does not own, sorted by file and line. Tests and
+ * installed dependencies are not searched.
+ */
+export async function findGlobalApiUses(
+	packagesDirectory: string,
+	owners: GlobalApiOwners,
+): Promise<readonly GlobalApiUse[]> {
+	const uses: GlobalApiUse[] = [];
+	for await (const file of SOURCE_FILES.scan(packagesDirectory)) {
+		if (isInstalledDependency(file) || isTestFile(file)) continue;
+		const lines = (await Bun.file(join(packagesDirectory, file)).text()).split(
+			"\n",
+		);
+		for (const api of API_ORDER) {
+			if (owners[api].includes(file)) continue;
+			lines.forEach((text, index) => {
+				if (PATTERNS[api].some((pattern) => pattern.test(text)))
+					uses.push({ file, line: index + 1, api });
+			});
+		}
+	}
+	return uses.sort(
+		(a, b) =>
+			a.file.localeCompare(b.file) ||
+			a.line - b.line ||
+			API_ORDER.indexOf(a.api) - API_ORDER.indexOf(b.api),
+	);
+}
+
+/** Names the file and line of a use and the path its global API takes instead. */
+export function describeGlobalApiUse({
+	file,
+	line,
+	api,
+}: GlobalApiUse): string {
+	return `${file}:${line} ${REMEDIES[api]}`;
+}
