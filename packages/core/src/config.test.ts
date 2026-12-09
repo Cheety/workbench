@@ -311,6 +311,45 @@ describe("loadConfig", () => {
 		},
 	);
 
+	test("accepts artifacts up to 32 MiB unless told otherwise", () => {
+		const config = loadConfig({
+			env: { DATABASE_URL, SECRETS_KEY },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.pluginArtifactMaxBytes).toBe(32 * 1024 * 1024);
+	});
+
+	test.each([
+		["1", 1],
+		["134217728", 128 * 1024 * 1024],
+	])("reads PLUGIN_ARTIFACT_MAX_BYTES %s", (value, expected) => {
+		const config = loadConfig({
+			env: { DATABASE_URL, SECRETS_KEY, PLUGIN_ARTIFACT_MAX_BYTES: value },
+			readSecretFile: noSecretFiles,
+		});
+
+		expect(config.pluginArtifactMaxBytes).toBe(expected);
+	});
+
+	test.each(["0", "134217729", "32MiB"])(
+		"rejects PLUGIN_ARTIFACT_MAX_BYTES %s",
+		(value) => {
+			const error = captureInvalidConfig({
+				DATABASE_URL,
+				SECRETS_KEY,
+				PLUGIN_ARTIFACT_MAX_BYTES: value,
+			});
+
+			expect(error.issues).toEqual([
+				{
+					variable: "PLUGIN_ARTIFACT_MAX_BYTES",
+					problem: "must be a decimal integer between 1 and 134217728",
+				},
+			]);
+		},
+	);
+
 	test("reads the client bundle from dist/client in the repository when CLIENT_DIRECTORY is not set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },

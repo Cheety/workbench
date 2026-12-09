@@ -15,6 +15,17 @@ export const SOURCE_LIMITS = {
 	maxBytes: 1024 * 1024,
 } as const;
 
+export const ARTIFACT_TRANSFER_LIMITS = {
+	connectTimeoutMs: 5_000,
+	totalTimeoutMs: 60_000,
+} as const;
+
+type TransferLimits = {
+	readonly connectTimeoutMs: number;
+	readonly totalTimeoutMs: number;
+	readonly maxBytes: number;
+};
+
 export type SourcePluginOffer = {
 	readonly id: string;
 	readonly version: string;
@@ -44,8 +55,19 @@ export type SourceFetch =
 			readonly detail: string;
 	  };
 
+export type ArtifactFailureReason = Exclude<SourceFailureReason, "invalid">;
+
+export type ArtifactFetch =
+	| { readonly kind: "fetched"; readonly bytes: Uint8Array }
+	| {
+			readonly kind: "failed";
+			readonly reason: ArtifactFailureReason;
+			readonly detail: string;
+	  };
+
 export type SourcesClient = {
 	fetchSource(url: URL): Promise<SourceFetch>;
+	fetchArtifact(url: URL): Promise<ArtifactFetch>;
 };
 
 export type SourceFetcher = (url: URL, init: RequestInit) => Promise<Response>;
@@ -78,75 +100,113 @@ const sourceSchema = z
 
 const SERVER_ERROR_STATUS = 500;
 
-type Failure = Extract<SourceFetch, { readonly kind: "failed" }>;
+type TransferFailure = {
+	readonly kind: "failed";
+	readonly reason: ArtifactFailureReason;
+	readonly detail: string;
+};
 
-const failed = (reason: SourceFailureReason, detail: string): Failure => ({
-	kind: "failed",
-	reason,
-	detail,
-});
+type Transfer =
+	| { readonly kind: "transferred"; readonly bytes: Uint8Array }
+	| TransferFailure;
+
+const failed = <Reason extends SourceFailureReason>(
+	reason: Reason,
+	detail: string,
+): {
+	readonly kind: "failed";
+	readonly reason: Reason;
+	readonly detail: string;
+} => ({ kind: "failed", reason, detail });
 
 export function sourcesClientOf({
 	fetch,
 	setTimer,
+	maxArtifactBytes,
 }: {
 	readonly fetch: SourceFetcher;
 	readonly setTimer: SetTimer;
+	readonly maxArtifactBytes: number;
 }): SourcesClient {
+	const transfer = async (
+		url: URL,
+		limits: TransferLimits,
+		what: string,
+	): Promise<Transfer> => {
+		const aborted = new AbortController();
+		let hasTimedOut = false;
+		const expire = () => {
+			hasTimedOut = true;
+			aborted.abort();
+		};
+		const cancelTotal = setTimer(expire, limits.totalTimeoutMs);
+		const cancelConnect = setTimer(expire, limits.connectTimeoutMs);
+		const failedTransfer = (error: unknown): TransferFailure =>
+			hasTimedOut
+				? failed(
+						"timed_out",
+						`${url.href} did not deliver its ${what} within the timeouts of ${limits.connectTimeoutMs} ms to answer and ${limits.totalTimeoutMs} ms in total`,
+					)
+				: failed(
+						"unreachable",
+						`${url.href} cannot be fetched (${systemFailureReason(error)})`,
+					);
+		try {
+			let response: Response;
+			try {
+				response = await fetch(url, { signal: aborted.signal });
+			} catch (error) {
+				return failedTransfer(error);
+			} finally {
+				cancelConnect();
+			}
+			const refusal = refusalOf(url, response, limits.maxBytes, what);
+			if (refusal !== null) {
+				await response.body?.cancel();
+				return refusal;
+			}
+			let bytes: Uint8Array | null;
+			try {
+				bytes = await readLimited(response, limits.maxBytes);
+			} catch (error) {
+				return failedTransfer(error);
+			}
+			if (bytes === null)
+				return failed(
+					"too_large",
+					`the ${what} at ${url.href} is larger than ${limits.maxBytes} bytes`,
+				);
+			return { kind: "transferred", bytes };
+		} finally {
+			cancelTotal();
+		}
+	};
 	return {
 		fetchSource: async (url) => {
-			const aborted = new AbortController();
-			let hasTimedOut = false;
-			const expire = () => {
-				hasTimedOut = true;
-				aborted.abort();
-			};
-			const cancelTotal = setTimer(expire, SOURCE_LIMITS.totalTimeoutMs);
-			const cancelConnect = setTimer(expire, SOURCE_LIMITS.connectTimeoutMs);
-			const failedTransfer = (error: unknown): Failure =>
-				hasTimedOut
-					? failed(
-							"timed_out",
-							`${url.href} did not deliver its source within the timeouts of ${SOURCE_LIMITS.connectTimeoutMs} ms to answer and ${SOURCE_LIMITS.totalTimeoutMs} ms in total`,
-						)
-					: failed(
-							"unreachable",
-							`${url.href} cannot be fetched (${systemFailureReason(error)})`,
-						);
-			try {
-				let response: Response;
-				try {
-					response = await fetch(url, { signal: aborted.signal });
-				} catch (error) {
-					return failedTransfer(error);
-				} finally {
-					cancelConnect();
-				}
-				const refusal = refusalOf(url, response);
-				if (refusal !== null) {
-					await response.body?.cancel();
-					return refusal;
-				}
-				let bytes: Uint8Array | null;
-				try {
-					bytes = await readLimited(response);
-				} catch (error) {
-					return failedTransfer(error);
-				}
-				if (bytes === null)
-					return failed(
-						"too_large",
-						`the source at ${url.href} is larger than ${SOURCE_LIMITS.maxBytes} bytes`,
-					);
-				return parsed(url, bytes);
-			} finally {
-				cancelTotal();
-			}
+			const transferred = await transfer(url, SOURCE_LIMITS, "source");
+			return transferred.kind === "failed"
+				? transferred
+				: parsed(url, transferred.bytes);
+		},
+		fetchArtifact: async (url) => {
+			const transferred = await transfer(
+				url,
+				{ ...ARTIFACT_TRANSFER_LIMITS, maxBytes: maxArtifactBytes },
+				"artifact",
+			);
+			return transferred.kind === "failed"
+				? transferred
+				: { kind: "fetched", bytes: transferred.bytes };
 		},
 	};
 }
 
-function refusalOf(url: URL, response: Response): Failure | null {
+function refusalOf(
+	url: URL,
+	response: Response,
+	maxBytes: number,
+	what: string,
+): TransferFailure | null {
 	if (response.status >= SERVER_ERROR_STATUS)
 		return failed(
 			"server_error",
@@ -158,21 +218,24 @@ function refusalOf(url: URL, response: Response): Failure | null {
 			`${url.href} answered with status ${response.status}`,
 		);
 	const declared = Number(response.headers.get("content-length"));
-	if (declared > SOURCE_LIMITS.maxBytes)
+	if (declared > maxBytes)
 		return failed(
 			"too_large",
-			`the source at ${url.href} declares ${declared} bytes, more than ${SOURCE_LIMITS.maxBytes}`,
+			`the ${what} at ${url.href} declares ${declared} bytes, more than ${maxBytes}`,
 		);
 	return null;
 }
 
-async function readLimited(response: Response): Promise<Uint8Array | null> {
+async function readLimited(
+	response: Response,
+	maxBytes: number,
+): Promise<Uint8Array | null> {
 	if (response.body === null) return new Uint8Array();
 	const chunks: Uint8Array[] = [];
 	let length = 0;
 	for await (const chunk of response.body) {
 		length += chunk.byteLength;
-		if (length > SOURCE_LIMITS.maxBytes) return null;
+		if (length > maxBytes) return null;
 		chunks.push(chunk);
 	}
 	const bytes = new Uint8Array(length);

@@ -35,6 +35,7 @@ const sourcesSchema = z.object({
 					version: z.string(),
 					description: z.string().nullable(),
 					requires: z.record(z.string(), z.string()),
+					digest: z.string().nullable(),
 				}),
 			),
 		}),
@@ -44,6 +45,15 @@ const sourcesSchema = z.object({
 export type Source = z.infer<typeof sourcesSchema>["sources"][number];
 
 export type AvailablePlugin = Source["plugins"][number];
+
+const installedFromSourceSchema = z.object({
+	plugin: z.string(),
+	missingRequirements: z.array(
+		z.object({ plugin: z.string(), range: z.string() }),
+	),
+});
+
+export type InstalledFromSource = z.infer<typeof installedFromSourceSchema>;
 
 export const PLUGIN_REQUIRED = "core.plugin_required";
 
@@ -121,4 +131,18 @@ export async function removeSource(
 	await callOperation(session, instanceOperationPath("core.removeSource"), {
 		publisher,
 	});
+}
+
+export async function installPlugin(
+	session: Session,
+	{ plugin, version, digest }: AvailablePlugin & { readonly digest: string },
+): Promise<InstalledFromSource> {
+	return installedFromSourceSchema.parse(
+		await callOperation(session, instanceOperationPath("core.installPlugin"), {
+			plugin,
+			version,
+			digest,
+			isFullAccessAcknowledged: true,
+		}),
+	);
 }

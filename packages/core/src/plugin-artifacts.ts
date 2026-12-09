@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
 	checkArtifactEntry,
 	InvalidArtifactError,
+	type InvalidArtifactProblem,
 	readArtifactArchive,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
@@ -229,20 +230,18 @@ function describedArtifact(
 	expected: { readonly pluginId: string; readonly version: string },
 ): ArtifactDescription {
 	const parsed = descriptionSchema.safeParse(
-		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE),
+		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE, "malformed"),
 	);
 	if (!parsed.success)
 		throw new InvalidArtifactError(
 			`${ARTIFACT_DESCRIPTION_FILE} is no valid description: ${z.prettifyError(parsed.error)}`,
 		);
 	const description = parsed.data;
-	if (
-		description.plugin !== expected.pluginId ||
-		description.version !== expected.version
-	)
-		throw new InvalidArtifactError(
-			`${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(expected.pluginId)} ${expected.version}`,
-		);
+	const mismatch = `${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(expected.pluginId)} ${expected.version}`;
+	if (description.plugin !== expected.pluginId)
+		throw new InvalidArtifactError(mismatch, "name_mismatch");
+	if (description.version !== expected.version)
+		throw new InvalidArtifactError(mismatch, "version_mismatch");
 	const named = [
 		description.server,
 		...description.migrations,
@@ -290,10 +289,13 @@ function catalogOf(
 ): ValidClientCatalog | undefined {
 	if (description.client === null) return undefined;
 	const { catalog } = description.client;
-	const checked = checkClientCatalog(jsonIn(archive, catalog));
+	const checked = checkClientCatalog(
+		jsonIn(archive, catalog, "catalog_invalid"),
+	);
 	if (checked.catalog === undefined)
 		throw new InvalidArtifactError(
 			`the catalog ${quote(catalog)} is invalid: ${checked.problem}`,
+			"catalog_invalid",
 		);
 	return checked.catalog;
 }
@@ -331,14 +333,15 @@ const decoder = new TextDecoder();
 function jsonIn(
 	archive: ReadonlyMap<string, Uint8Array>,
 	path: string,
+	problem: InvalidArtifactProblem,
 ): unknown {
 	const bytes = archive.get(path);
 	if (bytes === undefined)
-		throw new InvalidArtifactError(`the archive lacks ${quote(path)}`);
+		throw new InvalidArtifactError(`the archive lacks ${quote(path)}`, problem);
 	try {
 		return JSON.parse(decoder.decode(bytes));
 	} catch {
-		throw new InvalidArtifactError(`${quote(path)} is not valid JSON`);
+		throw new InvalidArtifactError(`${quote(path)} is not valid JSON`, problem);
 	}
 }
 

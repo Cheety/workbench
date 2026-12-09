@@ -174,6 +174,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_getRestartStatus",
 			"core_getWorkspaceLayout",
 			"core_grantMembership",
+			"core_installPlugin",
 			"core_linkObjects",
 			"core_listApiTokens",
 			"core_listAuditEntries",

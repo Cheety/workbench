@@ -35,10 +35,19 @@ export class UnsafeArtifactError extends Error {
 	}
 }
 
+export type InvalidArtifactProblem =
+	| "malformed"
+	| "name_mismatch"
+	| "version_mismatch"
+	| "catalog_invalid";
+
 export class InvalidArtifactError extends Error {
 	readonly reason = "invalid_artifact";
 
-	constructor(problem: string) {
+	constructor(
+		problem: string,
+		readonly kind: InvalidArtifactProblem = "malformed",
+	) {
 		super(`the artifact is invalid: ${problem}`);
 		this.name = "InvalidArtifactError";
 	}

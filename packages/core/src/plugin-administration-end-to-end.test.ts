@@ -6,9 +6,9 @@ import {
 	expect,
 	test,
 } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
 import { type Browser, chromium, type Page } from "playwright";
@@ -24,6 +24,8 @@ import { tarball } from "./testing/tarballs.ts";
 const BUILD_CLIENT = new URL("./build-client.ts", import.meta.url).pathname;
 const CREATE_USER = new URL("./create-user.ts", import.meta.url).pathname;
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
+const PACKAGES = new URL("../../", import.meta.url).pathname;
+const BUILD_CLI = join(PACKAGES, "build", "src", "cli.ts");
 
 type ShellUser = { readonly name: string; readonly password: string };
 
@@ -69,6 +71,60 @@ const GALLERY_OFFER = JSON.stringify({
 	signature: null,
 });
 
+const NOTES = "acme/notes";
+
+const NOTES_VERSION = "1.0.0";
+
+const NOTES_ARTIFACT = "acme-notes-1.0.0.tar.gz";
+
+const NOTES_HEADING = "Notes of acme";
+
+const NOTES_FONT_SIZE = "37px";
+
+const NOTES_PLUGIN: Readonly<Record<string, string>> = {
+	"package.json": JSON.stringify({
+		name: "@acme/plugin-notes",
+		version: NOTES_VERSION,
+		description: "Notes with a counter",
+		type: "module",
+		workbench: {
+			plugin: {
+				name: NOTES,
+				entry: "./src/plugin.ts",
+				client: "./src/client/index.tsx",
+				catalog: "./src/client/catalog.ts",
+			},
+		},
+	}),
+	"src/plugin.ts": `import { definePlugin } from "@workbench/sdk";
+
+export default definePlugin({ manifest: { name: "${NOTES}" } });
+`,
+	"src/client/catalog.ts": `import { defineClientCatalog } from "@workbench/sdk/client";
+
+export default defineClientCatalog({
+	messages: { en: { notes: "Notes" }, de: { notes: "Notizen" } },
+	views: [{ id: "notes", title: "notes", regions: ["main"] }],
+});
+`,
+	"src/client/index.tsx": `import { defineClientPlugin } from "@workbench/sdk/client";
+import { useState } from "react";
+import catalog from "./catalog.ts";
+
+function Notes() {
+	const [count, setCount] = useState(0);
+	return (
+		<section>
+			<h2 className="text-[${NOTES_FONT_SIZE}]">${NOTES_HEADING}</h2>
+			<button type="button" onClick={() => setCount(count + 1)}>Counted {count}</button>
+		</section>
+	);
+}
+
+export default defineClientPlugin(catalog, { views: { notes: Notes } });
+`,
+};
+
 const PLUGIN_ADMINISTRATION = "?page=plugins";
 
 const PLUGIN_FILES = /\/plugins\//;
@@ -82,6 +138,15 @@ const SETUP_TIMEOUT_MS = 120_000;
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 
 const RESTART_TIMEOUT_MS = 30_000;
+
+const INSTALL_TEST_TIMEOUT_MS = 180_000;
+
+const REACT_ITSELF =
+	"React.Children.only expected to receive a single React element child.";
+
+const PLUGIN_CHUNK = /^\/plugins\/[0-9a-f]{16}\/[^/]+\.js$/;
+
+const importMapSchema = z.record(z.string(), z.string());
 
 const logEntrySchema = z.looseObject({ message: z.string() });
 
@@ -102,6 +167,7 @@ type RunningInstance = {
 let clientDirectory: string | undefined;
 let sourcesDirectory: string | undefined;
 let pluginCacheDirectory: string | undefined;
+const fixtureDirectories: string[] = [];
 let browser: Browser | undefined;
 const instances: RunningInstance[] = [];
 const fakeSources: FakeSource[] = [];
@@ -248,6 +314,89 @@ async function installGalleryFromItsSource(
 		FROM core.plugin_sources WHERE publisher = 'acme'`;
 }
 
+async function linkInstalledPackages(root: string): Promise<void> {
+	const installed: Readonly<Record<string, string>> = {
+		"@workbench/sdk": join(PACKAGES, "sdk"),
+		"@workbench/ui": join(PACKAGES, "ui"),
+		react: dirname(
+			Bun.resolveSync("react/package.json", join(PACKAGES, "ui", "src")),
+		),
+		"react-dom": dirname(
+			Bun.resolveSync("react-dom/package.json", join(PACKAGES, "core", "src")),
+		),
+	};
+	for (const [name, target] of Object.entries(installed)) {
+		const link = join(root, "node_modules", name);
+		await mkdir(dirname(link), { recursive: true });
+		await symlink(await realpath(target), link, "dir");
+	}
+}
+
+async function fixtureDirectory(prefix: string): Promise<string> {
+	const directory = await mkdtemp(join(tmpdir(), prefix));
+	fixtureDirectories.push(directory);
+	return directory;
+}
+
+async function startNotesSource(): Promise<FakeSource> {
+	const source = startFakeSource();
+	fakeSources.push(source);
+	const repository = await fixtureDirectory("workbench-publisher-");
+	const output = await fixtureDirectory("workbench-release-");
+	await Bun.write(
+		join(repository, "package.json"),
+		JSON.stringify({ name: "acme", private: true, workspaces: ["packages/*"] }),
+	);
+	await linkInstalledPackages(repository);
+	for (const [path, content] of Object.entries(NOTES_PLUGIN))
+		await Bun.write(join(repository, "packages", "notes", path), content);
+	await runToSuccess(
+		[
+			process.execPath,
+			BUILD_CLI,
+			"--repository",
+			repository,
+			"--output",
+			output,
+			"--base-url",
+			source.urlOf("").href,
+		],
+		{},
+		"",
+	);
+	await source.serveDirectory(output);
+	return source;
+}
+
+async function digestServedBy(
+	source: FakeSource,
+	path: string,
+): Promise<string> {
+	return sha256Of(
+		new Uint8Array(await (await fetch(source.urlOf(path))).arrayBuffer()),
+	);
+}
+
+type FetchedScript = { readonly path: string; readonly source: string };
+
+function recordScripts(page: Page): Promise<FetchedScript>[] {
+	const scripts: Promise<FetchedScript>[] = [];
+	page.on("response", (response) => {
+		if (response.request().resourceType() !== "script") return;
+		const path = new URL(response.url()).pathname;
+		scripts.push(response.text().then((source) => ({ path, source })));
+	});
+	return scripts;
+}
+
+async function notesChunksIn(
+	scripts: readonly Promise<FetchedScript>[],
+): Promise<readonly string[]> {
+	return (await Promise.all(scripts))
+		.filter(({ source }) => source.includes(NOTES_HEADING))
+		.map(({ path }) => path);
+}
+
 function startGallerySource(): FakeSource {
 	const source = startFakeSource();
 	fakeSources.push(source);
@@ -320,6 +469,7 @@ afterAll(async () => {
 		clientDirectory,
 		sourcesDirectory,
 		pluginCacheDirectory,
+		...fixtureDirectories,
 	])
 		if (directory !== undefined)
 			await rm(directory, { recursive: true, force: true });
@@ -677,12 +827,170 @@ describe("the plugin administration in a browser", () => {
 						GALLERY_VERSION,
 						"Pictures in a grid",
 						"acme/maps ^1.0.0",
+						"Install",
 					],
 				],
 				violations: [],
 			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"lets the instance admin install a plugin from a source after confirming publisher, version, digest and full access, after which the activated plugin loads after the restart",
+		async () => {
+			const source = await startNotesSource();
+			const digest = await digestServedBy(source, NOTES_ARTIFACT);
+			const instance = await startInstance([LAYOUT, REFERENCE]);
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await page
+				.getByRole("button", { name: `Install ${NOTES} ${NOTES_VERSION}` })
+				.click();
+			const dialog = page.getByRole("dialog", { name: `Install ${NOTES}?` });
+			await dialog.waitFor();
+			const confirmation = {
+				details: await dialog.locator("dd").allTextContents(),
+				notice: await dialog
+					.getAttribute("aria-describedby")
+					.then((id) => page.locator(`[id="${id}"]`).textContent()),
+				violations: await wcagViolations(page),
+			};
+
+			await dialog
+				.getByRole("button", { name: "Install with full access" })
+				.click();
+
+			await page
+				.getByRole("status")
+				.getByText(
+					`${NOTES} is installed. Activate it to load it after the restart.`,
+				)
+				.waitFor();
+			const stateAfterInstalling = await stateOf(page, NOTES).textContent();
+			await page.getByRole("button", { name: `Activate ${NOTES}` }).click();
+			await stateOf(page, NOTES)
+				.getByText("Active after the restart")
+				.waitFor();
+			await page.getByRole("button", { name: "Restart the instance" }).click();
+			await startAgainOnceEnded(instance);
+			await page
+				.getByRole("status")
+				.getByText("No restart is pending.")
+				.waitFor({ timeout: RESTART_TIMEOUT_MS });
+			await stateOf(page, NOTES)
+				.getByText("Active", { exact: true })
+				.waitFor({ timeout: RESTART_TIMEOUT_MS });
+			expect({ ...confirmation, stateAfterInstalling }).toEqual({
+				details: ["acme", "notes", NOTES_VERSION, digest],
+				notice:
+					"This plugin sees all data of the instance. It runs inside the instance without isolation; install it only if you trust its publisher.",
+				violations: [],
+				stateAfterInstalling: "Inactive",
+			});
+		},
+		INSTALL_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"loads the view of an installed plugin from its chunk only once it is shown, keeps its state while another tab is shown, renders it with the React of the shell and styles it with the stylesheet of its artifact",
+		async () => {
+			const source = await startNotesSource();
+			const prepared = await prepareDatabase([LAYOUT, REFERENCE]);
+			const instance = await startOn(prepared);
+			const administration = await openPage(
+				`${instance.url}${PLUGIN_ADMINISTRATION}`,
+			);
+			await logInByKeyboard(administration, INSTANCE_ADMIN);
+			await untilPluginsListed(administration);
+			await addSourceByKeyboard(administration, source.urlOf(SOURCE_FILE));
+			await administration
+				.getByRole("button", { name: `Install ${NOTES} ${NOTES_VERSION}` })
+				.click();
+			await administration
+				.getByRole("button", { name: "Install with full access" })
+				.click();
+			await administration
+				.getByRole("button", { name: `Activate ${NOTES}` })
+				.click();
+			await stateOf(administration, NOTES)
+				.getByText("Active after the restart")
+				.waitFor();
+			await administration
+				.getByRole("button", { name: "Restart the instance" })
+				.click();
+			await startAgainOnceEnded(instance);
+			if (browser === undefined) throw new Error("the browser did not start");
+			const shell = await (
+				await browser.newContext({ locale: "en-US" })
+			).newPage();
+			const scripts = recordScripts(shell);
+			await shell.goto(instance.url);
+			await logInByKeyboard(shell, INSTANCE_ADMIN);
+			await shell
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			const chunksBeforeShown = await notesChunksIn(scripts);
+
+			await shell
+				.getByRole("main")
+				.getByRole("tab", { name: "Notes", exact: true })
+				.click();
+
+			const heading = shell
+				.getByRole("main")
+				.getByRole("heading", { name: NOTES_HEADING });
+			await heading.waitFor();
+			await shell.getByRole("button", { name: "Counted 0" }).click();
+			await shell.getByRole("button", { name: "Counted 1" }).waitFor();
+			await shell
+				.getByRole("main")
+				.getByRole("tab", { name: "Reference", exact: true })
+				.click();
+			await shell
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			await shell
+				.getByRole("main")
+				.getByRole("tab", { name: "Notes", exact: true })
+				.click();
+			await heading.waitFor();
+			const counterOnceShownAgain = await shell
+				.getByRole("main")
+				.getByRole("button", { name: /^Counted / })
+				.textContent();
+			const imports = importMapSchema.parse(
+				await shell.evaluate(
+					`JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports`,
+				),
+			);
+			const fetched = await Promise.all(scripts);
+			const reactCopies = fetched
+				.filter(({ source }) => source.includes(REACT_ITSELF))
+				.map(({ path }) => path);
+			expect({
+				chunksBeforeShown,
+				chunksOnceShown: await notesChunksIn(scripts),
+				counterOnceShownAgain,
+				reactCopies,
+				reactOfImportMap: imports.react,
+				fontSize: await shell.evaluate(
+					`getComputedStyle([...document.querySelectorAll("main h2")].find((element) => element.textContent === ${JSON.stringify(NOTES_HEADING)})).fontSize`,
+				),
+			}).toEqual({
+				chunksBeforeShown: [],
+				chunksOnceShown: [expect.stringMatching(PLUGIN_CHUNK)],
+				counterOnceShownAgain: "Counted 1",
+				reactCopies: [expect.stringMatching(/^\/assets\/shell-/)],
+				reactOfImportMap: expect.stringMatching(/^\/assets\//),
+				fontSize: NOTES_FONT_SIZE,
+			});
+		},
+		INSTALL_TEST_TIMEOUT_MS,
 	);
 
 	test(

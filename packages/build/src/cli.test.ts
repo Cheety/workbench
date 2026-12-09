@@ -458,6 +458,7 @@ describe("building the plugins of a monorepo", () => {
 		const client = sourcesClientOf({
 			fetch: (url, init) => fetch(url, init),
 			setTimer: manualTimer().setTimer,
+			maxArtifactBytes: 1024 * 1024,
 		});
 		const sha256 = (bytes: Uint8Array) =>
 			new Bun.CryptoHasher("sha256").update(bytes).digest("hex");

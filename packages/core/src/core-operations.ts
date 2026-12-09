@@ -53,6 +53,7 @@ import {
 	pluginManage,
 	restartInstanceOperation,
 } from "./plugin-administration.ts";
+import { installPluginOperation } from "./plugin-installation.ts";
 import {
 	type ActiveRegistrations,
 	listPluginRegistrationsOf,
@@ -314,6 +315,7 @@ export function coreOperations({
 			pluginSourceOperations.removeSource,
 			INSTANCE_ADMIN,
 		),
+		instanceOperationOf(CORE_OWNER, installPluginOperation, INSTANCE_ADMIN),
 		instanceOperationOf(
 			CORE_OWNER,
 			listPluginRegistrationsOf(registrations),
