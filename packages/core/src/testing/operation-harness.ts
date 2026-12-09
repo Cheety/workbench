@@ -3,7 +3,6 @@ import type {
 	CollabDoc,
 	ObjectRef,
 	PresenceState,
-	Sql,
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { ScopeList } from "../api-tokens.ts";
@@ -130,7 +129,7 @@ export type HarnessClient = {
 
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
-	readonly sql: Sql;
+	readonly sql: SQL;
 	restartsRequested(): number;
 	createWorkspace(
 		name: string,

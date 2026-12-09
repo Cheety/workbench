@@ -5112,6 +5112,10 @@
 																},
 																"required": ["publisher", "url"],
 																"additionalProperties": false
+															},
+															"pluginData": {
+																"type": "string",
+																"enum": ["kept", "deleted"]
 															}
 														},
 														"required": [
@@ -5803,6 +5807,10 @@
 																		},
 																		"required": ["publisher", "url"],
 																		"additionalProperties": false
+																	},
+																	"pluginData": {
+																		"type": "string",
+																		"enum": ["kept", "deleted"]
 																	}
 																},
 																"required": [
@@ -8782,6 +8790,126 @@
 				}
 			}
 		},
+		"/api/operations/core.previewPluginUninstallation": {
+			"post": {
+				"operationId": "core.previewPluginUninstallation",
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": { "plugin": { "type": "string" } },
+								"required": ["plugin"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"plugin": { "type": "string" },
+										"version": { "type": "string" },
+										"digest": { "type": "string" },
+										"foreignLinks": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 9007199254740991
+										},
+										"requiredBy": {
+											"type": "array",
+											"items": { "type": "string" }
+										}
+									},
+									"required": [
+										"plugin",
+										"version",
+										"digest",
+										"foreignLinks",
+										"requiredBy"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"not_instance_admin",
+														"instance_outside_token_scope",
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/workspaces/{workspace}/operations/core.publishLayout": {
 			"post": {
 				"operationId": "core.publishLayout",
@@ -11288,6 +11416,144 @@
 										{
 											"properties": {
 												"code": { "enum": ["workspace_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/operations/core.uninstallPlugin": {
+			"post": {
+				"operationId": "core.uninstallPlugin",
+				"parameters": [
+					{
+						"name": "Idempotency-Key",
+						"in": "header",
+						"required": false,
+						"description": "a key of the caller under which a repeated call receives the answer of the first instead of running the mutation again",
+						"schema": { "type": "string", "pattern": "^[ -+\\--~]{1,255}$" }
+					},
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"plugin": { "type": "string" },
+									"data": { "type": "string", "enum": ["keep", "delete"] }
+								},
+								"required": ["plugin", "data"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"plugin": { "type": "string" },
+										"version": { "type": "string" },
+										"digest": { "type": "string" },
+										"source": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"publisher": { "type": "string" },
+														"url": { "type": "string" }
+													},
+													"required": ["publisher", "url"],
+													"additionalProperties": false
+												},
+												{ "type": "null" }
+											]
+										},
+										"data": { "type": "string", "enum": ["kept", "deleted"] },
+										"isRestartPending": { "type": "boolean" }
+									},
+									"required": [
+										"plugin",
+										"version",
+										"digest",
+										"source",
+										"data",
+										"isRestartPending"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"not_instance_admin",
+														"instance_outside_token_scope",
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
+													]
+												}
 											}
 										}
 									]

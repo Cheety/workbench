@@ -234,5 +234,21 @@
 	"artifactTimedOut": "Das Artefakt kam nicht rechtzeitig an.",
 	"artifactServerError": "Die Quelle beantwortete die Anfrage nach dem Artefakt mit einem Serverfehler.",
 	"artifactNotServed": "Die Quelle liefert das Artefakt nicht aus.",
-	"artifactUnreachable": "Das Artefakt ist nicht erreichbar."
+	"artifactUnreachable": "Das Artefakt ist nicht erreichbar.",
+	"uninstallPlugin": "Deinstallieren",
+	"uninstallPluginNamed": "{plugin} deinstallieren",
+	"confirmUninstallation": "{plugin} deinstallieren?",
+	"pluginRequiredBy": "Die aktiven Plugins {plugins} setzen {plugin} voraus; deaktiviere sie zuerst.",
+	"pluginData": "Daten des Plugins",
+	"keepPluginData": "Daten behalten",
+	"keepPluginDataHint": "Wer {plugin} wieder installiert, findet seine Daten wieder.",
+	"deletePluginData": "Daten löschen",
+	"deletePluginDataHint": "Der nächste Start löscht sein Schema, seine Objekte, Links, Settings und Jobs, darunter {links} Links anderer Plugins.",
+	"cancelUninstallation": "Abbrechen",
+	"confirmUninstallPlugin": "Deinstallieren",
+	"pluginUninstalledKeepingData": "{plugin} ist deinstalliert; seine Daten bleiben.",
+	"pluginUninstalledDeletingData": "{plugin} ist deinstalliert; der nächste Start löscht seine Daten.",
+	"pluginUninstallFailed": "Das Plugin konnte nicht deinstalliert werden.",
+	"pluginNoLongerInstalled": "Dieses Plugin ist nicht mehr installiert.",
+	"pluginStillRequired": "Ein aktives Plugin setzt dieses Plugin voraus; deaktiviere zuerst dieses Plugin."
 }

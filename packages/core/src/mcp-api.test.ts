@@ -197,6 +197,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_listWorkspaceLayouts",
 			"core_listWorkspaces",
 			"core_lockSetting",
+			"core_previewPluginUninstallation",
 			"core_publishLayout",
 			"core_removePersonalSecret",
 			"core_removeSource",
@@ -215,6 +216,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_setShortcut",
 			"core_setUserSetting",
 			"core_setWorkspaceSetting",
+			"core_uninstallPlugin",
 			"core_unlockSetting",
 		]);
 		const addEntryTool = tools.find(

@@ -234,5 +234,21 @@
 	"artifactTimedOut": "The artifact did not arrive in time.",
 	"artifactServerError": "The source answered the artifact request with a server error.",
 	"artifactNotServed": "The source does not serve the artifact.",
-	"artifactUnreachable": "The artifact cannot be reached."
+	"artifactUnreachable": "The artifact cannot be reached.",
+	"uninstallPlugin": "Uninstall",
+	"uninstallPluginNamed": "Uninstall {plugin}",
+	"confirmUninstallation": "Uninstall {plugin}?",
+	"pluginRequiredBy": "The active plugins {plugins} require {plugin}; deactivate them first.",
+	"pluginData": "Data of the plugin",
+	"keepPluginData": "Keep its data",
+	"keepPluginDataHint": "Reinstalling {plugin} finds its data again.",
+	"deletePluginData": "Delete its data",
+	"deletePluginDataHint": "The next start deletes its schema, objects, links, settings and jobs, including {links} links of other plugins.",
+	"cancelUninstallation": "Cancel",
+	"confirmUninstallPlugin": "Uninstall",
+	"pluginUninstalledKeepingData": "{plugin} is uninstalled; its data stays.",
+	"pluginUninstalledDeletingData": "{plugin} is uninstalled; the next start deletes its data.",
+	"pluginUninstallFailed": "The plugin could not be uninstalled.",
+	"pluginNoLongerInstalled": "This plugin is no longer installed.",
+	"pluginStillRequired": "An active plugin requires this plugin; deactivate that plugin first."
 }

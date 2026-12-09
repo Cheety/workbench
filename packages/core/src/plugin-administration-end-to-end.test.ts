@@ -563,6 +563,7 @@ async function followByKeyboard(page: Page, link: string): Promise<void> {
 function stateOf(page: Page, plugin: string) {
 	const [publisher = "", name = ""] = plugin.split("/");
 	return page
+		.getByRole("table", { name: "Installed plugins" })
 		.getByRole("row")
 		.filter({ has: page.getByRole("cell", { name: publisher, exact: true }) })
 		.filter({ has: page.getByRole("cell", { name, exact: true }) })
@@ -1066,6 +1067,53 @@ describe("the plugin administration in a browser", () => {
 				sources: 0,
 				galleryState: "Inactive",
 			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"lets the instance admin uninstall a plugin together with its data after confirming, after which the restart deletes its data and the plugin is no longer listed",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			await installGalleryFromItsSource(instance.database);
+			await instance.database.sql`
+				INSERT INTO core.instance_setting_values (setting, value, set_at)
+				VALUES ('acme/gallery.columns', '3'::jsonb, ${GALLERY_INSTALLED_AT})`;
+			await page.reload();
+			await untilPluginsListed(page);
+			await page.getByRole("button", { name: `Uninstall ${GALLERY}` }).click();
+			const dialog = page.getByRole("dialog", {
+				name: `Uninstall ${GALLERY}?`,
+			});
+			await dialog.waitFor();
+			await dialog.getByLabel("Delete its data").check();
+			const violations = await wcagViolations(page);
+
+			await dialog.getByRole("button", { name: "Uninstall" }).click();
+			await page
+				.getByRole("status")
+				.getByText(
+					`${GALLERY} is uninstalled; the next start deletes its data.`,
+				)
+				.waitFor();
+			await page.getByRole("button", { name: "Restart the instance" }).click();
+			await startAgainOnceEnded(instance);
+
+			expect({
+				violations,
+				isGalleryListed: (await rowsOf(page, "Installed plugins")).some(
+					([publisher, name]) => `${publisher}/${name}` === GALLERY,
+				),
+				settings: await instance.database.sql`
+					SELECT setting FROM core.instance_setting_values
+					WHERE starts_with(setting, 'acme/gallery.')`,
+			}).toEqual({ violations: [], isGalleryListed: false, settings: [] });
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

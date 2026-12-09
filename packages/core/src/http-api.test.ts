@@ -871,6 +871,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.listWorkspaceLayouts", kind: "query" },
 				{ name: "core.listWorkspaces", kind: "query" },
 				{ name: "core.lockSetting", kind: "mutation" },
+				{ name: "core.previewPluginUninstallation", kind: "query" },
 				{ name: "core.publishLayout", kind: "mutation" },
 				{ name: "core.removePersonalSecret", kind: "mutation" },
 				{ name: "core.removeSource", kind: "mutation" },
@@ -889,6 +890,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.setShortcut", kind: "mutation" },
 				{ name: "core.setUserSetting", kind: "mutation" },
 				{ name: "core.setWorkspaceSetting", kind: "mutation" },
+				{ name: "core.uninstallPlugin", kind: "mutation" },
 				{ name: "core.unlockSetting", kind: "mutation" },
 			],
 		});

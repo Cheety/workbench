@@ -17,6 +17,7 @@ import {
 	activatePlugin,
 	addSource,
 	changeSourceUrl,
+	type DataChoice,
 	deactivatePlugin,
 	type InstalledFromSource,
 	type InstalledPlugin,
@@ -25,9 +26,13 @@ import {
 	listInstalledPlugins,
 	listSources,
 	PLUGIN_REQUIRED,
+	previewPluginUninstallation,
 	removeSource,
 	restartInstance,
 	type Source,
+	type UninstallationPreview,
+	type Uninstalled,
+	uninstallPlugin,
 } from "./plugin-administration-api.ts";
 import { PluginSourcesSection } from "./plugin-sources-section.tsx";
 import type { RealtimeChannels } from "./realtime-channels.ts";
@@ -36,6 +41,7 @@ import {
 	type Session,
 	UnexpectedResponseError,
 } from "./session.ts";
+import { UninstallPluginDialog } from "./uninstall-plugin-dialog.tsx";
 
 type ListingState =
 	| { readonly kind: "loading" }
@@ -54,7 +60,9 @@ type ActionNotice =
 	| { readonly kind: "restart_failed" }
 	| { readonly kind: "source_failed"; readonly problemCode: string | null }
 	| { readonly kind: "installed"; readonly installed: InstalledFromSource }
-	| { readonly kind: "install_failed"; readonly problemCode: string | null };
+	| { readonly kind: "install_failed"; readonly problemCode: string | null }
+	| { readonly kind: "uninstalled"; readonly uninstalled: Uninstalled }
+	| { readonly kind: "uninstall_failed"; readonly problemCode: string | null };
 
 const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.source_publisher_taken": "sourcePublisherTaken",
@@ -88,6 +96,17 @@ const INSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.artifact_unreachable": "artifactUnreachable",
 };
 
+const UNINSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
+	[PLUGIN_REQUIRED]: "pluginStillRequired",
+	"core.plugin_not_installed": "pluginNoLongerInstalled",
+};
+
+const UNINSTALLED: Readonly<Record<Uninstalled["data"], keyof ShellMessages>> =
+	{
+		kept: "pluginUninstalledKeepingData",
+		deleted: "pluginUninstalledDeletingData",
+	};
+
 export type PluginAdministrationPageProps = {
 	readonly session: Session;
 	readonly channels: Pick<RealtimeChannels, "watchReconnects">;
@@ -104,6 +123,10 @@ export function PluginAdministrationPage({
 	const listings = useMemo(latestRequest, []);
 	const installDialog = useRef<HTMLDialogElement>(null);
 	const [confirming, setConfirming] = useState<OfferedPlugin | null>(null);
+	const uninstallDialog = useRef<HTMLDialogElement>(null);
+	const [previewed, setPreviewed] = useState<UninstallationPreview | null>(
+		null,
+	);
 
 	const list = useCallback(() => {
 		const isLatest = listings.start();
@@ -179,6 +202,40 @@ export function PluginAdministrationPage({
 		);
 	};
 
+	const confirmUninstallation = ({ plugin }: InstalledPlugin) => {
+		setNotice({ kind: "none" });
+		previewPluginUninstallation(session, plugin).then(
+			setPreviewed,
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setNotice({
+					kind: "uninstall_failed",
+					problemCode: problemCodeOf(error),
+				});
+			},
+		);
+	};
+
+	useEffect(() => {
+		if (previewed !== null) uninstallDialog.current?.showModal();
+	}, [previewed]);
+
+	const uninstall = (plugin: string, data: DataChoice) => {
+		uninstallPlugin(session, plugin, data).then(
+			(uninstalled) => {
+				setNotice({ kind: "uninstalled", uninstalled });
+				list();
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setNotice({
+					kind: "uninstall_failed",
+					problemCode: problemCodeOf(error),
+				});
+			},
+		);
+	};
+
 	const restart = () => {
 		setNotice({ kind: "restarting" });
 		restartInstance(session).catch((error: unknown) => {
@@ -210,6 +267,7 @@ export function PluginAdministrationPage({
 					plugins={listing.installed.plugins}
 					messages={messages}
 					onChange={change}
+					onUninstall={confirmUninstallation}
 				/>
 			) : null}
 			<div>
@@ -238,6 +296,12 @@ export function PluginAdministrationPage({
 				messages={messages}
 				onConfirm={install}
 			/>
+			<UninstallPluginDialog
+				dialog={uninstallDialog}
+				preview={previewed}
+				messages={messages}
+				onConfirm={uninstall}
+			/>
 		</main>
 	);
 }
@@ -246,10 +310,12 @@ function InstalledPluginsTable({
 	plugins,
 	messages,
 	onChange,
+	onUninstall,
 }: {
 	readonly plugins: readonly InstalledPlugin[];
 	readonly messages: ShellMessages;
 	readonly onChange: (plugin: InstalledPlugin) => void;
+	readonly onUninstall: (plugin: InstalledPlugin) => void;
 }) {
 	return (
 		<table className="w-full border-collapse text-left">
@@ -289,21 +355,33 @@ function InstalledPluginsTable({
 							{plugin.hasNoMoreUpdates ? messages.pluginHasNoMoreUpdates : null}
 						</td>
 						<td className="py-1">
-							<Button
-								variant="outline"
-								size="sm"
-								aria-label={filled(
-									plugin.isMarkedActive
-										? messages.deactivatePluginNamed
-										: messages.activatePluginNamed,
-									{ plugin: plugin.plugin },
-								)}
-								onClick={() => onChange(plugin)}
-							>
-								{plugin.isMarkedActive
-									? messages.deactivatePlugin
-									: messages.activatePlugin}
-							</Button>
+							<div className="flex flex-wrap gap-2">
+								<Button
+									variant="outline"
+									size="sm"
+									aria-label={filled(
+										plugin.isMarkedActive
+											? messages.deactivatePluginNamed
+											: messages.activatePluginNamed,
+										{ plugin: plugin.plugin },
+									)}
+									onClick={() => onChange(plugin)}
+								>
+									{plugin.isMarkedActive
+										? messages.deactivatePlugin
+										: messages.activatePlugin}
+								</Button>
+								<Button
+									variant="outline"
+									size="sm"
+									aria-label={filled(messages.uninstallPluginNamed, {
+										plugin: plugin.plugin,
+									})}
+									onClick={() => onUninstall(plugin)}
+								>
+									{messages.uninstallPlugin}
+								</Button>
+							</div>
 						</td>
 					</tr>
 				))}
@@ -363,6 +441,17 @@ function noticeText(
 				INSTALL_PROBLEMS,
 				notice.problemCode,
 				"pluginInstallFailed",
+				messages,
+			);
+		case "uninstalled":
+			return filled(messages[UNINSTALLED[notice.uninstalled.data]], {
+				plugin: notice.uninstalled.plugin,
+			});
+		case "uninstall_failed":
+			return problemText(
+				UNINSTALL_PROBLEMS,
+				notice.problemCode,
+				"pluginUninstallFailed",
 				messages,
 			);
 	}
