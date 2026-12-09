@@ -18,8 +18,8 @@ export type GlobalApiUse = {
 };
 
 // The processes the repository starts: the scripts of package.json, the bin of
-// the build tool and the release workflow. They build clocks and randomness
-// and hand them to everything they start.
+// the build tool, the release workflow and the shell in the browser. They
+// build clocks and randomness and hand them to everything they start.
 const ENTRY_POINTS: readonly string[] = [
 	"core/src/main.ts",
 	"core/src/build-client.ts",
@@ -30,6 +30,7 @@ const ENTRY_POINTS: readonly string[] = [
 	"core/src/dev.ts",
 	"core/src/link-oidc-identity.ts",
 	"core/src/write-openapi.ts",
+	"core/src/client/start-shell.tsx",
 	"build/src/cli.ts",
 	"build/src/release/check-dependencies.ts",
 	"build/src/release/check-install.ts",

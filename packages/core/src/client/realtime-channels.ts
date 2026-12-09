@@ -42,6 +42,9 @@ export type ChannelSocket = {
 
 export type OpenSocket = (events: SocketEvents) => ChannelSocket;
 
+/** Opens new realtime channels to the instance; the caller closes them. */
+export type OpenChannels = () => RealtimeChannels;
+
 export type Reconnection = {
 	readonly setTimer: SetTimer;
 	readonly random: () => number;
@@ -547,10 +550,14 @@ function openBrowserSocket(events: SocketEvents): ChannelSocket {
 	return { send: (text) => socket.send(text), close: () => socket.close() };
 }
 
-export function browserChannels(): RealtimeChannels {
+/**
+ * The realtime channels of the browser to the instance of the page, which
+ * spread their reconnects with `random`, a number in [0, 1).
+ */
+export function browserChannels(random: () => number): RealtimeChannels {
 	return new RealtimeChannels(openBrowserSocket, {
 		setTimer: setSystemTimer,
-		random: Math.random,
+		random,
 		firstDelayMs: FIRST_RECONNECT_DELAY_MS,
 		maxDelayMs: MAX_RECONNECT_DELAY_MS,
 	});

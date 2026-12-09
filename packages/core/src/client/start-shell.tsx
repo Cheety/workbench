@@ -7,11 +7,14 @@ import {
 	type LoadChunk,
 	requestChunkStatusFromInstance,
 } from "./plugin-chunks.ts";
+import { browserChannels, type OpenChannels } from "./realtime-channels.ts";
 import { Shell } from "./shell.tsx";
 
 const ROOT_ELEMENT_ID = "root";
 
 const loadChunk: LoadChunk = (chunk) => import(chunk);
+
+const openChannels: OpenChannels = () => browserChannels(Math.random);
 
 export class MissingRootElementError extends Error {
 	constructor() {
@@ -32,6 +35,7 @@ export function startShell(): void {
 			<Shell
 				loadChunk={loadChunk}
 				requestChunkStatus={requestChunkStatusFromInstance}
+				openChannels={openChannels}
 				locale={locale}
 			/>
 		</StrictMode>,

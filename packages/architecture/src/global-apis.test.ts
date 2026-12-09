@@ -163,10 +163,6 @@ const TOLERATED_USES: readonly Omit<GlobalApiUse, "line">[] = [
 	// `workbench-build` child processes of the release check; it reads no
 	// configuration of its own.
 	{ file: "build/src/release/example-monorepo.ts", api: "environment" },
-	// browserChannels() composes the browser side of RealtimeChannels, which
-	// takes randomness as a parameter. The shell has no entry point that could
-	// hand Math.random in without threading it through three components.
-	{ file: "core/src/client/realtime-channels.ts", api: "randomness" },
 ];
 
 function isTolerated(use: GlobalApiUse): boolean {
