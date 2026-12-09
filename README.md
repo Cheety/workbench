@@ -300,6 +300,7 @@ Der Instanz-Admin deinstalliert ein Plugin über die [Plugin-Verwaltung](#plugin
 - Setzt ein als aktiv markiertes Plugin es per `requires` voraus, scheitert `core.uninstallPlugin` mit `core.plugin_required` (409), und `detail` nennt die abhängigen Plugins, die der Instanz-Admin zuerst deaktivieren muss. Ein Plugin, das nicht installiert ist, scheitert bei beiden mit `core.plugin_not_installed` (404).
 - Ein Akteur, der kein Instanz-Admin ist, erhält `not_instance_admin` (403) und hinterlässt einen Eintrag `denied`; dann bleiben Plugin und Daten unverändert. Jede Deinstallation hinterlässt einen Audit-Eintrag mit `plugin` (Plugin-ID, Version, Digest), `source` (Herausgeber und URL der Quelle; fehlt bei einem eingebauten Plugin oder einer entfernten Quelle) und `pluginData` (`kept` oder `deleted`).
 - Snapshots löscht die Instanz noch nicht, weil sie noch keine anlegt.
+- Ein eingebautes Plugin kann wiederkommen: Deinstalliert der Instanz-Admin alle Plugins, installiert der nächste Start die eingebauten wieder wie bei einer frischen Instanz, und im Entwicklungsmodus (`bun dev`) installiert jeder Start jedes eingebaute Plugin, das fehlt, wieder, aktiv nur mit `essential`. Mit `data: "delete"` löscht derselbe Start vorher seine Daten, es kommt also ohne sie zurück.
 
 ### Plugin-Paket anlegen
 
