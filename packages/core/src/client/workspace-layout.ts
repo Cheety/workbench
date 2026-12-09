@@ -130,6 +130,7 @@ export class WorkspaceLayout {
 	#publication: Publication | null = null;
 	#isFailed = false;
 	#isStopped = false;
+	#currentStart: object | null = null;
 
 	constructor({ api, layouts, onChange }: WorkspaceLayoutOptions) {
 		this.#api = api;
@@ -174,12 +175,17 @@ export class WorkspaceLayout {
 	 * Opens the workspace layout the address names. Without one, or when the
 	 * user cannot open it, shows the workspace the address names, if the user
 	 * has it, else the first. Returns the function that stops reporting
-	 * changes, also of loads still in flight.
+	 * changes, also of loads still in flight; a later start ignores the loads
+	 * of every earlier one.
 	 */
 	start({ workspace, workspaceLayout }: Address): () => void {
 		this.#isStopped = false;
+		const thisStart = {};
+		this.#currentStart = thisStart;
+		const isCurrent = () => this.#currentStart === thisStart;
 		this.#api.listWorkspaces().then(
 			(listed) => {
+				if (!isCurrent()) return;
 				this.#workspaces = listed;
 				const chosen =
 					(listed.find(({ id }) => id === workspace) ?? listed[0])?.id ?? null;
@@ -189,13 +195,18 @@ export class WorkspaceLayout {
 				}
 				this.#api.findWorkspaceLayout({ workspace, workspaceLayout }).then(
 					(found) => {
+						if (!isCurrent()) return;
 						this.#isWorkspaceLayoutMissing = found === null;
 						this.#show(found === null ? chosen : workspace, found);
 					},
-					() => this.#fail(),
+					() => {
+						if (isCurrent()) this.#fail();
+					},
 				);
 			},
-			() => this.#fail(),
+			() => {
+				if (isCurrent()) this.#fail();
+			},
 		);
 		return () => {
 			this.#isStopped = true;
