@@ -7,6 +7,11 @@ import type { OfferedDowngrade } from "./plugin-administration-api.ts";
 
 const TAKEN_AT = "2026-12-02T04:00:00.000Z";
 
+const TAKEN_AT_IN_LOCAL_TIME = new Date(TAKEN_AT).toLocaleString(undefined, {
+	dateStyle: "medium",
+	timeStyle: "short",
+});
+
 const GALLERY_DOWNGRADE: OfferedDowngrade = {
 	plugin: "acme/gallery",
 	publisher: "acme",
@@ -41,11 +46,11 @@ function rendered(): string {
 }
 
 describe("the confirmation of a downgrade", () => {
-	test("names both versions and warns that the data since the Snapshot is lost before the admin confirms", () => {
+	test("names both versions and the time of the Snapshot and warns that the data since then is lost before the admin confirms", () => {
 		const text = textOf(rendered());
 
 		expect(text).toStartWith(
-			"Downgrade acme/gallery to 1.0.0? Installed version 2.0.0 Version 1.0.0 Snapshot taken",
+			`Downgrade acme/gallery to 1.0.0? Installed version 2.0.0 Version 1.0.0 Snapshot taken ${textOf(TAKEN_AT_IN_LOCAL_TIME)}`,
 		);
 		expect(text).toEndWith(
 			"The next start restores the Snapshot. Everything the plugin stored since then is lost: its tables, objects, links, settings and jobs. The data of other plugins stays. Cancel Accept the data loss and downgrade",
@@ -53,6 +58,9 @@ describe("the confirmation of a downgrade", () => {
 	});
 
 	test("gives the time the Snapshot was taken in a machine-readable form", () => {
-		expect(rendered()).toContain(`<time dateTime="${TAKEN_AT}">`);
+		const [, dateTime] =
+			/<time\b[^>]*\bdatetime="([^"]*)"/i.exec(rendered()) ?? [];
+
+		expect(dateTime).toBe(TAKEN_AT);
 	});
 });
