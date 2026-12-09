@@ -848,6 +848,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.getRestartStatus", kind: "query" },
 				{ name: "core.getWorkspaceLayout", kind: "query" },
 				{ name: "core.grantMembership", kind: "mutation" },
+				{ name: "core.installPlugin", kind: "mutation" },
 				{ name: "core.linkObjects", kind: "mutation" },
 				{ name: "core.listApiTokens", kind: "query" },
 				{ name: "core.listAuditEntries", kind: "query" },

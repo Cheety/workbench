@@ -236,13 +236,11 @@ function describedArtifact(
 			`${ARTIFACT_DESCRIPTION_FILE} is no valid description: ${z.prettifyError(parsed.error)}`,
 		);
 	const description = parsed.data;
-	if (
-		description.plugin !== expected.pluginId ||
-		description.version !== expected.version
-	)
-		throw new InvalidArtifactError(
-			`${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(expected.pluginId)} ${expected.version}`,
-		);
+	const mismatch = `${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(expected.pluginId)} ${expected.version}`;
+	if (description.plugin !== expected.pluginId)
+		throw new InvalidArtifactError(mismatch, "name_mismatch");
+	if (description.version !== expected.version)
+		throw new InvalidArtifactError(mismatch, "version_mismatch");
 	const named = [
 		description.server,
 		...description.migrations,
@@ -294,6 +292,7 @@ function catalogOf(
 	if (checked.catalog === undefined)
 		throw new InvalidArtifactError(
 			`the catalog ${quote(catalog)} is invalid: ${checked.problem}`,
+			"catalog_invalid",
 		);
 	return checked.catalog;
 }

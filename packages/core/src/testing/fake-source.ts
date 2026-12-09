@@ -135,6 +135,11 @@ export const OFFLINE_SOURCES: SourcesClient = {
 		reason: "unreachable",
 		detail: `${url.href} cannot be fetched, since the test instance is offline`,
 	}),
+	fetchArtifact: async (url) => ({
+		kind: "failed",
+		reason: "unreachable",
+		detail: `${url.href} cannot be fetched, since the test instance is offline`,
+	}),
 };
 
 export const OFFLINE_SOURCE_FETCH: SourceFetcher = () =>

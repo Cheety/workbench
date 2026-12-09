@@ -43,6 +43,7 @@ const offeredPlugin = z.object({
 	version: z.string(),
 	description: z.string().nullable(),
 	requires: z.record(z.string(), z.string()),
+	sha256: z.string().optional(),
 });
 
 const sourceRow = z.object({
@@ -58,6 +59,7 @@ const availablePlugin = z.object({
 	version: z.string(),
 	description: z.string().nullable(),
 	requires: z.record(z.string(), z.string()),
+	digest: z.string().nullable(),
 });
 
 const listedSources = z.object({
@@ -84,7 +86,7 @@ const sourceAudit = (
 	{ publisher, url }: SourceSummary,
 ): AuditSubject => ({ ...NO_AUDIT_SUBJECT, source: { publisher, url } });
 
-async function fetched(
+export async function fetchedSource(
 	ctx: PreparationContext,
 	url: string,
 ): Promise<FetchedSource> {
@@ -100,16 +102,17 @@ async function fetched(
 
 function offeredOf(source: FetchedSource): string {
 	return JSON.stringify(
-		source.plugins.map(({ id, version, description, requires }) => ({
+		source.plugins.map(({ id, version, description, requires, artifact }) => ({
 			id,
 			version,
 			description,
 			requires,
+			sha256: artifact.sha256,
 		})),
 	);
 }
 
-function sourceNotFound(publisher: string): OperationError {
+export function sourceNotFound(publisher: string): OperationError {
 	return new OperationError(
 		"not_found",
 		"source_not_found",
@@ -145,13 +148,16 @@ export const pluginSourceOperations = {
 				.map(({ publisher, url, offered }) => ({
 					publisher,
 					url,
-					plugins: offered.map(({ id, version, description, requires }) => ({
-						plugin: id,
-						...pluginIdParts(pluginId(id)),
-						version,
-						description,
-						requires,
-					})),
+					plugins: offered.map(
+						({ id, version, description, requires, sha256 }) => ({
+							plugin: id,
+							...pluginIdParts(pluginId(id)),
+							version,
+							description,
+							requires,
+							digest: sha256 ?? null,
+						}),
+					),
 				})),
 		}),
 	}),
@@ -163,7 +169,7 @@ export const pluginSourceOperations = {
 		output: sourceSummary,
 		auditSubject: sourceAudit,
 		prepare: async ({ url }, ctx) => {
-			const source = await fetched(ctx, url);
+			const source = await fetchedSource(ctx, url);
 			if (isReservedPublisher(source.publisher))
 				throw new OperationError(
 					"rejected",
@@ -205,7 +211,7 @@ export const pluginSourceOperations = {
 			const [current] = await ctx.sql`
 					SELECT 1 FROM core.plugin_sources WHERE publisher = ${publisher}`;
 			if (current === undefined) throw sourceNotFound(publisher);
-			const source = await fetched(ctx, url);
+			const source = await fetchedSource(ctx, url);
 			if (source.publisher !== publisher)
 				throw new OperationError(
 					"conflict",

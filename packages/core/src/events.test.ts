@@ -338,6 +338,7 @@ async function startLedgerComposedAsInstance() {
 		},
 		config: {
 			pluginHookTimeoutMs: 10_000,
+			pluginArtifactMaxBytes: 32 * 1024 * 1024,
 			instanceAdmins: [],
 			oidc: null,
 			secretsKey: testSecretsKey(),

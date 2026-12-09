@@ -1,20 +1,25 @@
 import { Button, Input, Label } from "@workbench/ui";
 import { type FormEvent, useId } from "react";
+import type { OfferedPlugin } from "./install-plugin-dialog.tsx";
 import { filled, type ShellMessages } from "./messages.ts";
 import type { AvailablePlugin, Source } from "./plugin-administration-api.ts";
 
 export type PluginSourcesSectionProps = {
 	readonly sources: readonly Source[];
+	readonly installedPlugins: ReadonlySet<string>;
 	readonly messages: ShellMessages;
 	readonly onAdd: (url: string) => Promise<boolean>;
+	readonly onInstall: (plugin: OfferedPlugin) => void;
 	readonly onChangeUrl: (publisher: string, url: string) => void;
 	readonly onRemove: (publisher: string) => void;
 };
 
 export function PluginSourcesSection({
 	sources,
+	installedPlugins,
 	messages,
 	onAdd,
+	onInstall,
 	onChangeUrl,
 	onRemove,
 }: PluginSourcesSectionProps) {
@@ -62,7 +67,9 @@ export function PluginSourcesSection({
 					/>
 					<AvailablePluginsTable
 						plugins={sources.flatMap(({ plugins }) => plugins)}
+						installedPlugins={installedPlugins}
 						messages={messages}
+						onInstall={onInstall}
 					/>
 				</>
 			)}
@@ -153,10 +160,14 @@ function SourcesTable({
 
 function AvailablePluginsTable({
 	plugins,
+	installedPlugins,
 	messages,
+	onInstall,
 }: {
 	readonly plugins: readonly AvailablePlugin[];
+	readonly installedPlugins: ReadonlySet<string>;
 	readonly messages: ShellMessages;
+	readonly onInstall: (plugin: OfferedPlugin) => void;
 }) {
 	return (
 		<table className="w-full border-collapse text-left">
@@ -177,8 +188,11 @@ function AvailablePluginsTable({
 					<th scope="col" className="py-1 pr-4">
 						{messages.pluginDescription}
 					</th>
-					<th scope="col" className="py-1">
+					<th scope="col" className="py-1 pr-4">
 						{messages.pluginRequirements}
+					</th>
+					<th scope="col" className="py-1">
+						{messages.pluginAction}
 					</th>
 				</tr>
 			</thead>
@@ -191,11 +205,48 @@ function AvailablePluginsTable({
 						<td className="py-1 pr-4">
 							{plugin.description ?? messages.noPluginDescription}
 						</td>
-						<td className="py-1">{requirementsText(plugin, messages)}</td>
+						<td className="py-1 pr-4">{requirementsText(plugin, messages)}</td>
+						<td className="py-1">
+							<InstallAction
+								plugin={plugin}
+								isInstalled={installedPlugins.has(plugin.plugin)}
+								messages={messages}
+								onInstall={onInstall}
+							/>
+						</td>
 					</tr>
 				))}
 			</tbody>
 		</table>
+	);
+}
+
+function InstallAction({
+	plugin,
+	isInstalled,
+	messages,
+	onInstall,
+}: {
+	readonly plugin: AvailablePlugin;
+	readonly isInstalled: boolean;
+	readonly messages: ShellMessages;
+	readonly onInstall: (plugin: OfferedPlugin) => void;
+}) {
+	if (isInstalled) return messages.pluginInstalledMark;
+	const { digest } = plugin;
+	if (digest === null) return messages.pluginOfferOutdated;
+	return (
+		<Button
+			variant="outline"
+			size="sm"
+			aria-label={filled(messages.installPluginNamed, {
+				plugin: plugin.plugin,
+				version: plugin.version,
+			})}
+			onClick={() => onInstall({ ...plugin, digest })}
+		>
+			{messages.installPlugin}
+		</Button>
 	);
 }
 

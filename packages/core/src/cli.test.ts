@@ -301,6 +301,7 @@ const REFERENCE_INSTANCE_OPERATIONS = [
 	["core.getRestartStatus", "query"],
 	["core.getWorkspaceLayout", "query"],
 	["core.grantMembership", "mutation"],
+	["core.installPlugin", "mutation"],
 	["core.linkObjects", "mutation"],
 	["core.listApiTokens", "query"],
 	["core.listAuditEntries", "query"],

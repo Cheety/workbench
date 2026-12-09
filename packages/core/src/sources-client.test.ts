@@ -45,6 +45,7 @@ beforeEach(() => {
 	client = sourcesClientOf({
 		fetch: source.fetch,
 		setTimer: timer.setTimer,
+		maxArtifactBytes: 1024 * 1024,
 	});
 });
 
@@ -159,6 +160,7 @@ describe("a source the client cannot use", () => {
 					},
 				),
 			setTimer: timer.setTimer,
+			maxArtifactBytes: 1024 * 1024,
 		});
 
 		const fetched = await declaringOversized.fetchSource(
@@ -196,10 +198,61 @@ describe("a source the client cannot use", () => {
 		const offline = sourcesClientOf({
 			fetch: (target, init) => fetch(target, init),
 			setTimer: setSystemTimer,
+			maxArtifactBytes: 1024 * 1024,
 		});
 
 		const fetched = await offline.fetchSource(url);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "unreachable" });
+	});
+});
+
+describe("downloading an artifact", () => {
+	const ARTIFACT_FILE = "acme-notes-1.2.0.tar.gz";
+
+	test("yields its bytes unchanged", async () => {
+		const bytes = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff]);
+		source.serve(ARTIFACT_FILE, bytes);
+
+		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+
+		expect(fetched).toEqual({ kind: "fetched", bytes });
+	});
+
+	test("accepts an artifact of exactly the configured size", async () => {
+		source.serve(ARTIFACT_FILE, new Uint8Array(1024 * 1024));
+
+		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+
+		expect(fetched).toMatchObject({ kind: "fetched" });
+	});
+
+	test("reports an artifact larger than the configured size as too large", async () => {
+		source.serve(ARTIFACT_FILE, new Uint8Array(1024 * 1024 + 1));
+
+		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+
+		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
+	});
+
+	test("waits 60 seconds in total for an artifact whose body stalls, then gives up", async () => {
+		source.stallAfterHeaders(ARTIFACT_FILE);
+		const fetching = client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+		await source.answered();
+		timer.advanceBy(59_999);
+		expect(source.isAbandoned()).toBe(false);
+
+		timer.advanceBy(1);
+
+		expect(await fetching).toMatchObject({
+			kind: "failed",
+			reason: "timed_out",
+		});
+	});
+
+	test("reports another status than success as not served", async () => {
+		const fetched = await client.fetchArtifact(source.urlOf(ARTIFACT_FILE));
+
+		expect(fetched).toMatchObject({ kind: "failed", reason: "not_served" });
 	});
 });

@@ -826,6 +826,7 @@ async function startInstanceWithASource(): Promise<{
 		sources: sourcesClientOf({
 			fetch: (url, init) => fetch(url, init),
 			setTimer: setSystemTimer,
+			maxArtifactBytes: 1024 * 1024,
 		}),
 	});
 	harnesses.push(harness);

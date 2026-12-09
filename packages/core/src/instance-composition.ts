@@ -41,7 +41,11 @@ export type InstanceCompositionOptions = {
 	>;
 	readonly config: Pick<
 		Config,
-		"pluginHookTimeoutMs" | "instanceAdmins" | "oidc" | "secretsKey"
+		| "pluginHookTimeoutMs"
+		| "pluginArtifactMaxBytes"
+		| "instanceAdmins"
+		| "oidc"
+		| "secretsKey"
 	>;
 	readonly oidcFetch: OidcFetch;
 	readonly sourceFetch: SourceFetcher;
@@ -102,7 +106,11 @@ export async function composeInstance(
 		newApiToken: () => newApiToken(options.randomBytes),
 		newInvitationToken: () => newInvitationToken(options.randomBytes),
 		secretsKey: config.secretsKey,
-		sources: sourcesClientOf({ fetch: options.sourceFetch, setTimer }),
+		sources: sourcesClientOf({
+			fetch: options.sourceFetch,
+			setTimer,
+			maxArtifactBytes: config.pluginArtifactMaxBytes,
+		}),
 		execTimer: setTimer,
 		isInstanceAdmin,
 		presenceIn: realtime.presenceIn,

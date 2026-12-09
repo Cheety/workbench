@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
+import { MAX_ARTIFACT_ARCHIVE_BYTES } from "./artifact-archive.ts";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
@@ -57,6 +58,7 @@ export type Config = {
 	readonly logLevel: LogLevel;
 	readonly readinessTimeoutMs: number;
 	readonly pluginHookTimeoutMs: number;
+	readonly pluginArtifactMaxBytes: number;
 	readonly instanceAdmins: readonly Actor[];
 	readonly oidc: OidcConfig | null;
 	readonly clientDirectory: string;
@@ -100,6 +102,11 @@ const READINESS_TIMEOUT_MS_RANGE: IntegerRange = { min: 1, max: 60_000 };
 const DEFAULT_READINESS_TIMEOUT_MS = 2000;
 const PLUGIN_HOOK_TIMEOUT_MS_RANGE: IntegerRange = { min: 1, max: 600_000 };
 const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 10_000;
+const PLUGIN_ARTIFACT_MAX_BYTES_RANGE: IntegerRange = {
+	min: 1,
+	max: MAX_ARTIFACT_ARCHIVE_BYTES,
+};
+const DEFAULT_PLUGIN_ARTIFACT_MAX_BYTES = 32 * 1024 * 1024;
 const MAX_OIDC_CLIENT_ID_LENGTH = 255;
 const MAX_OIDC_ISSUER_LENGTH = 2048;
 const ABSOLUTE_PATH_EXPECTATION = "must be an absolute path";
@@ -184,6 +191,9 @@ const schema = z.object({
 	PLUGIN_HOOK_TIMEOUT_MS: integerIn(PLUGIN_HOOK_TIMEOUT_MS_RANGE).default(
 		DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
 	),
+	PLUGIN_ARTIFACT_MAX_BYTES: integerIn(PLUGIN_ARTIFACT_MAX_BYTES_RANGE).default(
+		DEFAULT_PLUGIN_ARTIFACT_MAX_BYTES,
+	),
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS: actorIds.default([]),
 	INSTANCE_ADMIN_USERS: actorIds.default([]),
 	OIDC_ISSUER: z
@@ -217,6 +227,9 @@ const EXPECTATIONS: Record<Variable, string> = {
 	LOG_LEVEL: `must be one of ${LOG_LEVELS.join(", ")}`,
 	READINESS_TIMEOUT_MS: integerExpectation(READINESS_TIMEOUT_MS_RANGE),
 	PLUGIN_HOOK_TIMEOUT_MS: integerExpectation(PLUGIN_HOOK_TIMEOUT_MS_RANGE),
+	PLUGIN_ARTIFACT_MAX_BYTES: integerExpectation(
+		PLUGIN_ARTIFACT_MAX_BYTES_RANGE,
+	),
 	INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 		"must be a comma-separated list of service account IDs (UUIDs)",
 	INSTANCE_ADMIN_USERS: "must be a comma-separated list of user IDs (UUIDs)",
@@ -299,6 +312,10 @@ function resolveVariables(
 		LOG_LEVEL: resolvePlain(source, "LOG_LEVEL"),
 		READINESS_TIMEOUT_MS: resolvePlain(source, "READINESS_TIMEOUT_MS"),
 		PLUGIN_HOOK_TIMEOUT_MS: resolvePlain(source, "PLUGIN_HOOK_TIMEOUT_MS"),
+		PLUGIN_ARTIFACT_MAX_BYTES: resolvePlain(
+			source,
+			"PLUGIN_ARTIFACT_MAX_BYTES",
+		),
 		INSTANCE_ADMIN_SERVICE_ACCOUNTS: resolvePlain(
 			source,
 			"INSTANCE_ADMIN_SERVICE_ACCOUNTS",
@@ -378,6 +395,7 @@ export function loadConfig(source: ConfigSource): Config {
 		logLevel: parsed.data.LOG_LEVEL,
 		readinessTimeoutMs: parsed.data.READINESS_TIMEOUT_MS,
 		pluginHookTimeoutMs: parsed.data.PLUGIN_HOOK_TIMEOUT_MS,
+		pluginArtifactMaxBytes: parsed.data.PLUGIN_ARTIFACT_MAX_BYTES,
 		instanceAdmins: [
 			...parsed.data.INSTANCE_ADMIN_SERVICE_ACCOUNTS.map(
 				(id): Actor => ({ kind: "service_account", id }),

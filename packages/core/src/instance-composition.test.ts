@@ -107,6 +107,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		},
 		config: {
 			pluginHookTimeoutMs: 10_000,
+			pluginArtifactMaxBytes: 32 * 1024 * 1024,
 			secretsKey: testSecretsKey(),
 			instanceAdmins: [],
 			oidc: composition.oidc,

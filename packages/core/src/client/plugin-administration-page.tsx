@@ -1,5 +1,16 @@
 import { Button, useMessages } from "@workbench/ui";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import {
+	InstallPluginDialog,
+	type OfferedPlugin,
+} from "./install-plugin-dialog.tsx";
 import { latestRequest } from "./latest-request.ts";
 import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
 import {
@@ -7,8 +18,10 @@ import {
 	addSource,
 	changeSourceUrl,
 	deactivatePlugin,
+	type InstalledFromSource,
 	type InstalledPlugin,
 	type InstalledPlugins,
+	installPlugin,
 	listInstalledPlugins,
 	listSources,
 	PLUGIN_REQUIRED,
@@ -39,7 +52,9 @@ type ActionNotice =
 	| { readonly kind: "change_failed"; readonly plugin: string }
 	| { readonly kind: "restarting" }
 	| { readonly kind: "restart_failed" }
-	| { readonly kind: "source_failed"; readonly problemCode: string | null };
+	| { readonly kind: "source_failed"; readonly problemCode: string | null }
+	| { readonly kind: "installed"; readonly installed: InstalledFromSource }
+	| { readonly kind: "install_failed"; readonly problemCode: string | null };
 
 const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.source_publisher_taken": "sourcePublisherTaken",
@@ -52,6 +67,25 @@ const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.source_invalid": "sourceInvalid",
 	"core.source_unreachable": "sourceUnreachable",
 	"core.source_not_found": "sourceNotFound",
+};
+
+const INSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
+	...SOURCE_PROBLEMS,
+	"core.plugin_offer_changed": "pluginOfferChanged",
+	"core.plugin_not_offered": "pluginNotOffered",
+	"core.plugin_already_installed": "pluginAlreadyInstalled",
+	"core.plugin_requirements_unavailable": "pluginRequirementsUnavailable",
+	"core.artifact_digest_mismatch": "artifactDigestMismatch",
+	"core.artifact_too_large": "artifactTooLarge",
+	"core.artifact_unsafe_path": "artifactUnsafePath",
+	"core.artifact_catalog_invalid": "artifactCatalogInvalid",
+	"core.artifact_name_mismatch": "artifactNameMismatch",
+	"core.artifact_version_mismatch": "artifactVersionMismatch",
+	"core.artifact_invalid": "artifactInvalid",
+	"core.artifact_timed_out": "artifactTimedOut",
+	"core.artifact_server_error": "artifactServerError",
+	"core.artifact_not_served": "artifactNotServed",
+	"core.artifact_unreachable": "artifactUnreachable",
 };
 
 export type PluginAdministrationPageProps = {
@@ -68,6 +102,8 @@ export function PluginAdministrationPage({
 	const [listing, setListing] = useState<ListingState>({ kind: "loading" });
 	const [notice, setNotice] = useState<ActionNotice>({ kind: "none" });
 	const listings = useMemo(latestRequest, []);
+	const installDialog = useRef<HTMLDialogElement>(null);
+	const [confirming, setConfirming] = useState<OfferedPlugin | null>(null);
 
 	const list = useCallback(() => {
 		const isLatest = listings.start();
@@ -118,6 +154,31 @@ export function PluginAdministrationPage({
 		);
 	};
 
+	const confirmInstallation = (plugin: OfferedPlugin) => {
+		setNotice({ kind: "none" });
+		setConfirming(plugin);
+	};
+
+	useEffect(() => {
+		if (confirming !== null) installDialog.current?.showModal();
+	}, [confirming]);
+
+	const install = (plugin: OfferedPlugin) => {
+		installPlugin(session, plugin).then(
+			(installed) => {
+				setNotice({ kind: "installed", installed });
+				list();
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setNotice({
+					kind: "install_failed",
+					problemCode: problemCodeOf(error),
+				});
+			},
+		);
+	};
+
 	const restart = () => {
 		setNotice({ kind: "restarting" });
 		restartInstance(session).catch((error: unknown) => {
@@ -157,8 +218,12 @@ export function PluginAdministrationPage({
 			{listing.kind === "shown" ? (
 				<PluginSourcesSection
 					sources={listing.sources}
+					installedPlugins={
+						new Set(listing.installed.plugins.map(({ plugin }) => plugin))
+					}
 					messages={messages}
 					onAdd={(url) => changeSources(() => addSource(session, url))}
+					onInstall={confirmInstallation}
 					onChangeUrl={(publisher, url) =>
 						void changeSources(() => changeSourceUrl(session, publisher, url))
 					}
@@ -167,6 +232,12 @@ export function PluginAdministrationPage({
 					}
 				/>
 			) : null}
+			<InstallPluginDialog
+				dialog={installDialog}
+				plugin={confirming}
+				messages={messages}
+				onConfirm={install}
+			/>
 		</main>
 	);
 }
@@ -279,12 +350,47 @@ function noticeText(
 		case "restart_failed":
 			return messages.instanceRestartFailed;
 		case "source_failed":
-			return messages[
-				(notice.problemCode === null
-					? undefined
-					: SOURCE_PROBLEMS[notice.problemCode]) ?? "sourceChangeFailed"
-			];
+			return problemText(
+				SOURCE_PROBLEMS,
+				notice.problemCode,
+				"sourceChangeFailed",
+				messages,
+			);
+		case "installed":
+			return installedText(notice.installed, messages);
+		case "install_failed":
+			return problemText(
+				INSTALL_PROBLEMS,
+				notice.problemCode,
+				"pluginInstallFailed",
+				messages,
+			);
 	}
+}
+
+function problemText(
+	problems: Readonly<Record<string, keyof ShellMessages>>,
+	problemCode: string | null,
+	fallback: keyof ShellMessages,
+	messages: ShellMessages,
+): string {
+	return messages[
+		(problemCode === null ? undefined : problems[problemCode]) ?? fallback
+	];
+}
+
+function installedText(
+	{ plugin, missingRequirements }: InstalledFromSource,
+	messages: ShellMessages,
+): string {
+	if (missingRequirements.length === 0)
+		return filled(messages.pluginInstalled, { plugin });
+	return filled(messages.pluginInstalledMissingRequirements, {
+		plugin,
+		requirements: missingRequirements
+			.map((required) => `${required.plugin} ${required.range}`)
+			.join(", "),
+	});
 }
 
 function stateText(
