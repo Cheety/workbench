@@ -154,7 +154,11 @@ describe("announcing the started plugins", () => {
 		const database = await migratedDatabase();
 		await activate(database.sql, MAILER_1_0);
 
-		await announceStartedPlugins(database.sql, [MAILER_1_0], registerJobs([]));
+		await announceStartedPlugins(
+			database.sql,
+			[MAILER_1_0],
+			registerJobs([], []),
+		);
 
 		expect([
 			...(await database.sql`SELECT publisher, name, version, digest FROM core.started_plugins`),
@@ -196,7 +200,11 @@ describe("a Worker-Prozess waiting for the main process", () => {
 		const waiting = watch.untilPluginsStarted(NOT_STOPPED);
 		await waitingLogged;
 
-		await announceStartedPlugins(database.sql, [MAILER_1_0], registerJobs([]));
+		await announceStartedPlugins(
+			database.sql,
+			[MAILER_1_0],
+			registerJobs([], []),
+		);
 
 		expect(await waiting).toEqual([MAILER_1_0]);
 	});
@@ -204,7 +212,11 @@ describe("a Worker-Prozess waiting for the main process", () => {
 	test("keeps waiting while the started plugins differ from the active ones", async () => {
 		const database = await migratedDatabase();
 		await activate(database.sql, MAILER_2_0);
-		await announceStartedPlugins(database.sql, [MAILER_1_0], registerJobs([]));
+		await announceStartedPlugins(
+			database.sql,
+			[MAILER_1_0],
+			registerJobs([], []),
+		);
 		const { watch, waitingLogged } = await watching(database);
 		const stop = new AbortController();
 		const waiting = watch.untilPluginsStarted(stop.signal);

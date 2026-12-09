@@ -104,7 +104,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 			services: NO_SERVICES,
 			contributions: NO_CONTRIBUTIONS,
 			events: registerEvents({ active: [], notActive: [] }),
-			jobs: registerJobs([]),
+			jobs: registerJobs([], []),
 			hasCoreSchema: () => true,
 			activePlugins: () => [],
 		},

@@ -447,7 +447,7 @@ async function startLimitedPurge(limits: PurgeLimits): Promise<LimitedPurge> {
 		sql: database.sql,
 		cancellation: database.cancellation,
 		share: EVERY_JOB,
-		jobs: registerJobs(purge.value),
+		jobs: registerJobs(purge.value, []),
 		hasCoreSchema: () => true,
 		now: () => now,
 		newId: () => crypto.randomUUID(),

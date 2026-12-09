@@ -63,6 +63,7 @@ function registryOf<Payload = { cardId: string }>(
 			jobs: definitions,
 			cronJobs: undefined,
 		}).value,
+		[],
 	);
 }
 
@@ -1147,6 +1148,7 @@ function everyMinute(run: Date[]): JobRegistry {
 				}),
 			],
 		}).value,
+		[],
 	);
 }
 
@@ -1309,6 +1311,7 @@ describe("a cron job of an instance with two processes", () => {
 					}),
 				],
 			}).value,
+			[],
 		);
 		let now = new Date("2026-11-27T09:00:30.000Z");
 		const first = queueOf({
@@ -1374,6 +1377,7 @@ describe("a cron job of an instance with two processes", () => {
 					}),
 				],
 			}).value,
+			[],
 		);
 
 		const enqueued = enqueueReminder(database.sql, jobs, JOB);

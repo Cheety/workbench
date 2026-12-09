@@ -173,7 +173,9 @@ export async function watchMainProcess(
 		untilPluginsStarted: async (stopSignal) => {
 			const stopped = new Promise<"stopped">((resolve) => {
 				if (stopSignal.aborted) resolve("stopped");
-				stopSignal.addEventListener("abort", () => resolve("stopped"));
+				stopSignal.addEventListener("abort", () => resolve("stopped"), {
+					once: true,
+				});
 			});
 			let hasLogged = false;
 			while (!stopSignal.aborted) {

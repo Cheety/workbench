@@ -220,7 +220,7 @@ function invalid(problem: string): { valid: false; problem: string } {
 
 export function registerJobs(
 	jobs: readonly RegisteredJob[],
-	plugins: readonly JobPlugin[] = [],
+	plugins: readonly JobPlugin[],
 ): JobRegistry {
 	const byName = new Map(jobs.map((job) => [job.name, job] as const));
 	const pluginsByName = new Map(

@@ -110,7 +110,7 @@ async function startTestServer(
 			newAuditEntryId: () => "00000000-0000-4000-a000-000000000001",
 			newEventId: () => "00000000-0000-4000-e000-000000000001",
 			eventsCommitted: () => {},
-			jobs: registerJobs([]),
+			jobs: registerJobs([], []),
 			newJobId: () => "00000000-0000-4000-b000-000000000001",
 			jobsCommitted: () => {},
 			restartRequested: () => {},

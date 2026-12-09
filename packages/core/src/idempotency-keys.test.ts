@@ -553,6 +553,7 @@ async function startCoreJobQueue(
 				{ ms: 10_000, setTimer: setSystemTimer },
 				logger,
 			),
+			[],
 		),
 		hasCoreSchema: () => true,
 		now,

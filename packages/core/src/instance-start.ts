@@ -107,7 +107,7 @@ const NO_PLUGINS: StartedPlugins = {
 	services: NO_SERVICES,
 	contributions: NO_CONTRIBUTIONS,
 	events: registerEvents({ active: [], notActive: [] }),
-	jobs: registerJobs([]),
+	jobs: registerJobs([], []),
 	clients: new Map(),
 	files: new Map(),
 	deactivate: async () => "clean",

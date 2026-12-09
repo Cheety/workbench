@@ -72,6 +72,7 @@ async function startCoreJobs(): Promise<CoreJobs> {
 				{ ms: 10_000, setTimer: setSystemTimer },
 				logger,
 			),
+			[],
 		),
 		hasCoreSchema: () => true,
 		now: () => now,
