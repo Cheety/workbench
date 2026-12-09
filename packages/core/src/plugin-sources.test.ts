@@ -582,7 +582,7 @@ describe.each([
 describe.each([
 	[
 		"core.addSource",
-		(instance: Instance) => ({ url: instance.source.urlOf(SOURCE_FILE).href }),
+		(instance: Instance) => ({ url: instance.source.urlOf(MIRROR_FILE).href }),
 	],
 	[
 		"core.changeSourceUrl",
@@ -611,6 +611,7 @@ describe.each([
 			ok: false,
 			failure: { code: "not_instance_admin" },
 		});
+		expect(instance.source.requestedPaths()).toEqual([SOURCE_FILE]);
 		expect(await listSources(instance.harness)).toMatchObject({
 			sources: [
 				{

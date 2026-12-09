@@ -21,6 +21,8 @@ export type FakeSource = {
 	hang(path: string): void;
 	/** Streams an endless body without Content-Length for the path. */
 	serveEndlessly(path: string): void;
+	/** The path of every request so far, in the order they arrived. */
+	requestedPaths(): readonly string[];
 	stop(): Promise<void>;
 };
 
@@ -33,11 +35,14 @@ type Behavior =
 export function startFakeSource(): FakeSource {
 	const behaviors = new Map<string, Behavior>();
 	const hanging: Array<() => void> = [];
+	const requested: string[] = [];
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch: (request) => {
-			const behavior = behaviors.get(new URL(request.url).pathname);
+			const { pathname } = new URL(request.url);
+			requested.push(pathname.slice(1));
+			const behavior = behaviors.get(pathname);
 			if (behavior === undefined)
 				return new Response(null, { status: NOT_SERVED });
 			switch (behavior.kind) {
@@ -78,6 +83,7 @@ export function startFakeSource(): FakeSource {
 		answerWithServerError: (path) => set(path, { kind: "server_error" }),
 		hang: (path) => set(path, { kind: "hang" }),
 		serveEndlessly: (path) => set(path, { kind: "endless" }),
+		requestedPaths: () => [...requested],
 		stop: async () => {
 			for (const answer of hanging.splice(0)) answer();
 			await server.stop(true);
