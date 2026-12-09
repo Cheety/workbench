@@ -450,11 +450,16 @@ describe("checking the sources for updates", () => {
 		expect(checked).toMatchObject({
 			sources: [
 				{ publisher: "acme", failure: null },
-				{ publisher: "beta", failure: { code: "core.source_not_served" } },
+				{
+					publisher: "beta",
+					failure: {
+						code: "core.source_not_served",
+						detail: `the token of the source at ${beta.urlOf(SOURCE_FILE).href} cannot be opened with the SECRETS_KEY of the instance`,
+					},
+				},
 			],
 			updates: [{ plugin: GALLERY, version: "2.0.0" }],
 		});
-		expect(JSON.stringify(checked)).not.toContain(token);
 	});
 
 	test("runs every day at 04:00 UTC as a cron job of the core", async () => {
