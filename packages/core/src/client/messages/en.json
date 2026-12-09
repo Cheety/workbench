@@ -268,5 +268,18 @@
 	"pluginUpdateFailed": "The plugin could not be updated.",
 	"pluginUpdateNotNewer": "The installed version is already this new; check for updates again.",
 	"pluginInstallationChanged": "The installation of this plugin changed meanwhile; check for updates again.",
-	"pluginStillRequired": "An active plugin requires this plugin; deactivate that plugin first."
+	"pluginStillRequired": "An active plugin requires this plugin; deactivate that plugin first.",
+	"pluginDowngradeTo": "Back to {version}",
+	"downgradePluginNamed": "Downgrade {plugin} to {version}",
+	"confirmDowngrade": "Downgrade {plugin} to {version}?",
+	"pluginSnapshotTakenAt": "Snapshot taken",
+	"pluginDowngradeDataLossNotice": "The next start restores the Snapshot. Everything the plugin stored since then is lost: its tables, objects, links, settings and jobs. The data of other plugins stays.",
+	"confirmDowngradePlugin": "Accept the data loss and downgrade",
+	"cancelDowngrade": "Cancel",
+	"pluginDowngraded": "{plugin} is downgraded from {replacedVersion} to {version}. Restart the instance to restore the Snapshot.",
+	"pluginDowngradeFailed": "The plugin could not be downgraded.",
+	"pluginDowngradeNotOlder": "The installed version is not newer than this one; reload the page.",
+	"pluginSnapshotNotFound": "No Snapshot of this version is kept any more; reload the page.",
+	"pluginDataDeletionPending": "The data of this plugin is deleted at the next start, together with its Snapshots; restart the instance.",
+	"pluginSnapshotNotRestorable": "The Snapshot of this version names migrations its artifact lacks; it cannot be restored."
 }

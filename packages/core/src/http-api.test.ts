@@ -845,6 +845,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.defineRole", kind: "mutation" },
 				{ name: "core.deleteUser", kind: "mutation" },
 				{ name: "core.deleteWorkspace", kind: "mutation" },
+				{ name: "core.downgradePlugin", kind: "mutation" },
 				{ name: "core.findLayout", kind: "query" },
 				{ name: "core.getRestartStatus", kind: "query" },
 				{ name: "core.getWorkspaceLayout", kind: "query" },

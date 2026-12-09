@@ -268,5 +268,18 @@
 	"pluginUpdateFailed": "Das Plugin konnte nicht aktualisiert werden.",
 	"pluginUpdateNotNewer": "Die installierte Version ist bereits so neu; suche erneut nach Updates.",
 	"pluginInstallationChanged": "Die Installation dieses Plugins hat sich inzwischen geändert; suche erneut nach Updates.",
-	"pluginStillRequired": "Ein aktives Plugin setzt dieses Plugin voraus; deaktiviere zuerst dieses Plugin."
+	"pluginStillRequired": "Ein aktives Plugin setzt dieses Plugin voraus; deaktiviere zuerst dieses Plugin.",
+	"pluginDowngradeTo": "Zurück auf {version}",
+	"downgradePluginNamed": "{plugin} auf {version} zurückrollen",
+	"confirmDowngrade": "{plugin} auf {version} zurückrollen?",
+	"pluginSnapshotTakenAt": "Snapshot vom",
+	"pluginDowngradeDataLossNotice": "Der nächste Start spielt den Snapshot zurück. Alles, was das Plugin seitdem gespeichert hat, geht verloren: seine Tabellen, Objekte, Verknüpfungen, Einstellungen und Jobs. Die Daten anderer Plugins bleiben erhalten.",
+	"confirmDowngradePlugin": "Datenverlust hinnehmen und zurückrollen",
+	"cancelDowngrade": "Abbrechen",
+	"pluginDowngraded": "{plugin} ist von {replacedVersion} auf {version} zurückgerollt. Starte die Instanz neu, um den Snapshot zurückzuspielen.",
+	"pluginDowngradeFailed": "Das Plugin konnte nicht zurückgerollt werden.",
+	"pluginDowngradeNotOlder": "Die installierte Version ist nicht neuer als diese; lade die Seite neu.",
+	"pluginSnapshotNotFound": "Von dieser Version ist kein Snapshot mehr vorhanden; lade die Seite neu.",
+	"pluginDataDeletionPending": "Die Daten dieses Plugins werden beim nächsten Start gelöscht, mit seinen Snapshots; starte die Instanz neu.",
+	"pluginSnapshotNotRestorable": "Der Snapshot dieser Version nennt Migrationen, die seinem Artefakt fehlen; er lässt sich nicht zurückspielen."
 }

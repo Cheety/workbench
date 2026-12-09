@@ -43,6 +43,7 @@ const REFERENCE_MIGRATIONS_DIRECTORY = new URL(
 ).pathname;
 
 const REFERENCE_SCHEMA = "plugin_workbench__reference";
+const FOUR_STARTS_TIMEOUT_MS = 30_000;
 
 const COMMAND_LINE = new URL("./cli.ts", import.meta.url).pathname;
 
@@ -1321,6 +1322,138 @@ describe("plugins of an instance", () => {
 			...(await database.sql`SELECT id, caption FROM plugin_acme__gallery.pictures`),
 		]).toEqual([{ id: "sunset", caption: null }]);
 	});
+
+	test(
+		"put a downgraded plugin's schema and core rows back to its Snapshot and keep the data other plugins wrote since",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/reference",
+			]);
+			const admin = await instanceAdmin(database);
+			await createWorkspace(database.sql, WORKSPACE);
+			await grantMembership(database.sql, {
+				workspace: WORKSPACE.id,
+				actor: { kind: "service_account", id: admin.serviceAccount },
+				role: roleName("owner"),
+				createdAt: WORKSPACE.createdAt,
+			});
+			const artifact = galleryArtifact();
+			const source = startGallerySource(sha256Of(artifact), artifact);
+			const env = instanceAdminEnvironment(database, admin);
+			const installing = await startInstance(env);
+			const inInstalling = (operation: string, input: unknown) =>
+				callInstanceOperation(installing.url, admin.token, operation, input);
+			await inInstalling("core.addSource", {
+				url: source.urlOf(SOURCE_FILE).href,
+			});
+			await inInstalling("core.installPlugin", {
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				digest: sha256Of(artifact),
+				isFullAccessAcknowledged: true,
+			});
+			await inInstalling("core.activatePlugin", { plugin: GALLERY });
+			await restartOverHttp(installing.url, admin.token);
+			await installing.instance.exited;
+			const installed = await startInstance(env);
+			await callWorkspaceOperation(
+				installed.url,
+				admin.token,
+				`${GALLERY}.addPicture`,
+				{ id: "sunset" },
+			);
+			const update = galleryUpdateArtifact();
+			offerGalleryUpdate(source, update);
+			await callInstanceOperation(
+				installed.url,
+				admin.token,
+				"core.checkForUpdates",
+				{},
+			);
+			await callInstanceOperation(
+				installed.url,
+				admin.token,
+				"core.updatePlugin",
+				{
+					plugin: GALLERY,
+					version: GALLERY_UPDATE_VERSION,
+					digest: sha256Of(update),
+					isFullAccessAcknowledged: true,
+				},
+			);
+			await restartOverHttp(installed.url, admin.token);
+			await installed.instance.exited;
+			const updated = await startInstance(env);
+			await callWorkspaceOperation(
+				updated.url,
+				admin.token,
+				`${GALLERY}.addPicture`,
+				{ id: "noon" },
+			);
+			await database.sql`UPDATE plugin_acme__gallery.pictures SET caption = 'Evening'`;
+			const note = z
+				.object({ id: z.string() })
+				.parse(
+					await callWorkspaceOperation(
+						updated.url,
+						admin.token,
+						"workbench/reference.createNote",
+						{ title: "Plan" },
+					),
+				);
+			const downgraded = await callInstanceOperation(
+				updated.url,
+				admin.token,
+				"core.downgradePlugin",
+				{
+					plugin: GALLERY,
+					version: GALLERY_VERSION,
+					isDataLossAcknowledged: true,
+				},
+			);
+			await restartOverHttp(updated.url, admin.token);
+			await updated.instance.exited;
+
+			const restarted = await startInstance(env);
+
+			expect(downgraded).toMatchObject({
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				replacedVersion: GALLERY_UPDATE_VERSION,
+			});
+			expect(
+				restarted.startup.filter(
+					({ message }) => message === "plugin snapshot restored",
+				),
+			).toMatchObject([{ plugin: GALLERY, version: GALLERY_VERSION }]);
+			expect([
+				...(await database.sql`SELECT * FROM plugin_acme__gallery.pictures`),
+			]).toEqual([{ id: "sunset" }]);
+			expect([
+				...(await database.sql`
+				SELECT migration FROM core.migrations
+				WHERE schema_name = 'plugin_acme__gallery'`),
+			]).toEqual([{ migration: "0001_create_pictures.sql" }]);
+			expect([
+				...(await database.sql`
+				SELECT id FROM core.objects WHERE plugin = ${GALLERY} ORDER BY id`),
+			]).toEqual([{ id: "sunset" }]);
+			expect([
+				...(await database.sql`
+				SELECT version, snapshot_to_restore FROM core.plugins
+				WHERE publisher = 'acme' AND name = 'gallery'`),
+			]).toEqual([{ version: GALLERY_VERSION, snapshot_to_restore: null }]);
+			expect(await loadedPlugins(restarted.url, admin.token)).toContain(
+				GALLERY,
+			);
+			expect([
+				...(await database.sql`
+				SELECT id FROM core.objects WHERE plugin = 'workbench/reference'`),
+			]).toEqual([{ id: note.id }]);
+		},
+		FOUR_STARTS_TIMEOUT_MS,
+	);
 });
 
 describe("migrations at start", () => {

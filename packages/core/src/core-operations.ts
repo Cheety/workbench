@@ -53,6 +53,7 @@ import {
 	pluginManage,
 	restartInstanceOperation,
 } from "./plugin-administration.ts";
+import { downgradePluginOperationOf } from "./plugin-downgrades.ts";
 import { installPluginOperation } from "./plugin-installation.ts";
 import {
 	type ActiveRegistrations,
@@ -326,6 +327,11 @@ export function coreOperations({
 		instanceOperationOf(
 			CORE_OWNER,
 			updatePluginOperationOf(attempted),
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			downgradePluginOperationOf(attempted),
 			INSTANCE_ADMIN,
 		),
 		instanceOperationOf(

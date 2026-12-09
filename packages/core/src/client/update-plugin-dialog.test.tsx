@@ -16,6 +16,7 @@ const GALLERY_UPDATE: OfferedUpdate = {
 	loadFailure: null,
 	hasNoMoreUpdates: false,
 	availableUpdate: { version: "2.0.0", digest: "cd34" },
+	downgrades: [],
 };
 
 function textOf(markup: string): string {

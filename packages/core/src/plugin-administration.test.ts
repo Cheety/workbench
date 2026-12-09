@@ -599,6 +599,7 @@ describe("listing the installed plugins", () => {
 					loadFailure: null,
 					hasNoMoreUpdates: false,
 					availableUpdate: null,
+					downgrades: [],
 				},
 				{
 					plugin: "acme/kanban",
@@ -611,6 +612,7 @@ describe("listing the installed plugins", () => {
 					loadFailure: null,
 					hasNoMoreUpdates: false,
 					availableUpdate: null,
+					downgrades: [],
 				},
 				{
 					plugin: "acme/notes",
@@ -623,6 +625,7 @@ describe("listing the installed plugins", () => {
 					loadFailure: null,
 					hasNoMoreUpdates: false,
 					availableUpdate: null,
+					downgrades: [],
 				},
 				{
 					plugin: "acme/weather",
@@ -635,6 +638,7 @@ describe("listing the installed plugins", () => {
 					loadFailure: null,
 					hasNoMoreUpdates: false,
 					availableUpdate: null,
+					downgrades: [],
 				},
 			],
 		});

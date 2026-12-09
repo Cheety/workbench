@@ -1,0 +1,329 @@
+import type { Sql } from "@workbench/sdk";
+import type { SQL } from "bun";
+import { z } from "zod";
+import type { Logger } from "./logger.ts";
+import { migrationsInArtifact } from "./plugin-artifacts.ts";
+import { findDependentsOutside } from "./plugin-data-deletions.ts";
+import { pluginId, pluginIdParts, pluginSchemaName } from "./plugin-id.ts";
+import { quote } from "./quote.ts";
+import type { Migration } from "./schema-migrations.ts";
+import type { SchemaName } from "./schema-name.ts";
+
+class PluginSnapshotNotRestorableError extends Error {
+	readonly plugin: string;
+
+	constructor(plugin: string, reason: string) {
+		super(
+			`the Snapshot of plugin ${quote(plugin)} is not restored, because ${reason}`,
+		);
+		this.name = "PluginSnapshotNotRestorableError";
+		this.plugin = plugin;
+	}
+}
+
+const queuedPlugin = z.object({ plugin: z.string() });
+
+const queuedSnapshot = z.object({
+	id: z.string(),
+	version: z.string(),
+	artifact: z.instanceof(Uint8Array),
+	taken_at: z.date(),
+});
+
+type QueuedSnapshot = z.infer<typeof queuedSnapshot>;
+
+const keptMigration = z.object({ migration: z.string() });
+
+const keptRelation = z.object({ relation: z.string() });
+
+const schemaRelation = z.object({
+	relation: z.string(),
+	qualified: z.string(),
+	is_sequence: z.boolean(),
+	columns: z.array(z.string()),
+	references: z.array(z.string()),
+});
+
+type SchemaRelation = z.infer<typeof schemaRelation>;
+
+type CoreTable =
+	| "migrations"
+	| "objects"
+	| "links"
+	| "instance_setting_values"
+	| "workspace_setting_values"
+	| "user_setting_values"
+	| "setting_locks"
+	| "jobs";
+
+export async function restorePluginSnapshots(
+	sql: SQL,
+	logger: Logger,
+): Promise<void> {
+	const queued = z.array(queuedPlugin).parse(
+		await sql`
+			SELECT publisher || '/' || name AS plugin FROM core.plugins
+			WHERE snapshot_to_restore IS NOT NULL
+			ORDER BY publisher, name`,
+	);
+	for (const { plugin } of queued) {
+		const restored = await sql.begin((transaction) =>
+			restoreSnapshot(transaction, plugin),
+		);
+		if (restored !== undefined)
+			logger.info("plugin snapshot restored", {
+				plugin,
+				version: restored.version,
+				takenAt: restored.taken_at.toISOString(),
+			});
+	}
+}
+
+async function restoreSnapshot(
+	sql: SQL,
+	plugin: string,
+): Promise<QueuedSnapshot | undefined> {
+	const { publisher, name } = pluginIdParts(pluginId(plugin));
+	const [snapshot] = z
+		.array(queuedSnapshot)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT snapshot.id::text, snapshot.version, snapshot.artifact, snapshot.taken_at
+				FROM core.plugins installed
+				JOIN core.plugin_snapshots snapshot ON snapshot.id = installed.snapshot_to_restore
+				WHERE installed.publisher = ${publisher} AND installed.name = ${name}
+				FOR UPDATE OF installed`,
+		);
+	if (snapshot === undefined) return undefined;
+	const schema = pluginSchemaName(plugin);
+	const dependents = await findDependentsOutside(sql, schema);
+	if (dependents.length > 0)
+		throw new PluginSnapshotNotRestorableError(
+			plugin,
+			`objects outside its schema depend on it: ${dependents.join("; ")}`,
+		);
+	await rebuildSchema(sql, plugin, schema, snapshot);
+	await restoreSchemaRows(sql, plugin, schema, snapshot.id);
+	await restoreCoreRows(sql, plugin, schema, snapshot.id);
+	await sql`
+		UPDATE core.plugins SET snapshot_to_restore = NULL
+		WHERE publisher = ${publisher} AND name = ${name}`;
+	return snapshot;
+}
+
+async function rebuildSchema(
+	sql: SQL,
+	plugin: string,
+	schema: SchemaName,
+	snapshot: QueuedSnapshot,
+): Promise<void> {
+	const { migrations, missing } = await migrationsToRestore(
+		sql,
+		plugin,
+		snapshot,
+	);
+	if (missing.length > 0)
+		throw new PluginSnapshotNotRestorableError(
+			plugin,
+			`the artifact of version ${snapshot.version} lacks the applied migrations ${missing.map(quote).join(", ")}`,
+		);
+	await sql.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+	await sql.unsafe(`CREATE SCHEMA "${schema}"`);
+	for (const migration of migrations) {
+		await sql.unsafe(`SET LOCAL search_path TO "${schema}"`);
+		await sql.unsafe(migration.sql);
+	}
+	await sql.unsafe("SET LOCAL search_path TO DEFAULT");
+}
+
+type SnapshotArtifact = {
+	readonly id: string;
+	readonly version: string;
+	readonly artifact: Uint8Array;
+};
+
+type MigrationsToRestore = {
+	readonly migrations: readonly Migration[];
+	readonly missing: readonly string[];
+};
+
+export async function migrationsToRestore(
+	sql: Sql,
+	plugin: string,
+	snapshot: SnapshotArtifact,
+): Promise<MigrationsToRestore> {
+	const applied = z
+		.array(keptMigration)
+		.parse(
+			await sql`
+				SELECT content->>'migration' AS migration FROM core.plugin_snapshot_rows
+				WHERE snapshot_id = ${snapshot.id}::bigint AND relation = 'core.migrations'`,
+		)
+		.map(({ migration }) => migration);
+	const migrations = migrationsInArtifact(snapshot.artifact, {
+		pluginId: plugin,
+		version: snapshot.version,
+	}).filter(({ name }) => applied.includes(name));
+	const missing = applied.filter(
+		(name) => !migrations.some((migration) => migration.name === name),
+	);
+	return { migrations, missing };
+}
+
+async function restoreSchemaRows(
+	sql: SQL,
+	plugin: string,
+	schema: SchemaName,
+	snapshot: string,
+): Promise<void> {
+	const relations = z.array(schemaRelation).parse(
+		await sql`
+			SELECT namespace.nspname || '.' || class.relname AS relation,
+				format('%I.%I', namespace.nspname, class.relname) AS qualified,
+				class.relkind = 'S' AS is_sequence,
+				ARRAY(
+					SELECT format('%I', attribute.attname) FROM pg_attribute attribute
+					WHERE attribute.attrelid = class.oid AND attribute.attnum > 0
+						AND NOT attribute.attisdropped AND attribute.attgenerated = ''
+					ORDER BY attribute.attnum) AS columns,
+				ARRAY(
+					SELECT DISTINCT namespace.nspname || '.' || referenced.relname
+					FROM pg_constraint constraint_
+					JOIN pg_class referenced ON referenced.oid = constraint_.confrelid
+					WHERE constraint_.conrelid = class.oid AND constraint_.contype = 'f'
+						AND referenced.oid <> class.oid
+						AND referenced.relnamespace = class.relnamespace) AS references
+			FROM pg_class class
+			JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+			WHERE namespace.nspname = ${schema} AND class.relkind IN ('r', 'S')
+			ORDER BY class.relname`,
+	);
+	const kept = z
+		.array(keptRelation)
+		.parse(
+			await sql`
+				SELECT DISTINCT relation FROM core.plugin_snapshot_rows
+				WHERE snapshot_id = ${snapshot}::bigint AND starts_with(relation, ${`${schema}.`})`,
+		)
+		.map(({ relation }) => relation);
+	const lost = kept.filter(
+		(relation) => !relations.some((found) => found.relation === relation),
+	);
+	if (lost.length > 0)
+		throw new PluginSnapshotNotRestorableError(
+			plugin,
+			`its migrations do not create ${lost.map(quote).join(", ")}`,
+		);
+	const tables = relations.filter(({ is_sequence }) => !is_sequence);
+	if (tables.length > 0)
+		await sql.unsafe(
+			`TRUNCATE ${tables.map(({ qualified }) => qualified).join(", ")}`,
+		);
+	for (const table of inInsertOrder(plugin, tables))
+		await sql.unsafe(
+			`INSERT INTO ${table.qualified} (${table.columns.join(", ")}) OVERRIDING SYSTEM VALUE
+			SELECT ${table.columns.map((column) => `restored.${column}`).join(", ")}
+			FROM core.plugin_snapshot_rows kept
+			CROSS JOIN LATERAL jsonb_populate_record(NULL::${table.qualified}, kept.content) restored
+			WHERE kept.snapshot_id = $1::bigint AND kept.relation = $2`,
+			[snapshot, table.relation],
+		);
+	for (const sequence of relations.filter(({ is_sequence }) => is_sequence))
+		await sql`
+			SELECT setval(${sequence.qualified}::regclass, (content->>'last_value')::bigint,
+				(content->>'is_called')::boolean)
+			FROM core.plugin_snapshot_rows
+			WHERE snapshot_id = ${snapshot}::bigint AND relation = ${sequence.relation}`;
+}
+
+function inInsertOrder(
+	plugin: string,
+	tables: readonly SchemaRelation[],
+): readonly SchemaRelation[] {
+	const ordered: SchemaRelation[] = [];
+	let remaining = [...tables];
+	while (remaining.length > 0) {
+		const ready = remaining.filter(({ references }) =>
+			references.every((referenced) =>
+				ordered.some(({ relation }) => relation === referenced),
+			),
+		);
+		if (ready.length === 0)
+			throw new PluginSnapshotNotRestorableError(
+				plugin,
+				`the foreign keys between ${remaining.map(({ relation }) => quote(relation)).join(", ")} form a cycle`,
+			);
+		ordered.push(...ready);
+		remaining = remaining.filter((table) => !ready.includes(table));
+	}
+	return ordered;
+}
+
+function keptRows(table: CoreTable): string {
+	return `SELECT restored.* FROM core.plugin_snapshot_rows kept
+		CROSS JOIN LATERAL jsonb_populate_record(NULL::core.${table}, kept.content) restored
+		WHERE kept.snapshot_id = $1::bigint AND kept.relation = 'core.${table}'`;
+}
+
+const IN_EXISTING_WORKSPACE =
+	"EXISTS (SELECT FROM core.workspaces WHERE id = restored.workspace_id)";
+
+const OF_EXISTING_USER =
+	"(restored.actor_kind <> 'user' OR EXISTS (SELECT FROM core.users WHERE id::text = restored.actor_id))";
+
+const BETWEEN_EXISTING_OBJECTS = `
+	EXISTS (
+		SELECT FROM core.objects object
+		WHERE (object.plugin, object.type, object.id, object.workspace_id)
+			= (restored.from_plugin, restored.from_type, restored.from_id, restored.workspace_id))
+	AND EXISTS (
+		SELECT FROM core.objects object
+		WHERE (object.plugin, object.type, object.id, object.workspace_id)
+			= (restored.to_plugin, restored.to_type, restored.to_id, restored.workspace_id))`;
+
+async function restoreCoreRows(
+	sql: SQL,
+	plugin: string,
+	schema: SchemaName,
+	snapshot: string,
+): Promise<void> {
+	const prefix = `${plugin}.`;
+	const insert = (statement: string) => sql.unsafe(statement, [snapshot]);
+	await sql`DELETE FROM core.migrations WHERE schema_name = ${schema}`;
+	await insert(`INSERT INTO core.migrations ${keptRows("migrations")}`);
+	await sql`
+		DELETE FROM core.objects current
+		WHERE current.plugin = ${plugin}
+			AND NOT EXISTS (
+				SELECT FROM core.plugin_snapshot_rows kept
+				WHERE kept.snapshot_id = ${snapshot}::bigint AND kept.relation = 'core.objects'
+					AND kept.content->>'type' = current.type AND kept.content->>'id' = current.id)`;
+	await insert(
+		`INSERT INTO core.objects ${keptRows("objects")} AND ${IN_EXISTING_WORKSPACE}
+		ON CONFLICT (plugin, type, id) DO UPDATE SET title = EXCLUDED.title`,
+	);
+	await sql`DELETE FROM core.links WHERE starts_with(link_type, ${prefix})`;
+	await insert(
+		`INSERT INTO core.links ${keptRows("links")} AND ${BETWEEN_EXISTING_OBJECTS}`,
+	);
+	await sql`DELETE FROM core.instance_setting_values WHERE starts_with(setting, ${prefix})`;
+	await insert(
+		`INSERT INTO core.instance_setting_values ${keptRows("instance_setting_values")}`,
+	);
+	await sql`DELETE FROM core.workspace_setting_values WHERE starts_with(setting, ${prefix})`;
+	await insert(
+		`INSERT INTO core.workspace_setting_values ${keptRows("workspace_setting_values")} AND ${IN_EXISTING_WORKSPACE}`,
+	);
+	await sql`DELETE FROM core.user_setting_values WHERE starts_with(setting, ${prefix})`;
+	await insert(
+		`INSERT INTO core.user_setting_values ${keptRows("user_setting_values")} AND ${OF_EXISTING_USER}`,
+	);
+	await sql`DELETE FROM core.setting_locks WHERE starts_with(setting, ${prefix})`;
+	await insert(`INSERT INTO core.setting_locks ${keptRows("setting_locks")}`);
+	await sql`DELETE FROM core.jobs WHERE starts_with(name, ${prefix})`;
+	await insert(
+		`INSERT INTO core.jobs ${keptRows("jobs")}
+		AND (restored.workspace_id IS NULL OR ${IN_EXISTING_WORKSPACE})`,
+	);
+}

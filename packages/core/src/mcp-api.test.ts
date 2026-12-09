@@ -171,6 +171,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_defineRole",
 			"core_deleteUser",
 			"core_deleteWorkspace",
+			"core_downgradePlugin",
 			"core_findLayout",
 			"core_getRestartStatus",
 			"core_getWorkspaceLayout",

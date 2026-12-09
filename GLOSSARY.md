@@ -102,6 +102,10 @@ _Avoid_: Soft Dependency, Peer Dependency, Empfehlung
 Die Sicherung eines Plugins, die der Kernel vor der Migration auf eine neue Version anlegt: das Schema des Plugins und seine Zeilen in den Tabellen des Cores. Ein Downgrade spielt sie zurück; je Plugin bleiben die letzten drei (ADR-0072).
 _Avoid_: Backup (das sichert die ganze Datenbank), Dump, Checkpoint
 
+**Downgrade**:
+Das Zurückrollen eines Plugins auf die Version eines seiner Snapshots. Der Instanz-Admin bestätigt, dass die Daten des Plugins seit dem Snapshot verloren gehen; der nächste Start spielt den Snapshot zurück, Daten anderer Plugins bleiben (ADR-0073).
+_Avoid_: Rollback (das ist eine Transaktion), Restore, Zurücksetzen
+
 **Capability**:
 Ein technisches Vermögen, das ein Plugin im Manifest deklariert und nur dann erhält, z. B. Datenbankzugriff, ein Event-Abo oder ein ausführbares Binary.
 _Avoid_: Permission, Berechtigung, Recht

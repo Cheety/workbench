@@ -130,7 +130,18 @@ const installedPlugin = z.object({
 	availableUpdate: z
 		.object({ version: z.string(), digest: z.string() })
 		.nullable(),
+	downgrades: z.array(
+		z.object({ version: z.string(), takenAt: z.iso.datetime() }),
+	),
 });
+
+const downgradeRow = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	taken_at: z.date(),
+});
+
+type Downgrade = { readonly version: string; readonly takenAt: string };
 
 const installedPlugins = z.object({
 	isRestartPending: z.boolean(),
@@ -171,7 +182,8 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 		const installed = z.array(restartRow).parse(
 			await sql`
 				SELECT publisher || '/' || name AS plugin, version, active,
-					active AND replaced_version IS NOT NULL AS is_updated
+					(active AND replaced_version IS NOT NULL)
+						OR snapshot_to_restore IS NOT NULL AS is_updated
 				FROM core.plugins`,
 		);
 		const dataDeletions = new Set(await pluginsWithDataDeletion(sql));
@@ -270,12 +282,14 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 						({ plugin, version, digest }) => [plugin, { version, digest }],
 					),
 				);
+				const downgrades = await downgradesOf(ctx.sql);
 				const plugins = z
 					.array(listedRow)
 					.parse(
 						await ctx.sql`
 							SELECT publisher, name, version, active,
-								active AND replaced_version IS NOT NULL AS is_updated,
+								(active AND replaced_version IS NOT NULL)
+									OR snapshot_to_restore IS NOT NULL AS is_updated,
 								source = 'added' AND source_id IS NULL AS has_no_more_updates
 							FROM core.plugins`,
 					)
@@ -300,6 +314,12 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 									: { reason: loadFailure.reason },
 							hasNoMoreUpdates: row.has_no_more_updates,
 							availableUpdate: updates.get(plugin) ?? null,
+							downgrades: dataDeletions.has(plugin)
+								? []
+								: (downgrades.get(plugin) ?? []).filter(
+										(downgrade) =>
+											Bun.semver.order(downgrade.version, version) < 0,
+									),
 						};
 					})
 					.toSorted((left, right) =>
@@ -364,6 +384,31 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			},
 		}),
 	};
+}
+
+async function downgradesOf(
+	sql: Sql,
+): Promise<ReadonlyMap<string, readonly Downgrade[]>> {
+	const kept = z.array(downgradeRow).parse(
+		await sql`
+			SELECT DISTINCT ON (plugin, version) plugin, version, taken_at
+			FROM core.plugin_snapshots
+			ORDER BY plugin, version, taken_at DESC, id DESC`,
+	);
+	const byPlugin = new Map<string, Downgrade[]>();
+	for (const { plugin, version, taken_at } of kept)
+		byPlugin.set(plugin, [
+			...(byPlugin.get(plugin) ?? []),
+			{ version, takenAt: taken_at.toISOString() },
+		]);
+	return new Map(
+		[...byPlugin].map(([plugin, versions]) => [
+			plugin,
+			versions.toSorted((left, right) =>
+				Bun.semver.order(right.version, left.version),
+			),
+		]),
+	);
 }
 
 type ActiveRequirement = {
