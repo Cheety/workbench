@@ -353,6 +353,31 @@ describe("the layout the shell shows for a workspace", () => {
 
 		expect(reported.at(-1)).toBe("shown");
 	});
+
+	test("reports no change once stopped, even of a load still in flight", async () => {
+		const workspaces = pending<readonly Workspace[]>();
+		const reported: string[] = [];
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: () => workspaces.promise,
+				findLayout: async () => null,
+				saveLayout: async () => {},
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
+			},
+			layouts: [DEFAULT],
+			onChange: (state) => reported.push(state.kind),
+		});
+		const stop = workspaceLayout.start({
+			workspace: null,
+			workspaceLayout: null,
+		});
+
+		stop();
+		workspaces.resolve([ACCOUNTS]);
+		await settled();
+
+		expect(reported).toEqual([]);
+	});
 });
 
 describe("saving the arrangement the user makes in a workspace", () => {
