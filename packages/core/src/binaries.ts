@@ -99,7 +99,10 @@ async function runToEnd(
 			const failure = killProcessGroup(child.pid);
 			throw failure === undefined
 				? error
-				: new AggregateError([error, failure]);
+				: new AggregateError(
+						[error, failure],
+						"the binary did not finish and its process group could not be killed",
+					);
 		});
 		switch (killedBecause) {
 			case "timed_out":

@@ -1,12 +1,14 @@
 import { Button, useMessages } from "@workbench/ui";
 import {
+	type RefObject,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useId,
-	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { DowngradePluginDialog } from "./downgrade-plugin-dialog.tsx";
 import {
 	InstallPluginDialog,
@@ -156,9 +158,10 @@ export function PluginAdministrationPage({
 }: PluginAdministrationPageProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const headingId = useId();
-	const [listing, setListing] = useState<ListingState>({ kind: "loading" });
 	const [notice, setNotice] = useState<ActionNotice>({ kind: "none" });
-	const listings = useMemo(latestRequest, []);
+	const { listing, list } = usePluginListing(session, channels, () =>
+		setNotice({ kind: "none" }),
+	);
 	const installDialog = useRef<HTMLDialogElement>(null);
 	const [confirming, setConfirming] = useState<OfferedPlugin | null>(null);
 	const uninstallDialog = useRef<HTMLDialogElement>(null);
@@ -171,27 +174,6 @@ export function PluginAdministrationPage({
 	const downgradeDialog = useRef<HTMLDialogElement>(null);
 	const [confirmingDowngrade, setConfirmingDowngrade] =
 		useState<OfferedDowngrade | null>(null);
-
-	const list = useCallback(() => {
-		const isLatest = listings.start();
-		Promise.all([listInstalledPlugins(session), listSources(session)]).then(
-			([installed, sources]) => {
-				if (isLatest()) setListing({ kind: "shown", installed, sources });
-			},
-			(error: unknown) => {
-				reportDefect(error, reportError);
-				if (isLatest()) setListing({ kind: "failed" });
-			},
-		);
-	}, [session, listings]);
-
-	useEffect(() => {
-		list();
-		return channels.watchReconnects(() => {
-			setNotice({ kind: "none" });
-			list();
-		});
-	}, [list, channels]);
 
 	const change = ({ plugin, isMarkedActive }: InstalledPlugin) => {
 		setNotice({ kind: "none" });
@@ -223,12 +205,8 @@ export function PluginAdministrationPage({
 
 	const confirmInstallation = (plugin: OfferedPlugin) => {
 		setNotice({ kind: "none" });
-		setConfirming(plugin);
+		showModalWith(installDialog, () => setConfirming(plugin));
 	};
-
-	useEffect(() => {
-		if (confirming !== null) installDialog.current?.showModal();
-	}, [confirming]);
 
 	const install = (plugin: OfferedPlugin) => {
 		installPlugin(session, plugin).then(
@@ -249,7 +227,7 @@ export function PluginAdministrationPage({
 	const confirmUninstallation = ({ plugin }: InstalledPlugin) => {
 		setNotice({ kind: "none" });
 		previewPluginUninstallation(session, plugin).then(
-			setPreviewed,
+			(preview) => showModalWith(uninstallDialog, () => setPreviewed(preview)),
 			(error: unknown) => {
 				reportDefect(error, reportError);
 				setNotice({
@@ -259,10 +237,6 @@ export function PluginAdministrationPage({
 			},
 		);
 	};
-
-	useEffect(() => {
-		if (previewed !== null) uninstallDialog.current?.showModal();
-	}, [previewed]);
 
 	const uninstall = (plugin: string, data: DataChoice) => {
 		uninstallPlugin(session, plugin, data).then(
@@ -296,12 +270,8 @@ export function PluginAdministrationPage({
 
 	const confirmUpdate = (update: OfferedUpdate) => {
 		setNotice({ kind: "none" });
-		setConfirmingUpdate(update);
+		showModalWith(updateDialog, () => setConfirmingUpdate(update));
 	};
-
-	useEffect(() => {
-		if (confirmingUpdate !== null) updateDialog.current?.showModal();
-	}, [confirmingUpdate]);
 
 	const update = (offered: OfferedUpdate) => {
 		updatePlugin(session, offered).then(
@@ -318,12 +288,8 @@ export function PluginAdministrationPage({
 
 	const confirmDowngrade = (downgrade: OfferedDowngrade) => {
 		setNotice({ kind: "none" });
-		setConfirmingDowngrade(downgrade);
+		showModalWith(downgradeDialog, () => setConfirmingDowngrade(downgrade));
 	};
-
-	useEffect(() => {
-		if (confirmingDowngrade !== null) downgradeDialog.current?.showModal();
-	}, [confirmingDowngrade]);
 
 	const downgrade = (offered: OfferedDowngrade) => {
 		downgradePlugin(session, offered).then(
@@ -426,6 +392,56 @@ export function PluginAdministrationPage({
 			/>
 		</main>
 	);
+}
+
+/**
+ * Lists the installed plugins and the sources when the page mounts and again
+ * whenever the realtime channel reconnects, because changes made while it was
+ * down reached no one. `onReconnected` runs before each such relisting.
+ */
+function usePluginListing(
+	session: Session,
+	channels: Pick<RealtimeChannels, "watchReconnects">,
+	onReconnected: () => void,
+): { readonly listing: ListingState; readonly list: () => void } {
+	const [listing, setListing] = useState<ListingState>({ kind: "loading" });
+	const [listings] = useState(latestRequest);
+
+	const list = useCallback(() => {
+		const isLatest = listings.start();
+		Promise.all([listInstalledPlugins(session), listSources(session)]).then(
+			([installed, sources]) => {
+				if (isLatest()) setListing({ kind: "shown", installed, sources });
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				if (isLatest()) setListing({ kind: "failed" });
+			},
+		);
+	}, [session, listings]);
+
+	const relist = useEffectEvent(() => {
+		onReconnected();
+		list();
+	});
+	useEffect(() => {
+		list();
+		return channels.watchReconnects(() => relist());
+	}, [list, channels]);
+
+	return { listing, list };
+}
+
+/**
+ * Renders the state a dialog shows before opening it, so `showModal()` finds
+ * and focuses its final content instead of the previous one.
+ */
+function showModalWith(
+	dialog: RefObject<HTMLDialogElement | null>,
+	show: () => void,
+): void {
+	flushSync(show);
+	dialog.current?.showModal();
 }
 
 function InstalledPluginsTable({

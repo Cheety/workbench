@@ -353,6 +353,62 @@ describe("the layout the shell shows for a workspace", () => {
 
 		expect(reported.at(-1)).toBe("shown");
 	});
+
+	test("reports no change once stopped, even of a load still in flight", async () => {
+		const workspaces = pending<readonly Workspace[]>();
+		const reported: string[] = [];
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: () => workspaces.promise,
+				findLayout: async () => null,
+				saveLayout: async () => {},
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
+			},
+			layouts: [DEFAULT],
+			onChange: (state) => reported.push(state.kind),
+		});
+		const stop = workspaceLayout.start({
+			workspace: null,
+			workspaceLayout: null,
+		});
+
+		stop();
+		workspaces.resolve([ACCOUNTS]);
+		await settled();
+
+		expect(reported).toEqual([]);
+	});
+
+	test("ignores the load of a stopped start once it starts again", async () => {
+		const stoppedLoad = pending<readonly Workspace[]>();
+		const restartedLoad = pending<readonly Workspace[]>();
+		const loads = [stoppedLoad, restartedLoad];
+		const reported: string[] = [];
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: () =>
+					loads.shift()?.promise ??
+					Promise.reject(new Error("no further load")),
+				findLayout: async () => null,
+				saveLayout: async () => {},
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
+			},
+			layouts: [DEFAULT],
+			onChange: (state) => reported.push(state.kind),
+		});
+		const stop = workspaceLayout.start({
+			workspace: null,
+			workspaceLayout: null,
+		});
+		stop();
+		workspaceLayout.start({ workspace: null, workspaceLayout: null });
+
+		stoppedLoad.reject(new Error("the stopped load failed"));
+		restartedLoad.resolve([ACCOUNTS]);
+		await settled();
+
+		expect(reported).toEqual(["loading", "shown"]);
+	});
 });
 
 describe("saving the arrangement the user makes in a workspace", () => {

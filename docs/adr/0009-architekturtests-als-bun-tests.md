@@ -16,6 +16,8 @@ Core und SDK importieren außerhalb ihrer Tests kein Plugin-Paket, auch nicht de
 
 Dass eine Event-Definition im Contract liegt (ADR-0015), sichert eine Prüfung am Namen: `defineEvent` steht in einem Plugin-Paket nur in Dateien seines Contracts, wobei die Prüfung das Wort im Quelltext sucht, Kommentare und Strings eingeschlossen, und Tests ausnimmt, weil ihre Fixture-Plugins eigene Events definieren.
 
+Dass jede globale API einen Besitzer hat, prüft eine Suche im Quelltext aller Pakete außer Tests: Umgebung (`process.env`, `Bun.env`, `import.meta.env`), Uhr (`new Date()` ohne Argument, `Date.now`, `Date()`) und Zufall (`Math.random`) stehen nur in ihren Besitzern, die `global-apis.ts` als Liste nennt; Uhr und Zufall gehören den Einstiegspunkten der Prozesse, die Umgebung `config.ts`, `testing/postgres.ts` und dem Release-Werkzeug. Ein String, der mit `process.env` beginnt, zählt nicht, weil er als `define`-Schlüssel des Bundlers den Ausdruck benennt statt ihn zu lesen. Erwogen wurden die Biome-Regeln `noProcessEnv` und `noRestrictedGlobals` mit Ausnahmen je Pfad; sie erfassen `new Date()` ohne Argument nicht und hielten die Besitzer in der Werkzeugkonfiguration statt neben den übrigen Architekturregeln.
+
 ## Consequences
 
 - Die Liste der Fachbegriffe ist nie vollständig. Wer ein fachliches Plugin anlegt, trägt dessen Kernbegriffe in `packages/architecture/src/domain-language.ts` ein.

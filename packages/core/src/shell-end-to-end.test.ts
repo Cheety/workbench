@@ -442,7 +442,10 @@ async function reloadShell(page: Page): Promise<void> {
 	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
 }
 
-async function logInByKeyboard(page: Page, user = USER): Promise<void> {
+async function submitLoginByKeyboard(
+	page: Page,
+	user: ShellUser,
+): Promise<void> {
 	await page
 		.getByRole("heading", { name: "Log in to the Workbench" })
 		.waitFor();
@@ -451,6 +454,10 @@ async function logInByKeyboard(page: Page, user = USER): Promise<void> {
 	await page.keyboard.press("Tab");
 	await page.keyboard.type(user.password);
 	await page.keyboard.press("Enter");
+}
+
+async function logInByKeyboard(page: Page, user = USER): Promise<void> {
+	await submitLoginByKeyboard(page, user);
 	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
 }
 
@@ -1099,6 +1106,35 @@ describe("the docking layout in a browser", () => {
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
+
+	test(
+		"keeps what a view holds while another tab of its region is shown",
+		async () => {
+			const workspace = await createWorkspace("Background tab", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "create");
+			const main = regionOf(page, "main");
+			await main
+				.getByRole("list", { name: "Notes of this workspace" })
+				.getByRole("button", { name: "Untitled note" })
+				.click();
+			await main.getByLabel("Working copy of the note").fill("Kept draft");
+			await chooseLayoutAction(page, "Reference summary", "Move to Main area");
+			await main
+				.getByRole("heading", { name: "Reference summary", exact: true })
+				.waitFor();
+
+			await tabOf(page, "main", "Reference").click();
+
+			expect(
+				await main.getByLabel("Working copy of the note").inputValue(),
+			).toBe("Kept draft");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
 });
 
 describe("the layout of a workspace in a browser", () => {
@@ -1250,6 +1286,43 @@ describe("the layout of a workspace in a browser", () => {
 			expect(
 				await regionOf(other, "main").getByText("Plugin not installed").count(),
 			).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"names the workspace the user switched to in the address",
+		async () => {
+			const accounts = await createWorkspaceOfMember("Named accounts");
+			const travel = await createWorkspaceOfMember("Named travel");
+			const page = await openShell("en-US", inWorkspace(shellUrl, accounts));
+			await logInByKeyboard(page, MEMBER);
+
+			await page
+				.getByRole("combobox", { name: "Workspace" })
+				.selectOption(travel);
+
+			await page.waitForURL(
+				(url) => url.searchParams.get("workspace") === travel,
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"says that the Workbench could not be loaded when the instance does not list the workspaces",
+		async () => {
+			const page = await openShell("en-US");
+			await page.route("**/api/operations/core.listWorkspaces", (route) =>
+				route.fulfill({ status: 500 }),
+			);
+
+			await submitLoginByKeyboard(page, MEMBER);
+
+			await page
+				.getByRole("status")
+				.getByText("The Workbench could not be loaded.")
+				.waitFor();
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

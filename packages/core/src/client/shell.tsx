@@ -7,12 +7,16 @@ import type {
 import { LocaleProvider, useMessages } from "@workbench/ui";
 import { ShellWorkspaceProvider } from "@workbench/ui/shell";
 import {
+	type Ref,
 	Suspense,
 	useCallback,
 	useEffect,
+	useEffectEvent,
+	useImperativeHandle,
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import {
 	type ActivePlugin,
@@ -97,13 +101,6 @@ type ShellState =
 	  }
 	| { readonly kind: "failed"; readonly session: Session | null };
 
-function stateOfSession(session: Session): ShellState {
-	return session.isInstanceAdmin &&
-		isPluginAdministrationAddress(window.location.search)
-		? { kind: "administering_plugins", session }
-		: { kind: "loading_plugins", session };
-}
-
 export type ShellProps = {
 	readonly loadChunk: LoadChunk;
 	readonly requestChunkStatus: RequestChunkStatus;
@@ -138,34 +135,26 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 	);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
+	const [wasOnline, setWasOnline] = useState(isOnline);
+	if (isOnline !== wasOnline) {
+		setWasOnline(isOnline);
+		if (isOnline && state.kind === "failed")
+			setState({ kind: "checking_session" });
+	}
 
-	const isCheckingSession = state.kind === "checking_session";
-	useEffect(() => {
-		if (!isCheckingSession) return;
-		findSession().then(
-			(session) =>
-				setState(
-					session === null ? { kind: "logged_out" } : stateOfSession(session),
-				),
-			() => setState({ kind: "failed", session: null }),
-		);
-	}, [isCheckingSession]);
-
-	useEffect(() => {
-		if (isOnline)
-			setState((current) =>
-				current.kind === "failed" ? { kind: "checking_session" } : current,
-			);
-	}, [isOnline]);
-
-	const isLoggedOut = state.kind === "logged_out";
-	useEffect(() => {
-		if (isLoggedOut) showDefaultTheme(document, themeHintsOf(window));
-	}, [isLoggedOut]);
-
-	const session = state.kind === "loading_plugins" ? state.session : null;
-	useEffect(() => {
-		if (session === null) return;
+	const showLoggedOut = () => {
+		showDefaultTheme(document, themeHintsOf(window));
+		setState({ kind: "logged_out" });
+	};
+	const openSession = (session: Session) => {
+		if (
+			session.isInstanceAdmin &&
+			isPluginAdministrationAddress(window.location.search)
+		) {
+			setState({ kind: "administering_plugins", session });
+			return;
+		}
+		setState({ kind: "loading_plugins", session });
 		let active: readonly ActivePlugin[] = [];
 		loadShellPlugins(
 			{
@@ -182,7 +171,16 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 			(plugins) => setState({ kind: "ready", session, active, plugins }),
 			() => setState({ kind: "failed", session }),
 		);
-	}, [session, chunks, stylesheets, locale]);
+	};
+	const showFailed = useCallback(
+		(session: Session) => setState({ kind: "failed", session }),
+		[],
+	);
+	useSessionCheck(state.kind === "checking_session", {
+		onChecked: (session) =>
+			session === null ? showLoggedOut() : openSession(session),
+		onFailed: () => setState({ kind: "failed", session: null }),
+	});
 
 	if (!isOnline && state.kind !== "ready")
 		return <Notice text={messages.offline} />;
@@ -197,9 +195,7 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 				<FailedShell session={state.session} />
 			);
 		case "logged_out":
-			return (
-				<LoginForm onLoggedIn={(opened) => setState(stateOfSession(opened))} />
-			);
+			return <LoginForm onLoggedIn={openSession} />;
 		case "administering_plugins":
 			return <AdministeringPlugins session={state.session} />;
 		case "ready":
@@ -209,10 +205,8 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 						active={state.active}
 						plugins={state.plugins}
 						session={state.session}
-						onLoggedOut={() => setState({ kind: "logged_out" })}
-						onFailed={() =>
-							setState({ kind: "failed", session: state.session })
-						}
+						onLoggedOut={showLoggedOut}
+						onFailed={showFailed}
 					/>
 					{isOnline ? null : (
 						<p
@@ -227,6 +221,27 @@ function ShellContent({ loadChunk, requestChunkStatus, locale }: ShellProps) {
 	}
 }
 
+type SessionCheck = {
+	readonly onChecked: (session: Session | null) => void;
+	readonly onFailed: () => void;
+};
+
+/**
+ * Asks the instance for the session of the browser each time `isChecking`
+ * turns true, and reports the session found, or null without one.
+ */
+function useSessionCheck(isChecking: boolean, check: SessionCheck): void {
+	const onChecked = useEffectEvent(check.onChecked);
+	const onFailed = useEffectEvent(check.onFailed);
+	useEffect(() => {
+		if (!isChecking) return;
+		findSession().then(
+			(session) => onChecked(session),
+			() => onFailed(),
+		);
+	}, [isChecking]);
+}
+
 function reloadShell(): void {
 	window.location.reload();
 }
@@ -239,9 +254,15 @@ function showInAddress(shown: ShownAddress): void {
 	);
 }
 
+/**
+ * Shows the workspace layout the address names and keeps the address naming
+ * the workspace and the workspace layout shown; reports a layout that cannot
+ * be loaded through `onFailed`.
+ */
 function useWorkspaceLayout(
 	session: Session,
 	layouts: readonly LayoutPlugin[],
+	onFailed: (session: Session) => void,
 ): {
 	readonly state: WorkspaceLayoutState;
 	readonly workspaceLayout: WorkspaceLayout;
@@ -265,20 +286,22 @@ function useWorkspaceLayout(
 						publishLayout(session, workspace, name, layout),
 				},
 				layouts,
-				onChange: setState,
+				onChange: (changed) => {
+					setState(changed);
+					if (changed.kind === "shown" && changed.workspace !== null)
+						showInAddress({
+							workspace: changed.workspace,
+							workspaceLayout: changed.opened?.id ?? null,
+						});
+					if (changed.kind === "failed") onFailed(session);
+				},
 			}),
-		[session, layouts],
+		[session, layouts, onFailed],
 	);
 	useEffect(
 		() => workspaceLayout.start(readAddress(window.location.search)),
 		[workspaceLayout],
 	);
-	const workspace = state.kind === "shown" ? state.workspace : null;
-	const opened = state.kind === "shown" ? (state.opened?.id ?? null) : null;
-	useEffect(() => {
-		if (workspace !== null)
-			showInAddress({ workspace, workspaceLayout: opened });
-	}, [workspace, opened]);
 	return { state, workspaceLayout };
 }
 
@@ -292,7 +315,7 @@ function useWorkspaceLayout(
 function useTheme(
 	session: Session,
 ): (settings: readonly ListedSetting[]) => void {
-	const latest = useMemo(latestRequest, []);
+	const [latest] = useState(latestRequest);
 	const hints = useMemo(() => themeHintsOf(window), []);
 	useEffect(() => {
 		const isLatest = latest.start();
@@ -316,14 +339,35 @@ function useTheme(
 	);
 }
 
+type RealtimeConnection = {
+	readonly subscribe: (onChange: () => void) => () => void;
+	readonly channels: () => RealtimeChannels | null;
+};
+
+/**
+ * The realtime channels to the instance, opened when the first and only
+ * subscriber subscribes and closed when it unsubscribes.
+ */
+function realtimeConnection(): RealtimeConnection {
+	let open: RealtimeChannels | null = null;
+	return {
+		subscribe: (onChange) => {
+			const opened = browserChannels();
+			open = opened;
+			onChange();
+			return () => {
+				opened.close();
+				open = null;
+			};
+		},
+		channels: () => open,
+	};
+}
+
+/** The realtime channels to the instance while mounted, null until open. */
 function useChannels(): RealtimeChannels | null {
-	const [channels, setChannels] = useState<RealtimeChannels | null>(null);
-	useEffect(() => {
-		const opened = browserChannels();
-		setChannels(opened);
-		return () => opened.close();
-	}, []);
-	return channels;
+	const [connection] = useState(realtimeConnection);
+	return useSyncExternalStore(connection.subscribe, connection.channels);
 }
 
 function useReloadOnOtherPlugins(
@@ -344,6 +388,13 @@ function useReloadOnOtherPlugins(
 	);
 }
 
+function useReloadOnReconnect(channels: RealtimeChannels | null): void {
+	useEffect(
+		() => channels?.watchReconnects(() => window.location.reload()),
+		[channels],
+	);
+}
+
 function AdministeringPlugins({ session }: { readonly session: Session }) {
 	useTheme(session);
 	const channels = useChannels();
@@ -355,10 +406,7 @@ function AdministeringPlugins({ session }: { readonly session: Session }) {
 function FailedShell({ session }: { readonly session: Session }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const channels = useChannels();
-	useEffect(
-		() => channels?.watchReconnects(() => window.location.reload()),
-		[channels],
-	);
+	useReloadOnReconnect(channels);
 	return (
 		<main className="flex min-h-screen flex-col items-center justify-center gap-2 p-4">
 			<p role="status">{messages.loadFailed}</p>
@@ -387,12 +435,13 @@ function ReadyShell({
 	readonly plugins: ClientPlugins;
 	readonly session: Session;
 	readonly onLoggedOut: () => void;
-	readonly onFailed: () => void;
+	readonly onFailed: (session: Session) => void;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const { state, workspaceLayout } = useWorkspaceLayout(
 		session,
 		plugins.layouts,
+		onFailed,
 	);
 	const showListedTheme = useTheme(session);
 	const settingLabels = useMemo(
@@ -403,10 +452,6 @@ function ReadyShell({
 			]),
 		[messages, plugins.settingLabels],
 	);
-	const isFailed = state.kind === "failed";
-	useEffect(() => {
-		if (isFailed) onFailed();
-	}, [isFailed, onFailed]);
 	const channels = useChannels();
 	useReloadOnOtherPlugins(channels, active);
 	const shownWorkspace = state.kind === "shown" ? state.workspace : null;
@@ -436,6 +481,10 @@ function ReadyShell({
 		],
 		[messages, workspaceLayout, plugins.commands],
 	);
+	const saveRegions = useCallback(
+		(regions: ArrangedRegions) => workspaceLayout.save(regions),
+		[workspaceLayout],
+	);
 
 	switch (state.kind) {
 		case "loading":
@@ -464,9 +513,9 @@ function ReadyShell({
 										saved={state.saved}
 										session={session}
 										arranged={arranged}
-										onChange={(regions) => workspaceLayout.save(regions)}
+										onChange={saveRegions}
 										onLoggedOut={onLoggedOut}
-										onFailed={onFailed}
+										onFailed={() => onFailed(session)}
 									/>
 								</Suspense>
 							</RegionContributionsProvider>
@@ -524,28 +573,14 @@ function ArrangedLayout({
 	readonly views: readonly ShellView[];
 	readonly saved: SavedRegions | null;
 	readonly session: Session;
-	readonly arranged: { current: LayoutApi | null };
+	readonly arranged: Ref<LayoutApi>;
+	/** Stable across renders: a new function arranges the regions anew. */
 	readonly onChange: (arranged: ArrangedRegions) => void;
 	readonly onLoggedOut: () => void;
 	readonly onFailed: () => void;
 }) {
-	const latestOnChange = useRef(onChange);
-	latestOnChange.current = onChange;
-	const reportChange = useCallback(
-		(arranged: ArrangedRegions) => latestOnChange.current(arranged),
-		[],
-	);
-	const { docking, layout } = useDockingLayout({
-		views,
-		saved,
-		onChange: reportChange,
-	});
-	useEffect(() => {
-		arranged.current = layout;
-		return () => {
-			arranged.current = null;
-		};
-	}, [arranged, layout]);
+	const { docking, layout } = useDockingLayout({ views, saved, onChange });
+	useImperativeHandle(arranged, () => layout, [layout]);
 	return (
 		<DockingProvider docking={docking}>
 			<Layout

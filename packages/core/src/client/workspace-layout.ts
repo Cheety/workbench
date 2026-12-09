@@ -129,6 +129,8 @@ export class WorkspaceLayout {
 	#isWorkspaceLayoutMissing = false;
 	#publication: Publication | null = null;
 	#isFailed = false;
+	#isStopped = false;
+	#currentStart: object | null = null;
 
 	constructor({ api, layouts, onChange }: WorkspaceLayoutOptions) {
 		this.#api = api;
@@ -172,11 +174,18 @@ export class WorkspaceLayout {
 	/**
 	 * Opens the workspace layout the address names. Without one, or when the
 	 * user cannot open it, shows the workspace the address names, if the user
-	 * has it, else the first.
+	 * has it, else the first. Returns the function that stops reporting
+	 * changes, also of loads still in flight; a later start ignores the loads
+	 * of every earlier one.
 	 */
-	start({ workspace, workspaceLayout }: Address): void {
+	start({ workspace, workspaceLayout }: Address): () => void {
+		this.#isStopped = false;
+		const thisStart = {};
+		this.#currentStart = thisStart;
+		const isCurrent = () => this.#currentStart === thisStart;
 		this.#api.listWorkspaces().then(
 			(listed) => {
+				if (!isCurrent()) return;
 				this.#workspaces = listed;
 				const chosen =
 					(listed.find(({ id }) => id === workspace) ?? listed[0])?.id ?? null;
@@ -186,14 +195,22 @@ export class WorkspaceLayout {
 				}
 				this.#api.findWorkspaceLayout({ workspace, workspaceLayout }).then(
 					(found) => {
+						if (!isCurrent()) return;
 						this.#isWorkspaceLayoutMissing = found === null;
 						this.#show(found === null ? chosen : workspace, found);
 					},
-					() => this.#fail(),
+					() => {
+						if (isCurrent()) this.#fail();
+					},
 				);
 			},
-			() => this.#fail(),
+			() => {
+				if (isCurrent()) this.#fail();
+			},
 		);
+		return () => {
+			this.#isStopped = true;
+		};
 	}
 
 	switchWorkspace(workspace: string | null): void {
@@ -216,7 +233,7 @@ export class WorkspaceLayout {
 		if (shown.kind !== "shown" || shown.workspace === null) return;
 		const isFirstArrangement = this.#shownRegions === null;
 		this.#shownRegions = regions;
-		if (isFirstArrangement) this.#onChange(this.state);
+		if (isFirstArrangement) this.#report();
 		if (shown.opened !== null) {
 			this.#isChangedSinceOpened = true;
 			return;
@@ -246,7 +263,7 @@ export class WorkspaceLayout {
 				() => {
 					if (this.#arranged !== arranged) return;
 					this.#arranged = { ...arranged, opened: null };
-					this.#onChange(this.state);
+					this.#report();
 					const regions = this.#shownRegions;
 					if (this.#isChangedSinceOpened && regions !== null)
 						this.save(regions);
@@ -272,7 +289,7 @@ export class WorkspaceLayout {
 			return;
 		const showing = this.#showing;
 		this.#publication = { kind: "publishing" };
-		this.#onChange(this.state);
+		this.#report();
 		this.#api
 			.publishLayout(shown.workspace, name, {
 				layoutPlugin: shown.layout.plugin,
@@ -289,7 +306,7 @@ export class WorkspaceLayout {
 		this.#showing = showing;
 		this.#arranged = null;
 		this.#publication = null;
-		this.#onChange(this.state);
+		this.#report();
 		if (workspace === null) {
 			this.#workspaceLayouts = [];
 			this.#arrange(null, null, null, null);
@@ -329,7 +346,7 @@ export class WorkspaceLayout {
 		};
 		this.#shownRegions = saved;
 		this.#isChangedSinceOpened = false;
-		this.#onChange(this.state);
+		this.#report();
 	}
 
 	#reportPublication(showing: Showing | null, publication: Publication): void {
@@ -340,16 +357,20 @@ export class WorkspaceLayout {
 				...this.#workspaceLayouts,
 			];
 		this.#publication = publication;
-		this.#onChange(this.state);
+		this.#report();
 	}
 
 	#reportSaveFailed(isSaveFailed: boolean): void {
 		this.#isSaveFailed = isSaveFailed;
-		this.#onChange(this.state);
+		this.#report();
+	}
+
+	#report(): void {
+		if (!this.#isStopped) this.#onChange(this.state);
 	}
 
 	#fail(): void {
 		this.#isFailed = true;
-		this.#onChange(this.state);
+		this.#report();
 	}
 }

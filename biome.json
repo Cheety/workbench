@@ -15,7 +15,41 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"preset": "recommended"
+			"preset": "recommended",
+			"style": {
+				"noNonNullAssertion": "error",
+				"useThrowOnlyError": "error",
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"paths": {
+							"react": {
+								"importNames": [
+									"useEffect",
+									"useLayoutEffect",
+									"useInsertionEffect"
+								],
+								"message": "An effect is only for synchronizing with an external system. Compute derived values during render, run event logic in the event handler, reset state with a key, and subscribe to an external store with useSyncExternalStore. A genuine synchronization goes into a hook named after the system it syncs with; extending the list of files that may use effects in biome.json needs a reviewer's approval."
+							}
+						}
+					}
+				}
+			},
+			"suspicious": {
+				"useErrorMessage": "error",
+				"noTsIgnore": "error",
+				"noConsole": "error",
+				"noFocusedTests": "error",
+				"noSkippedTests": "error",
+				"noImportCycles": "error"
+			},
+			"nursery": {
+				"noFloatingPromises": "error",
+				"noMisusedPromises": "error",
+				"useExhaustiveSwitchCases": "error",
+				"noUselessTypeAssertion": "error",
+				"useReactCompiler": "error"
+			}
 		}
 	},
 	"css": {
@@ -35,5 +69,42 @@
 				"organizeImports": "on"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": ["**/*.test.ts", "**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"setTimeout": "A test waits for a state it can see (a response, a log entry, a row), never for a duration. Control deadlines through SetTimer from hook-timeout.ts.",
+									"setInterval": "A test waits for a state it can see (a response, a log entry, a row), never for a duration. Control deadlines through SetTimer from hook-timeout.ts."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"packages/core/src/client/command-center.tsx",
+				"packages/core/src/client/docking/region-dock.tsx",
+				"packages/core/src/client/plugin-administration-page.tsx",
+				"packages/core/src/client/plugin-parts.tsx",
+				"packages/core/src/client/shell.tsx",
+				"packages/plugin-reference/src/client/index.tsx"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": "off"
+					}
+				}
+			}
+		}
+	]
 }
