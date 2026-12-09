@@ -32,7 +32,7 @@
     },
     "packages/core": {
       "name": "@workbench/core",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
         "@workbench/sdk": "workspace:*",
