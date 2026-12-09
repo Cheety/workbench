@@ -11,6 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
+import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { buildBuiltInSource } from "./built-in-source-build.ts";
 import { registerJobs } from "./job-registry.ts";
@@ -26,6 +27,10 @@ import { tarball } from "./testing/tarballs.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
+const CREATE_SERVICE_ACCOUNT = new URL(
+	"./create-service-account.ts",
+	import.meta.url,
+).pathname;
 const REPOSITORY = new URL("../../../", import.meta.url).pathname;
 const PROCESSES_TIMEOUT_MS = 30_000;
 
@@ -214,6 +219,40 @@ async function announceActivePlugins(database: FreshDatabase): Promise<void> {
 	);
 }
 
+type InstanceAdmin = {
+	readonly serviceAccount: string;
+	readonly token: string;
+};
+
+async function instanceAdmin(database: FreshDatabase): Promise<InstanceAdmin> {
+	const command = Bun.spawn(
+		[
+			process.execPath,
+			CREATE_SERVICE_ACCOUNT,
+			"--name",
+			"admin",
+			"--valid-days",
+			"1",
+		],
+		{
+			env: {
+				PATH: process.env.PATH ?? "",
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+			},
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+	);
+	return z
+		.object({ serviceAccount: z.string(), token: z.string() })
+		.parse(JSON.parse(await new Response(command.stdout).text()));
+}
+
+function serverPort(entries: readonly LogEntry[]): unknown {
+	return entries.find(({ message }) => message === "server started")?.port;
+}
+
 function completedJob(entries: readonly LogEntry[]): unknown {
 	return entries.at(-1)?.jobId;
 }
@@ -278,15 +317,25 @@ describe("a Worker-Prozess", () => {
 		"shuts down in order once the active plugins change",
 		async () => {
 			const database = await databaseWithHeavyAndLightPlugins();
-			await announceActivePlugins(database);
+			const admin = await instanceAdmin(database);
+			const main = spawnProcess(database, {
+				WORKER_JOB_CLASSES: "heavy",
+				INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.serviceAccount,
+			});
+			const port = serverPort(await main.log.until("instance started"));
 			const worker = spawnProcess(database, HEAVY_WORKER);
 			await worker.log.until("instance started");
 
-			await database.sql.begin(async (transaction) => {
-				await transaction`UPDATE core.plugins SET active = false WHERE name = 'light'`;
-				await transaction`SELECT pg_notify('core_installed_plugins', '')`;
-			});
+			const deactivated = await fetch(
+				`http://127.0.0.1:${port}/api/operations/core.deactivatePlugin`,
+				{
+					method: "POST",
+					headers: { Authorization: `Bearer ${admin.token}` },
+					body: JSON.stringify({ plugin: "acme/light" }),
+				},
+			);
 
+			expect(deactivated.status).toBe(200);
 			await worker.log.until("active plugins changed, shutting down worker");
 			expect(await worker.process.exited).toBe(0);
 		},
