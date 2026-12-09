@@ -208,6 +208,7 @@ async function activateEnabledPlugins(
 	const migrated = stopSignal?.aborted
 		? activationOrder
 		: await migratePluginSchemas(activationOrder, options, failures);
+	const activeNames = new Set<string>();
 	for (const [position, plugin] of migrated.entries()) {
 		if (stopSignal?.aborted) {
 			logger.info("plugin start stopped", {
@@ -217,7 +218,6 @@ async function activateEnabledPlugins(
 			});
 			break;
 		}
-		const activeNames = new Set(active.map((running) => running.name));
 		const failure = await activate(plugin, options, {
 			failures,
 			activeOptionalDependencies: new Set(
@@ -231,6 +231,7 @@ async function activateEnabledPlugins(
 			continue;
 		}
 		active.push(plugin);
+		activeNames.add(plugin.name);
 		logger.info("plugin activated", {
 			plugin: plugin.name,
 			version: plugin.version,
