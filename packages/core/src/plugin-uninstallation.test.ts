@@ -3,7 +3,10 @@ import { type Actor, DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
-import { deleteDataOfUninstalledPlugins } from "./plugin-data-deletions.ts";
+import {
+	deleteDataOfUninstalledPlugins,
+	pluginsWithDataDeletion,
+} from "./plugin-data-deletions.ts";
 import {
 	type FakeSource,
 	manualTimer,
@@ -33,6 +36,8 @@ const GALLERY_ARTIFACT = "acme-gallery-1.0.0.tar.gz";
 const NOTES = "acme/notes";
 
 const GALLERY_PRO = "acme/gallery-pro";
+
+const NOTES_SCHEMA = "plugin_acme__notes";
 
 const BOARD = "acme/board";
 
@@ -438,6 +443,100 @@ describe("uninstalling a plugin with its data", () => {
 		expect(await installedPluginIds(instance.harness)).toEqual([GALLERY]);
 		expect(await schemaOfGallery(instance.harness)).toBe("no_schema");
 		expect(await rowsOf(instance.harness, GALLERY)).toEqual(NO_ROWS);
+	});
+});
+
+async function createSchemaOfNotes(
+	{ harness }: Instance,
+	statement: string,
+): Promise<void> {
+	await harness.sql.unsafe(`
+		CREATE TYPE plugin_acme__gallery.format AS ENUM ('jpeg');
+		CREATE SCHEMA plugin_acme__notes;
+		CREATE TABLE plugin_acme__notes.notes (id text PRIMARY KEY);
+		${statement};`);
+}
+
+async function objectsOfNotesSchema(harness: OperationHarness) {
+	return z
+		.array(z.object({ object: z.string() }))
+		.parse(
+			await harness.sql`
+				SELECT table_name || '.' || column_name AS object
+				FROM information_schema.columns WHERE table_schema = ${NOTES_SCHEMA}
+				UNION ALL
+				SELECT constraint_name FROM information_schema.table_constraints
+				WHERE constraint_schema = ${NOTES_SCHEMA} AND constraint_type = 'FOREIGN KEY'
+				ORDER BY 1`,
+		)
+		.map(({ object }) => object);
+}
+
+describe("deleting the data of a plugin whose schema another schema depends on", () => {
+	test.each([
+		[
+			"a view",
+			"CREATE VIEW plugin_acme__notes.pictures AS SELECT id FROM plugin_acme__gallery.pictures",
+			"rule _RETURN on view plugin_acme__notes.pictures",
+		],
+		[
+			"a column of one of its types",
+			"CREATE TABLE plugin_acme__notes.attachments (id text, format plugin_acme__gallery.format)",
+			"column format of table plugin_acme__notes.attachments",
+		],
+		[
+			"a foreign key",
+			"CREATE TABLE plugin_acme__notes.illustrations (picture text REFERENCES plugin_acme__gallery.pictures)",
+			"constraint illustrations_picture_fkey on table plugin_acme__notes.illustrations",
+		],
+	])(
+		"fails the start, naming %s in the other schema, and keeps both schemas and the deletion queued",
+		async (_dependent, statement, described) => {
+			const instance = await startInstance();
+			await storeDataOfGalleryAndNotes(instance);
+			await createSchemaOfNotes(instance, statement);
+			const notesBefore = await objectsOfNotesSchema(instance.harness);
+			await succeeded(uninstall(instance, "delete"));
+
+			const started = startAgain(instance);
+
+			await expect(started).rejects.toMatchObject({
+				name: "PluginSchemaDependedOnError",
+				plugin: GALLERY,
+				dependents: [described],
+			});
+			expect(await pluginsWithDataDeletion(instance.harness.sql)).toEqual([
+				GALLERY,
+			]);
+			expect(await schemaOfGallery(instance.harness)).toEqual({
+				pictures: 1,
+				migrations: 1,
+			});
+			expect((await rowsOf(instance.harness, GALLERY)).objects).toBe(2);
+			expect(await objectsOfNotesSchema(instance.harness)).toEqual(notesBefore);
+		},
+	);
+
+	test("drops its schema while only objects inside it depend on each other, even with a foreign key to core", async () => {
+		const instance = await startInstance();
+		await instance.harness.sql.unsafe(`
+			CREATE TYPE plugin_acme__gallery.format AS ENUM ('jpeg');
+			CREATE TABLE plugin_acme__gallery.prints (
+				picture text REFERENCES plugin_acme__gallery.pictures,
+				format plugin_acme__gallery.format DEFAULT 'jpeg',
+				workspace_id uuid REFERENCES core.workspaces (id)
+			);
+			CREATE VIEW plugin_acme__gallery.printed AS SELECT picture FROM plugin_acme__gallery.prints;
+			CREATE SCHEMA plugin_acme__notes;
+			CREATE TABLE plugin_acme__notes.notes (id text PRIMARY KEY);`);
+		const notesBefore = await objectsOfNotesSchema(instance.harness);
+		await succeeded(uninstall(instance, "delete"));
+
+		await startAgain(instance);
+
+		expect(await schemaOfGallery(instance.harness)).toBe("no_schema");
+		expect(await pluginsWithDataDeletion(instance.harness.sql)).toEqual([]);
+		expect(await objectsOfNotesSchema(instance.harness)).toEqual(notesBefore);
 	});
 });
 

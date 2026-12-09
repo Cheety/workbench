@@ -3,8 +3,30 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import type { Logger } from "./logger.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
+import { quote } from "./quote.ts";
 
 const queuedPlugin = z.object({ plugin: z.string() });
+
+const dependentObject = z.object({ dependent: z.string() });
+
+/**
+ * Objects outside the schema of `plugin` depend on objects inside it, so
+ * dropping the schema would drop them, or a column with its values, as well.
+ * `dependents` describes them as Postgres does, ordered.
+ */
+class PluginSchemaDependedOnError extends Error {
+	readonly plugin: string;
+	readonly dependents: readonly string[];
+
+	constructor(plugin: string, dependents: readonly string[]) {
+		super(
+			`the data of plugin ${quote(plugin)} is not deleted, because objects outside its schema depend on it: ${dependents.join("; ")}`,
+		);
+		this.name = "PluginSchemaDependedOnError";
+		this.plugin = plugin;
+		this.dependents = dependents;
+	}
+}
 
 /** The plugins whose data the next start deletes, ordered by plugin ID. */
 export async function pluginsWithDataDeletion(
@@ -49,7 +71,9 @@ export async function withdrawPluginDataDeletion(
  * commands. Runs at the start
  * before the kernel loads plugins, so no running plugin still writes the data.
  * Each plugin goes in its own transaction; a deletion that fails stays queued
- * and fails the start.
+ * and fails the start. It fails with `PluginSchemaDependedOnError` while an
+ * object outside the plugin's schema, such as a view, a column of one of its
+ * types or a foreign key in another plugin's schema, depends on it.
  */
 export async function deleteDataOfUninstalledPlugins(
 	sql: SQL,
@@ -76,6 +100,9 @@ export async function deleteDataOfUninstalledPlugins(
 async function deletePluginData(sql: SQL, plugin: string): Promise<void> {
 	const schema = pluginSchemaName(plugin);
 	const prefix = `${plugin}.`;
+	const dependents = await findDependentsOutside(sql, schema);
+	if (dependents.length > 0)
+		throw new PluginSchemaDependedOnError(plugin, dependents);
 	await sql.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
 	await sql`DELETE FROM core.migrations WHERE schema_name = ${schema}`;
 	await sql`DELETE FROM core.objects WHERE plugin = ${plugin}`;
@@ -88,4 +115,55 @@ async function deletePluginData(sql: SQL, plugin: string): Promise<void> {
 	await sql`DELETE FROM core.event_deliveries WHERE subscriber = ${plugin}`;
 	await sql`DELETE FROM core.override_approvals WHERE plugin = ${plugin}`;
 	await sql`DELETE FROM core.shortcuts WHERE starts_with(command, ${prefix})`;
+}
+
+async function findDependentsOutside(
+	sql: SQL,
+	schema: string,
+): Promise<readonly string[]> {
+	return z
+		.array(dependentObject)
+		.parse(
+			await sql`
+				WITH RECURSIVE dropped (classid, objid, objsubid, namespace, is_part) AS (
+					SELECT 'pg_namespace'::regclass::oid, oid, 0, oid, false
+					FROM pg_namespace WHERE nspname = ${schema}
+					UNION
+					SELECT d.classid, d.objid, d.objsubid,
+						CASE
+							WHEN part.is_part THEN dropped.namespace
+							WHEN d.classid = 'pg_rewrite'::regclass THEN (
+								SELECT c.relnamespace FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class
+								WHERE r.oid = d.objid)
+							WHEN d.classid = 'pg_trigger'::regclass THEN (
+								SELECT c.relnamespace FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+								WHERE t.oid = d.objid)
+							WHEN d.classid = 'pg_attrdef'::regclass THEN (
+								SELECT c.relnamespace FROM pg_attrdef a JOIN pg_class c ON c.oid = a.adrelid
+								WHERE a.oid = d.objid)
+							WHEN d.classid = 'pg_policy'::regclass THEN (
+								SELECT c.relnamespace FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+								WHERE p.oid = d.objid)
+							ELSE (
+								SELECT n.oid FROM pg_namespace n
+								WHERE n.nspname = (pg_identify_object(d.classid, d.objid, d.objsubid)).schema)
+						END,
+						part.is_part
+					FROM pg_depend d
+					JOIN dropped ON d.refclassid = dropped.classid AND d.refobjid = dropped.objid
+						AND (dropped.objsubid = 0 OR d.refobjsubid = dropped.objsubid)
+					CROSS JOIN LATERAL (
+						SELECT d.deptype = 'i' OR (d.classid = 'pg_class'::regclass AND EXISTS (
+							SELECT FROM pg_class c
+							WHERE c.oid = d.objid AND c.relnamespace = 'pg_toast'::regnamespace
+						)) AS is_part
+					) part
+				)
+				SELECT DISTINCT pg_describe_object(classid, objid, objsubid) AS dependent
+				FROM dropped
+				WHERE NOT is_part
+					AND namespace IS DISTINCT FROM (SELECT oid FROM pg_namespace WHERE nspname = ${schema})
+				ORDER BY dependent`,
+		)
+		.map(({ dependent }) => dependent);
 }
