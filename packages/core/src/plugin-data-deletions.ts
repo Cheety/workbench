@@ -44,7 +44,9 @@ export async function withdrawPluginDataDeletion(
 /**
  * Deletes the data of every plugin queued for it: its schema with its
  * migration history, its objects with their links and documents, the links of
- * its link types, its setting values and locks and its jobs. Runs at the start
+ * its link types, its setting values and locks, its jobs, the event deliveries
+ * to its handlers, the approvals of its overrides and the shortcuts of its
+ * commands. Runs at the start
  * before the kernel loads plugins, so no running plugin still writes the data.
  * Each plugin goes in its own transaction; a deletion that fails stays queued
  * and fails the start.
@@ -83,4 +85,7 @@ async function deletePluginData(sql: SQL, plugin: string): Promise<void> {
 	await sql`DELETE FROM core.user_setting_values WHERE starts_with(setting, ${prefix})`;
 	await sql`DELETE FROM core.setting_locks WHERE starts_with(setting, ${prefix})`;
 	await sql`DELETE FROM core.jobs WHERE starts_with(name, ${prefix})`;
+	await sql`DELETE FROM core.event_deliveries WHERE subscriber = ${plugin}`;
+	await sql`DELETE FROM core.override_approvals WHERE plugin = ${plugin}`;
+	await sql`DELETE FROM core.shortcuts WHERE starts_with(command, ${prefix})`;
 }

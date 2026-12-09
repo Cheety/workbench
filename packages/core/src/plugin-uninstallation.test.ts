@@ -32,6 +32,8 @@ const GALLERY_ARTIFACT = "acme-gallery-1.0.0.tar.gz";
 
 const NOTES = "acme/notes";
 
+const GALLERY_PRO = "acme/gallery-pro";
+
 const BOARD = "acme/board";
 
 const SOURCE_FILE = "workbench-source.json";
@@ -195,7 +197,29 @@ async function storeDataOfGalleryAndNotes({
 			(${workspace}, ${GALLERY}, 'picture', 'dawn', 'acme/gallery.shown-in', ${NOTES}, 'note', 'trip'),
 			(${workspace}, ${NOTES}, 'note', 'plan', 'acme/notes.pinned-to', ${GALLERY}, 'picture', 'dawn'),
 			(${workspace}, ${NOTES}, 'note', 'plan', 'acme/notes.follows', ${NOTES}, 'note', 'trip')`;
-	for (const plugin of [GALLERY, NOTES]) {
+	const [event] = z.tuple([z.object({ id: z.string() })]).parse(
+		await harness.sql`
+				INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
+				VALUES (gen_random_uuid(), 'acme/notes.noteWritten', 1, ${SET_AT}, ${workspace}, '{}'::jsonb)
+				RETURNING id`,
+	);
+	await harness.sql`
+		INSERT INTO core.event_deliveries (event_id, event_sequence, subscriber, next_attempt_at)
+		SELECT id, sequence, subscriber, ${SET_AT}
+		FROM core.events, unnest(${[GALLERY, NOTES, GALLERY_PRO, "core"]}::text[]) AS subscriber
+		WHERE id = ${event.id}`;
+	await harness.sql`
+		INSERT INTO core.override_approvals (kind, target, plugin, approved_at) VALUES
+			('view', 'acme/notes.overview', ${GALLERY}, ${SET_AT}),
+			('view', 'acme/gallery.overview', ${NOTES}, ${SET_AT}),
+			('command', 'acme/notes.archive', ${GALLERY_PRO}, ${SET_AT})`;
+	await harness.sql`
+		INSERT INTO core.shortcuts (actor_kind, actor_id, command, shortcut, set_at) VALUES
+			('user', ${ALICE.id}, 'acme/gallery.openPicture', 'Alt+Shift+1', ${SET_AT}),
+			('user', ${ALICE.id}, 'acme/notes.openNote', 'Alt+Shift+2', ${SET_AT}),
+			('user', ${ALICE.id}, 'acme/gallery-pro.openAlbum', 'Alt+Shift+3', ${SET_AT}),
+			('user', ${ALICE.id}, 'core.openSettings', 'Alt+Shift+4', ${SET_AT})`;
+	for (const plugin of [GALLERY, NOTES, GALLERY_PRO]) {
 		const setting = `${plugin}.pageSize`;
 		await harness.sql`INSERT INTO core.instance_setting_values (setting, value, set_at) VALUES (${setting}, '20'::jsonb, ${SET_AT})`;
 		await harness.sql`INSERT INTO core.workspace_setting_values (workspace_id, setting, value, set_at) VALUES (${workspace}, ${setting}, '30'::jsonb, ${SET_AT})`;
@@ -238,6 +262,15 @@ async function rowsOf(
 		jobs: await counted(
 			harness.sql`SELECT count(*) FROM core.jobs WHERE starts_with(name, ${prefix})`,
 		),
+		eventDeliveries: await counted(
+			harness.sql`SELECT count(*) FROM core.event_deliveries WHERE subscriber = ${plugin}`,
+		),
+		overrideApprovals: await counted(
+			harness.sql`SELECT count(*) FROM core.override_approvals WHERE plugin = ${plugin}`,
+		),
+		shortcuts: await counted(
+			harness.sql`SELECT count(*) FROM core.shortcuts WHERE starts_with(command, ${prefix})`,
+		),
 	};
 }
 
@@ -249,6 +282,9 @@ const NO_ROWS = {
 	userSettings: 0,
 	settingLocks: 0,
 	jobs: 0,
+	eventDeliveries: 0,
+	overrideApprovals: 0,
+	shortcuts: 0,
 };
 
 async function schemaOfGallery(harness: OperationHarness) {
@@ -293,7 +329,7 @@ async function startAgain({ harness }: Instance) {
 }
 
 describe("uninstalling a plugin with its data", () => {
-	test("removes it and, at the next start, its schema and its rows in the object register, links, settings and jobs", async () => {
+	test("removes it and, at the next start, its schema and its rows in the object register, links, settings, jobs, event deliveries, override approvals and shortcuts", async () => {
 		const instance = await startInstance();
 		await storeDataOfGalleryAndNotes(instance);
 
@@ -320,6 +356,33 @@ describe("uninstalling a plugin with its data", () => {
 			userSettings: 1,
 			settingLocks: 1,
 			jobs: 1,
+			eventDeliveries: 1,
+			overrideApprovals: 1,
+			shortcuts: 1,
+		});
+	});
+
+	test("leaves the data of a plugin whose ID begins with its ID, and of core", async () => {
+		const instance = await startInstance();
+		await storeDataOfGalleryAndNotes(instance);
+
+		await succeeded(uninstall(instance, "delete"));
+		await startAgain(instance);
+
+		expect(await rowsOf(instance.harness, GALLERY_PRO)).toEqual({
+			...NO_ROWS,
+			instanceSettings: 1,
+			workspaceSettings: 1,
+			userSettings: 1,
+			settingLocks: 1,
+			jobs: 1,
+			eventDeliveries: 1,
+			overrideApprovals: 1,
+			shortcuts: 1,
+		});
+		expect(await rowsOf(instance.harness, "core")).toMatchObject({
+			eventDeliveries: 1,
+			shortcuts: 1,
 		});
 	});
 
