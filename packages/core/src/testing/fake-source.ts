@@ -10,6 +10,11 @@ const SERVER_ERROR = 503;
 export type FakeSource = {
 	urlOf(path: string): URL;
 	serve(path: string, bytes: Uint8Array | string): void;
+	serveAfter(
+		path: string,
+		bytes: Uint8Array,
+		before: () => Promise<void>,
+	): void;
 	serveDirectory(directory: string): Promise<void>;
 	answerWithServerError(path: string): void;
 	hang(path: string): void;
@@ -25,6 +30,11 @@ export type FakeSource = {
 
 type Behavior =
 	| { readonly kind: "file"; readonly bytes: Uint8Array }
+	| {
+			readonly kind: "file_after";
+			readonly bytes: Uint8Array;
+			readonly before: () => Promise<void>;
+	  }
 	| { readonly kind: "server_error" }
 	| { readonly kind: "hang" }
 	| { readonly kind: "endless" }
@@ -57,6 +67,8 @@ export function startFakeSource(): FakeSource {
 			switch (behavior.kind) {
 				case "file":
 					return new Response(behavior.bytes);
+				case "file_after":
+					return behavior.before().then(() => new Response(behavior.bytes));
 				case "server_error":
 					return new Response("unavailable", { status: SERVER_ERROR });
 				case "hang":
@@ -82,6 +94,8 @@ export function startFakeSource(): FakeSource {
 				bytes:
 					typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes,
 			}),
+		serveAfter: (path, bytes, before) =>
+			set(path, { kind: "file_after", bytes, before }),
 		serveDirectory: async (directory) => {
 			for (const name of await Array.fromAsync(
 				new Bun.Glob("*").scan({ cwd: directory }),

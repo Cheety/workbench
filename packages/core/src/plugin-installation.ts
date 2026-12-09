@@ -76,6 +76,7 @@ const INVALID_ARTIFACT_CODES: Readonly<Record<InvalidArtifactProblem, string>> =
 	};
 
 type CheckedArtifact = {
+	readonly sourceUrl: string;
 	readonly bytes: Uint8Array;
 	readonly requires: Readonly<Record<string, string>>;
 	readonly offers: readonly SourcePluginOffer[];
@@ -120,6 +121,17 @@ function confirmedOffer(
 			`the source now offers ${quote(plugin)} ${offer.version} with the digest ${offer.artifact.sha256}, not the confirmed ${version} with ${digest}; confirm the installation again`,
 		);
 	return offer;
+}
+
+function sourceMoved(
+	plugin: string,
+	{ fetched, current }: { readonly fetched: string; readonly current: string },
+): OperationError {
+	return new OperationError(
+		"conflict",
+		"plugin_offer_changed",
+		`the source of the publisher of ${quote(plugin)} moved from ${fetched} to ${current} while the artifact was fetched; confirm the installation again`,
+	);
 }
 
 function alreadyInstalled(plugin: string): OperationError {
@@ -249,6 +261,7 @@ export const installPluginOperation = defineInstanceOperation<
 		const offer = confirmedOffer(source.plugins, input);
 		const bytes = await downloaded(ctx, offer);
 		return {
+			sourceUrl: url,
 			bytes,
 			requires: requirementsIn(bytes, offer),
 			offers: source.plugins,
@@ -266,6 +279,11 @@ export const installPluginOperation = defineInstanceOperation<
 					FOR SHARE`,
 			);
 		if (source === undefined) throw sourceNotFound(publisher);
+		if (source.url !== artifact.sourceUrl)
+			throw sourceMoved(input.plugin, {
+				fetched: artifact.sourceUrl,
+				current: source.url,
+			});
 		const missingRequirements = await missingRequirementsOf(
 			ctx.sql,
 			artifact.requires,

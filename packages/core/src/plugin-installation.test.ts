@@ -25,6 +25,8 @@ const MAX_ARTIFACT_BYTES = 64 * 1024;
 
 const SOURCE_FILE = "workbench-source.json";
 
+const MOVED_SOURCE_FILE = "moved/workbench-source.json";
+
 const GALLERY = "acme/gallery";
 
 const GALLERY_ARTIFACT = "acme-gallery-1.0.0.tar.gz";
@@ -380,6 +382,41 @@ describe("the confirmation of an installation", () => {
 			expect(await installedPlugins(instance.harness)).toEqual([]);
 		},
 	);
+
+	test("is refused when the URL of the source changes while the artifact downloads", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf();
+		const digest = await offerGallery(instance, bytes, {});
+		serveSource(
+			instance,
+			"acme",
+			[
+				{
+					id: GALLERY,
+					version: "1.0.0",
+					file: GALLERY_ARTIFACT,
+					sha256: digest,
+				},
+			],
+			MOVED_SOURCE_FILE,
+		);
+		instance.source.serveAfter(GALLERY_ARTIFACT, bytes, async () => {
+			await succeeded(
+				call(instance.harness, ADMIN, "core.changeSourceUrl", {
+					publisher: "acme",
+					url: instance.source.urlOf(MOVED_SOURCE_FILE).href,
+				}),
+			);
+		});
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "conflict", code: "core.plugin_offer_changed" },
+		});
+		expect(await installedPlugins(instance.harness)).toEqual([]);
+	});
 
 	test("is refused for a plugin the source does not offer", async () => {
 		const instance = await startInstance();
