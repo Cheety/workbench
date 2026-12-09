@@ -563,6 +563,7 @@ async function followByKeyboard(page: Page, link: string): Promise<void> {
 function stateOf(page: Page, plugin: string) {
 	const [publisher = "", name = ""] = plugin.split("/");
 	return page
+		.getByRole("table", { name: "Installed plugins" })
 		.getByRole("row")
 		.filter({ has: page.getByRole("cell", { name: publisher, exact: true }) })
 		.filter({ has: page.getByRole("cell", { name, exact: true }) })
