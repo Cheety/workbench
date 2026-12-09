@@ -81,10 +81,17 @@ const URL_SPELLINGS: readonly (readonly [
 	["with surrounding whitespace", (normalized) => ` ${normalized} `],
 ];
 
+const STARTED_AT = new Date("2026-11-26T08:00:00.000Z");
+
+const FIRST_NIGHTLY_CHECK = new Date("2026-11-27T04:00:00.000Z");
+
+const SECOND_NIGHTLY_CHECK = new Date("2026-11-28T04:00:00.000Z");
+
 type Instance = {
 	readonly harness: OperationHarness;
 	readonly source: FakeSource;
 	readonly timer: ManualTimer;
+	readonly advanceTo: (at: Date) => void;
 };
 
 const stops: Array<() => Promise<void>> = [];
@@ -97,10 +104,12 @@ async function startInstance(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
+	let now = STARTED_AT;
 	const harness = await startOperationHarness({
 		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
+		now: () => now,
 		sources: sourcesClientOf({
 			fetch: source.fetch,
 			setTimer: timer.setTimer,
@@ -109,7 +118,14 @@ async function startInstance(): Promise<Instance> {
 	});
 	stops.push(harness.stop);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return { harness, source, timer };
+	return {
+		harness,
+		source,
+		timer,
+		advanceTo: (at) => {
+			now = at;
+		},
+	};
 }
 
 function call(
@@ -1049,10 +1065,14 @@ describe("a private source", () => {
 			url: source.urlOf(SOURCE_FILE).href,
 			token: TOKEN,
 		});
+		await harness.runJobs();
 		source.redirect(SOURCE_FILE, foreign.urlOf(SOURCE_FILE));
 		await attempt("core.checkForUpdates", {});
+		instance.advanceTo(FIRST_NIGHTLY_CHECK);
+		await harness.runJobs();
 		source.answerWithServerError(SOURCE_FILE);
 		await attempt("core.checkForUpdates", {});
+		instance.advanceTo(SECOND_NIGHTLY_CHECK);
 		await harness.runJobs();
 		await attempt("core.removeSource", { publisher: "acme" });
 
@@ -1074,6 +1094,14 @@ describe("a private source", () => {
 			"succeeded",
 			"succeeded",
 			"succeeded",
+		]);
+		expect(
+			harness.logEntries
+				.filter((entry) => entry.message === "source not checked")
+				.map(({ publisher, code }) => ({ publisher, code })),
+		).toEqual([
+			{ publisher: "acme", code: "core.source_not_served" },
+			{ publisher: "acme", code: "core.source_server_error" },
 		]);
 		expect(shown).not.toContain(TOKEN);
 	});
