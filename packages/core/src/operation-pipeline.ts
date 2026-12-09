@@ -134,7 +134,6 @@ export type NestedCalls = {
 		reauthorization: Reauthorization,
 	): Promise<ReauthorizationResult>;
 	recordDenials(): Promise<void>;
-	/** Call once the enclosing transaction committed and kept the work of the nested calls: only then does a restart one of them requested follow (ADR-0062). */
 	committed(): void;
 };
 

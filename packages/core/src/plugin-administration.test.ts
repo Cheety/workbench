@@ -844,7 +844,6 @@ const UPKEEP_SERVICE_ACCOUNT: Actor = {
 	id: "00000000-0000-4000-9000-000000000001",
 };
 
-// The SDK types the workspace of an invocation as a string; a plugin built without those types still invokes an instance operation with none.
 const INSTANCE_INVOCATION: OperationInvocation = JSON.parse(
 	'{"workspace":null,"input":{}}',
 );
