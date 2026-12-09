@@ -371,10 +371,6 @@ type ActiveRequirement = {
 	readonly range: string;
 };
 
-/**
- * The plugins marked active that require the given plugin, each with the
- * SemVer range it requires, sorted by plugin ID.
- */
 export async function activeRequirementsOn(
 	sql: Sql,
 	plugin: string,

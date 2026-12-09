@@ -108,7 +108,6 @@ const updatedPluginSchema = z.object({
 
 export type UpdatedPlugin = z.infer<typeof updatedPluginSchema>;
 
-/** An installed plugin with the update the confirmation names. */
 export type OfferedUpdate = InstalledPlugin & {
 	readonly availableUpdate: NonNullable<InstalledPlugin["availableUpdate"]>;
 };

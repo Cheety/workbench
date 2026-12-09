@@ -122,12 +122,6 @@ export type LockedWork<T> =
 	| { readonly stopped: false; readonly value: T }
 	| { readonly stopped: true };
 
-/**
- * Runs `work` on a connection of its own that holds the advisory lock of
- * all migration runs of the instance, so that no other start migrates or
- * takes Snapshots meanwhile. Stopped means the stop signal fired before
- * the lock was acquired; `work` did not run then.
- */
 export async function withMigrationLock<T>(
 	runner: MigrationRunner,
 	stopSignal: AbortSignal,
@@ -157,12 +151,6 @@ export async function withMigrationLock<T>(
 	}
 }
 
-/**
- * Makes the open transaction of `sql` wait for the advisory lock that
- * `withMigrationLock` holds and keeps it until the transaction ends, so its
- * writes never fall between the Snapshots of a start and the read of the
- * plugins that start loads (ADR-0072).
- */
 export async function waitForMigrationLock(sql: Sql): Promise<void> {
 	await sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`;
 }

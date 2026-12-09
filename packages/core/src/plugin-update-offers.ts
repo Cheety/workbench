@@ -2,7 +2,6 @@ import type { Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { comparePluginIds } from "./plugin-id.ts";
 
-/** An installed plugin whose source offers a newer version. */
 export type AvailableUpdate = {
 	readonly plugin: string;
 	readonly installedVersion: string;
@@ -17,13 +16,6 @@ const offerRow = z.object({
 	digest: z.string(),
 });
 
-/**
- * The updates the stored offers of the sources name: for each plugin
- * installed from a source that still exists, the newest offered version by
- * SemVer if it is newer than the installed one; at most one per plugin, even
- * when the source lists the plugin in several versions. Offers without a
- * known digest name no update, since an update needs one to be confirmed.
- */
 export async function findAvailableUpdates(
 	sql: Sql,
 ): Promise<readonly AvailableUpdate[]> {

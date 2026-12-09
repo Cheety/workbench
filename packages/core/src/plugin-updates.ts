@@ -209,10 +209,6 @@ async function fetchSourcesWithin(
 	}
 }
 
-/**
- * Stores what each fetched source offers, unless its URL changed meanwhile,
- * and names the updates the stored offers now hold.
- */
 async function storeChecks(
 	sql: Sql,
 	checks: readonly SourceCheck[],
@@ -255,12 +251,6 @@ export const checkForUpdatesOperation = defineInstanceOperation<
 	execute: (_input, ctx, checks) => storeChecks(ctx.sql, checks, ctx.now()),
 });
 
-/**
- * The daily check of all sources. It fetches inside the transaction of its
- * attempt and gives the sources half of `attemptTimeout`; a source that has
- * not answered by then counts as timed out and keeps its last offer, while
- * the offers of the others are stored (ADR-0072).
- */
 export function checkForUpdatesJob(
 	sources: SourcesClient,
 	attemptTimeout: HookTimeout,

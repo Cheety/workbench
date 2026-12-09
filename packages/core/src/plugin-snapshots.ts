@@ -3,7 +3,6 @@ import { z } from "zod";
 import type { Logger } from "./logger.ts";
 import { pluginId, pluginIdParts, pluginSchemaName } from "./plugin-id.ts";
 
-/** How many Snapshots of a plugin the instance keeps; older ones go. */
 export const KEPT_SNAPSHOTS_PER_PLUGIN = 3;
 
 export type SnapshotTaking = {
@@ -33,14 +32,6 @@ const TABLE_ROW = "to_jsonb(kept)";
 const SEQUENCE_STATE =
 	"jsonb_build_object('last_value', kept.last_value, 'is_called', kept.is_called)";
 
-/**
- * Takes one Snapshot of each plugin marked active whose version changed
- * since its schema last migrated: the replaced version with its artifact,
- * every row of its schema and its rows in the core tables. Afterwards the
- * plugin no longer names a replaced version, so a later start takes none.
- * The caller holds the migration lock, so no start migrates meanwhile and
- * two starts never take the same Snapshot (ADR-0072).
- */
 export async function takePluginSnapshots(
 	sql: SQL,
 	{ now, logger }: SnapshotTaking,
