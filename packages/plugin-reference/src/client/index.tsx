@@ -12,7 +12,7 @@ import {
 	useMessages,
 	useShownWorkspace,
 } from "@workbench/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import catalog from "./catalog.ts";
 import {
 	editNoteBody,
@@ -48,6 +48,40 @@ function keyedPresence(present: readonly ObjectPresence[]) {
 	});
 }
 
+const OPENING: NoteBody = { kind: "opening" };
+
+/**
+ * The body of a note while an editing session on it is open: `subscribe`
+ * opens the session and closes it again, `change` edits through the open
+ * session and does nothing while none is open.
+ */
+function noteBodySession(
+	workspace: ShellWorkspace,
+	noteId: string,
+): {
+	readonly subscribe: (onChange: () => void) => () => void;
+	readonly body: () => NoteBody;
+	readonly change: NoteBodyEditor["change"];
+} {
+	let body = OPENING;
+	let editor: NoteBodyEditor | null = null;
+	return {
+		subscribe: (onChange) => {
+			const opened = editNoteBody(workspace, noteId, (shown) => {
+				body = shown;
+				onChange();
+			});
+			editor = opened;
+			return () => {
+				editor = null;
+				opened.close();
+			};
+		},
+		body: () => body,
+		change: (shown, edited) => editor?.change(shown, edited),
+	};
+}
+
 function useNoteBody(
 	workspace: ShellWorkspace,
 	noteId: string,
@@ -55,20 +89,12 @@ function useNoteBody(
 	readonly body: NoteBody;
 	readonly change: NoteBodyEditor["change"];
 } {
-	const [body, setBody] = useState<NoteBody>({ kind: "opening" });
-	const editor = useRef<NoteBodyEditor | null>(null);
-	useEffect(() => {
-		const opened = editNoteBody(workspace, noteId, setBody);
-		editor.current = opened;
-		return () => {
-			editor.current = null;
-			opened.close();
-		};
-	}, [workspace, noteId]);
-	return {
-		body,
-		change: (shown, edited) => editor.current?.change(shown, edited),
-	};
+	const session = useMemo(
+		() => noteBodySession(workspace, noteId),
+		[workspace, noteId],
+	);
+	const body = useSyncExternalStore(session.subscribe, session.body);
+	return { body, change: session.change };
 }
 
 function NoteBodyField({
@@ -107,6 +133,48 @@ function NoteBodyField({
 	}
 }
 
+const NOBODY_PRESENT: readonly ObjectPresence[] = [];
+
+/**
+ * Who is present in a note while the user is: `subscribe` enters the note
+ * and leaves it again, `reportSelection` shares the selection while the
+ * user is present and does nothing otherwise.
+ */
+function notePresence(
+	workspace: ShellWorkspace,
+	noteId: string,
+): {
+	readonly subscribe: (onChange: () => void) => () => void;
+	readonly present: () => readonly ObjectPresence[];
+	readonly reportSelection: (target: HTMLInputElement) => void;
+} {
+	let present = NOBODY_PRESENT;
+	let session: PresenceSession | null = null;
+	return {
+		subscribe: (onChange) => {
+			const entered = watchNotePresence(
+				workspace,
+				noteId,
+				selectionStateOf(0, 0),
+				(shown) => {
+					present = shown;
+					onChange();
+				},
+			);
+			session = entered;
+			return () => {
+				session = null;
+				entered.leave();
+			};
+		},
+		present: () => present,
+		reportSelection: (target) =>
+			session?.update(
+				selectionStateOf(target.selectionStart, target.selectionEnd),
+			),
+	};
+}
+
 function useNotePresence(
 	workspace: ShellWorkspace,
 	noteId: string,
@@ -114,28 +182,12 @@ function useNotePresence(
 	readonly present: readonly ObjectPresence[];
 	readonly reportSelection: (target: HTMLInputElement) => void;
 } {
-	const [present, setPresent] = useState<readonly ObjectPresence[]>([]);
-	const session = useRef<PresenceSession | null>(null);
-	useEffect(() => {
-		const entered = watchNotePresence(
-			workspace,
-			noteId,
-			selectionStateOf(0, 0),
-			setPresent,
-		);
-		session.current = entered;
-		return () => {
-			session.current = null;
-			entered.leave();
-		};
-	}, [workspace, noteId]);
-	return {
-		present,
-		reportSelection: (target) =>
-			session.current?.update(
-				selectionStateOf(target.selectionStart, target.selectionEnd),
-			),
-	};
+	const presence = useMemo(
+		() => notePresence(workspace, noteId),
+		[workspace, noteId],
+	);
+	const present = useSyncExternalStore(presence.subscribe, presence.present);
+	return { present, reportSelection: presence.reportSelection };
 }
 
 function OpenedNote({
@@ -187,19 +239,39 @@ function OpenedNote({
 	);
 }
 
+const LOADING: LiveNotes = { kind: "loading" };
+
+/**
+ * The notes of one workspace, watched while subscribed. A new workspace gets
+ * new live notes, so the notes of the previous workspace never show while
+ * those of the shown one load.
+ */
+function liveNotesOf(workspace: ShellWorkspace): {
+	readonly subscribe: (onChange: () => void) => () => void;
+	readonly notes: () => LiveNotes;
+} {
+	let notes = LOADING;
+	return {
+		subscribe: (onChange) =>
+			watchNotes(workspace, (shown) => {
+				notes = shown;
+				onChange();
+			}),
+		notes: () => notes,
+	};
+}
+
+const NO_WORKSPACE = {
+	subscribe: () => () => {},
+	notes: () => null,
+};
+
 function useLiveNotes(workspace: ShellWorkspace | null): LiveNotes | null {
-	const [watched, setWatched] = useState<{
-		readonly workspace: ShellWorkspace;
-		readonly notes: LiveNotes;
-	} | null>(null);
-	useEffect(() => {
-		if (workspace === null) return;
-		return watchNotes(workspace, (notes) => setWatched({ workspace, notes }));
-	}, [workspace]);
-	if (workspace === null) return null;
-	// Notes stay with the workspace they were listed for, so the notes of the
-	// previous workspace never show while those of the shown one load.
-	return watched?.workspace === workspace ? watched.notes : { kind: "loading" };
+	const live = useMemo(
+		() => (workspace === null ? NO_WORKSPACE : liveNotesOf(workspace)),
+		[workspace],
+	);
+	return useSyncExternalStore(live.subscribe, live.notes);
 }
 
 function NoteList() {
