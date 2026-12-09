@@ -13,7 +13,8 @@ import {
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
-import { WORKBENCH_VERSION } from "./workbench-version.ts";
+
+const WORKBENCH_VERSION = "2.4.0";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -120,6 +121,7 @@ async function startInstance(): Promise<Instance> {
 		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
+		workbenchVersion: WORKBENCH_VERSION,
 		sources: sourcesClientOf({
 			fetch: source.fetch,
 			setTimer: timer.setTimer,
@@ -665,7 +667,7 @@ describe("the checks of an artifact", () => {
 describe("the workbench range of an installation", () => {
 	test("rejects a plugin whose workbench range the version of the instance misses, installing nothing", async () => {
 		const instance = await startInstance();
-		const bytes = artifactOf({ workbench: `>${WORKBENCH_VERSION}` });
+		const bytes = artifactOf({ workbench: "^3.0.0" });
 		const digest = await offerGallery(instance, bytes, {});
 
 		const result = await install(instance, digest);
@@ -675,7 +677,7 @@ describe("the workbench range of an installation", () => {
 			failure: {
 				kind: "rejected",
 				code: "core.plugin_incompatible_workbench",
-				detail: expect.stringContaining(WORKBENCH_VERSION),
+				detail: expect.stringContaining("this instance is 2.4.0"),
 			},
 		});
 		expect(await installedPlugins(instance.harness)).toEqual([]);
@@ -683,7 +685,7 @@ describe("the workbench range of an installation", () => {
 
 	test("installs a plugin whose workbench range the version of the instance meets", async () => {
 		const instance = await startInstance();
-		const bytes = artifactOf({ workbench: `^${WORKBENCH_VERSION}` });
+		const bytes = artifactOf({ workbench: "^2.0.0" });
 		const digest = await offerGallery(instance, bytes, {});
 
 		await succeeded(install(instance, digest));

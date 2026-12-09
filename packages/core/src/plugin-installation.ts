@@ -25,7 +25,7 @@ import type {
 	ArtifactFailureReason,
 	SourcePluginOffer,
 } from "./sources-client.ts";
-import { unmetWorkbenchRange, WORKBENCH_VERSION } from "./workbench-version.ts";
+import { unmetWorkbenchRange } from "./workbench-version.ts";
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -182,15 +182,16 @@ export async function downloaded(
 /**
  * Verifies the artifact of an offer and yields its description. Fails with
  * `plugin_incompatible_workbench` when the `workbench` range of the artifact
- * misses the version of this instance (ADR-0074).
+ * misses `workbenchVersion`, the version of this instance (ADR-0074).
  */
 export function installableDescriptionOf(
 	bytes: Uint8Array,
 	offer: SourcePluginOffer,
+	workbenchVersion: string,
 ): ArtifactDescription {
 	const description = verifiedDescriptionOf(bytes, offer);
 	if (description.workbench === undefined) return description;
-	const unmet = unmetWorkbenchRange(description.workbench, WORKBENCH_VERSION);
+	const unmet = unmetWorkbenchRange(description.workbench, workbenchVersion);
 	if (unmet !== undefined)
 		throw new OperationError(
 			"rejected",
@@ -268,66 +269,74 @@ export async function missingRequirementsOf(
 	return missing;
 }
 
-export const installPluginOperation = defineInstanceOperation<
-	ConfirmedInstallation,
-	InstalledPlugin,
-	CheckedArtifact
->({
-	name: "installPlugin",
-	kind: "mutation",
-	right: pluginManage.name,
-	input: confirmedInstallation,
-	output: installedPlugin,
-	auditSubject: installationAudit,
-	prepare: async (input, ctx) => {
-		const { publisher } = pluginIdParts(pluginId(input.plugin));
-		const url = await sourceUrlOf(ctx.sql, publisher);
-		if (await isInstalled(ctx.sql, input.plugin))
-			throw alreadyInstalled(input.plugin);
-		const source = await fetchedSource(ctx, url);
-		const offer = confirmedOffer(source.plugins, input);
-		const bytes = await downloaded(ctx, offer);
-		return {
-			sourceUrl: url,
-			bytes,
-			requires: installableDescriptionOf(bytes, offer).requires ?? {},
-			offers: source.plugins,
-		};
-	},
-	execute: async (input, ctx, artifact) => {
-		const { publisher, name } = pluginIdParts(pluginId(input.plugin));
-		const [source] = z
-			.array(sourceRow)
-			.max(1)
-			.parse(
-				await ctx.sql`
-					SELECT id, url FROM core.plugin_sources
-					WHERE publisher = ${publisher}
-					FOR SHARE`,
+/**
+ * The operation that installs a plugin from its source, rejecting an artifact
+ * whose `workbench` range misses `workbenchVersion`.
+ */
+export function installPluginOperationOf(workbenchVersion: string) {
+	return defineInstanceOperation<
+		ConfirmedInstallation,
+		InstalledPlugin,
+		CheckedArtifact
+	>({
+		name: "installPlugin",
+		kind: "mutation",
+		right: pluginManage.name,
+		input: confirmedInstallation,
+		output: installedPlugin,
+		auditSubject: installationAudit,
+		prepare: async (input, ctx) => {
+			const { publisher } = pluginIdParts(pluginId(input.plugin));
+			const url = await sourceUrlOf(ctx.sql, publisher);
+			if (await isInstalled(ctx.sql, input.plugin))
+				throw alreadyInstalled(input.plugin);
+			const source = await fetchedSource(ctx, url);
+			const offer = confirmedOffer(source.plugins, input);
+			const bytes = await downloaded(ctx, offer);
+			return {
+				sourceUrl: url,
+				bytes,
+				requires:
+					installableDescriptionOf(bytes, offer, workbenchVersion).requires ??
+					{},
+				offers: source.plugins,
+			};
+		},
+		execute: async (input, ctx, artifact) => {
+			const { publisher, name } = pluginIdParts(pluginId(input.plugin));
+			const [source] = z
+				.array(sourceRow)
+				.max(1)
+				.parse(
+					await ctx.sql`
+						SELECT id, url FROM core.plugin_sources
+						WHERE publisher = ${publisher}
+						FOR SHARE`,
+				);
+			if (source === undefined) throw sourceNotFound(publisher);
+			if (source.url !== artifact.sourceUrl)
+				throw sourceMoved(input.plugin, {
+					fetched: artifact.sourceUrl,
+					current: source.url,
+				});
+			const missingRequirements = await missingRequirementsOf(
+				ctx.sql,
+				artifact.requires,
+				artifact.offers,
 			);
-		if (source === undefined) throw sourceNotFound(publisher);
-		if (source.url !== artifact.sourceUrl)
-			throw sourceMoved(input.plugin, {
-				fetched: artifact.sourceUrl,
-				current: source.url,
-			});
-		const missingRequirements = await missingRequirementsOf(
-			ctx.sql,
-			artifact.requires,
-			artifact.offers,
-		);
-		const [installed] = await ctx.sql`
-			INSERT INTO core.plugins (publisher, name, version, digest, source, source_id, active, artifact, installed_at)
-			VALUES (${publisher}, ${name}, ${input.version}, ${input.digest}, 'added', ${source.id}, false, ${artifact.bytes}, ${ctx.now()})
-			ON CONFLICT (publisher, name) DO NOTHING
-			RETURNING 1`;
-		if (installed === undefined) throw alreadyInstalled(input.plugin);
-		return {
-			plugin: input.plugin,
-			version: input.version,
-			digest: input.digest,
-			source: { publisher, url: source.url },
-			missingRequirements: [...missingRequirements],
-		};
-	},
-});
+			const [installed] = await ctx.sql`
+				INSERT INTO core.plugins (publisher, name, version, digest, source, source_id, active, artifact, installed_at)
+				VALUES (${publisher}, ${name}, ${input.version}, ${input.digest}, 'added', ${source.id}, false, ${artifact.bytes}, ${ctx.now()})
+				ON CONFLICT (publisher, name) DO NOTHING
+				RETURNING 1`;
+			if (installed === undefined) throw alreadyInstalled(input.plugin);
+			return {
+				plugin: input.plugin,
+				version: input.version,
+				digest: input.digest,
+				source: { publisher, url: source.url },
+				missingRequirements: [...missingRequirements],
+			};
+		},
+	});
+}

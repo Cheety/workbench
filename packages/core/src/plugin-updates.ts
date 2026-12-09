@@ -343,7 +343,10 @@ async function installedFromSource(
 	};
 }
 
-export function updatePluginOperationOf(attempted: AttemptedPlugins) {
+export function updatePluginOperationOf(
+	attempted: AttemptedPlugins,
+	workbenchVersion: string,
+) {
 	return defineInstanceOperation<
 		ConfirmedInstallation,
 		UpdatedPlugin,
@@ -378,7 +381,9 @@ export function updatePluginOperationOf(attempted: AttemptedPlugins) {
 				sourceId: installed.sourceId,
 				sourceUrl: installed.url,
 				bytes,
-				requires: installableDescriptionOf(bytes, offer).requires ?? {},
+				requires:
+					installableDescriptionOf(bytes, offer, workbenchVersion).requires ??
+					{},
 				offers,
 			};
 		},

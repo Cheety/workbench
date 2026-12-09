@@ -86,6 +86,7 @@ export type OperationHarnessOptions = {
 	readonly connections?: number;
 	readonly execTimer?: SetTimer;
 	readonly sources?: SourcesClient;
+	readonly workbenchVersion?: string;
 };
 
 export type HarnessMember = {
@@ -229,6 +230,7 @@ export async function startOperationHarness(
 			now,
 			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
 			sources: options.sources ?? OFFLINE_SOURCES,
+			workbenchVersion: options.workbenchVersion,
 			logger,
 		});
 		const rejected = new Set(options.rejectedPlugins);

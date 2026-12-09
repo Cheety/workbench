@@ -54,7 +54,7 @@ import {
 	restartInstanceOperation,
 } from "./plugin-administration.ts";
 import { downgradePluginOperationOf } from "./plugin-downgrades.ts";
-import { installPluginOperation } from "./plugin-installation.ts";
+import { installPluginOperationOf } from "./plugin-installation.ts";
 import {
 	type ActiveRegistrations,
 	listPluginRegistrationsOf,
@@ -137,6 +137,7 @@ export type CoreOperationsInput = {
 	readonly overrides: DeclaredOverrides;
 	readonly registrations: ActiveRegistrations;
 	readonly attempted: AttemptedPlugins;
+	readonly workbenchVersion: string;
 };
 
 /**
@@ -150,6 +151,7 @@ export function coreOperations({
 	overrides,
 	registrations,
 	attempted,
+	workbenchVersion,
 }: CoreOperationsInput): readonly RegisteredOperation[] {
 	const plugin = pluginAdministrationOperationsOf(attempted);
 	const uninstallation = pluginUninstallationOperationsOf(attempted);
@@ -322,11 +324,15 @@ export function coreOperations({
 			pluginSourceOperations.removeSource,
 			INSTANCE_ADMIN,
 		),
-		instanceOperationOf(CORE_OWNER, installPluginOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			installPluginOperationOf(workbenchVersion),
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(CORE_OWNER, checkForUpdatesOperation, INSTANCE_ADMIN),
 		instanceOperationOf(
 			CORE_OWNER,
-			updatePluginOperationOf(attempted),
+			updatePluginOperationOf(attempted, workbenchVersion),
 			INSTANCE_ADMIN,
 		),
 		instanceOperationOf(

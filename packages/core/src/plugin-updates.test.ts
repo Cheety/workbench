@@ -19,7 +19,8 @@ import {
 } from "./testing/operation-harness.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
-import { WORKBENCH_VERSION } from "./workbench-version.ts";
+
+const WORKBENCH_VERSION = "2.4.0";
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
@@ -95,6 +96,7 @@ async function startInstance(): Promise<Instance> {
 		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
+		workbenchVersion: WORKBENCH_VERSION,
 		now: () => now,
 		sources: sourcesClientOf({
 			fetch: source.fetch,
@@ -739,7 +741,7 @@ describe("the checks of an update", () => {
 	test("reject a version whose workbench range the version of the instance misses, keeping the installed one", async () => {
 		const instance = await startWithGalleryInstalled();
 		const incompatible = artifactOf(GALLERY, "2.0.0", {
-			workbench: `>${WORKBENCH_VERSION}`,
+			workbench: "^3.0.0",
 		});
 		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: incompatible }]);
 
@@ -750,6 +752,7 @@ describe("the checks of an update", () => {
 			failure: {
 				kind: "rejected",
 				code: "core.plugin_incompatible_workbench",
+				detail: expect.stringContaining("this instance is 2.4.0"),
 			},
 		});
 		expect(await storedGallery(instance)).toMatchObject([{ version: "1.0.0" }]);

@@ -139,6 +139,7 @@ export async function startPlugins(
 				),
 				registrations: activeRegistrationsOf(active, acceptedContributions),
 				attempted: attemptedPluginsOf(active, failures.all),
+				workbenchVersion: options.workbenchVersion,
 			}),
 			...active.flatMap((plugin) => plugin.operations),
 		]),
