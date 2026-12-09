@@ -587,6 +587,7 @@ describe("loadConfig with Worker-Prozesse", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
+			randomBytes: countingRandomBytes(),
 		});
 
 		expect(config.jobShare).toEqual({
@@ -605,6 +606,7 @@ describe("loadConfig with Worker-Prozesse", () => {
 				WORKER_PLUGINS: "acme/gallery",
 			},
 			readSecretFile: noSecretFiles,
+			randomBytes: countingRandomBytes(),
 		});
 
 		expect(config.jobShare).toEqual({
@@ -636,6 +638,7 @@ describe("loadConfig with Worker-Prozesse", () => {
 				WORKER_JOB_CLASSES: LONGEST_JOB_CLASS,
 			},
 			readSecretFile: noSecretFiles,
+			randomBytes: countingRandomBytes(),
 		});
 
 		expect(config.jobShare.workerJobs.jobClasses).toEqual([LONGEST_JOB_CLASS]);
