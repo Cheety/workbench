@@ -436,4 +436,50 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 			),
 		).toEqual([{ is_queued: true }]);
 	});
+
+	test("fails and changes nothing when the schema it rebuilt lacks a table the Snapshot holds", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		await gallery.harness.sql.unsafe(`
+			CREATE TABLE plugin_acme__gallery.extra (label text NOT NULL);
+			INSERT INTO plugin_acme__gallery.extra (label) VALUES ('kept');
+		`);
+		await updateToVersion2(gallery);
+		await changeDataInVersion2(gallery);
+		await downgradeToVersion1(gallery);
+
+		const restoring = restore(gallery);
+
+		await expect(restoring).rejects.toThrow(/plugin_acme__gallery\.extra/);
+		expect(
+			await rows(
+				gallery,
+				`SELECT migration FROM core.migrations WHERE schema_name = '${GALLERY_SCHEMA}' ORDER BY migration`,
+			),
+		).toEqual([
+			{ migration: "0001_create_pictures.sql" },
+			{ migration: "0002_add_captions.sql" },
+		]);
+		expect(
+			await rows(
+				gallery,
+				"SELECT title, caption FROM plugin_acme__gallery.pictures ORDER BY id",
+			),
+		).toEqual([
+			{ title: "Placeholder", caption: null },
+			{ title: "Sunrise", caption: null },
+			{ title: "Noon", caption: "bright" },
+		]);
+		expect(
+			await rows(gallery, "SELECT label FROM plugin_acme__gallery.extra"),
+		).toEqual([{ label: "kept" }]);
+		expect(
+			await rows(
+				gallery,
+				`SELECT id FROM core.objects WHERE plugin = '${GALLERY}' ORDER BY id`,
+			),
+		).toEqual([{ id: "noon" }, { id: "sunset" }]);
+		await expect(restore(gallery)).rejects.toThrow(
+			/plugin_acme__gallery\.extra/,
+		);
+	});
 });
