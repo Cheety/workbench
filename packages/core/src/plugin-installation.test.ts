@@ -43,6 +43,7 @@ type ArtifactOptions = {
 	readonly version?: string;
 	readonly requires?: Readonly<Record<string, string>>;
 	readonly catalog?: unknown;
+	readonly catalogFile?: string;
 	readonly extraEntries?: readonly TarEntry[];
 };
 
@@ -72,7 +73,8 @@ function artifactOf(options: ArtifactOptions = {}): Uint8Array<ArrayBuffer> {
 		{ path: "client/styles-3c4d.css", content: ".tiles { color: red; }\n" },
 		{
 			path: "catalog.json",
-			content: JSON.stringify(options.catalog ?? VALID_CATALOG),
+			content:
+				options.catalogFile ?? JSON.stringify(options.catalog ?? VALID_CATALOG),
 		},
 		...(options.extraEntries ?? []),
 	]);
@@ -512,6 +514,20 @@ describe("the checks of an artifact", () => {
 	test("reject an artifact whose catalog violates its schema", async () => {
 		const instance = await startInstance();
 		const bytes = artifactOf({ catalog: { views: [{ id: 1 }] } });
+		const digest = await offerGallery(instance, bytes, {});
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "rejected", code: "core.artifact_catalog_invalid" },
+		});
+		expect(await installedPlugins(instance.harness)).toEqual([]);
+	});
+
+	test("reject an artifact whose catalog is no JSON", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf({ catalogFile: "{ views: [" });
 		const digest = await offerGallery(instance, bytes, {});
 
 		const result = await install(instance, digest);

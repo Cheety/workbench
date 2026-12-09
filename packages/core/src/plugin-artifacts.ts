@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
 	checkArtifactEntry,
 	InvalidArtifactError,
+	type InvalidArtifactProblem,
 	readArtifactArchive,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
@@ -229,7 +230,7 @@ function describedArtifact(
 	expected: { readonly pluginId: string; readonly version: string },
 ): ArtifactDescription {
 	const parsed = descriptionSchema.safeParse(
-		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE),
+		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE, "malformed"),
 	);
 	if (!parsed.success)
 		throw new InvalidArtifactError(
@@ -288,7 +289,9 @@ function catalogOf(
 ): ValidClientCatalog | undefined {
 	if (description.client === null) return undefined;
 	const { catalog } = description.client;
-	const checked = checkClientCatalog(jsonIn(archive, catalog));
+	const checked = checkClientCatalog(
+		jsonIn(archive, catalog, "catalog_invalid"),
+	);
 	if (checked.catalog === undefined)
 		throw new InvalidArtifactError(
 			`the catalog ${quote(catalog)} is invalid: ${checked.problem}`,
@@ -330,14 +333,15 @@ const decoder = new TextDecoder();
 function jsonIn(
 	archive: ReadonlyMap<string, Uint8Array>,
 	path: string,
+	problem: InvalidArtifactProblem,
 ): unknown {
 	const bytes = archive.get(path);
 	if (bytes === undefined)
-		throw new InvalidArtifactError(`the archive lacks ${quote(path)}`);
+		throw new InvalidArtifactError(`the archive lacks ${quote(path)}`, problem);
 	try {
 		return JSON.parse(decoder.decode(bytes));
 	} catch {
-		throw new InvalidArtifactError(`${quote(path)} is not valid JSON`);
+		throw new InvalidArtifactError(`${quote(path)} is not valid JSON`, problem);
 	}
 }
 
