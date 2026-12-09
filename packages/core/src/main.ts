@@ -25,6 +25,7 @@ import {
 } from "./plugin-cache.ts";
 import { deleteDataOfUninstalledPlugins } from "./plugin-data-deletions.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
+import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
@@ -179,6 +180,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 					migrationRunner,
 					stopSignal,
 					async (connection) => {
+						await restorePluginSnapshots(connection, logger);
 						await takePluginSnapshots(connection, { now, logger });
 						return loadActivePlugins(sql, cache);
 					},

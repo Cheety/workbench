@@ -95,7 +95,7 @@ async function deletePluginData(sql: SQL, plugin: string): Promise<void> {
 	await sql`DELETE FROM core.plugin_snapshots WHERE plugin = ${plugin}`;
 }
 
-async function findDependentsOutside(
+export async function findDependentsOutside(
 	sql: SQL,
 	schema: string,
 ): Promise<readonly string[]> {

@@ -89,6 +89,14 @@ export function verifyArtifact(
 	return { description, archive, catalog: catalogOf(archive, description) };
 }
 
+export function migrationsInArtifact(
+	bytes: Uint8Array,
+	expected: { readonly pluginId: string; readonly version: string },
+): readonly Migration[] {
+	const { description, archive } = verifyArtifact(bytes, expected);
+	return migrationsOf(archive, description);
+}
+
 export async function loadArtifacts(
 	cache: ArtifactCache,
 	artifacts: readonly StoredArtifact[],
