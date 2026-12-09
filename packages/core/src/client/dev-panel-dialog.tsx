@@ -1,5 +1,5 @@
 import { Button, useMessages } from "@workbench/ui";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { ClientPlugins } from "./client-plugins.ts";
 import { type DevPanelPlugin, devPanelOf } from "./dev-panel.ts";
 import { latestRequest } from "./latest-request.ts";
@@ -23,7 +23,7 @@ export function DevPanelDialog({ session, plugins }: DevPanelDialogProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const headingId = useId();
 	const [state, setState] = useState<DevPanelState>({ kind: "loading" });
-	const openings = useMemo(latestRequest, []);
+	const [openings] = useState(latestRequest);
 
 	const open = () => {
 		const isLatest = openings.start();

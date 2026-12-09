@@ -315,7 +315,7 @@ function useWorkspaceLayout(
 function useTheme(
 	session: Session,
 ): (settings: readonly ListedSetting[]) => void {
-	const latest = useMemo(latestRequest, []);
+	const [latest] = useState(latestRequest);
 	const hints = useMemo(() => themeHintsOf(window), []);
 	useEffect(() => {
 		const isLatest = latest.start();
