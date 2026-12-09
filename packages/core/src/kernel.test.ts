@@ -34,6 +34,7 @@ import {
 	migrateSchemas,
 } from "./schema-migrations.ts";
 import { schemaName } from "./schema-name.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
 import {
 	createFreshDatabase,
@@ -157,6 +158,7 @@ async function start(scenario: Scenario) {
 		capabilityProviders: scenario.capabilityProviders ?? {},
 		migrateSchemas: scenario.migrateSchemas ?? migratingIntoFreshDatabase(),
 		hookTimeout: scenario.hookTimeout ?? NEVER_EXPIRING,
+		sources: OFFLINE_SOURCES,
 		...(scenario.stopSignal === undefined
 			? {}
 			: { stopSignal: scenario.stopSignal }),
@@ -1441,6 +1443,7 @@ describe("plugin kernel", () => {
 			capabilityProviders: {},
 			migrateSchemas: migratingIntoFreshDatabase(),
 			hookTimeout: NEVER_EXPIRING,
+			sources: OFFLINE_SOURCES,
 			logger,
 		});
 
@@ -1772,6 +1775,7 @@ describe("plugin kernel", () => {
 			capabilityProviders: {},
 			migrateSchemas: migratingIntoFreshDatabase(),
 			hookTimeout: NEVER_EXPIRING,
+			sources: OFFLINE_SOURCES,
 			logger,
 		});
 

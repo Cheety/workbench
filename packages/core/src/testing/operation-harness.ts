@@ -130,6 +130,7 @@ export type HarnessClient = {
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
 	readonly sql: SQL;
+	readonly databaseUrl: string;
 	restartsRequested(): number;
 	createWorkspace(
 		name: string,
@@ -227,6 +228,7 @@ export async function startOperationHarness(
 			packages: options.plugins,
 			now,
 			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
+			sources: options.sources ?? OFFLINE_SOURCES,
 			logger,
 		});
 		const rejected = new Set(options.rejectedPlugins);
@@ -341,6 +343,7 @@ function harnessOf(
 		logEntries: entries,
 		restartsRequested: () => restartsRequested,
 		sql: database.sql,
+		databaseUrl: database.url,
 		createWorkspace: async (name, members) => {
 			const id = newId();
 			const createdAt = now();

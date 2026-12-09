@@ -829,6 +829,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.adoptWorkspaceLayout", kind: "mutation" },
 				{ name: "core.approveOverride", kind: "mutation" },
 				{ name: "core.changeSourceUrl", kind: "mutation" },
+				{ name: "core.checkForUpdates", kind: "mutation" },
 				{ name: "core.clearInstanceSetting", kind: "mutation" },
 				{ name: "core.clearShortcut", kind: "mutation" },
 				{ name: "core.clearUserSetting", kind: "mutation" },
@@ -892,6 +893,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.setWorkspaceSetting", kind: "mutation" },
 				{ name: "core.uninstallPlugin", kind: "mutation" },
 				{ name: "core.unlockSetting", kind: "mutation" },
+				{ name: "core.updatePlugin", kind: "mutation" },
 			],
 		});
 	});

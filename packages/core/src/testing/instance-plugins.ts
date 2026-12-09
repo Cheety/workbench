@@ -9,6 +9,8 @@ import {
 import type { Logger } from "../logger.ts";
 import { providePluginServiceAccounts } from "../plugin-service-accounts.ts";
 import { type MigrationRunner, migrateSchemas } from "../schema-migrations.ts";
+import type { SourcesClient } from "../sources-client.ts";
+import { OFFLINE_SOURCES } from "./fake-source.ts";
 
 export type InstancePluginsStart = {
 	readonly sql: SQL;
@@ -16,6 +18,7 @@ export type InstancePluginsStart = {
 	readonly packages: readonly PluginPackage[];
 	readonly now: () => Date;
 	readonly newId: () => string;
+	readonly sources?: SourcesClient;
 	readonly logger: Logger;
 };
 
@@ -26,7 +29,7 @@ const HOOK_TIMEOUT_MS = 10_000;
 export async function startInstancePlugins(
 	start: InstancePluginsStart,
 ): Promise<RunningPlugins> {
-	const { sql, runner, packages, now, newId, logger } = start;
+	const { sql, runner, packages, now, newId, sources, logger } = start;
 	const started = await startPluginsWithServiceAccounts(
 		{
 			startPlugins: () =>
@@ -37,6 +40,7 @@ export async function startInstancePlugins(
 					migrateSchemas: (schemas) =>
 						migrateSchemas(runner, schemas, NOT_STOPPED),
 					hookTimeout: { ms: HOOK_TIMEOUT_MS, setTimer: setSystemTimer },
+					sources: sources ?? OFFLINE_SOURCES,
 					logger,
 				}),
 			providePluginServiceAccounts: (active) =>

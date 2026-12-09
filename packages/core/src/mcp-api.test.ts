@@ -155,6 +155,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_adoptWorkspaceLayout",
 			"core_approveOverride",
 			"core_changeSourceUrl",
+			"core_checkForUpdates",
 			"core_clearInstanceSetting",
 			"core_clearShortcut",
 			"core_clearUserSetting",
@@ -218,6 +219,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_setWorkspaceSetting",
 			"core_uninstallPlugin",
 			"core_unlockSetting",
+			"core_updatePlugin",
 		]);
 		const addEntryTool = tools.find(
 			(tool) => tool.name === "acme__ledger_addEntry",

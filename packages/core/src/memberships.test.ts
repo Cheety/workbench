@@ -111,6 +111,7 @@ async function startBellPipeline(
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		sources: OFFLINE_SOURCES,
 		logger,
 	});
 	cleanups.push(async () => {

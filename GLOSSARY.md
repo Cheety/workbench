@@ -99,7 +99,7 @@ Ein Plugin, das ein anderes im Manifest unter `optional` mit einem SemVer-Bereic
 _Avoid_: Soft Dependency, Peer Dependency, Empfehlung
 
 **Snapshot**:
-Die Sicherung eines Plugins, die der Kernel vor der Migration auf eine neue Version anlegt: das Schema des Plugins und seine Zeilen in den Tabellen des Cores. Ein Downgrade spielt sie zurück; je Plugin bleiben die letzten drei.
+Die Sicherung eines Plugins, die der Kernel vor der Migration auf eine neue Version anlegt: das Schema des Plugins und seine Zeilen in den Tabellen des Cores. Ein Downgrade spielt sie zurück; je Plugin bleiben die letzten drei (ADR-0072).
 _Avoid_: Backup (das sichert die ganze Datenbank), Dump, Checkpoint
 
 **Capability**:

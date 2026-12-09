@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import type { Sql } from "@workbench/sdk";
 import { type ReservedSQL, SQL } from "bun";
 import type { Secret } from "./config.ts";
 import { pauseUnlessStopped } from "./database-wait.ts";
@@ -95,8 +96,38 @@ export async function migrateSchemas(
 	schemas: readonly SchemaMigrations[],
 	stopSignal: AbortSignal,
 ): Promise<MigrationRun> {
-	if (stopSignal.aborted) return STOPPED;
-	const { logger } = runner;
+	const locked = await withMigrationLock(
+		runner,
+		stopSignal,
+		async (connection): Promise<MigrationRun> => {
+			await createMigrationsTable(connection);
+			const outcomes: SchemaMigrationOutcome[] = [];
+			for (const schema of schemas) {
+				const outcome = await migrateSchema(
+					connection,
+					schema,
+					runner.logger,
+					stopSignal,
+				);
+				if (outcome === "stopped") return STOPPED;
+				outcomes.push(outcome);
+			}
+			return { stopped: false, outcomes };
+		},
+	);
+	return locked.stopped ? STOPPED : locked.value;
+}
+
+export type LockedWork<T> =
+	| { readonly stopped: false; readonly value: T }
+	| { readonly stopped: true };
+
+export async function withMigrationLock<T>(
+	runner: MigrationRunner,
+	stopSignal: AbortSignal,
+	work: (connection: ReservedSQL) => Promise<T>,
+): Promise<LockedWork<T>> {
+	if (stopSignal.aborted) return { stopped: true };
 	const sql = new SQL(runner.databaseUrl.reveal(), {
 		max: 1,
 		connectionTimeout: runner.connectionTimeoutMs / 1000,
@@ -106,23 +137,11 @@ export async function migrateSchemas(
 		try {
 			await connection`SELECT set_config('statement_timeout', ${String(runner.statementTimeoutMs)}, false)`;
 			const lock = await acquireLock(connection, runner, stopSignal);
-			if (lock === "stopped") return STOPPED;
+			if (lock === "stopped") return { stopped: true };
 			try {
-				await createMigrationsTable(connection);
-				const outcomes: SchemaMigrationOutcome[] = [];
-				for (const schema of schemas) {
-					const outcome = await migrateSchema(
-						connection,
-						schema,
-						logger,
-						stopSignal,
-					);
-					if (outcome === "stopped") return STOPPED;
-					outcomes.push(outcome);
-				}
-				return { stopped: false, outcomes };
+				return { stopped: false, value: await work(connection) };
 			} finally {
-				await releaseLock(connection, logger);
+				await releaseLock(connection, runner.logger);
 			}
 		} finally {
 			connection.release();
@@ -130,6 +149,10 @@ export async function migrateSchemas(
 	} finally {
 		await sql.close();
 	}
+}
+
+export async function waitForMigrationLock(sql: Sql): Promise<void> {
+	await sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`;
 }
 
 async function acquireLock(

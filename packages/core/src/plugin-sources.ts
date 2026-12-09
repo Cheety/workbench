@@ -72,7 +72,9 @@ const listedSources = z.object({
 	),
 });
 
-const FAILURE_CODES: Readonly<Record<SourceFailureReason, string>> = {
+export const SOURCE_FAILURE_CODES: Readonly<
+	Record<SourceFailureReason, string>
+> = {
 	timed_out: "source_timed_out",
 	server_error: "source_server_error",
 	not_served: "source_not_served",
@@ -94,13 +96,13 @@ export async function fetchedSource(
 	if (outcome.kind === "failed")
 		throw new OperationError(
 			"rejected",
-			FAILURE_CODES[outcome.reason],
+			SOURCE_FAILURE_CODES[outcome.reason],
 			outcome.detail,
 		);
 	return outcome.source;
 }
 
-function offeredOf(source: FetchedSource): string {
+export function offeredOf(source: FetchedSource): string {
 	return JSON.stringify(
 		source.plugins.map(({ id, version, description, requires, artifact }) => ({
 			id,

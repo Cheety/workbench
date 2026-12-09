@@ -61,6 +61,10 @@ import {
 } from "./plugin-registrations.ts";
 import { pluginSourceOperations } from "./plugin-sources.ts";
 import { pluginUninstallationOperationsOf } from "./plugin-uninstallation.ts";
+import {
+	checkForUpdatesOperation,
+	updatePluginOperationOf,
+} from "./plugin-updates.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
@@ -318,6 +322,12 @@ export function coreOperations({
 			INSTANCE_ADMIN,
 		),
 		instanceOperationOf(CORE_OWNER, installPluginOperation, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, checkForUpdatesOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			updatePluginOperationOf(attempted),
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(
 			CORE_OWNER,
 			uninstallation.previewPluginUninstallation,

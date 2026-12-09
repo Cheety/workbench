@@ -473,6 +473,7 @@ async function startLedgerPipeline(
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		sources: OFFLINE_SOURCES,
 		logger,
 	});
 	cleanups.push(async () => {
@@ -543,6 +544,8 @@ async function startCoreJobQueue(
 		jobs: registerJobs(
 			coreJobs(
 				registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+				OFFLINE_SOURCES,
+				{ ms: 10_000, setTimer: setSystemTimer },
 				logger,
 			),
 		),

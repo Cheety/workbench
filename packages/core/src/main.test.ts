@@ -423,6 +423,58 @@ function startGallerySource(digest: string, artifact: Uint8Array): FakeSource {
 	return source;
 }
 
+const GALLERY_UPDATE_VERSION = "2.0.0";
+
+function galleryUpdateArtifact(): Uint8Array {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: GALLERY,
+		version: GALLERY_UPDATE_VERSION,
+		essential: false,
+		server: "server/plugin.js",
+		migrations: [
+			"migrations/0001_create_pictures.sql",
+			"migrations/0002_add_captions.sql",
+		],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: GALLERY_PLUGIN },
+		{
+			path: "migrations/0001_create_pictures.sql",
+			content: "CREATE TABLE pictures (id text PRIMARY KEY);",
+		},
+		{
+			path: "migrations/0002_add_captions.sql",
+			content: "ALTER TABLE pictures ADD COLUMN caption text;",
+		},
+	]);
+}
+
+function offerGalleryUpdate(source: FakeSource, artifact: Uint8Array): void {
+	const path = `acme-gallery-${GALLERY_UPDATE_VERSION}.tar.gz`;
+	source.serve(path, artifact);
+	source.serve(
+		SOURCE_FILE,
+		JSON.stringify({
+			format: 1,
+			publisher: "acme",
+			plugins: [
+				{
+					id: GALLERY,
+					version: GALLERY_UPDATE_VERSION,
+					artifact: {
+						url: source.urlOf(path).href,
+						sha256: sha256Of(artifact),
+					},
+				},
+			],
+			signature: null,
+		}),
+	);
+}
+
 async function succeeded(response: Promise<Response>): Promise<unknown> {
 	const settled = await response;
 	const body: unknown = await settled.json();
@@ -1171,6 +1223,103 @@ describe("plugins of an instance", () => {
 			pictures: [{ id: "sunset" }],
 			data: { schemas: 1, migrations: 1, objects: 1 },
 		});
+	});
+
+	test("keep exactly one Snapshot of an updated plugin, taken before its new version migrates, when two instances start at once", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
+		const admin = await instanceAdmin(database);
+		await createWorkspace(database.sql, WORKSPACE);
+		await grantMembership(database.sql, {
+			workspace: WORKSPACE.id,
+			actor: { kind: "service_account", id: admin.serviceAccount },
+			role: roleName("owner"),
+			createdAt: WORKSPACE.createdAt,
+		});
+		const artifact = galleryArtifact();
+		const source = startGallerySource(sha256Of(artifact), artifact);
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
+		const inFirst = (operation: string, input: unknown) =>
+			callInstanceOperation(first.url, admin.token, operation, input);
+		await inFirst("core.addSource", { url: source.urlOf(SOURCE_FILE).href });
+		await inFirst("core.installPlugin", {
+			plugin: GALLERY,
+			version: GALLERY_VERSION,
+			digest: sha256Of(artifact),
+			isFullAccessAcknowledged: true,
+		});
+		await inFirst("core.activatePlugin", { plugin: GALLERY });
+		await restartOverHttp(first.url, admin.token);
+		await first.instance.exited;
+		const second = await startInstance(env);
+		const inSecond = (operation: string, input: unknown) =>
+			callInstanceOperation(second.url, admin.token, operation, input);
+		await callWorkspaceOperation(
+			second.url,
+			admin.token,
+			`${GALLERY}.addPicture`,
+			{ id: "sunset" },
+		);
+		const update = galleryUpdateArtifact();
+		offerGalleryUpdate(source, update);
+		await inSecond("core.checkForUpdates", {});
+		await inSecond("core.updatePlugin", {
+			plugin: GALLERY,
+			version: GALLERY_UPDATE_VERSION,
+			digest: sha256Of(update),
+			isFullAccessAcknowledged: true,
+		});
+		const pending = await inSecond("core.getRestartStatus", {});
+		await restartOverHttp(second.url, admin.token);
+		await second.instance.exited;
+
+		const startups = await Promise.all([
+			startInstance(env),
+			startInstance(env),
+		]);
+
+		const entries = startups.flatMap(({ startup }) => startup);
+		const snapshots = [
+			...(await database.sql`
+				SELECT snapshot.plugin, snapshot.version, snapshot.replaced_by_version, rows.content
+				FROM core.plugin_snapshots snapshot
+				JOIN core.plugin_snapshot_rows rows ON rows.snapshot_id = snapshot.id
+				WHERE rows.relation = 'plugin_acme__gallery.pictures'`),
+		];
+		expect(pending).toMatchObject({
+			isRestartPending: true,
+			pendingPlugins: [{ plugin: GALLERY, isMarkedActive: true }],
+		});
+		expect(
+			entries.filter(({ message }) => message === "plugin snapshot taken"),
+		).toMatchObject([
+			{
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				replacedBy: GALLERY_UPDATE_VERSION,
+			},
+		]);
+		expect(
+			entries.filter(
+				({ message, migration }) =>
+					message === "migration applied" &&
+					migration === "0002_add_captions.sql",
+			),
+		).toHaveLength(1);
+		expect(snapshots).toEqual([
+			{
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				replaced_by_version: GALLERY_UPDATE_VERSION,
+				content: { id: "sunset" },
+			},
+		]);
+		expect([
+			...(await database.sql`SELECT id, caption FROM plugin_acme__gallery.pictures`),
+		]).toEqual([{ id: "sunset", caption: null }]);
 	});
 });
 

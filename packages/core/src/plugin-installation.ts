@@ -27,16 +27,16 @@ import type {
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
-const confirmedInstallation = z.object({
+export const confirmedInstallation = z.object({
 	plugin: z.string().refine(isPluginId, "Not a plugin ID"),
 	version: z.string().min(1),
 	digest: z.string().regex(SHA256_PATTERN),
 	isFullAccessAcknowledged: z.literal(true),
 });
 
-type ConfirmedInstallation = z.infer<typeof confirmedInstallation>;
+export type ConfirmedInstallation = z.infer<typeof confirmedInstallation>;
 
-const requirement = z.object({ plugin: z.string(), range: z.string() });
+export const requirement = z.object({ plugin: z.string(), range: z.string() });
 
 type Requirement = z.infer<typeof requirement>;
 
@@ -103,27 +103,34 @@ async function sourceUrlOf(sql: Sql, publisher: string): Promise<string> {
 	return source.url;
 }
 
-function confirmedOffer(
+export function confirmedOffer(
 	offers: readonly SourcePluginOffer[],
 	{ plugin, version, digest }: ConfirmedInstallation,
 ): SourcePluginOffer {
-	const offer = offers.find(({ id }) => id === plugin);
-	if (offer === undefined)
+	const offered = offers.filter(({ id }) => id === plugin);
+	if (offered.length === 0)
 		throw new OperationError(
 			"not_found",
 			"plugin_not_offered",
 			`the source of the publisher of ${quote(plugin)} does not offer it`,
 		);
-	if (offer.version !== version || offer.artifact.sha256 !== digest)
+	const offer = offered.find((candidate) => candidate.version === version);
+	if (offer === undefined)
 		throw new OperationError(
 			"conflict",
 			"plugin_offer_changed",
-			`the source now offers ${quote(plugin)} ${offer.version} with the digest ${offer.artifact.sha256}, not the confirmed ${version} with ${digest}; confirm the installation again`,
+			`the source no longer offers ${quote(plugin)} ${version} but ${offered.map((candidate) => candidate.version).join(", ")}; confirm the installation again`,
+		);
+	if (offer.artifact.sha256 !== digest)
+		throw new OperationError(
+			"conflict",
+			"plugin_offer_changed",
+			`the source now offers ${quote(plugin)} ${version} with the digest ${offer.artifact.sha256}, not the confirmed ${digest}; confirm the installation again`,
 		);
 	return offer;
 }
 
-function sourceMoved(
+export function sourceMoved(
 	plugin: string,
 	{ fetched, current }: { readonly fetched: string; readonly current: string },
 ): OperationError {
@@ -149,7 +156,7 @@ async function isInstalled(sql: Sql, plugin: string): Promise<boolean> {
 	return installed !== undefined;
 }
 
-async function downloaded(
+export async function downloaded(
 	ctx: PreparationContext,
 	offer: SourcePluginOffer,
 ): Promise<Uint8Array> {
@@ -170,7 +177,7 @@ async function downloaded(
 	return outcome.bytes;
 }
 
-function requirementsIn(
+export function requirementsIn(
 	bytes: Uint8Array,
 	{ id, version }: SourcePluginOffer,
 ): Readonly<Record<string, string>> {
@@ -196,7 +203,7 @@ function requirementsIn(
 	}
 }
 
-async function missingRequirementsOf(
+export async function missingRequirementsOf(
 	sql: Sql,
 	requires: Readonly<Record<string, string>>,
 	freshOffers: readonly SourcePluginOffer[],

@@ -17,6 +17,7 @@ import {
 	activatePlugin,
 	addSource,
 	changeSourceUrl,
+	checkForUpdates,
 	type DataChoice,
 	deactivatePlugin,
 	type InstalledFromSource,
@@ -25,6 +26,7 @@ import {
 	installPlugin,
 	listInstalledPlugins,
 	listSources,
+	type OfferedUpdate,
 	PLUGIN_REQUIRED,
 	previewPluginUninstallation,
 	removeSource,
@@ -32,7 +34,10 @@ import {
 	type Source,
 	type UninstallationPreview,
 	type Uninstalled,
+	type UpdatedPlugin,
+	type UpdatesCheck,
 	uninstallPlugin,
+	updatePlugin,
 } from "./plugin-administration-api.ts";
 import { PluginSourcesSection } from "./plugin-sources-section.tsx";
 import type { RealtimeChannels } from "./realtime-channels.ts";
@@ -42,6 +47,7 @@ import {
 	UnexpectedResponseError,
 } from "./session.ts";
 import { UninstallPluginDialog } from "./uninstall-plugin-dialog.tsx";
+import { UpdatePluginDialog } from "./update-plugin-dialog.tsx";
 
 type ListingState =
 	| { readonly kind: "loading" }
@@ -62,7 +68,12 @@ type ActionNotice =
 	| { readonly kind: "installed"; readonly installed: InstalledFromSource }
 	| { readonly kind: "install_failed"; readonly problemCode: string | null }
 	| { readonly kind: "uninstalled"; readonly uninstalled: Uninstalled }
-	| { readonly kind: "uninstall_failed"; readonly problemCode: string | null };
+	| { readonly kind: "uninstall_failed"; readonly problemCode: string | null }
+	| { readonly kind: "checking_updates" }
+	| { readonly kind: "updates_checked"; readonly check: UpdatesCheck }
+	| { readonly kind: "updates_check_failed" }
+	| { readonly kind: "updated"; readonly updated: UpdatedPlugin }
+	| { readonly kind: "update_failed"; readonly problemCode: string | null };
 
 const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.source_publisher_taken": "sourcePublisherTaken",
@@ -96,6 +107,14 @@ const INSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.artifact_unreachable": "artifactUnreachable",
 };
 
+const UPDATE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
+	...INSTALL_PROBLEMS,
+	"core.plugin_not_installed": "pluginNoLongerInstalled",
+	"core.plugin_update_not_newer": "pluginUpdateNotNewer",
+	"core.plugin_installation_changed": "pluginInstallationChanged",
+	[PLUGIN_REQUIRED]: "pluginStillRequired",
+};
+
 const UNINSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 	"core.plugin_not_installed": "pluginNoLongerInstalled",
@@ -127,6 +146,9 @@ export function PluginAdministrationPage({
 	const [previewed, setPreviewed] = useState<UninstallationPreview | null>(
 		null,
 	);
+	const updateDialog = useRef<HTMLDialogElement>(null);
+	const [confirmingUpdate, setConfirmingUpdate] =
+		useState<OfferedUpdate | null>(null);
 
 	const list = useCallback(() => {
 		const isLatest = listings.start();
@@ -236,6 +258,42 @@ export function PluginAdministrationPage({
 		);
 	};
 
+	const checkUpdates = () => {
+		setNotice({ kind: "checking_updates" });
+		checkForUpdates(session).then(
+			(check) => {
+				setNotice({ kind: "updates_checked", check });
+				list();
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setNotice({ kind: "updates_check_failed" });
+			},
+		);
+	};
+
+	const confirmUpdate = (update: OfferedUpdate) => {
+		setNotice({ kind: "none" });
+		setConfirmingUpdate(update);
+	};
+
+	useEffect(() => {
+		if (confirmingUpdate !== null) updateDialog.current?.showModal();
+	}, [confirmingUpdate]);
+
+	const update = (offered: OfferedUpdate) => {
+		updatePlugin(session, offered).then(
+			(updated) => {
+				setNotice({ kind: "updated", updated });
+				list();
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setNotice({ kind: "update_failed", problemCode: problemCodeOf(error) });
+			},
+		);
+	};
+
 	const restart = () => {
 		setNotice({ kind: "restarting" });
 		restartInstance(session).catch((error: unknown) => {
@@ -268,10 +326,14 @@ export function PluginAdministrationPage({
 					messages={messages}
 					onChange={change}
 					onUninstall={confirmUninstallation}
+					onUpdate={confirmUpdate}
 				/>
 			) : null}
-			<div>
+			<div className="flex flex-wrap gap-2">
 				<Button onClick={restart}>{messages.restartInstance}</Button>
+				<Button variant="outline" onClick={checkUpdates}>
+					{messages.checkForUpdates}
+				</Button>
 			</div>
 			{listing.kind === "shown" ? (
 				<PluginSourcesSection
@@ -302,6 +364,12 @@ export function PluginAdministrationPage({
 				messages={messages}
 				onConfirm={uninstall}
 			/>
+			<UpdatePluginDialog
+				dialog={updateDialog}
+				update={confirmingUpdate}
+				messages={messages}
+				onConfirm={update}
+			/>
 		</main>
 	);
 }
@@ -311,11 +379,13 @@ function InstalledPluginsTable({
 	messages,
 	onChange,
 	onUninstall,
+	onUpdate,
 }: {
 	readonly plugins: readonly InstalledPlugin[];
 	readonly messages: ShellMessages;
 	readonly onChange: (plugin: InstalledPlugin) => void;
 	readonly onUninstall: (plugin: InstalledPlugin) => void;
+	readonly onUpdate: (update: OfferedUpdate) => void;
 }) {
 	return (
 		<table className="w-full border-collapse text-left">
@@ -352,7 +422,11 @@ function InstalledPluginsTable({
 						<td className="py-1 pr-4">{plugin.version}</td>
 						<td className="py-1 pr-4">{stateText(plugin, messages)}</td>
 						<td className="py-1 pr-4">
-							{plugin.hasNoMoreUpdates ? messages.pluginHasNoMoreUpdates : null}
+							<UpdateCell
+								plugin={plugin}
+								messages={messages}
+								onUpdate={onUpdate}
+							/>
 						</td>
 						<td className="py-1">
 							<div className="flex flex-wrap gap-2">
@@ -387,6 +461,40 @@ function InstalledPluginsTable({
 				))}
 			</tbody>
 		</table>
+	);
+}
+
+function UpdateCell({
+	plugin,
+	messages,
+	onUpdate,
+}: {
+	readonly plugin: InstalledPlugin;
+	readonly messages: ShellMessages;
+	readonly onUpdate: (update: OfferedUpdate) => void;
+}) {
+	const { availableUpdate } = plugin;
+	if (availableUpdate === null)
+		return plugin.hasNoMoreUpdates ? messages.pluginHasNoMoreUpdates : null;
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			<span>
+				{filled(messages.pluginUpdateAvailable, {
+					version: availableUpdate.version,
+				})}
+			</span>
+			<Button
+				variant="outline"
+				size="sm"
+				aria-label={filled(messages.updatePluginNamed, {
+					plugin: plugin.plugin,
+					version: availableUpdate.version,
+				})}
+				onClick={() => onUpdate({ ...plugin, availableUpdate })}
+			>
+				{messages.updatePlugin}
+			</Button>
+		</div>
 	);
 }
 
@@ -454,6 +562,21 @@ function noticeText(
 				"pluginUninstallFailed",
 				messages,
 			);
+		case "checking_updates":
+			return messages.updatesChecking;
+		case "updates_checked":
+			return updatesCheckedText(notice.check, messages);
+		case "updates_check_failed":
+			return messages.updatesCheckFailed;
+		case "updated":
+			return updatedText(notice.updated, messages);
+		case "update_failed":
+			return problemText(
+				UPDATE_PROBLEMS,
+				notice.problemCode,
+				"pluginUpdateFailed",
+				messages,
+			);
 	}
 }
 
@@ -476,6 +599,37 @@ function installedText(
 		return filled(messages.pluginInstalled, { plugin });
 	return filled(messages.pluginInstalledMissingRequirements, {
 		plugin,
+		requirements: missingRequirements
+			.map((required) => `${required.plugin} ${required.range}`)
+			.join(", "),
+	});
+}
+
+function updatesCheckedText(
+	{ sources, updates }: UpdatesCheck,
+	messages: ShellMessages,
+): string {
+	const count = String(updates.length);
+	const unchecked = sources
+		.filter(({ failure }) => failure !== null)
+		.map(({ publisher }) => publisher);
+	if (unchecked.length === 0) return filled(messages.updatesChecked, { count });
+	return filled(messages.updatesCheckedWithFailures, {
+		count,
+		publishers: unchecked.join(", "),
+	});
+}
+
+function updatedText(
+	{ plugin, version, replacedVersion, missingRequirements }: UpdatedPlugin,
+	messages: ShellMessages,
+): string {
+	if (missingRequirements.length === 0)
+		return filled(messages.pluginUpdated, { plugin, version, replacedVersion });
+	return filled(messages.pluginUpdatedMissingRequirements, {
+		plugin,
+		version,
+		replacedVersion,
 		requirements: missingRequirements
 			.map((required) => `${required.plugin} ${required.range}`)
 			.join(", "),
