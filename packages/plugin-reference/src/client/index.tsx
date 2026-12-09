@@ -2,6 +2,7 @@ import {
 	defineClientPlugin,
 	type ObjectPresence,
 	type PresenceSession,
+	type ShellWorkspace,
 } from "@workbench/sdk/client";
 import {
 	Button,
@@ -47,22 +48,39 @@ function keyedPresence(present: readonly ObjectPresence[]) {
 	});
 }
 
-function NoteBodyField({ noteId }: { readonly noteId: string }) {
-	const messages = useMessages(catalog.messages);
-	const workspace = useShownWorkspace();
-	const bodyId = useId();
+function useNoteBody(
+	workspace: ShellWorkspace,
+	noteId: string,
+): {
+	readonly body: NoteBody;
+	readonly change: NoteBodyEditor["change"];
+} {
 	const [body, setBody] = useState<NoteBody>({ kind: "opening" });
-	const editorRef = useRef<NoteBodyEditor | null>(null);
-
+	const editor = useRef<NoteBodyEditor | null>(null);
 	useEffect(() => {
-		if (workspace === null) return;
-		const editor = editNoteBody(workspace, noteId, setBody);
-		editorRef.current = editor;
+		const opened = editNoteBody(workspace, noteId, setBody);
+		editor.current = opened;
 		return () => {
-			editorRef.current = null;
-			editor.close();
+			editor.current = null;
+			opened.close();
 		};
 	}, [workspace, noteId]);
+	return {
+		body,
+		change: (shown, edited) => editor.current?.change(shown, edited),
+	};
+}
+
+function NoteBodyField({
+	workspace,
+	noteId,
+}: {
+	readonly workspace: ShellWorkspace;
+	readonly noteId: string;
+}) {
+	const messages = useMessages(catalog.messages);
+	const bodyId = useId();
+	const { body, change } = useNoteBody(workspace, noteId);
 
 	switch (body.kind) {
 		case "opening":
@@ -82,52 +100,57 @@ function NoteBodyField({ noteId }: { readonly noteId: string }) {
 						rows={4}
 						disabled={body.kind === "readable"}
 						className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
-						onChange={(event) =>
-							editorRef.current?.change(body.text, event.currentTarget.value)
-						}
+						onChange={(event) => change(body.text, event.currentTarget.value)}
 					/>
 				</div>
 			);
 	}
 }
 
+function useNotePresence(
+	workspace: ShellWorkspace,
+	noteId: string,
+): {
+	readonly present: readonly ObjectPresence[];
+	readonly reportSelection: (target: HTMLInputElement) => void;
+} {
+	const [present, setPresent] = useState<readonly ObjectPresence[]>([]);
+	const session = useRef<PresenceSession | null>(null);
+	useEffect(() => {
+		const entered = watchNotePresence(
+			workspace,
+			noteId,
+			selectionStateOf(0, 0),
+			setPresent,
+		);
+		session.current = entered;
+		return () => {
+			session.current = null;
+			entered.leave();
+		};
+	}, [workspace, noteId]);
+	return {
+		present,
+		reportSelection: (target) =>
+			session.current?.update(
+				selectionStateOf(target.selectionStart, target.selectionEnd),
+			),
+	};
+}
+
 function OpenedNote({
+	workspace,
 	note,
 	onLeave,
 }: {
+	readonly workspace: ShellWorkspace;
 	readonly note: ListedNote;
 	readonly onLeave: () => void;
 }) {
 	const messages = useMessages(catalog.messages);
-	const workspace = useShownWorkspace();
 	const draftId = useId();
 	const [draft, setDraft] = useState(note.title);
-	const [present, setPresent] = useState<readonly ObjectPresence[]>([]);
-	const sessionRef = useRef<PresenceSession | null>(null);
-
-	useEffect(() => {
-		if (workspace === null) {
-			setPresent([]);
-			return;
-		}
-		const session = watchNotePresence(
-			workspace,
-			note.id,
-			selectionStateOf(0, 0),
-			setPresent,
-		);
-		sessionRef.current = session;
-		return () => {
-			sessionRef.current = null;
-			session.leave();
-		};
-	}, [workspace, note.id]);
-
-	const reportSelection = (target: HTMLInputElement) => {
-		sessionRef.current?.update(
-			selectionStateOf(target.selectionStart, target.selectionEnd),
-		);
-	};
+	const { present, reportSelection } = useNotePresence(workspace, note.id);
 
 	return (
 		<article
@@ -149,7 +172,7 @@ function OpenedNote({
 					}}
 				/>
 			</div>
-			<NoteBodyField noteId={note.id} />
+			<NoteBodyField workspace={workspace} noteId={note.id} />
 			<ul aria-label={messages.notePresenceTitle} className="grid gap-1">
 				{keyedPresence(present).map(({ key, entry }) => (
 					<li key={key}>{formatPresence(messages.notePresenceEntry, entry)}</li>
@@ -164,23 +187,25 @@ function OpenedNote({
 	);
 }
 
-function useLiveNotes(): LiveNotes | null {
-	const workspace = useShownWorkspace();
-	const [notes, setNotes] = useState<LiveNotes | null>(null);
+function useLiveNotes(workspace: ShellWorkspace | null): LiveNotes | null {
+	const [watched, setWatched] = useState<{
+		readonly workspace: ShellWorkspace;
+		readonly notes: LiveNotes;
+	} | null>(null);
 	useEffect(() => {
-		if (workspace === null) {
-			setNotes(null);
-			return;
-		}
-		return watchNotes(workspace, setNotes);
+		if (workspace === null) return;
+		return watchNotes(workspace, (notes) => setWatched({ workspace, notes }));
 	}, [workspace]);
-	return notes;
+	if (workspace === null) return null;
+	// Notes stay with the workspace they were listed for, so the notes of the
+	// previous workspace never show while those of the shown one load.
+	return watched?.workspace === workspace ? watched.notes : { kind: "loading" };
 }
 
 function NoteList() {
 	const messages = useMessages(catalog.messages);
 	const workspace = useShownWorkspace();
-	const notes = useLiveNotes();
+	const notes = useLiveNotes(workspace);
 	const [opened, setOpened] = useState<{
 		readonly workspace: string;
 		readonly noteId: string;
@@ -219,6 +244,7 @@ function NoteList() {
 					{openedNote === null ? null : (
 						<OpenedNote
 							key={`${workspace.id}:${openedNote.id}`}
+							workspace={workspace}
 							note={openedNote}
 							onLeave={() => setOpened(null)}
 						/>
