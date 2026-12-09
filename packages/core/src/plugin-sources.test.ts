@@ -972,33 +972,111 @@ describe("a private source", () => {
 		});
 	});
 
-	test("moves to a new URL on another host and sends its token there", async () => {
+	test("moves to a URL on another origin without sending its token there", async () => {
 		const instance = await startInstance();
-		const mirror = startFakeSource();
-		stops.push(mirror.stop);
-		instance.source.requireToken(TOKEN);
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
 		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
-		mirror.requireToken(TOKEN);
-		mirror.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
 		await succeeded(addPrivateSource(instance, TOKEN));
 
 		await succeeded(
 			call(instance.harness, ADMIN, "core.changeSourceUrl", {
 				publisher: "acme",
-				url: mirror.urlOf(SOURCE_FILE).href,
+				url: elsewhere.urlOf(SOURCE_FILE).href,
+			}),
+		);
+
+		expect(elsewhere.authorizationsOf(SOURCE_FILE)).toEqual([null]);
+	});
+
+	test("drops and deletes its token when it moves to another origin", async () => {
+		const instance = await startInstance();
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: elsewhere.urlOf(SOURCE_FILE).href,
 			}),
 		);
 
 		expect(await listSources(instance.harness)).toMatchObject({
 			sources: [
 				{
-					url: mirror.urlOf(SOURCE_FILE).href,
+					url: elsewhere.urlOf(SOURCE_FILE).href,
+					hasToken: false,
+					plugins: [{ plugin: "acme/notes", version: "1.3.0" }],
+				},
+			],
+		});
+		expect(await storedSecrets(instance.harness)).toEqual([]);
+	});
+
+	test("keeps its token and sends it when it moves within its origin", async () => {
+		const instance = await startInstance();
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: instance.source.urlOf(MIRROR_FILE).href,
+			}),
+		);
+
+		expect(instance.source.authorizationsOf(MIRROR_FILE)).toEqual([
+			`Bearer ${TOKEN}`,
+		]);
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [
+				{
+					url: instance.source.urlOf(MIRROR_FILE).href,
 					hasToken: true,
 					plugins: [{ plugin: "acme/notes", version: "1.3.0" }],
 				},
 			],
 		});
-		expect(mirror.authorizationsOf(SOURCE_FILE)).toEqual([`Bearer ${TOKEN}`]);
+		expect(await storedSecrets(instance.harness)).toEqual([
+			expect.objectContaining({ scope: "instance", name: "core.source.acme" }),
+		]);
+	});
+
+	test("keeps its URL and token when the source on another origin requires a token", async () => {
+		const instance = await startInstance();
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		elsewhere.requireToken(TOKEN);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		const result = await call(instance.harness, ADMIN, "core.changeSourceUrl", {
+			publisher: "acme",
+			url: elsewhere.urlOf(SOURCE_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.source_not_served" },
+		});
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [
+				{
+					url: instance.source.urlOf(SOURCE_FILE).href,
+					hasToken: true,
+				},
+			],
+		});
+		expect(await storedSecrets(instance.harness)).toEqual([
+			expect.objectContaining({ scope: "instance", name: "core.source.acme" }),
+		]);
 	});
 
 	test("takes its token along when it is removed", async () => {
@@ -1044,6 +1122,8 @@ describe("a private source", () => {
 		const { harness, source } = instance;
 		const foreign = startFakeSource();
 		stops.push(foreign.stop);
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
 		const wrongToken = "wrong-token-of-acme";
 		const malformedToken = "malformed-token-of-acme";
 		const answers: OperationResult[] = [];
@@ -1070,6 +1150,9 @@ describe("a private source", () => {
 		source.requireToken(TOKEN);
 		source.serve(SOURCE_FILE, offering("1.2.0"));
 		source.serve(MIRROR_FILE, GLOBEX_SOURCE);
+		foreign.requireToken(TOKEN);
+		foreign.serve(MIRROR_FILE, offering("1.2.0"));
+		elsewhere.serve(SOURCE_FILE, offering("1.3.0"));
 		await attempt("core.addPrivateSource", {
 			url: source.urlOf(SOURCE_FILE).href,
 			token: wrongToken,
@@ -1102,6 +1185,10 @@ describe("a private source", () => {
 			publisher: "acme",
 			url: source.urlOf(MIRROR_FILE).href,
 		});
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: foreign.urlOf(MIRROR_FILE).href,
+		});
 		await attempt("core.installPlugin", confirmed("1.2.0"));
 		await installFromSource(harness, "acme", "notes");
 		source.serve(SOURCE_FILE, offering("1.3.0"));
@@ -1116,6 +1203,10 @@ describe("a private source", () => {
 		await attempt("core.checkForUpdates", {});
 		instance.advanceTo(SECOND_NIGHTLY_CHECK);
 		await harness.runJobs();
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: elsewhere.urlOf(SOURCE_FILE).href,
+		});
 		await attempt("core.removeSource", { publisher: "acme" });
 
 		const shown = JSON.stringify({
@@ -1136,8 +1227,10 @@ describe("a private source", () => {
 			"core.source_publisher_taken",
 			"core.source_not_served",
 			"core.source_publisher_changed",
+			"core.source_not_served",
 			"core.artifact_not_served",
 			"core.artifact_server_error",
+			"succeeded",
 			"succeeded",
 			"succeeded",
 			"succeeded",

@@ -127,8 +127,22 @@ const sourceAudit = (
 	{ publisher, url }: SourceSummary,
 ): AuditSubject => ({ ...NO_AUDIT_SUBJECT, source: { publisher, url } });
 
+function originOf(url: string): string {
+	return new URL(url).origin;
+}
+
 export function sourceTokenOf(url: string, secret: Secret): SourceToken {
-	return { origin: new URL(url).origin, secret };
+	return { origin: originOf(url), secret };
+}
+
+function isSameOrigin(url: string, otherUrl: string): boolean {
+	return originOf(url) === originOf(otherUrl);
+}
+
+async function deleteSourceToken(sql: Sql, tokenSecret: string): Promise<void> {
+	await sql`
+		DELETE FROM core.secrets
+		WHERE scope = 'instance' AND holder = '' AND name = ${tokenSecret}`;
 }
 
 export async function findSourceTokens(
@@ -350,11 +364,11 @@ export const pluginSourceOperations = {
 		prepare: async ({ publisher, url }, ctx) => {
 			const current = await findStoredSource(ctx.sql, publisher);
 			if (current === undefined) throw sourceNotFound(publisher);
-			const token = (
-				await findSourceTokens(ctx.sql, ctx.secretsKey, [
-					{ url, tokenSecret: current.tokenSecret },
-				])
-			).get(url);
+			const token = isSameOrigin(current.url, url)
+				? (await findSourceTokens(ctx.sql, ctx.secretsKey, [current])).get(
+						current.url,
+					)
+				: undefined;
 			const source = await fetchedSource(ctx, url, token ?? null);
 			if (source.publisher !== publisher)
 				throw new OperationError(
@@ -365,12 +379,24 @@ export const pluginSourceOperations = {
 			return source;
 		},
 		execute: async ({ publisher, url }, ctx, source) => {
-			const [changed] = await ctx.sql`
-					UPDATE core.plugin_sources
-					SET url = ${url}, offered = ${offeredOf(source)}::text::jsonb, fetched_at = ${ctx.now()}
-					WHERE publisher = ${publisher}
-					RETURNING 1`;
-			if (changed === undefined) throw sourceNotFound(publisher);
+			const [stored] = z
+				.array(storedSource)
+				.max(1)
+				.parse(
+					await ctx.sql`
+						SELECT url, token_secret FROM core.plugin_sources
+						WHERE publisher = ${publisher}
+						FOR UPDATE`,
+				);
+			if (stored === undefined) throw sourceNotFound(publisher);
+			const isTokenKept = isSameOrigin(stored.url, url);
+			await ctx.sql`
+				UPDATE core.plugin_sources
+				SET url = ${url}, offered = ${offeredOf(source)}::text::jsonb, fetched_at = ${ctx.now()},
+					token_secret = ${isTokenKept ? stored.token_secret : null}
+				WHERE publisher = ${publisher}`;
+			if (!isTokenKept && stored.token_secret !== null)
+				await deleteSourceToken(ctx.sql, stored.token_secret);
 			return { publisher, url };
 		},
 	}),
@@ -393,9 +419,7 @@ export const pluginSourceOperations = {
 				);
 			if (removed === undefined) throw sourceNotFound(publisher);
 			if (removed.token_secret !== null)
-				await ctx.sql`
-					DELETE FROM core.secrets
-					WHERE scope = 'instance' AND holder = '' AND name = ${removed.token_secret}`;
+				await deleteSourceToken(ctx.sql, removed.token_secret);
 			return { publisher: removed.publisher, url: removed.url };
 		},
 	}),
