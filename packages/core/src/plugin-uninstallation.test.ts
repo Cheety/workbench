@@ -194,14 +194,18 @@ async function storeDataOfGalleryAndNotes({
 			(${GALLERY}, 'picture', 'sunset', ${workspace}, 'Sunset'),
 			(${GALLERY}, 'picture', 'dawn', ${workspace}, 'Dawn'),
 			(${NOTES}, 'note', 'trip', ${workspace}, 'Trip'),
-			(${NOTES}, 'note', 'plan', ${workspace}, 'Plan')`;
+			(${NOTES}, 'note', 'plan', ${workspace}, 'Plan'),
+			(${GALLERY_PRO}, 'album', 'summer', ${workspace}, 'Summer'),
+			(${GALLERY_PRO}, 'album', 'winter', ${workspace}, 'Winter')`;
 	await harness.sql`
 		INSERT INTO core.links (workspace_id, from_plugin, from_type, from_id, link_type, to_plugin, to_type, to_id) VALUES
 			(${workspace}, ${GALLERY}, 'picture', 'sunset', 'acme/gallery.similar-to', ${GALLERY}, 'picture', 'dawn'),
 			(${workspace}, ${NOTES}, 'note', 'trip', 'acme/notes.illustrated-by', ${GALLERY}, 'picture', 'sunset'),
 			(${workspace}, ${GALLERY}, 'picture', 'dawn', 'acme/gallery.shown-in', ${NOTES}, 'note', 'trip'),
 			(${workspace}, ${NOTES}, 'note', 'plan', 'acme/notes.pinned-to', ${GALLERY}, 'picture', 'dawn'),
-			(${workspace}, ${NOTES}, 'note', 'plan', 'acme/notes.follows', ${NOTES}, 'note', 'trip')`;
+			(${workspace}, ${NOTES}, 'note', 'plan', 'acme/notes.follows', ${NOTES}, 'note', 'trip'),
+			(${workspace}, ${NOTES}, 'note', 'trip', 'acme/gallery.similar-to', ${NOTES}, 'note', 'plan'),
+			(${workspace}, ${GALLERY_PRO}, 'album', 'summer', 'acme/gallery-pro.follows', ${GALLERY_PRO}, 'album', 'winter')`;
 	const [event] = z.tuple([z.object({ id: z.string() })]).parse(
 		await harness.sql`
 				INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
@@ -292,19 +296,27 @@ const NO_ROWS = {
 	shortcuts: 0,
 };
 
+const NO_SCHEMA = { schemas: 0, pictures: 0, migrations: 0 };
+
+const MIGRATED_SCHEMA = { schemas: 1, pictures: 1, migrations: 1 };
+
 async function schemaOfGallery(harness: OperationHarness) {
 	const [found] = z
-		.array(
-			z.object({ pictures: z.coerce.number(), migrations: z.coerce.number() }),
-		)
+		.tuple([
+			z.object({
+				schemas: z.coerce.number(),
+				pictures: z.coerce.number(),
+				migrations: z.coerce.number(),
+			}),
+		])
 		.parse(
 			await harness.sql`
 				SELECT
+					(SELECT count(*) FROM pg_namespace WHERE nspname = ${GALLERY_SCHEMA}) AS schemas,
 					(SELECT count(*) FROM information_schema.tables WHERE table_schema = ${GALLERY_SCHEMA}) AS pictures,
-					(SELECT count(*) FROM core.migrations WHERE schema_name = ${GALLERY_SCHEMA}) AS migrations
-				FROM pg_namespace WHERE nspname = ${GALLERY_SCHEMA}`,
+					(SELECT count(*) FROM core.migrations WHERE schema_name = ${GALLERY_SCHEMA}) AS migrations`,
 		);
-	return found ?? "no_schema";
+	return found;
 }
 
 async function installedPluginIds(harness: OperationHarness) {
@@ -342,7 +354,7 @@ describe("uninstalling a plugin with its data", () => {
 		await startAgain(instance);
 
 		expect(await installedPluginIds(instance.harness)).toEqual([]);
-		expect(await schemaOfGallery(instance.harness)).toBe("no_schema");
+		expect(await schemaOfGallery(instance.harness)).toEqual(NO_SCHEMA);
 		expect(await rowsOf(instance.harness, GALLERY)).toEqual(NO_ROWS);
 	});
 
@@ -375,7 +387,8 @@ describe("uninstalling a plugin with its data", () => {
 		await startAgain(instance);
 
 		expect(await rowsOf(instance.harness, GALLERY_PRO)).toEqual({
-			...NO_ROWS,
+			objects: 2,
+			links: 1,
 			instanceSettings: 1,
 			workspaceSettings: 1,
 			userSettings: 1,
@@ -408,10 +421,7 @@ describe("uninstalling a plugin with its data", () => {
 			data: "deleted",
 			isRestartPending: true,
 		});
-		expect(await schemaOfGallery(instance.harness)).toEqual({
-			pictures: 1,
-			migrations: 1,
-		});
+		expect(await schemaOfGallery(instance.harness)).toEqual(MIGRATED_SCHEMA);
 		expect((await rowsOf(instance.harness, GALLERY)).objects).toBe(2);
 	});
 
@@ -441,7 +451,7 @@ describe("uninstalling a plugin with its data", () => {
 		await startAgain(instance);
 
 		expect(await installedPluginIds(instance.harness)).toEqual([GALLERY]);
-		expect(await schemaOfGallery(instance.harness)).toBe("no_schema");
+		expect(await schemaOfGallery(instance.harness)).toEqual(NO_SCHEMA);
 		expect(await rowsOf(instance.harness, GALLERY)).toEqual(NO_ROWS);
 	});
 });
@@ -508,10 +518,7 @@ describe("deleting the data of a plugin whose schema another schema depends on",
 			expect(await pluginsWithDataDeletion(instance.harness.sql)).toEqual([
 				GALLERY,
 			]);
-			expect(await schemaOfGallery(instance.harness)).toEqual({
-				pictures: 1,
-				migrations: 1,
-			});
+			expect(await schemaOfGallery(instance.harness)).toEqual(MIGRATED_SCHEMA);
 			expect((await rowsOf(instance.harness, GALLERY)).objects).toBe(2);
 			expect(await objectsOfNotesSchema(instance.harness)).toEqual(notesBefore);
 		},
@@ -534,7 +541,7 @@ describe("deleting the data of a plugin whose schema another schema depends on",
 
 		await startAgain(instance);
 
-		expect(await schemaOfGallery(instance.harness)).toBe("no_schema");
+		expect(await schemaOfGallery(instance.harness)).toEqual(NO_SCHEMA);
 		expect(await pluginsWithDataDeletion(instance.harness.sql)).toEqual([]);
 		expect(await objectsOfNotesSchema(instance.harness)).toEqual(notesBefore);
 	});
@@ -551,10 +558,7 @@ describe("uninstalling a plugin and keeping its data", () => {
 
 		expect(uninstalled).toMatchObject({ plugin: GALLERY, data: "kept" });
 		expect(await installedPluginIds(instance.harness)).toEqual([]);
-		expect(await schemaOfGallery(instance.harness)).toEqual({
-			pictures: 1,
-			migrations: 1,
-		});
+		expect(await schemaOfGallery(instance.harness)).toEqual(MIGRATED_SCHEMA);
 		expect(await rowsOf(instance.harness, GALLERY)).toEqual(before);
 	});
 
