@@ -36,6 +36,7 @@ import {
 	SOURCE_FAILURE_CODES,
 	sourceNotFound,
 	sourceTokenOf,
+	unopenableTokenDetail,
 } from "./plugin-sources.ts";
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
@@ -206,7 +207,7 @@ function checkStoredOf(
 					kind: "failed",
 					failure: {
 						code: SOURCE_FAILURE_CODES.not_served,
-						detail: `the token of the source at ${source.url} cannot be opened with the SECRETS_KEY of the instance`,
+						detail: unopenableTokenDetail(source.url),
 					},
 				},
 			});

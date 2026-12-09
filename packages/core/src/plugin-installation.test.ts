@@ -911,4 +911,24 @@ describe("installing a plugin from a private source", () => {
 
 		expect(foreign.authorizationsOf(GALLERY_ARTIFACT)).toEqual([null]);
 	});
+
+	test("is rejected as not served without a request when the token of the source cannot be opened", async () => {
+		const instance = await startInstance();
+		const digest = await offerGalleryPrivately(instance, artifactOf());
+		await instance.harness.sql`
+			UPDATE core.secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255)
+			WHERE scope = 'instance' AND name = 'core.source.acme'`;
+		const requestedBefore = instance.source.requestedPaths().length;
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.source_not_served",
+				detail: `the token of the source at ${instance.source.urlOf(SOURCE_FILE).href} cannot be opened with the SECRETS_KEY of the instance`,
+			},
+		});
+		expect(instance.source.requestedPaths()).toHaveLength(requestedBefore);
+	});
 });

@@ -887,6 +887,12 @@ describe("a private source", () => {
 			SELECT scope, name, ciphertext FROM core.secrets ORDER BY name`;
 	}
 
+	async function makeTokenUnopenable(harness: OperationHarness): Promise<void> {
+		await harness.sql`
+			UPDATE core.secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255)
+			WHERE scope = 'instance' AND name = 'core.source.acme'`;
+	}
+
 	test("is added with its token and lists the plugins it offers", async () => {
 		const instance = await startInstance();
 		instance.source.requireToken(TOKEN);
@@ -1046,6 +1052,50 @@ describe("a private source", () => {
 		expect(await storedSecrets(instance.harness)).toEqual([
 			expect.objectContaining({ scope: "instance", name: "core.source.acme" }),
 		]);
+	});
+
+	test("is not moved within its origin, without a request, when its token cannot be opened", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+		await makeTokenUnopenable(instance.harness);
+
+		const result = await call(instance.harness, ADMIN, "core.changeSourceUrl", {
+			publisher: "acme",
+			url: instance.source.urlOf(MIRROR_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.source_not_served",
+				detail: `the token of the source at ${instance.source.urlOf(SOURCE_FILE).href} cannot be opened with the SECRETS_KEY of the instance`,
+			},
+		});
+		expect(instance.source.requestedPaths()).not.toContain(MIRROR_FILE);
+	});
+
+	test("moves to another origin and deletes its token when the token cannot be opened", async () => {
+		const instance = await startInstance();
+		const elsewhere = startFakeSource();
+		stops.push(elsewhere.stop);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		elsewhere.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+		await makeTokenUnopenable(instance.harness);
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: elsewhere.urlOf(SOURCE_FILE).href,
+			}),
+		);
+
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [{ url: elsewhere.urlOf(SOURCE_FILE).href, hasToken: false }],
+		});
+		expect(await storedSecrets(instance.harness)).toEqual([]);
 	});
 
 	test("keeps its URL and token when the source on another origin requires a token", async () => {

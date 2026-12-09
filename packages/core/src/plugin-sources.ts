@@ -16,7 +16,7 @@ import {
 } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import {
-	findInstanceSecrets,
+	findInstanceSecretReadings,
 	keepSecret,
 	MAX_SECRETS_OF_A_HOLDER,
 } from "./secrets.ts";
@@ -145,12 +145,16 @@ async function deleteSourceToken(sql: Sql, tokenSecret: string): Promise<void> {
 		WHERE scope = 'instance' AND holder = '' AND name = ${tokenSecret}`;
 }
 
+export function unopenableTokenDetail(url: string): string {
+	return `the token of the source at ${url} cannot be opened with the SECRETS_KEY of the instance`;
+}
+
 export async function findSourceTokens(
 	sql: Sql,
 	key: SecretsKey,
 	sources: readonly StoredSource[],
 ): Promise<ReadonlyMap<string, SourceToken>> {
-	const secrets = await findInstanceSecrets(
+	const readings = await findInstanceSecretReadings(
 		sql,
 		key,
 		sources.flatMap(({ tokenSecret }) =>
@@ -159,9 +163,16 @@ export async function findSourceTokens(
 	);
 	return new Map(
 		sources.flatMap(({ url, tokenSecret }) => {
-			const secret =
-				tokenSecret === null ? undefined : secrets.get(tokenSecret);
-			return secret === undefined ? [] : [[url, sourceTokenOf(url, secret)]];
+			const reading =
+				tokenSecret === null ? undefined : readings.get(tokenSecret);
+			if (reading === undefined) return [];
+			if (reading.kind === "unopenable")
+				throw new OperationError(
+					"rejected",
+					SOURCE_FAILURE_CODES.not_served,
+					unopenableTokenDetail(url),
+				);
+			return [[url, sourceTokenOf(url, reading.secret)]];
 		}),
 	);
 }
