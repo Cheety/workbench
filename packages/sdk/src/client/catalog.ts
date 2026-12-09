@@ -1,6 +1,6 @@
 import type { Shortcut } from "../shortcut.ts";
 import type { AllowedRegions, Region, RegionPlace } from "./layout.ts";
-import type { Catalog, Messages } from "./locale.ts";
+import type { Messages, Translations } from "./locale.ts";
 
 export type ViewDeclaration<M extends Messages, Id extends string = string> = {
 	readonly id: Id;
@@ -56,7 +56,7 @@ export type ClientCatalog<
 	Contributions extends string = string,
 	HasLayout extends boolean = boolean,
 > = {
-	readonly messages: Catalog<M>;
+	readonly messages: Translations<M>;
 	readonly views?: readonly ViewDeclaration<M, Views>[];
 	readonly commands?: readonly (
 		| OperationCommandDeclaration<M, OperationCommands>

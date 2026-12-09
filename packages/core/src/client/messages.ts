@@ -1,8 +1,8 @@
-import type { Catalog, Region } from "@workbench/sdk/client";
+import type { Region, Translations } from "@workbench/sdk/client";
 import de from "./messages/de.json";
 import en from "./messages/en.json";
 
-export const SHELL_MESSAGES = { en, de } satisfies Catalog<typeof en>;
+export const SHELL_MESSAGES = { en, de } satisfies Translations<typeof en>;
 
 export type ShellMessages = (typeof SHELL_MESSAGES)["en"];
 
@@ -15,4 +15,13 @@ export function regionName(region: Region, messages: ShellMessages): string {
 		statusBar: messages.regionStatusBar,
 	};
 	return names[region];
+}
+
+export function filled(
+	text: string,
+	values: Readonly<Record<string, string>>,
+): string {
+	return text.replaceAll(/\{(\w+)\}/g, (placeholder, name: string) =>
+		Object.hasOwn(values, name) ? (values[name] ?? placeholder) : placeholder,
+	);
 }

@@ -79,6 +79,19 @@ export async function runIdempotently(
 	throw new IdempotencyKeyKeptRemovedError();
 }
 
+export type StoredAnswer =
+	| { readonly found: true; readonly answer: unknown }
+	| { readonly found: false };
+
+export async function findStoredAnswer(
+	sql: SQL,
+	call: IdempotentCall,
+): Promise<StoredAnswer> {
+	const stored = await findStoredCall(sql, call, inputHashOf(call.input));
+	if (stored === undefined) return { found: false };
+	return { found: true, answer: replay(stored) };
+}
+
 async function claim(
 	transaction: SQL,
 	call: IdempotentCall,

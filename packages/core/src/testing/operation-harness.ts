@@ -3,7 +3,6 @@ import type {
 	CollabDoc,
 	ObjectRef,
 	PresenceState,
-	Sql,
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { ScopeList } from "../api-tokens.ts";
@@ -39,8 +38,10 @@ import {
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "../schema-migrations.ts";
+import type { SourcesClient } from "../sources-client.ts";
 import { isDeactivatedOrMissingUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
+import { OFFLINE_SOURCES } from "./fake-source.ts";
 import { startInstancePlugins } from "./instance-plugins.ts";
 import { createFreshDatabase, type FreshDatabase } from "./postgres.ts";
 import { ReceivedFrames } from "./received-frames.ts";
@@ -64,10 +65,18 @@ export type {
 } from "@workbench/sdk";
 export type { ServerFrame } from "../realtime-frames.ts";
 export type { ValidationIssue } from "../schema-validation.ts";
+export type { SourceFetcher, SourcesClient } from "../sources-client.ts";
+export { sourcesClientOf } from "../sources-client.ts";
+export {
+	type FakeSource,
+	OFFLINE_SOURCES,
+	startFakeSource,
+} from "./fake-source.ts";
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
 export type OperationHarnessOptions = {
 	readonly plugins: readonly PluginPackage[];
+	readonly rejectedPlugins?: readonly string[];
 	readonly now?: () => Date;
 	readonly newId?: () => string;
 	readonly newAuditEntryId?: () => string;
@@ -76,6 +85,8 @@ export type OperationHarnessOptions = {
 	readonly instanceAdmins?: readonly Actor[];
 	readonly connections?: number;
 	readonly execTimer?: SetTimer;
+	readonly sources?: SourcesClient;
+	readonly workbenchVersion?: string;
 };
 
 export type HarnessMember = {
@@ -119,7 +130,8 @@ export type HarnessClient = {
 
 export type OperationHarness = {
 	readonly logEntries: readonly LogEntry[];
-	readonly sql: Sql;
+	readonly sql: SQL;
+	readonly databaseUrl: string;
 	restartsRequested(): number;
 	createWorkspace(
 		name: string,
@@ -217,9 +229,14 @@ export async function startOperationHarness(
 			packages: options.plugins,
 			now,
 			newId: sequentialIds(PLUGIN_SERVICE_ACCOUNT_ID_GROUP),
+			sources: options.sources ?? OFFLINE_SOURCES,
+			workbenchVersion: options.workbenchVersion,
 			logger,
 		});
-		const [failure] = plugins.failures;
+		const rejected = new Set(options.rejectedPlugins);
+		const failure = plugins.failures.find(
+			(failure) => !rejected.has(failure.plugin),
+		);
 		if (failure !== undefined) {
 			await plugins.deactivate();
 			throw new HarnessStartError(failure.detail);
@@ -290,6 +307,7 @@ function harnessOf(
 		newApiToken: sequentialTokens("wbt_harness-token"),
 		newInvitationToken: sequentialTokens("wbi_harness-token"),
 		secretsKey: testSecretsKey(),
+		sources: options.sources ?? OFFLINE_SOURCES,
 		execTimer: options.execTimer ?? setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf(options.instanceAdmins ?? []),
 		presenceIn: realtime.presenceIn,
@@ -327,6 +345,7 @@ function harnessOf(
 		logEntries: entries,
 		restartsRequested: () => restartsRequested,
 		sql: database.sql,
+		databaseUrl: database.url,
 		createWorkspace: async (name, members) => {
 			const id = newId();
 			const createdAt = now();

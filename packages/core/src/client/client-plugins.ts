@@ -14,8 +14,8 @@ import type {
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
 import { type CommandName, commandName } from "../command-name.ts";
-import type { ClientCatalogData, PluginClient } from "./client-catalog.ts";
-import type { PluginChunks } from "./plugin-chunks.ts";
+import type { PluginClient, ValidClientCatalog } from "./client-catalog.ts";
+import { MissingChunkError, type PluginChunks } from "./plugin-chunks.ts";
 import {
 	lazyLayout,
 	lazyPart,
@@ -27,6 +27,20 @@ export type ActivePlugin = {
 	readonly name: string;
 	readonly client: PluginClient | null;
 };
+
+export function isSamePluginSet(
+	loaded: readonly ActivePlugin[],
+	active: readonly ActivePlugin[],
+): boolean {
+	return (
+		loaded.length === active.length &&
+		loaded.every(
+			(plugin, index) =>
+				plugin.name === active[index]?.name &&
+				plugin.client?.chunk === active[index]?.client?.chunk,
+		)
+	);
+}
 
 export type LayoutPlugin = {
 	readonly plugin: string;
@@ -43,7 +57,7 @@ export type SettingLabels = {
 };
 
 /** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
-export type SettingLabelCatalog = ReadonlyMap<string, SettingLabels>;
+export type SettingLabelsByName = ReadonlyMap<string, SettingLabels>;
 
 export type CommandAction =
 	| {
@@ -73,14 +87,14 @@ export type RegionContribution = {
 export type ClientPlugins = {
 	readonly layouts: readonly LayoutPlugin[];
 	readonly views: readonly ShellView[];
-	readonly settingLabels: SettingLabelCatalog;
+	readonly settingLabels: SettingLabelsByName;
 	readonly commands: readonly ShellCommand[];
 	readonly contributions: readonly RegionContribution[];
 };
 
 type CatalogedPlugin = {
 	readonly plugin: string;
-	readonly catalog: ClientCatalogData;
+	readonly catalog: ValidClientCatalog;
 	readonly chunk: string;
 };
 
@@ -156,7 +170,7 @@ export function clientPluginsOf(
 	};
 }
 
-type CatalogedCommand = ClientCatalogData["commands"][number];
+type CatalogedCommand = ValidClientCatalog["commands"][number];
 
 function actionOf(
 	{ plugin, chunk }: CatalogedPlugin,
@@ -227,7 +241,14 @@ async function loadCode<Code>(
 ): Promise<{ readonly code: ClientPlugin; readonly commandCode: Code }> {
 	chunks.forgetFailure(chunk);
 	const loaded = await chunks.load(chunk);
-	if (loaded.kind === "failed") throw loaded.error;
+	switch (loaded.kind) {
+		case "missing":
+			throw new MissingChunkError(chunk, loaded.error);
+		case "failed":
+			throw loaded.error;
+		case "loaded":
+			break;
+	}
 	const commandCode = part.of(loaded.code);
 	if (commandCode === undefined)
 		throw new MissingPluginCodeError(chunk, part.id);
@@ -258,7 +279,7 @@ function byOrderThenName(
 }
 
 function translatorOf(
-	catalog: ClientCatalogData,
+	catalog: ValidClientCatalog,
 	locale: Locale,
 ): (key: string) => string {
 	const messages = catalog.messages[locale];

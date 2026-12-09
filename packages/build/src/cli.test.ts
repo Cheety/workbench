@@ -10,6 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+	manualTimer,
+	sourcesClientOf,
+	startFakeSource,
+} from "@workbench/core/testing";
 import { z } from "zod";
 
 const BUILD_TIMEOUT_MS = 120_000;
@@ -37,6 +42,9 @@ const artifactDescriptionSchema = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	essential: z.boolean(),
+	workbench: z.string().optional(),
+	requires: z.record(z.string(), z.string()),
+	optional: z.record(z.string(), z.string()),
 	server: z.string(),
 	migrations: z.array(z.string()),
 	client: z
@@ -55,6 +63,9 @@ const sourceSchema = z.object({
 		z.object({
 			id: z.string(),
 			version: z.string(),
+			description: z.string().optional(),
+			requires: z.record(z.string(), z.string()),
+			optional: z.record(z.string(), z.string()),
 			artifact: z.object({ url: z.string(), sha256: z.string() }),
 		}),
 	),
@@ -129,15 +140,35 @@ function packageJson(
 	});
 }
 
+function describedPackageJson(
+	packageName: string,
+	version: string,
+	description: string,
+	plugin: Readonly<Record<string, string>>,
+): string {
+	return JSON.stringify({
+		name: packageName,
+		version,
+		description,
+		type: "module",
+		workbench: { plugin },
+	});
+}
+
 function notesPlugin(options: { readonly catalog: string }): PluginFiles {
 	return {
-		"package.json": packageJson("@acme/plugin-notes", "1.2.0", {
-			name: "acme/notes",
-			entry: "./src/plugin.ts",
-			migrations: "./migrations",
-			client: "./src/client/index.tsx",
-			catalog: "./src/client/catalog.ts",
-		}),
+		"package.json": describedPackageJson(
+			"@acme/plugin-notes",
+			"1.2.0",
+			"Notes with a title and a body",
+			{
+				name: "acme/notes",
+				entry: "./src/plugin.ts",
+				migrations: "./migrations",
+				client: "./src/client/index.tsx",
+				catalog: "./src/client/catalog.ts",
+			},
+		),
 		"migrations/0001_create_notes.sql": NOTES_MIGRATION,
 		"src/plugin.ts": `import { DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
 
@@ -187,6 +218,9 @@ function tasksPlugin(options: {
 	readonly manifestName: string;
 	readonly pluginId?: string;
 	readonly packageName?: string;
+	readonly workbench?: string;
+	readonly requires?: Readonly<Record<string, string>>;
+	readonly optional?: Readonly<Record<string, string>>;
 }): PluginFiles {
 	return {
 		"package.json": packageJson(
@@ -196,7 +230,7 @@ function tasksPlugin(options: {
 		),
 		"src/plugin.ts": `import { definePlugin } from "@workbench/sdk";
 
-export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)} } });
+export default definePlugin({ manifest: { name: ${JSON.stringify(options.manifestName)},${options.workbench === undefined ? "" : ` workbench: ${JSON.stringify(options.workbench)},`} requires: ${JSON.stringify(options.requires ?? {})}, optional: ${JSON.stringify(options.optional ?? {})} } });
 `,
 	};
 }
@@ -277,7 +311,12 @@ describe("building the plugins of a monorepo", () => {
 	beforeAll(async () => {
 		root = await writeMonorepo({
 			"plugin-notes": notesPlugin({ catalog: VALID_NOTES_CATALOG }),
-			"plugin-tasks": tasksPlugin({ manifestName: "acme/tasks" }),
+			"plugin-tasks": tasksPlugin({
+				manifestName: "acme/tasks",
+				workbench: "^0.1.0",
+				requires: { "acme/notes": "^1.2.0" },
+				optional: { "acme/tags": "^2.0.0" },
+			}),
 		});
 		output = await temporaryDirectory("workbench-artifacts-");
 		run = await runCli(buildArguments(root, output));
@@ -311,6 +350,27 @@ describe("building the plugins of a monorepo", () => {
 		expect([notes.description.essential, tasks.description.essential]).toEqual([
 			true,
 			false,
+		]);
+	});
+
+	test("records in each artifact the plugins its manifest requires", () => {
+		expect([notes.description.requires, tasks.description.requires]).toEqual([
+			{},
+			{ "acme/notes": "^1.2.0" },
+		]);
+	});
+
+	test("records in each artifact the plugins its manifest uses when present", () => {
+		expect([notes.description.optional, tasks.description.optional]).toEqual([
+			{},
+			{ "acme/tags": "^2.0.0" },
+		]);
+	});
+
+	test("records in an artifact the workbench range its manifest names and none where it names none", () => {
+		expect([notes.description.workbench, tasks.description.workbench]).toEqual([
+			undefined,
+			"^0.1.0",
 		]);
 	});
 
@@ -379,7 +439,7 @@ describe("building the plugins of a monorepo", () => {
 		}
 	});
 
-	test("lists publisher, plugins, versions, artifact URLs and matching digests in the workbench-source.json", async () => {
+	test("lists publisher, plugins, versions, descriptions, required and optional plugins, artifact URLs and matching digests in the workbench-source.json", async () => {
 		const source = sourceSchema.parse(
 			await Bun.file(join(output, "workbench-source.json")).json(),
 		);
@@ -392,6 +452,9 @@ describe("building the plugins of a monorepo", () => {
 				{
 					id: "acme/notes",
 					version: "1.2.0",
+					description: "Notes with a title and a body",
+					requires: {},
+					optional: {},
 					artifact: {
 						url: `${BASE_URL}acme-notes-1.2.0.tar.gz`,
 						sha256: sha256(notes.bytes),
@@ -400,6 +463,8 @@ describe("building the plugins of a monorepo", () => {
 				{
 					id: "acme/tasks",
 					version: "0.3.1",
+					requires: { "acme/notes": "^1.2.0" },
+					optional: { "acme/tags": "^2.0.0" },
 					artifact: {
 						url: `${BASE_URL}acme-tasks-0.3.1.tar.gz`,
 						sha256: sha256(tasks.bytes),
@@ -408,6 +473,63 @@ describe("building the plugins of a monorepo", () => {
 			],
 			signature: null,
 		});
+	});
+
+	test("serves its output as a source the instance fetches byte for byte", async () => {
+		const source = startFakeSource();
+		await source.serveDirectory(output);
+		const client = sourcesClientOf({
+			fetch: (url, init) => fetch(url, init),
+			setTimer: manualTimer().setTimer,
+			maxArtifactBytes: 1024 * 1024,
+		});
+		const sha256 = (bytes: Uint8Array) =>
+			new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+		const bytesAt = async (url: URL) =>
+			new Uint8Array(await (await fetch(url)).arrayBuffer());
+		try {
+			const fetched = await client.fetchSource(
+				source.urlOf("workbench-source.json"),
+			);
+			const served: readonly Uint8Array[] = [
+				await bytesAt(source.urlOf("acme-notes-1.2.0.tar.gz")),
+				await bytesAt(source.urlOf("acme-tasks-0.3.1.tar.gz")),
+			];
+
+			expect(fetched).toEqual({
+				kind: "fetched",
+				source: {
+					publisher: "acme",
+					plugins: [
+						{
+							id: "acme/notes",
+							version: "1.2.0",
+							description: "Notes with a title and a body",
+							requires: {},
+							optional: {},
+							artifact: {
+								url: `${BASE_URL}acme-notes-1.2.0.tar.gz`,
+								sha256: sha256(notes.bytes),
+							},
+						},
+						{
+							id: "acme/tasks",
+							version: "0.3.1",
+							description: null,
+							requires: { "acme/notes": "^1.2.0" },
+							optional: { "acme/tags": "^2.0.0" },
+							artifact: {
+								url: `${BASE_URL}acme-tasks-0.3.1.tar.gz`,
+								sha256: sha256(tasks.bytes),
+							},
+						},
+					],
+				},
+			});
+			expect(served).toEqual([notes.bytes, tasks.bytes]);
+		} finally {
+			await source.stop();
+		}
 	});
 
 	test("packs no build time into an artifact", async () => {
@@ -451,6 +573,28 @@ describe("a plugin package the build rejects", () => {
 			expect(run.exitCode).toBe(1);
 			expect(run.stderr).toContain(
 				'plugin package "@acme/plugin-tasks" has an invalid manifest: manifest.name "acme/chores" differs from the plugin ID "acme/tasks" that package.json declares',
+			);
+			expect(await readdir(output)).toEqual([]);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	test(
+		"stops the build and names the package when its manifest requires no plugin ID",
+		async () => {
+			const root = await writeMonorepo({
+				"plugin-tasks": tasksPlugin({
+					manifestName: "acme/tasks",
+					requires: { notes: "^1.2.0" },
+				}),
+			});
+			const output = await temporaryDirectory("workbench-artifacts-");
+
+			const run = await runCli(buildArguments(root, output));
+
+			expect(run.exitCode).toBe(1);
+			expect(run.stderr).toContain(
+				'plugin package "@acme/plugin-tasks" has an invalid manifest: manifest.requires names "notes", which is not a plugin ID',
 			);
 			expect(await readdir(output)).toEqual([]);
 		},

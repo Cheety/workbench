@@ -6,7 +6,7 @@ export const DEFAULT_LOCALE: Locale = "en";
 
 export type Messages = Readonly<Record<string, string>>;
 
-export type Catalog<M extends Messages> = Readonly<Record<Locale, M>>;
+export type Translations<M extends Messages> = Readonly<Record<Locale, M>>;
 
 export function negotiateLocale(languages: readonly string[]): Locale {
 	for (const language of languages) {

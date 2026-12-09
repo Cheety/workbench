@@ -13,6 +13,7 @@ export type LoadFailureReason =
 	| "version_mismatch"
 	| "dependency_not_loaded"
 	| "dependency_cycle"
+	| "incompatible_workbench"
 	| "capability_unavailable"
 	| "migration_failed"
 	| "activation_failed"

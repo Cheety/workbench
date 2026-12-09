@@ -17,6 +17,7 @@ import { createOperationPipeline } from "./operation-pipeline.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
 import { createRealtimeHub, type RealtimeHub } from "./realtime-hub.ts";
 import { createSessions, newSessionToken } from "./sessions.ts";
+import { type SourceFetcher, sourcesClientOf } from "./sources-client.ts";
 
 const EVENT_DELIVERY_POLL_INTERVAL_MS = 1_000;
 
@@ -40,9 +41,14 @@ export type InstanceCompositionOptions = {
 	>;
 	readonly config: Pick<
 		Config,
-		"pluginHookTimeoutMs" | "instanceAdmins" | "oidc" | "secretsKey"
+		| "pluginHookTimeoutMs"
+		| "pluginArtifactMaxBytes"
+		| "instanceAdmins"
+		| "oidc"
+		| "secretsKey"
 	>;
 	readonly oidcFetch: OidcFetch;
+	readonly sourceFetch: SourceFetcher;
 	readonly pluginClients: Pick<ReadonlyMap<string, PluginClient>, "get">;
 	readonly now: () => Date;
 	readonly newId: () => string;
@@ -79,6 +85,7 @@ export async function composeInstance(
 			eventsCommitted: () => eventDelivery.wake(),
 		}),
 	});
+	const isInstanceAdmin = isInstanceAdminOf(config.instanceAdmins);
 	const pipeline = createOperationPipeline({
 		sql,
 		registry: instance.operations,
@@ -99,8 +106,13 @@ export async function composeInstance(
 		newApiToken: () => newApiToken(options.randomBytes),
 		newInvitationToken: () => newInvitationToken(options.randomBytes),
 		secretsKey: config.secretsKey,
+		sources: sourcesClientOf({
+			fetch: options.sourceFetch,
+			setTimer,
+			maxArtifactBytes: config.pluginArtifactMaxBytes,
+		}),
 		execTimer: setTimer,
-		isInstanceAdmin: isInstanceAdminOf(config.instanceAdmins),
+		isInstanceAdmin,
 		presenceIn: realtime.presenceIn,
 		logger,
 	});
@@ -152,6 +164,7 @@ export async function composeInstance(
 			newId,
 			newSessionToken: () => newSessionToken(options.randomBytes),
 		}),
+		isInstanceAdmin,
 		oidc:
 			config.oidc === null
 				? null

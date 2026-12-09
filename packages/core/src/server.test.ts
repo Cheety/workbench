@@ -29,6 +29,7 @@ import {
 import { NO_SERVICES } from "./service-registry.ts";
 import { createSessions } from "./sessions.ts";
 import { NO_SETTINGS } from "./settings.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import {
 	createFreshDatabase,
 	type FreshDatabase,
@@ -95,6 +96,7 @@ async function startTestServer(
 			newId: () => crypto.randomUUID(),
 			newSessionToken: () => new Secret("wbs_test-session"),
 		}),
+		isInstanceAdmin: () => false,
 		oidc: null,
 		pipeline: createOperationPipeline({
 			sql,
@@ -116,6 +118,7 @@ async function startTestServer(
 			newApiToken: () => new Secret("wbt_unused-token"),
 			newInvitationToken: () => new Secret("wbi_unused-token"),
 			secretsKey: testSecretsKey(),
+			sources: OFFLINE_SOURCES,
 			execTimer: setSystemTimer,
 			isInstanceAdmin: () => false,
 			presenceIn: () => [],
@@ -626,5 +629,31 @@ describe("the client files of plugins", () => {
 
 		expect(response.status).toBe(404);
 		expect(await response.json()).toMatchObject({ code: "route_not_found" });
+	});
+
+	test.each([
+		["is still starting", "starting", "the instance is still starting"],
+		["failed to start", "failed", "the instance failed to start"],
+	] as const)(
+		"answer 503 problem details while the instance %s, so that the shell does not take a chunk for missing after a release",
+		async (_, startupStatus, detail) => {
+			const { get } = await startTestServer(startupStatus);
+
+			const response = await get("/plugins/1f2e/client/index-3c4d.js");
+
+			expect(response.status).toBe(503);
+			expect(await response.json()).toMatchObject({
+				code: "instance_not_ready",
+				detail,
+			});
+		},
+	);
+
+	test("answer HEAD with 503 while the instance is still starting", async () => {
+		const { head } = await startTestServer("starting");
+
+		const response = await head("/plugins/1f2e/client/index-3c4d.js");
+
+		expect(response.status).toBe(503);
 	});
 });

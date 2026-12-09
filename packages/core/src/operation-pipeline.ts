@@ -31,9 +31,11 @@ import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
+	findStoredAnswer,
 	IDEMPOTENCY_KEY_RULE,
 	type IdempotencyKey,
 	IdempotencyKeyReusedError,
+	type IdempotentCall,
 	parseIdempotencyKey,
 	runIdempotently,
 } from "./idempotency-keys.ts";
@@ -62,6 +64,7 @@ import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import type { ServiceRegistry } from "./service-registry.ts";
 import { settingReaderOf } from "./setting-operations.ts";
 import type { SettingLookup } from "./settings.ts";
+import type { SourcesClient } from "./sources-client.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 
@@ -108,6 +111,7 @@ export type OperationPipelineOptions = {
 	readonly newApiToken: () => Secret;
 	readonly newInvitationToken: () => Secret;
 	readonly secretsKey: SecretsKey;
+	readonly sources: SourcesClient;
 	readonly execTimer: SetTimer;
 	readonly isInstanceAdmin: (actor: Actor) => boolean;
 	readonly presenceIn: PresenceLookup;
@@ -134,6 +138,7 @@ export type NestedCalls = {
 		reauthorization: Reauthorization,
 	): Promise<ReauthorizationResult>;
 	recordDenials(): Promise<void>;
+	committed(): void;
 };
 
 export type OperationPipeline = {
@@ -490,17 +495,22 @@ export function createOperationPipeline(
 			invoke(call, options, {
 				begin: inOwnTransaction(options.sql),
 				recordDenial: recordNow,
+				restartRequested: options.restartRequested,
 			}),
 		listExecutableOperations: (request) =>
 			listExecutableOperations(request, options),
 		nestedCalls: () => {
 			const denials: NewAuditEntry[] = [];
+			let isRestartRequested = false;
 			return {
 				invokeWithin: (transaction, call) =>
 					invoke(call, options, {
 						begin: inSavepointOf(transaction),
 						recordDenial: async (entry) => {
 							denials.push(entry);
+						},
+						restartRequested: () => {
+							isRestartRequested = true;
 						},
 					}),
 				authorizeWithin: (transaction, reauthorization) =>
@@ -515,6 +525,11 @@ export function createOperationPipeline(
 						for (const entry of pending)
 							await recordAuditEntry(transaction, entry);
 					});
+				},
+				committed: () => {
+					if (!isRestartRequested) return;
+					isRestartRequested = false;
+					options.restartRequested();
 				},
 			};
 		},
@@ -583,6 +598,7 @@ async function deactivationOf(
 type CallSetting = {
 	readonly begin: BeginCall;
 	recordDenial(entry: NewAuditEntry): Promise<void>;
+	restartRequested(): void;
 };
 
 type ScopedCall =
@@ -629,19 +645,23 @@ async function invoke(
 		const publisher = publisherOf(operation, options);
 		const enqueuer = enqueuerOf(operation, options);
 		const restart = restartRequestOf();
+		const idempotent =
+			key.key === null
+				? null
+				: idempotentCallOf(call, operation, key.key, options.now());
+		const admission = await admissionOf(scoped.call, call, {
+			options,
+			idempotent,
+		});
+		if (admission.kind === "replayed")
+			return { ok: true, output: admission.answer };
+		const { admit } = admission;
 		const output = await setting.begin(operation, async (transaction) => {
-			await authorize(
-				transaction,
-				callerOf(call),
-				scoped.call,
-				options.isInstanceAdmin,
-			);
-			const input = await operation.validateInput(call.input);
-			if (!input.valid) throw failedCall(invalidInput(input.issues));
+			const { input, prepared } = await admit(transaction);
 			const run = async (): Promise<unknown> => {
 				const executed = await executeScoped(
 					scoped.call,
-					input.value,
+					{ input, prepared },
 					{ call, transaction },
 					{ options, publisher, enqueuer, restart },
 				);
@@ -650,28 +670,17 @@ async function invoke(
 						transaction,
 						newAuditEntryOf(call, operation, options, {
 							result: "succeeded",
-							subject: operation.auditSubjectOf(input.value, executed),
+							subject: operation.auditSubjectOf(input, executed),
 						}),
 					);
 				return executed;
 			};
-			if (key.key === null) return run();
-			return runIdempotently(
-				transaction,
-				{
-					actor: call.actor,
-					key: key.key,
-					operation: operation.name,
-					workspace: call.workspace,
-					input: call.input,
-					calledAt: options.now(),
-				},
-				run,
-			);
+			if (idempotent === null) return run();
+			return runIdempotently(transaction, idempotent, run);
 		});
 		if (publisher.hasPublished()) options.eventsCommitted();
 		if (enqueuer.hasEnqueued()) options.jobsCommitted();
-		if (restart.isRequested()) options.restartRequested();
+		if (restart.isRequested()) setting.restartRequested();
 		return { ok: true, output };
 	} catch (error) {
 		if (error instanceof CallFailedError && error.denial !== null)
@@ -682,6 +691,93 @@ async function invoke(
 			});
 		return failed(logAndMapFailure(error, logger, operation.owner));
 	}
+}
+
+function idempotentCallOf(
+	call: OperationCall,
+	operation: RegisteredOperation,
+	key: IdempotencyKey,
+	calledAt: Date,
+): IdempotentCall {
+	return {
+		actor: call.actor,
+		key,
+		operation: operation.name,
+		workspace: call.workspace,
+		input: call.input,
+		calledAt,
+	};
+}
+
+type Admission = {
+	readonly input: unknown;
+	readonly prepared: unknown;
+};
+
+type AdmissionOf =
+	| { readonly kind: "replayed"; readonly answer: unknown }
+	| {
+			readonly kind: "admitted";
+			readonly admit: (transaction: SQL) => Promise<Admission>;
+	  };
+
+async function admissionOf(
+	scoped: ScopedCall,
+	call: OperationCall,
+	{
+		options,
+		idempotent,
+	}: {
+		readonly options: OperationPipelineOptions;
+		readonly idempotent: IdempotentCall | null;
+	},
+): Promise<AdmissionOf> {
+	switch (scoped.scope) {
+		case "instance": {
+			authorizeOnInstance(
+				callerOf(call),
+				scoped.operation,
+				options.isInstanceAdmin,
+			);
+			const input = await validInputOf(scoped.operation, call.input);
+			if (idempotent !== null) {
+				const stored = await findStoredAnswer(options.sql, idempotent);
+				if (stored.found) return { kind: "replayed", answer: stored.answer };
+			}
+			const prepared = await executedBy(() =>
+				scoped.operation.prepare(input, {
+					sql: statementsIn(options.sql),
+					sources: options.sources,
+				}),
+			);
+			return { kind: "admitted", admit: async () => ({ input, prepared }) };
+		}
+		case "workspace":
+			return {
+				kind: "admitted",
+				admit: async (transaction) => {
+					await authorizeOnWorkspace(
+						transaction,
+						callerOf(call),
+						scoped,
+						options.isInstanceAdmin,
+					);
+					return {
+						input: await validInputOf(scoped.operation, call.input),
+						prepared: undefined,
+					};
+				},
+			};
+	}
+}
+
+async function validInputOf(
+	operation: RegisteredOperation,
+	value: unknown,
+): Promise<unknown> {
+	const input = await operation.validateInput(value);
+	if (!input.valid) throw failedCall(invalidInput(input.issues));
+	return input.value;
 }
 
 type CallEffects = {
@@ -708,7 +804,7 @@ function restartRequestOf(): RestartRequest {
 
 async function executeScoped(
 	scoped: ScopedCall,
-	input: unknown,
+	{ input, prepared }: Admission,
 	{
 		call,
 		transaction,
@@ -788,7 +884,7 @@ async function executeScoped(
 			);
 		}
 		case "instance":
-			return executeOnInstance(scoped.operation, input, {
+			return executeOnInstance(scoped.operation, input, prepared, {
 				actor,
 				apiToken: call.apiToken,
 				sql: statementsIn(transaction),
@@ -1362,11 +1458,12 @@ async function executeOnWorkspace(
 async function executeOnInstance(
 	operation: InstanceOperation,
 	input: unknown,
+	prepared: unknown,
 	ctx: InstanceContext,
 ): Promise<unknown> {
 	return validOutputOf(
 		operation,
-		await executedBy(() => operation.execute(input, ctx)),
+		await executedBy(() => operation.execute(input, ctx, prepared)),
 	);
 }
 

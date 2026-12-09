@@ -77,6 +77,11 @@ export async function buildArtifacts(
 			plugins: artifacts.map(({ plugin, bytes }) => ({
 				id: plugin.pluginId,
 				version: plugin.version,
+				...(plugin.description === null
+					? {}
+					: { description: plugin.description }),
+				requires: plugin.requires,
+				optional: plugin.optional,
 				artifact: {
 					url: new URL(artifactFileName(plugin), options.baseUrl).href,
 					sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
@@ -263,6 +268,9 @@ async function buildArtifact(
 		plugin: plugin.pluginId,
 		version: plugin.version,
 		essential: plugin.essential,
+		...(plugin.workbench === null ? {} : { workbench: plugin.workbench }),
+		requires: plugin.requires,
+		optional: plugin.optional,
 		server,
 		migrations,
 		client,

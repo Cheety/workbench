@@ -148,11 +148,13 @@ export class RealtimeChannels {
 	readonly #objects = new Map<string, HeldObject>();
 	readonly #dropped = new Set<string>();
 	readonly #documents = new Map<string, HeldDocument>();
+	readonly #reconnectWatchers = new Set<() => void>();
 	#socket: ChannelSocket | null = null;
 	#isOpen = false;
 	#isClosed = false;
 	#cancelReconnect: (() => void) | null = null;
 	#failedReconnects = 0;
+	#wasLost = false;
 
 	constructor(open: OpenSocket, reconnection: Reconnection) {
 		this.#open = open;
@@ -246,6 +248,13 @@ export class RealtimeChannels {
 		};
 	}
 
+	watchReconnects(onReconnected: () => void): () => void {
+		const watcher = () => onReconnected();
+		this.#reconnectWatchers.add(watcher);
+		this.#connect();
+		return () => this.#reconnectWatchers.delete(watcher);
+	}
+
 	close(): void {
 		this.#isClosed = true;
 		this.#cancelReconnect?.();
@@ -335,6 +344,9 @@ export class RealtimeChannels {
 					this.#send({ type: "enter", workspace, object, ...state });
 				for (const { sync } of this.#documents.values())
 					this.#send(sync.openFrame());
+				if (!this.#wasLost) return;
+				this.#wasLost = false;
+				for (const watcher of this.#reconnectWatchers) watcher();
 			},
 			onMessage: (text) => this.#receive(text),
 			onClose: () => this.#lost(),
@@ -344,6 +356,7 @@ export class RealtimeChannels {
 	#lost(): void {
 		this.#socket = null;
 		this.#isOpen = false;
+		this.#wasLost = true;
 		this.#dropped.clear();
 		for (const held of this.#channels.values()) held.isSubscribed = false;
 		for (const held of this.#objects.values()) forgetPresence(held);
@@ -352,7 +365,8 @@ export class RealtimeChannels {
 			this.#isClosed ||
 			(this.#channels.size === 0 &&
 				this.#objects.size === 0 &&
-				this.#documents.size === 0)
+				this.#documents.size === 0 &&
+				this.#reconnectWatchers.size === 0)
 		)
 			return;
 		this.#cancelReconnect = this.#reconnection.setTimer(

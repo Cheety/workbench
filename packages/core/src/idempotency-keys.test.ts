@@ -28,16 +28,21 @@ import {
 	migrateCoreSchema,
 	migrateSchemas,
 } from "./schema-migrations.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import {
+	type FakeSource,
 	type HarnessCall,
 	type OperationHarness,
 	type OperationHarnessOptions,
+	sourcesClientOf,
+	startFakeSource,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
@@ -469,6 +474,8 @@ async function startLedgerPipeline(
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		sources: OFFLINE_SOURCES,
+		workbenchVersion: WORKBENCH_VERSION,
 		logger,
 	});
 	cleanups.push(async () => {
@@ -518,6 +525,7 @@ async function startLedgerPipeline(
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
 		execTimer: setSystemTimer,
 		isInstanceAdmin: () => false,
 		presenceIn: () => [],
@@ -538,6 +546,8 @@ async function startCoreJobQueue(
 		jobs: registerJobs(
 			coreJobs(
 				registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+				OFFLINE_SOURCES,
+				{ ms: 10_000, setTimer: setSystemTimer },
 				logger,
 			),
 		),
@@ -794,4 +804,94 @@ describe("the table of idempotency keys", () => {
 			await expect(inserted).rejects.toMatchObject({ errno: "23514" });
 		},
 	);
+});
+
+const ADMIN: Actor = { kind: "service_account", id: "admin" };
+
+const SOURCE_FILE = "workbench-source.json";
+
+async function startInstanceWithASource(): Promise<{
+	readonly harness: OperationHarness;
+	readonly source: FakeSource;
+}> {
+	const source = startFakeSource();
+	cleanups.push(() => source.stop());
+	source.serve(
+		SOURCE_FILE,
+		JSON.stringify({
+			format: 1,
+			publisher: "acme",
+			plugins: [],
+			signature: null,
+		}),
+	);
+	const harness = await startOperationHarness({
+		plugins: [],
+		instanceAdmins: [ADMIN],
+		sources: sourcesClientOf({
+			fetch: (url, init) => fetch(url, init),
+			setTimer: setSystemTimer,
+			maxArtifactBytes: 1024 * 1024,
+		}),
+	});
+	harnesses.push(harness);
+	return { harness, source };
+}
+
+function addingSource(source: FakeSource, idempotencyKey: string): HarnessCall {
+	return {
+		actor: ADMIN,
+		workspace: null,
+		operation: "core.addSource",
+		input: { url: source.urlOf(SOURCE_FILE).href },
+		idempotencyKey,
+	};
+}
+
+describe("an instance operation that fetches in its preparation, called again with the same idempotency key", () => {
+	test("answers as it answered the first call without fetching again, even if the fetch would fail now", async () => {
+		const { harness, source } = await startInstanceWithASource();
+		const first = await harness.call(addingSource(source, "retry-1"));
+		source.answerWithServerError(SOURCE_FILE);
+
+		const second = await harness.call(addingSource(source, "retry-1"));
+
+		expect(first).toEqual({
+			ok: true,
+			output: { publisher: "acme", url: source.urlOf(SOURCE_FILE).href },
+		});
+		expect(second).toEqual(first);
+		expect(source.requestedPaths()).toEqual([SOURCE_FILE]);
+	});
+
+	test("is rejected with idempotency_key_reused for another input, without fetching", async () => {
+		const { harness, source } = await startInstanceWithASource();
+		await harness.call(addingSource(source, "retry-1"));
+
+		const again = await harness.call({
+			...addingSource(source, "retry-1"),
+			input: { url: source.urlOf(`mirror/${SOURCE_FILE}`).href },
+		});
+
+		expect(again).toEqual({
+			ok: false,
+			failure: expect.objectContaining({ code: "idempotency_key_reused" }),
+		});
+		expect(source.requestedPaths()).toEqual([SOURCE_FILE]);
+	});
+
+	test("is still denied to an actor who is not an instance admin", async () => {
+		const { harness, source } = await startInstanceWithASource();
+		await harness.call(addingSource(source, "retry-1"));
+
+		const denied = await harness.call({
+			...addingSource(source, "retry-1"),
+			actor: ALICE,
+		});
+
+		expect(denied).toEqual({
+			ok: false,
+			failure: expect.objectContaining({ code: "not_instance_admin" }),
+		});
+	});
 });

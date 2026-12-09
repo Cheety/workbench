@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { definePlugin, type PluginDefinition } from "@workbench/sdk";
+import { createInstanceStart } from "./instance-start.ts";
 import { type RunningPlugins, startPlugins } from "./kernel.ts";
 import type { Logger } from "./logger.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
@@ -9,8 +10,10 @@ import {
 	shutDown,
 	shutDownInstance,
 } from "./shutdown.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 function laterTurn(): Promise<void> {
 	return new Promise((resolve) => setImmediate(resolve));
@@ -81,6 +84,8 @@ function startedPlugins(
 		capabilityProviders: {},
 		migrateSchemas: async () => ({ stopped: false, outcomes: [] }),
 		hookTimeout: { ms: 10_000, setTimer: manualTimer().setTimer },
+		sources: OFFLINE_SOURCES,
+		workbenchVersion: WORKBENCH_VERSION,
 		logger,
 	});
 }
@@ -666,6 +671,43 @@ describe("failed plugin start", () => {
 		expect(journal).toEqual(["server stopped"]);
 		expect(entries.map((entry) => entry.message)).toEqual([
 			"plugins failed to start",
+		]);
+	});
+
+	test("of an instance is logged once, and the shutdown exits with 1", async () => {
+		const { logger, entries } = recordingLogger();
+		const instance = createInstanceStart(
+			{
+				waitForDatabase: async () => "reachable",
+				migrateCoreSchema: async () => "migrated",
+				startPlugins: () => Promise.reject(new Error("ENOSPC")),
+				providePluginServiceAccounts: async () => {},
+			},
+			logger,
+		);
+		const plugins = reportFailedStart(instance.run(), logger);
+
+		const exitCode = await shutDownInstance(
+			{
+				stopStartingPlugins: instance.stop,
+				realtime: STOPPED_REALTIME,
+				eventDelivery: { stop: async () => {} },
+				jobQueue: { stop: async () => {} },
+				database: { close: async () => {} },
+				server: { stop: async () => {} },
+				plugins,
+			},
+			logger,
+		);
+
+		expect(exitCode).toBe(1);
+		expect(entries).toEqual([
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "plugins_not_started",
+				error: expect.objectContaining({ message: "ENOSPC" }),
+			}),
 		]);
 	});
 

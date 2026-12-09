@@ -12,10 +12,11 @@ import {
 	isJson,
 	openedSessionCookie,
 	SESSION_PATH,
+	type SessionAnswering,
 	sessionResponse,
 	withRetryAfter,
 } from "./session-api.ts";
-import type { InvitationRedemptionResult, Sessions } from "./sessions.ts";
+import type { InvitationRedemptionResult } from "./sessions.ts";
 import { newPasswordSchema, userNameSchema } from "./users.ts";
 
 export const INVITATION_PATH = `${SESSION_PATH}/invitation`;
@@ -48,7 +49,7 @@ export const invitedUserSchema = z.object({
 });
 
 export async function answerInvitationRequest(
-	sessions: Sessions,
+	{ sessions, isInstanceAdmin }: SessionAnswering,
 	{ request, correlationId, logger }: Omit<ApiRequest, "path">,
 ): Promise<Response> {
 	if (request.method !== INVITATION_METHOD) {
@@ -82,7 +83,7 @@ export async function answerInvitationRequest(
 		logger,
 	);
 	if (!result.loggedIn) return refusedRedemption(result, correlationId);
-	const response = sessionResponse(result);
+	const response = sessionResponse(result, isInstanceAdmin);
 	response.headers.set("Set-Cookie", openedSessionCookie(result.sessionToken));
 	return response;
 }

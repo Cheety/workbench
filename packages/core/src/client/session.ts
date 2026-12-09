@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { pluginClientSchema } from "./client-catalog.ts";
 import type { ActivePlugin } from "./client-plugins.ts";
+import { MissingChunkError } from "./plugin-chunks.ts";
 
 const SESSION_PATH = "/api/session";
 
@@ -12,6 +13,7 @@ const UNAUTHENTICATED_STATUS = 401;
 
 const sessionSchema = z.object({
 	user: z.object({ name: z.string() }),
+	isInstanceAdmin: z.boolean(),
 	csrfToken: z.string(),
 });
 
@@ -25,6 +27,7 @@ const pluginListSchema = z.object({
 
 export type Session = {
 	readonly user: { readonly name: string };
+	readonly isInstanceAdmin: boolean;
 	readonly csrfToken: string;
 };
 
@@ -60,7 +63,11 @@ export function reportDefect(
 	error: unknown,
 	reportError: (error: unknown) => void,
 ): void {
-	if (!(error instanceof UnexpectedResponseError)) reportError(error);
+	if (
+		!(error instanceof UnexpectedResponseError) &&
+		!(error instanceof MissingChunkError)
+	)
+		reportError(error);
 }
 
 export async function findSession(): Promise<Session | null> {

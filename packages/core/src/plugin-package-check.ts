@@ -1,6 +1,6 @@
 import {
-	type ClientCatalogData,
-	shellCatalogOf,
+	checkClientCatalog,
+	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { readMigrations } from "./migration-files.ts";
@@ -24,13 +24,17 @@ export type CheckedPluginPackage = {
 	readonly pluginId: string;
 	readonly publisher: string;
 	readonly version: string;
+	readonly description: string | null;
 	readonly essential: boolean;
+	readonly workbench: string | null;
+	readonly requires: Readonly<Record<string, string>>;
+	readonly optional: Readonly<Record<string, string>>;
 	readonly entry: string;
 	readonly migrations: readonly Migration[];
 	readonly client:
 		| {
 				readonly entry: string;
-				readonly catalog: ClientCatalogData;
+				readonly catalog: ValidClientCatalog;
 		  }
 		| undefined;
 };
@@ -87,7 +91,11 @@ async function checkDeclaredPlugin(
 			pluginId: declaration.pluginId,
 			publisher,
 			version: manifest.plugin.version,
+			description: declaration.description,
 			essential: manifest.plugin.essential,
+			workbench: manifest.plugin.workbench,
+			requires: Object.fromEntries(manifest.plugin.requires),
+			optional: Object.fromEntries(manifest.plugin.optional),
 			entry: declaration.entry,
 			migrations: migrations.value,
 			client: client.value,
@@ -101,7 +109,10 @@ type Checked<Value> = {
 };
 
 async function checkManifest(declaration: PluginDeclaration): Promise<{
-	readonly plugin?: Pick<ValidPlugin, "version" | "essential">;
+	readonly plugin?: Pick<
+		ValidPlugin,
+		"version" | "essential" | "workbench" | "requires" | "optional"
+	>;
 	readonly problems: readonly string[];
 }> {
 	const invalid = (problems: readonly string[]) => ({
@@ -167,7 +178,7 @@ async function checkClient({
 	} catch (error) {
 		return invalid(summarize(describeThrown(error)));
 	}
-	const shaped = shellCatalogOf(catalog);
+	const shaped = checkClientCatalog(catalog);
 	return shaped.problem === undefined
 		? { value: { entry: client.entry, catalog: shaped.catalog }, problems: [] }
 		: invalid(shaped.problem);

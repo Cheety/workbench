@@ -19,9 +19,11 @@ import {
 	migrateCoreSchema,
 	migrateSchemas,
 } from "./schema-migrations.ts";
+import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
@@ -110,6 +112,8 @@ async function startBellPipeline(
 		capabilityProviders: {},
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		sources: OFFLINE_SOURCES,
+		workbenchVersion: WORKBENCH_VERSION,
 		logger,
 	});
 	cleanups.push(async () => {
@@ -152,6 +156,7 @@ async function startBellPipeline(
 		newApiToken: () => new Secret("wbt_unused-token"),
 		newInvitationToken: () => new Secret("wbi_unused-token"),
 		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
 		execTimer: setSystemTimer,
 		isInstanceAdmin: isInstanceAdminOf([ADMIN]),
 		presenceIn: () => [],

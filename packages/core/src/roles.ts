@@ -110,5 +110,7 @@ export const defineRoleOperation = defineInstanceOperation({
 		setting: null,
 		override: null,
 		plugin: null,
+		source: null,
+		pluginData: null,
 	}),
 });

@@ -3,22 +3,17 @@ import {
 	mkdir,
 	mkdtemp,
 	readdir,
-	readFile,
 	rename,
 	rm,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { readBuiltInSources } from "./built-in-sources.ts";
-import {
-	type LoadedPlugins,
-	loadArtifacts,
-	prepareArtifactCache,
-	type StoredArtifact,
-} from "./plugin-artifacts.ts";
-import type { PluginPackage } from "./plugin-catalog.ts";
+import type { PluginPackage } from "./discovered-plugins.ts";
+import { type LoadedPlugins, loadArtifacts } from "./plugin-artifacts.ts";
+import { prepareArtifactCache, thisInstanceProcess } from "./plugin-cache.ts";
 import { loadEveryOfferedPlugin } from "./testing/offered-plugins.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
 
@@ -145,16 +140,6 @@ async function load(
 		cacheDirectory:
 			cacheDirectory ?? (await temporaryDirectory("workbench-cache-")),
 	});
-}
-
-function storedNotes(description: ArtifactDescription): StoredArtifact {
-	const bytes = notesArtifact(description);
-	return {
-		pluginId: description.plugin,
-		version: description.version,
-		digest: sha256(bytes),
-		bytes,
-	};
 }
 
 function onlyPackage(loaded: LoadedPlugins): PluginPackage {
@@ -431,7 +416,9 @@ describe("an artifact the built-in sources refuse", () => {
 		]);
 		expect(loaded.clients.size).toBe(0);
 		expect(
-			(await readdir(cache)).filter((entry) => entry !== "node_modules"),
+			(await readdir(cache, { recursive: true })).filter(
+				(path) => path.includes(sep) && !path.includes("node_modules"),
+			),
 		).toEqual([]);
 	});
 
@@ -545,6 +532,53 @@ describe("an artifact the built-in sources refuse", () => {
 			},
 			"client/catalog.json",
 		],
+		[
+			"a requirement that names no plugin ID",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					requires: { board: "^1.0.0" },
+				}),
+			},
+			"requires",
+		],
+		[
+			"a requirement without a SemVer range",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					requires: { "acme/board": "latest" },
+				}),
+			},
+			"requires",
+		],
+		[
+			"an optional plugin that names no plugin ID",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					optional: { board: "^1.0.0" },
+				}),
+			},
+			"optional",
+		],
+		[
+			"an optional plugin without a SemVer range",
+			{
+				bytes: notesArtifact({
+					...NOTES_DESCRIPTION,
+					optional: { "acme/board": "latest" },
+				}),
+			},
+			"optional",
+		],
+		[
+			"a workbench range that is no SemVer range",
+			{
+				bytes: notesArtifact({ ...NOTES_DESCRIPTION, workbench: "latest" }),
+			},
+			"workbench",
+		],
 		["bytes that are no archive", { bytes: new Uint8Array([1, 2, 3]) }, "gzip"],
 	])("is invalid with %s", async (_, change, named) => {
 		const sources = await temporaryDirectory("workbench-sources-");
@@ -633,63 +667,24 @@ describe("an artifact the built-in sources refuse", () => {
 });
 
 describe("a stored artifact the instance loads", () => {
-	test("reuses its extraction from an earlier load and keeps the extraction of a retained digest", async () => {
-		const cache = await temporaryDirectory("workbench-cache-");
-		await prepareArtifactCache(cache);
-		const earlier = storedNotes({ ...NOTES_DESCRIPTION, version: "1.1.0" });
-		const current = storedNotes(NOTES_DESCRIPTION);
-		await loadArtifacts(cache, [earlier], new Set());
-		await loadArtifacts(cache, [current], new Set([earlier.digest]));
-		const marker = join(cache, current.digest, "extracted-earlier");
-		await writeFile(marker, "left by the earlier load");
-
-		const loaded = await loadArtifacts(
-			cache,
-			[current],
-			new Set([earlier.digest]),
-		);
-
-		expect(onlyPackage(loaded).version).toBe("1.2.0");
-		expect(await readFile(marker, "utf8")).toBe("left by the earlier load");
-		expect(
-			(await readdir(cache)).filter((entry) => entry !== "node_modules").sort(),
-		).toEqual([current.digest, earlier.digest].sort());
-	});
-
-	test("drops the extraction of a digest neither loaded nor retained", async () => {
-		const cache = await temporaryDirectory("workbench-cache-");
-		await prepareArtifactCache(cache);
-		const earlier = storedNotes({ ...NOTES_DESCRIPTION, version: "1.1.0" });
-		const current = storedNotes(NOTES_DESCRIPTION);
-		await loadArtifacts(cache, [earlier], new Set());
-
-		await loadArtifacts(cache, [current], new Set());
-
-		expect(
-			(await readdir(cache)).filter((entry) => entry !== "node_modules"),
-		).toEqual([current.digest]);
-	});
-
 	test("is invalid when its bytes no longer match the digest recorded at its installation", async () => {
-		const cache = await temporaryDirectory("workbench-cache-");
-		await prepareArtifactCache(cache);
+		const cache = await prepareArtifactCache(
+			await temporaryDirectory("workbench-cache-"),
+			await thisInstanceProcess(),
+		);
 		const installed = notesArtifact();
 		const tampered = notesArtifact(NOTES_DESCRIPTION, [
 			{ path: "server/plugin.js", content: "export default {};" },
 		]);
 
-		const { discovery } = await loadArtifacts(
-			cache,
-			[
-				{
-					pluginId: "acme/notes",
-					version: "1.2.0",
-					digest: sha256(installed),
-					bytes: tampered,
-				},
-			],
-			new Set(),
-		);
+		const { discovery } = await loadArtifacts(cache, [
+			{
+				pluginId: "acme/notes",
+				version: "1.2.0",
+				digest: sha256(installed),
+				bytes: tampered,
+			},
+		]);
 
 		expect(discovery.packages).toEqual([]);
 		expect(discovery.rejected).toEqual([

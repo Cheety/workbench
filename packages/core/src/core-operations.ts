@@ -40,24 +40,32 @@ import {
 	withoutIdempotencyKey,
 } from "./operation-registry.ts";
 import {
-	type OverrideCatalog,
+	type DeclaredOverrides,
 	overrideAdminister,
 	overrideOperationsOf,
 	overrideRead,
 } from "./overrides.ts";
 import { CORE_OWNER } from "./owner.ts";
 import {
+	type AttemptedPlugins,
 	instanceRestart,
-	type LoadedPlugins,
 	pluginAdministrationOperationsOf,
 	pluginManage,
 	restartInstanceOperation,
 } from "./plugin-administration.ts";
+import { downgradePluginOperationOf } from "./plugin-downgrades.ts";
+import { installPluginOperationOf } from "./plugin-installation.ts";
 import {
+	type ActiveRegistrations,
 	listPluginRegistrationsOf,
-	type RegistrationCatalog,
 	registrationRead,
 } from "./plugin-registrations.ts";
+import { pluginSourceOperations } from "./plugin-sources.ts";
+import { pluginUninstallationOperationsOf } from "./plugin-uninstallation.ts";
+import {
+	checkForUpdatesOperation,
+	updatePluginOperationOf,
+} from "./plugin-updates.ts";
 import { readRights } from "./rights.ts";
 import { defineRoleOperation, roleDefine } from "./roles.ts";
 import {
@@ -81,7 +89,7 @@ import {
 	settingOperationsOf,
 	settingRead,
 } from "./setting-operations.ts";
-import type { SettingCatalog } from "./settings.ts";
+import type { DeclaredSettings } from "./settings.ts";
 import {
 	clearShortcutOperation,
 	listShortcutsOperation,
@@ -123,27 +131,30 @@ const INSTANCE_ADMIN = { by: "instance_admin" } as const;
 
 const EVERY_ACTOR = { by: "every_actor" } as const;
 
+export type CoreOperationsInput = {
+	readonly settings: DeclaredSettings;
+	readonly linkTypes: ReadonlySet<string>;
+	readonly overrides: DeclaredOverrides;
+	readonly registrations: ActiveRegistrations;
+	readonly attempted: AttemptedPlugins;
+	readonly workbenchVersion: string;
+};
+
 /**
  * The operations of the core, with those on the settings, link types and
  * overrides of the active plugins. Throws InvalidCoreOperationsError if a declaration of
  * the core itself is invalid.
  */
-export type CoreCatalogs = {
-	readonly settings: SettingCatalog;
-	readonly linkTypes: ReadonlySet<string>;
-	readonly overrides: OverrideCatalog;
-	readonly registrations: RegistrationCatalog;
-	readonly loaded: LoadedPlugins;
-};
-
 export function coreOperations({
 	settings,
 	linkTypes,
 	overrides,
 	registrations,
-	loaded,
-}: CoreCatalogs): readonly RegisteredOperation[] {
-	const plugin = pluginAdministrationOperationsOf(loaded);
+	attempted,
+	workbenchVersion,
+}: CoreOperationsInput): readonly RegisteredOperation[] {
+	const plugin = pluginAdministrationOperationsOf(attempted);
+	const uninstallation = pluginUninstallationOperationsOf(attempted);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);
 	const override = overrideOperationsOf(overrides);
@@ -284,9 +295,61 @@ export function coreOperations({
 		instanceOperationOf(CORE_OWNER, override.approveOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.revokeOverride, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, override.listOverrides, EVERY_ACTOR),
+		instanceOperationOf(
+			CORE_OWNER,
+			plugin.listInstalledPlugins,
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(CORE_OWNER, plugin.activatePlugin, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, plugin.deactivatePlugin, INSTANCE_ADMIN),
+		instanceOperationOf(CORE_OWNER, plugin.getRestartStatus, INSTANCE_ADMIN),
 		instanceOperationOf(CORE_OWNER, restartInstanceOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.listSources,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.addSource,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.changeSourceUrl,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			pluginSourceOperations.removeSource,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			installPluginOperationOf(workbenchVersion),
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(CORE_OWNER, checkForUpdatesOperation, INSTANCE_ADMIN),
+		instanceOperationOf(
+			CORE_OWNER,
+			updatePluginOperationOf(attempted, workbenchVersion),
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			downgradePluginOperationOf(attempted),
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			uninstallation.previewPluginUninstallation,
+			INSTANCE_ADMIN,
+		),
+		instanceOperationOf(
+			CORE_OWNER,
+			uninstallation.uninstallPlugin,
+			INSTANCE_ADMIN,
+		),
 		instanceOperationOf(
 			CORE_OWNER,
 			listPluginRegistrationsOf(registrations),

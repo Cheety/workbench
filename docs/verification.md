@@ -65,7 +65,7 @@ DATABASE_URL=postgres://workbench:workbench@127.0.0.1:54329/workbench_verify SEC
 
 ### Ein Plugin aktivieren
 
-Bis die Plugin-Verwaltung kommt, aktiviert ein `UPDATE` ein installiertes Plugin; es wirkt mit dem nächsten Start. Die meisten Rezepte unten brauchen das Referenz-Plugin; es aktivieren und den Server stoppen:
+Der Instanz-Admin aktiviert ein Plugin in der Plugin-Verwaltung der Shell (`/?page=plugins`) oder mit `core.activatePlugin`; für die Rezepte hier reicht ein `UPDATE` auf ein installiertes Plugin. Es wirkt mit dem nächsten Start. Die meisten Rezepte unten brauchen das Referenz-Plugin; es aktivieren und den Server stoppen:
 
 ```sh
 docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify -c "UPDATE core.plugins SET active = true WHERE publisher = 'workbench' AND name = 'reference'"
@@ -542,6 +542,10 @@ docker compose --env-file /tmp/workbench-compose/.env logs workbench
 ```sh
 docker compose --env-file /tmp/workbench-compose/.env down --volumes && rm -rf /tmp/workbench-compose
 ```
+
+## Das Werkzeug in einem fremden Repository aus GitHub Packages installieren
+
+Prüfbar erst, wenn SDK, Designsystem und Werkzeug veröffentlicht und in den Einstellungen der Pakete auf öffentlich gestellt sind. Die README des Werkzeugs sagt, dass dann in GitHub Actions der `GITHUB_TOKEN` mit `packages: read` zum Installieren genügt. In einem Repository außerhalb von `Cheety/workbench`, das wie unter „Installation“ und „GitHub-Workflow“ in [packages/build/README.md](../packages/build/README.md) eingerichtet ist und `templates/publish-plugins.yml` als `.github/workflows/publish-plugins.yml` enthält, ein Release anlegen. Im Lauf endet der Schritt `Install the build tool from GitHub Packages` grün und `Build the artifacts` baut die Plugins. Scheitert die Installation mit `401` oder `403`, genügt der `GITHUB_TOKEN` nicht, und README und Vorlage brauchen ein Secret mit `read:packages`.
 
 ## Ein Plugin-Paket erzeugen und im Entwicklungsmodus ändern
 

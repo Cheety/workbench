@@ -21,7 +21,7 @@ import type { Logger } from "./logger.ts";
 import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
 import { NO_OVERRIDES } from "./overrides.ts";
-import { NO_LOADED_PLUGINS } from "./plugin-administration.ts";
+import { NO_ATTEMPTED_PLUGINS } from "./plugin-administration.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
 import { NO_SERVICES } from "./service-registry.ts";
 import { NO_SETTINGS } from "./settings.ts";
@@ -31,10 +31,12 @@ import {
 	FAKE_OIDC_ISSUER,
 	startFakeOidcProvider,
 } from "./testing/fake-oidc-provider.ts";
+import { OFFLINE_SOURCE_FETCH } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
 import { PostgresGate } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const NOW = new Date("2026-11-27T09:00:00.000Z");
 
@@ -93,7 +95,8 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 					linkTypes: NO_LINK_TYPES,
 					overrides: NO_OVERRIDES,
 					registrations: NO_REGISTRATIONS,
-					loaded: NO_LOADED_PLUGINS,
+					attempted: NO_ATTEMPTED_PLUGINS,
+					workbenchVersion: WORKBENCH_VERSION,
 				}),
 			),
 			settings: NO_SETTINGS,
@@ -106,6 +109,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		},
 		config: {
 			pluginHookTimeoutMs: 10_000,
+			pluginArtifactMaxBytes: 32 * 1024 * 1024,
 			secretsKey: testSecretsKey(),
 			instanceAdmins: [],
 			oidc: composition.oidc,
@@ -115,6 +119,7 @@ async function composedWithoutPostgres(composition: Composition): Promise<{
 		random: () => 0.5,
 		randomBytes: countingRandomBytes(),
 		oidcFetch: composition.oidcFetch,
+		sourceFetch: OFFLINE_SOURCE_FETCH,
 		pluginClients: new Map(),
 		setTimer: composition.setTimer,
 		restartRequested: () => {},

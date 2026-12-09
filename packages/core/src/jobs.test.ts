@@ -23,6 +23,7 @@ import {
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
+import { OFFLINE_SOURCE_FETCH } from "./testing/fake-source.ts";
 import { startInstancePlugins } from "./testing/instance-plugins.ts";
 import {
 	type OperationHarness,
@@ -376,6 +377,7 @@ async function startBillingComposedAsInstance() {
 		},
 		config: {
 			pluginHookTimeoutMs: 10_000,
+			pluginArtifactMaxBytes: 32 * 1024 * 1024,
 			instanceAdmins: [],
 			oidc: null,
 			secretsKey: testSecretsKey(),
@@ -385,6 +387,7 @@ async function startBillingComposedAsInstance() {
 		random: () => 0.5,
 		randomBytes: (length) => new Uint8Array(length),
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
+		sourceFetch: OFFLINE_SOURCE_FETCH,
 		pluginClients: new Map(),
 		setTimer: NEVER_FIRING_TIMER,
 		restartRequested: () => {},

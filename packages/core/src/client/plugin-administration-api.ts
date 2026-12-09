@@ -1,0 +1,292 @@
+import { z } from "zod";
+import { callOperation, type Session } from "./session.ts";
+
+const installedPluginsSchema = z.object({
+	isRestartPending: z.boolean(),
+	plugins: z.array(
+		z.object({
+			plugin: z.string(),
+			publisher: z.string(),
+			name: z.string(),
+			version: z.string(),
+			isMarkedActive: z.boolean(),
+			isLoaded: z.boolean(),
+			isRestartPending: z.boolean(),
+			loadFailure: z.object({ reason: z.string() }).nullable(),
+			hasNoMoreUpdates: z.boolean(),
+			availableUpdate: z
+				.object({ version: z.string(), digest: z.string() })
+				.nullable(),
+			downgrades: z.array(
+				z.object({ version: z.string(), takenAt: z.string() }),
+			),
+		}),
+	),
+});
+
+export type InstalledPlugins = z.infer<typeof installedPluginsSchema>;
+
+export type InstalledPlugin = InstalledPlugins["plugins"][number];
+
+const sourcesSchema = z.object({
+	sources: z.array(
+		z.object({
+			publisher: z.string(),
+			url: z.string(),
+			plugins: z.array(
+				z.object({
+					plugin: z.string(),
+					publisher: z.string(),
+					name: z.string(),
+					version: z.string(),
+					description: z.string().nullable(),
+					requires: z.record(z.string(), z.string()),
+					optional: z.record(z.string(), z.string()),
+					digest: z.string().nullable(),
+				}),
+			),
+		}),
+	),
+});
+
+export type Source = z.infer<typeof sourcesSchema>["sources"][number];
+
+export type AvailablePlugin = Source["plugins"][number];
+
+const installedFromSourceSchema = z.object({
+	plugin: z.string(),
+	missingRequirements: z.array(
+		z.object({ plugin: z.string(), range: z.string() }),
+	),
+});
+
+export type InstalledFromSource = z.infer<typeof installedFromSourceSchema>;
+
+const uninstallationPreviewSchema = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	digest: z.string(),
+	foreignLinks: z.number(),
+	requiredBy: z.array(z.string()),
+});
+
+export type UninstallationPreview = z.infer<typeof uninstallationPreviewSchema>;
+
+export type DataChoice = "keep" | "delete";
+
+const uninstalledSchema = z.object({
+	plugin: z.string(),
+	data: z.enum(["kept", "deleted"]),
+});
+
+export type Uninstalled = z.infer<typeof uninstalledSchema>;
+
+const updatesCheckSchema = z.object({
+	sources: z.array(
+		z.object({
+			publisher: z.string(),
+			url: z.string(),
+			failure: z.object({ code: z.string(), detail: z.string() }).nullable(),
+		}),
+	),
+	updates: z.array(
+		z.object({
+			plugin: z.string(),
+			installedVersion: z.string(),
+			version: z.string(),
+			digest: z.string(),
+		}),
+	),
+});
+
+export type UpdatesCheck = z.infer<typeof updatesCheckSchema>;
+
+const updatedPluginSchema = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	replacedVersion: z.string(),
+	missingRequirements: z.array(
+		z.object({ plugin: z.string(), range: z.string() }),
+	),
+});
+
+export type UpdatedPlugin = z.infer<typeof updatedPluginSchema>;
+
+export type OfferedUpdate = InstalledPlugin & {
+	readonly availableUpdate: NonNullable<InstalledPlugin["availableUpdate"]>;
+};
+
+const downgradedPluginSchema = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	replacedVersion: z.string(),
+});
+
+export type DowngradedPlugin = z.infer<typeof downgradedPluginSchema>;
+
+export type OfferedDowngrade = InstalledPlugin & {
+	readonly downgrade: InstalledPlugin["downgrades"][number];
+};
+
+export const PLUGIN_REQUIRED = "core.plugin_required";
+
+function instanceOperationPath(operation: string): string {
+	return `/api/operations/${operation}`;
+}
+
+export async function listInstalledPlugins(
+	session: Session,
+): Promise<InstalledPlugins> {
+	return installedPluginsSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.listInstalledPlugins"),
+			{},
+		),
+	);
+}
+
+export async function activatePlugin(
+	session: Session,
+	plugin: string,
+): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.activatePlugin"), {
+		plugin,
+	});
+}
+
+export async function deactivatePlugin(
+	session: Session,
+	plugin: string,
+): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.deactivatePlugin"), {
+		plugin,
+	});
+}
+
+export async function restartInstance(session: Session): Promise<void> {
+	await callOperation(
+		session,
+		instanceOperationPath("core.restartInstance"),
+		{},
+	);
+}
+
+export async function listSources(
+	session: Session,
+): Promise<readonly Source[]> {
+	return sourcesSchema.parse(
+		await callOperation(session, instanceOperationPath("core.listSources"), {}),
+	).sources;
+}
+
+export async function addSource(session: Session, url: string): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.addSource"), {
+		url,
+	});
+}
+
+export async function changeSourceUrl(
+	session: Session,
+	publisher: string,
+	url: string,
+): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.changeSourceUrl"), {
+		publisher,
+		url,
+	});
+}
+
+export async function removeSource(
+	session: Session,
+	publisher: string,
+): Promise<void> {
+	await callOperation(session, instanceOperationPath("core.removeSource"), {
+		publisher,
+	});
+}
+
+export async function installPlugin(
+	session: Session,
+	{ plugin, version, digest }: AvailablePlugin & { readonly digest: string },
+): Promise<InstalledFromSource> {
+	return installedFromSourceSchema.parse(
+		await callOperation(session, instanceOperationPath("core.installPlugin"), {
+			plugin,
+			version,
+			digest,
+			isFullAccessAcknowledged: true,
+		}),
+	);
+}
+
+export async function previewPluginUninstallation(
+	session: Session,
+	plugin: string,
+): Promise<UninstallationPreview> {
+	return uninstallationPreviewSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.previewPluginUninstallation"),
+			{ plugin },
+		),
+	);
+}
+
+export async function uninstallPlugin(
+	session: Session,
+	plugin: string,
+	data: DataChoice,
+): Promise<Uninstalled> {
+	return uninstalledSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.uninstallPlugin"),
+			{
+				plugin,
+				data,
+			},
+		),
+	);
+}
+
+export async function checkForUpdates(session: Session): Promise<UpdatesCheck> {
+	return updatesCheckSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.checkForUpdates"),
+			{},
+		),
+	);
+}
+
+export async function updatePlugin(
+	session: Session,
+	{ plugin, availableUpdate }: OfferedUpdate,
+): Promise<UpdatedPlugin> {
+	return updatedPluginSchema.parse(
+		await callOperation(session, instanceOperationPath("core.updatePlugin"), {
+			plugin,
+			version: availableUpdate.version,
+			digest: availableUpdate.digest,
+			isFullAccessAcknowledged: true,
+		}),
+	);
+}
+
+export async function downgradePlugin(
+	session: Session,
+	{ plugin, downgrade }: OfferedDowngrade,
+): Promise<DowngradedPlugin> {
+	return downgradedPluginSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.downgradePlugin"),
+			{
+				plugin,
+				version: downgrade.version,
+				isDataLossAcknowledged: true,
+			},
+		),
+	);
+}

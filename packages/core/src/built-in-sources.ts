@@ -11,13 +11,13 @@ import {
 	SOURCE_FORMAT,
 	type WorkbenchSource,
 } from "./artifact-format.ts";
+import type { UnreadablePackage } from "./discovered-plugins.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import {
 	type StoredArtifact,
 	sha256Of,
 	verifyArtifact,
 } from "./plugin-artifacts.ts";
-import type { UnreadablePackage } from "./plugin-catalog.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { systemFailureReason } from "./system-error.ts";

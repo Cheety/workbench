@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import type { ApiRequest } from "./http-api.ts";
+import type { ApiRequest, HttpApi } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import {
 	type Problem,
@@ -55,9 +55,16 @@ export const credentialsSchema = z.object({
 
 export const openedSessionSchema = z.object({
 	user: z.object({ id: z.string(), name: z.string() }),
+	isInstanceAdmin: z
+		.boolean()
+		.describe(
+			"Whether the user is an instance admin; the shell offers the plugin administration only then.",
+		),
 	csrfToken: z.string(),
 	expiresAt: z.iso.datetime(),
 });
+
+export type SessionAnswering = Pick<HttpApi, "sessions" | "isInstanceAdmin">;
 
 export type SessionRequest = Omit<ApiRequest, "path">;
 
@@ -76,17 +83,17 @@ export function sessionTokenOf(request: Request): string | undefined {
 }
 
 export async function answerSessionRequest(
-	sessions: Sessions,
+	api: SessionAnswering,
 	incoming: SessionRequest,
 ): Promise<Response> {
 	const { request, correlationId } = incoming;
 	switch (request.method) {
 		case "GET":
-			return showSession(sessions, incoming);
+			return showSession(api, incoming);
 		case "POST":
-			return logIn(sessions, incoming);
+			return logIn(api, incoming);
 		case "DELETE":
-			return logOut(sessions, incoming);
+			return logOut(api.sessions, incoming);
 		default: {
 			const response = problemResponse(
 				SESSION_METHOD_NOT_ALLOWED,
@@ -138,14 +145,18 @@ function missingSession({ correlationId, logger }: SessionRequest): Response {
 }
 
 async function showSession(
-	sessions: Sessions,
+	api: SessionAnswering,
 	incoming: SessionRequest,
 ): Promise<Response> {
 	const sessionToken = sessionTokenOf(incoming.request);
 	if (sessionToken === undefined) return missingSession(incoming);
-	const caller = await authenticateSession(sessions, sessionToken, incoming);
+	const caller = await authenticateSession(
+		api.sessions,
+		sessionToken,
+		incoming,
+	);
 	if (!caller.authenticated) return caller.response;
-	return sessionResponse(caller.session);
+	return sessionResponse(caller.session, api.isInstanceAdmin);
 }
 
 async function logOut(
@@ -200,7 +211,7 @@ export function isJson(request: Request): boolean {
 }
 
 async function logIn(
-	sessions: Sessions,
+	{ sessions, isInstanceAdmin }: SessionAnswering,
 	{ request, correlationId, logger }: SessionRequest,
 ): Promise<Response> {
 	if (!isJson(request))
@@ -222,7 +233,7 @@ async function logIn(
 		logger,
 	);
 	if (!result.loggedIn) return refusedLogin(result, correlationId);
-	const response = sessionResponse(result);
+	const response = sessionResponse(result, isInstanceAdmin);
 	response.headers.set("Set-Cookie", openedSessionCookie(result.sessionToken));
 	return response;
 }
@@ -237,9 +248,13 @@ function refusedLogin(result: RefusedLogin, correlationId: string): Response {
 		: response;
 }
 
-export function sessionResponse(session: OpenedSession): Response {
+export function sessionResponse(
+	session: OpenedSession,
+	isInstanceAdmin: (actor: Actor) => boolean,
+): Response {
 	const body: z.infer<typeof openedSessionSchema> = {
 		user: session.user,
+		isInstanceAdmin: isInstanceAdmin({ kind: "user", id: session.user.id }),
 		csrfToken: session.csrfToken,
 		expiresAt: session.expiresAt.toISOString(),
 	};

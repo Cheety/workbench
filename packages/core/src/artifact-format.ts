@@ -13,6 +13,9 @@ export type ArtifactDescription = {
 	readonly plugin: string;
 	readonly version: string;
 	readonly essential: boolean;
+	readonly workbench?: string;
+	readonly requires?: Readonly<Record<string, string>>;
+	readonly optional?: Readonly<Record<string, string>>;
 	readonly server: string;
 	readonly migrations: readonly string[];
 	readonly client: {
@@ -32,6 +35,9 @@ export type WorkbenchSource = {
 export type SourcePlugin = {
 	readonly id: string;
 	readonly version: string;
+	readonly description?: string;
+	readonly requires?: Readonly<Record<string, string>>;
+	readonly optional?: Readonly<Record<string, string>>;
 	readonly artifact: {
 		readonly url: string;
 		readonly sha256: string;

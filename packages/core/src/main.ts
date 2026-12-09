@@ -18,27 +18,34 @@ import { composeInstance } from "./instance-composition.ts";
 import { createInstanceStart } from "./instance-start.ts";
 import { startPlugins } from "./kernel.ts";
 import { createLogger, type Logger } from "./logger.ts";
-import { prepareArtifactCache } from "./plugin-artifacts.ts";
+import {
+	type ArtifactCache,
+	prepareArtifactCache,
+	thisInstanceProcess,
+} from "./plugin-cache.ts";
+import { deleteDataOfUninstalledPlugins } from "./plugin-data-deletions.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
+import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
+import { takePluginSnapshots } from "./plugin-snapshots.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
 	migrateSchemas,
+	withMigrationLock,
 } from "./schema-migrations.ts";
 import {
 	type RunningServer,
 	type ServerOptions,
 	startServer,
 } from "./server.ts";
-import {
-	type ExitCode,
-	reportFailedStart,
-	shutDownInstance,
-} from "./shutdown.ts";
+import { reportFailedStart, shutDownInstance } from "./shutdown.ts";
+import { shutDownOnce } from "./shutdown-trigger.ts";
+import { sourcesClientOf } from "./sources-client.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const CLOSED_PIPE = "EPIPE";
 
@@ -104,9 +111,12 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 async function prepareArtifactCacheOrExit(
 	cacheDirectory: string,
 	logger: Logger,
-): Promise<void> {
+): Promise<ArtifactCache> {
 	try {
-		await prepareArtifactCache(cacheDirectory);
+		return await prepareArtifactCache(
+			cacheDirectory,
+			await thisInstanceProcess(),
+		);
 	} catch (error) {
 		logger.error("plugin cache unusable", {
 			cacheDirectory,
@@ -128,7 +138,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		write: (line) => process.stdout.write(`${line}\n`),
 	});
 	const { sourcesDirectory, cacheDirectory } = config.builtInSources;
-	await prepareArtifactCacheOrExit(cacheDirectory, logger);
+	const cache = await prepareArtifactCacheOrExit(cacheDirectory, logger);
 	const checkDatabase = createPostgresCheck({
 		url: config.databaseUrl,
 		timeoutMs: config.readinessTimeoutMs,
@@ -165,11 +175,20 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 					stopSignal,
 				),
 			startPlugins: async (stopSignal) => {
+				await deleteDataOfUninstalledPlugins(sql, logger);
 				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
-				const { active, plugins } = await loadActivePlugins(
-					sql,
-					cacheDirectory,
+				const locked = await withMigrationLock(
+					migrationRunner,
+					stopSignal,
+					async (connection) => {
+						await restorePluginSnapshots(connection, logger);
+						await takePluginSnapshots(connection, { now, logger });
+						return loadActivePlugins(sql, cache);
+					},
 				);
+				const { active, plugins } = locked.stopped
+					? await loadActivePlugins(sql, cache)
+					: locked.value;
 				const running = await startPlugins({
 					discover: async () => plugins.discovery,
 					enabledPlugins: active,
@@ -180,6 +199,12 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 						ms: config.pluginHookTimeoutMs,
 						setTimer: setSystemTimer,
 					},
+					sources: sourcesClientOf({
+						fetch: (url, init) => fetch(url, init),
+						setTimer: setSystemTimer,
+						maxArtifactBytes: config.pluginArtifactMaxBytes,
+					}),
+					workbenchVersion: WORKBENCH_VERSION,
 					stopSignal,
 					logger,
 				});
@@ -214,6 +239,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		random: Math.random,
 		randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
 		oidcFetch: (url, init) => fetch(url, init),
+		sourceFetch: (url, init) => fetch(url, init),
 		setTimer: setSystemTimer,
 		restartRequested: () => restart.resolve(),
 		logger,
@@ -234,38 +260,31 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 
 	const plugins = reportFailedStart(instance.run(), logger);
 
-	let shutdown: Promise<ExitCode> | undefined;
-	const shutDown = (cause: ShutdownCause): void => {
-		if (shutdown !== undefined) return;
-		logger.info("shutting down", cause);
-		shutdown = shutDownInstance(
-			{
-				stopStartingPlugins: instance.stop,
-				server,
-				eventDelivery,
-				jobQueue,
-				realtime,
-				plugins,
-				database: {
-					close: async () => {
-						await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
-						await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+	shutDownOnce({
+		signals: process,
+		restartRequested: restart.promise,
+		restartDelay: { ms: RESTART_DELAY_MS, setTimer: setSystemTimer },
+		logger,
+		shutDown: () => {
+			void shutDownInstance(
+				{
+					stopStartingPlugins: instance.stop,
+					server,
+					eventDelivery,
+					jobQueue,
+					realtime,
+					plugins,
+					database: {
+						close: async () => {
+							await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+							await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
+						},
 					},
 				},
-			},
-			logger,
-		);
-		void shutdown.then((exitCode) => process.exit(exitCode));
-	};
-	for (const signal of ["SIGTERM", "SIGINT"] as const)
-		process.once(signal, () => shutDown({ signal }));
-	void restart.promise.then(() =>
-		setSystemTimer(() => shutDown({ reason: "restart" }), RESTART_DELAY_MS),
-	);
+				logger,
+			).then((exitCode) => process.exit(exitCode));
+		},
+	});
 }
-
-type ShutdownCause =
-	| { readonly signal: "SIGTERM" | "SIGINT" }
-	| { readonly reason: "restart" };
 
 if (import.meta.main) await runInstance("install_on_first_start");

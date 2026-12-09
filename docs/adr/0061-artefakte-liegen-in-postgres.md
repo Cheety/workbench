@@ -8,6 +8,8 @@ Die Installation speichert die Bytes des Artefakts in `core.plugins.artifact` (`
 
 Aus dem Cache entfernt ein Start nur Verzeichnisse, deren Digest zu keinem installierten Plugin mehr gehört. Teilen sich Instanzen einen Cache und startet eine mit weniger aktiven Plugins, löschte sie sonst die Dateien, die eine früher gestartete noch ausliefert. Ein Verzeichnis `.extracting-…`, in das eine andere Instanz gerade entpackt, lässt der Start ebenso stehen; sonst scheiterte deren Umbenennen auf den Digest und mit ihm ihr Start. Bleibt es nach einem Absturz mitten im Entpacken liegen, entfernt es keine Instanz.
 
+Abgelöst für das Entpacken und Aufräumen durch ADR-0066: Jeder Start entpackt frisch in ein eigenes Verzeichnis im Cache, und der nächste Start auf demselben Host entfernt die Verzeichnisse beendeter Instanzen.
+
 Ein Artefakt ist höchstens so groß, wie die Prüfung entpackt zulässt (128 MiB, ADR-0059); die mitgelieferten liegen bei einigen Kilobyte. Die Grenze für Artefakte aus fremden Quellen legt die Installation aus Quellen fest (#81, Story 13).
 
 ## Erwogen und verworfen

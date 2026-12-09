@@ -146,7 +146,8 @@ user="$(docker image inspect --format '{{.Config.User}}' "$image")"
 case "${user%%:*}" in
 	"" | root | 0) fail "image runs as root (user '$user')" ;;
 esac
-if docker image inspect --format '{{json .Config.Env}}' "$image" | grep -Eq 'DATABASE_URL|PASSWORD|SECRET|TOKEN'; then
+environment="$(docker image inspect --format '{{json .Config.Env}}' "$image")"
+if grep -Eq 'DATABASE_URL|PASSWORD|SECRET|TOKEN' <<<"$environment"; then
 	fail "image environment names a secret"
 fi
 container="$(docker create "$image")"
@@ -236,7 +237,8 @@ done
 
 backup="$work/backup"
 backup_key="$work/backup-key"
-mkdir -m 700 -p "$backup" "$backup_key"
+mkdir -p "$backup" "$backup_key"
+chmod 700 "$backup" "$backup_key"
 compose "${projects[0]}" exec -T postgres pg_dump --username workbench --dbname workbench --format custom > "$backup/workbench.dump"
 compose "${projects[0]}" run --rm --no-deps -T --entrypoint tar caddy -C /data -cf - . > "$backup/caddy-data.tar"
 tar -C "$work/${projects[0]}/secrets" --exclude secrets_key -cf "$backup/secrets.tar" .
@@ -244,7 +246,8 @@ cp "$work/${projects[0]}/secrets/secrets_key" "$backup_key/secrets_key"
 for directory in "$backup" "$backup_key"; do
 	[ "$(stat -c %a "$directory")" = 700 ] || fail "$directory has mode $(stat -c %a "$directory"), expected 700"
 done
-if tar -tf "$backup/secrets.tar" | grep -q secrets_key; then fail "the backup of the secrets contains secrets_key"; fi
+backed_up_secrets="$(tar -tf "$backup/secrets.tar")"
+if grep -q secrets_key <<<"$backed_up_secrets"; then fail "the backup of the secrets contains secrets_key"; fi
 
 mkdir -p "$work/$restored"
 mkdir -m 700 "$work/$restored/secrets"

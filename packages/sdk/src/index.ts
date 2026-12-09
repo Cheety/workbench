@@ -36,12 +36,15 @@ export type DatabaseCapability = {
 export type PluginManifest = {
 	readonly name: string;
 	readonly essential?: boolean;
+	readonly workbench?: string;
 	readonly requires?: Readonly<Record<string, string>>;
+	readonly optional?: Readonly<Record<string, string>>;
 	readonly capabilities?: readonly string[];
 };
 
 export type PluginContext = {
 	capability(name: string): unknown;
+	readonly activeOptionalDependencies: ReadonlySet<string>;
 };
 
 export class UndeclaredCapabilityError extends Error {

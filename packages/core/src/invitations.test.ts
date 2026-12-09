@@ -382,19 +382,22 @@ describe("the password hashing of redemptions", () => {
 			limits: { running: 1, waiting: 1 },
 		});
 		const answers = ["carol", "dave", "erin"].map((name) =>
-			answerInvitationRequest(sessions, {
-				request: new Request(`https://workbench.example${INVITATION_PATH}`, {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						token: invitation.token,
-						name,
-						password: PASSWORD,
+			answerInvitationRequest(
+				{ sessions, isInstanceAdmin: () => false },
+				{
+					request: new Request(`https://workbench.example${INVITATION_PATH}`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({
+							token: invitation.token,
+							name,
+							password: PASSWORD,
+						}),
 					}),
-				}),
-				correlationId: `request-${name}`,
-				logger: recordingLogger().logger,
-			}),
+					correlationId: `request-${name}`,
+					logger: recordingLogger().logger,
+				},
+			),
 		);
 
 		const refused = await Promise.race(answers);

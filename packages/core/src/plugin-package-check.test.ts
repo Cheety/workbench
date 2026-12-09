@@ -152,7 +152,11 @@ describe("checking a valid plugin package", () => {
 				pluginId: "acme/notes",
 				publisher: "acme",
 				version: "1.2.0",
+				description: null,
 				essential: true,
+				workbench: null,
+				requires: {},
+				optional: {},
 				entry: join(root, "src", "plugin.ts"),
 				migrations: [{ name: "0001_create_notes.sql", sql: NOTES_MIGRATION }],
 				client: {

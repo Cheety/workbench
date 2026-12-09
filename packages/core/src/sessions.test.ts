@@ -492,9 +492,31 @@ describe("the session of a logged-in user", () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({
 			user: { id: alice, name: "alice" },
+			isInstanceAdmin: false,
 			csrfToken: session.csrfToken,
 			expiresAt: "2026-11-26T20:00:00.000Z",
 		});
+	});
+
+	test("tells an instance admin so, so the shell can offer the plugin administration", async () => {
+		const api = await startInstance();
+		await api.createInstanceAdminUser("admin", PASSWORD);
+		const session = await sessionOf(await logIn(api, "admin", PASSWORD));
+
+		const response = await fetch(`${api.url}${SESSION_PATH}`, {
+			headers: { Cookie: session.cookie },
+		});
+
+		expect(await response.json()).toMatchObject({ isInstanceAdmin: true });
+	});
+
+	test("tells an instance admin so on logging in", async () => {
+		const api = await startInstance();
+		await api.createInstanceAdminUser("admin", PASSWORD);
+
+		const response = await logIn(api, "admin", PASSWORD);
+
+		expect(await response.json()).toMatchObject({ isInstanceAdmin: true });
 	});
 
 	test("ends with logging out, after which its cookie no longer authenticates", async () => {

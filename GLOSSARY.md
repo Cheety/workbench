@@ -47,7 +47,7 @@ Der Name eines Plugins in der Form `herausgeber/name`, etwa `workbench/reference
 _Avoid_: Plugin-Name (ohne Herausgeber), Paketname (das ist der Name des Plugin-Pakets, etwa `@workbench/plugin-reference`), Slug
 
 **Manifest**:
-Die Selbstbeschreibung eines Plugins, die der Kernel vor der Aktivierung prüft: Plugin-ID, vorausgesetzte Plugins (`requires`) und Capabilities.
+Die Selbstbeschreibung eines Plugins, die der Kernel vor der Aktivierung prüft: Plugin-ID, passende Versionen der Workbench (`workbench`), vorausgesetzte (`requires`) und optionale Plugins (`optional`) und Capabilities.
 _Avoid_: Plugin-Config, Descriptor
 
 **Instanz-Config**:
@@ -62,6 +62,14 @@ _Avoid_: Plugin-Fehler, Startfehler
 Die Adresse einer `workbench-source.json`, die der Instanz-Admin der Instanz hinzufügt und die Plugins eines Herausgebers mit Versionen, Artefakten und Digests anbietet. Eine Quelle macht Plugins nur sichtbar; vertraut wird jedem Plugin erst, wenn der Instanz-Admin es installiert. Eine private Quelle verlangt ein Secret der Instanz aus `core.secrets`; die eingebaute Quelle des Images liefert die eingebauten Plugins.
 _Avoid_: Registry, Repository, Feed, Store
 
+**Verfügbares Plugin**:
+Ein Plugin in einer Version, das eine Quelle der Instanz anbietet, mit Herausgeber, Name, Beschreibung und Voraussetzungen. Die Instanz kennt es aus dem letzten Abruf der Quelle; installiert ist es damit nicht.
+_Avoid_: angebotenes Paket, Katalog-Eintrag (der Katalog ist, was ein Client-Teil über sich sagt)
+
+**Keine Updates mehr**:
+Der Zustand eines installierten Plugins, dessen Quelle der Instanz-Admin entfernt hat. Es bleibt installiert und, wie es war, aktiv oder nicht; eine neuere Version kann die Instanz ihm nicht mehr anbieten.
+_Avoid_: verwaist, veraltet
+
 **Herausgeber**:
 Wer Plugins baut und über eine Quelle anbietet. Die Quelle erklärt ihn, er ist innerhalb einer Instanz eindeutig und bildet den ersten Teil der Plugin-ID `herausgeber/name`; `workbench` ist für die eingebauten Plugins reserviert.
 _Avoid_: Publisher, Autor, Anbieter, Vendor
@@ -73,6 +81,10 @@ _Avoid_: Bundle, Build, Release (das ist der Ort, an dem der Herausgeber es ver�
 **Installiertes Plugin**:
 Ein Plugin mit seinem Artefakt in `core.plugins`; dort ist es als aktiv markiert oder nicht. Der Kernel lädt genau die als aktiv markierten. Eine leere Instanz installiert beim ersten Start die eingebauten Plugins und markiert die essentiellen als aktiv (ADR-0060).
 _Avoid_: aktiviertes Plugin (das ist eines, das nach dem Start läuft), aktiviert in der Instanz-Config
+
+**Deinstallieren**:
+Ein installiertes Plugin aus `core.plugins` entfernen, wahlweise mit oder ohne seine Daten. Behaltene Daten findet eine erneute Installation derselben Plugin-ID wieder; zu löschende Daten (Schema, Objekte samt Links, Links seiner Link-Typen, Settings, Jobs) löscht der nächste Start, bevor der Kernel Plugins lädt (ADR-0071).
+_Avoid_: Entfernen (das ist für Quellen), Deaktivieren (das lässt das Plugin installiert)
 
 **Neustart**:
 Das geordnete Beenden der Instanz, das der Instanz-Admin mit `core.restartInstance` auslöst; die Restart-Policy des Containers startet sie wieder. Erst danach wirkt, welche Plugins als aktiv markiert sind (ADR-0062).
@@ -87,8 +99,12 @@ Ein Plugin, das ein anderes im Manifest unter `optional` mit einem SemVer-Bereic
 _Avoid_: Soft Dependency, Peer Dependency, Empfehlung
 
 **Snapshot**:
-Die Sicherung eines Plugins, die der Kernel vor der Migration auf eine neue Version anlegt: das Schema des Plugins und seine Zeilen in den Tabellen des Cores. Ein Downgrade spielt sie zurück; je Plugin bleiben die letzten drei.
+Die Sicherung eines Plugins, die der Kernel vor der Migration auf eine neue Version anlegt: das Schema des Plugins und seine Zeilen in den Tabellen des Cores. Ein Downgrade spielt sie zurück; je Plugin bleiben die letzten drei (ADR-0072).
 _Avoid_: Backup (das sichert die ganze Datenbank), Dump, Checkpoint
+
+**Downgrade**:
+Das Zurückrollen eines Plugins auf die Version eines seiner Snapshots. Der Instanz-Admin bestätigt, dass die Daten des Plugins seit dem Snapshot verloren gehen; der nächste Start spielt den Snapshot zurück, Daten anderer Plugins bleiben (ADR-0073).
+_Avoid_: Rollback (das ist eine Transaktion), Restore, Zurücksetzen
 
 **Capability**:
 Ein technisches Vermögen, das ein Plugin im Manifest deklariert und nur dann erhält, z. B. Datenbankzugriff, ein Event-Abo oder ein ausführbares Binary.
@@ -241,8 +257,12 @@ Der Teil eines Plugin-Pakets, der in der Shell läuft, mit seinen Texten, Views 
 _Avoid_: Frontend-Plugin, Client-Plugin (außer als Bezeichner im Code), Bundle
 
 **Katalog**:
-Was ein Client-Teil als Daten über sich sagt, ohne Code: Texte je Sprache, Views, Commands, Region-Beiträge, Beschriftungen seiner Settings und ob er ein Layout stellt; sein Code bedient jede ID daraus. Der Build schreibt die Kataloge aller Client-Teile nach `catalogs.json`, die Instanz liefert sie mit `GET /api/plugins` aus (ADR-0056).
+Was ein Client-Teil als Daten über sich sagt, ohne Code: Übersetzungen, Views, Commands, Region-Beiträge, Beschriftungen seiner Settings und ob er ein Layout stellt; sein Code bedient jede ID daraus. Er liegt als `catalog.json` im Artefakt seines Plugins; die Instanz prüft ihn beim Lesen ihrer Quellen und liefert ihn mit `GET /api/plugins` aus (ADR-0056, ADR-0059). Im Code heißt nur dies `catalog`: im SDK `ClientCatalog`, nach der Prüfung durch den Core `ValidClientCatalog`, mit dem Build, Instanz und Shell arbeiten. Die deklarierten Settings, Overrides und Registrierungen der aktiven Plugins sind keine Kataloge.
 _Avoid_: Manifest (das ist die Selbstbeschreibung eines Plugins auf dem Server), Registry, Metadaten
+
+**Übersetzungen**:
+Die Texte eines Client-Teils oder der Shell je Sprache, für jede Sprache mit denselben Schlüsseln. Im Code `Translations<M>`; der Katalog eines Client-Teils enthält sie unter `messages`.
+_Avoid_: Katalog, Messages (das sind die Texte einer Sprache)
 
 **Theme**:
 Ein Satz von Werten der Design-Tokens von `@workbench/ui`, der die Farben der Shell und aller Views bestimmt, etwa `light` oder `dark`; gewählt wird es über das Setting `core.theme`.

@@ -12,11 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Glob, type Subprocess, type TCPSocketListener } from "bun";
 import { z } from "zod";
-import { SOURCE_FILE } from "./artifact-format.ts";
+import { type ArtifactDescription, SOURCE_FILE } from "./artifact-format.ts";
 import { buildBuiltInSource } from "./built-in-source-build.ts";
 import { grantMembership } from "./memberships.ts";
+import { sha256Of } from "./plugin-artifacts.ts";
 import { roleName } from "./role-name.ts";
 import { CORE_MIGRATIONS_DIRECTORY } from "./schema-migrations.ts";
+import { type FakeSource, startFakeSource } from "./testing/fake-source.ts";
 import { markActivePlugins } from "./testing/installed-plugins.ts";
 import { mcpTestbed } from "./testing/mcp-testbed.ts";
 import {
@@ -26,6 +28,8 @@ import {
 	TEST_DATABASE_URL,
 } from "./testing/postgres.ts";
 import { TEST_SECRETS_KEY } from "./testing/secrets-key.ts";
+import { tarball } from "./testing/tarballs.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const MAIN = new URL("./main.ts", import.meta.url).pathname;
@@ -40,6 +44,7 @@ const REFERENCE_MIGRATIONS_DIRECTORY = new URL(
 ).pathname;
 
 const REFERENCE_SCHEMA = "plugin_workbench__reference";
+const FOUR_STARTS_TIMEOUT_MS = 30_000;
 
 const COMMAND_LINE = new URL("./cli.ts", import.meta.url).pathname;
 
@@ -81,6 +86,7 @@ const databases: FreshDatabase[] = [];
 let occupiedPort: TCPSocketListener | undefined;
 let openGate: PostgresGate | undefined;
 const temporaryDirectories: string[] = [];
+const fakeSources: FakeSource[] = [];
 let sourcesDirectory = "";
 
 const mcp = mcpTestbed();
@@ -96,6 +102,7 @@ afterAll(async () => {
 
 afterEach(async () => {
 	await mcp.tearDown();
+	for (const source of fakeSources.splice(0)) await source.stop();
 	for (const instance of instances.splice(0)) {
 		instance.kill("SIGKILL");
 		await instance.exited;
@@ -320,6 +327,252 @@ async function restartOverHttp(url: string, token: string): Promise<unknown> {
 		body: JSON.stringify({}),
 	});
 	return response.json();
+}
+
+const GALLERY = "acme/gallery";
+
+const GALLERY_VERSION = "1.0.0";
+
+const GALLERY_ARTIFACT = "acme-gallery-1.0.0.tar.gz";
+
+const GALLERY_PLUGIN = `const anything = {
+	"~standard": {
+		version: 1,
+		vendor: "acme",
+		validate: (value) => ({ value }),
+		jsonSchema: { input: () => ({}), output: () => ({}) },
+	},
+};
+
+const pictureAdded = { plugin: "${GALLERY}", name: "PictureAdded", version: 1, payload: anything };
+
+const makeThumbnail = { name: "makeThumbnail", payload: anything, maxAttempts: 1, run: async () => {} };
+
+export default {
+	manifest: {
+		name: "${GALLERY}",
+		capabilities: ["database", "event:${GALLERY}.PictureAdded"],
+	},
+	rights: [{ name: "${GALLERY}.picture.add", defaultRoles: ["owner"] }],
+	operations: [
+		{
+			name: "addPicture",
+			kind: "mutation",
+			target: "workspace",
+			right: "${GALLERY}.picture.add",
+			input: anything,
+			output: anything,
+			execute: async ({ id }, ctx) => {
+				await ctx.sql\`INSERT INTO pictures (id) VALUES (\${id})\`;
+				await ctx.objects.register([{ type: "picture", id, title: id }]);
+				await ctx.publish(pictureAdded, { id });
+				await ctx.enqueue(makeThumbnail, { id });
+				return { id };
+			},
+		},
+	],
+	settings: [{ key: "columns", schema: anything, levels: ["instance", "workspace", "user"], default: 3 }],
+	events: [pictureAdded],
+	subscriptions: [{ event: pictureAdded, handle: async () => {} }],
+	jobs: [makeThumbnail],
+	linkTypes: [{ name: "${GALLERY}.similar-to" }],
+	overrides: [{ kind: "view", target: "workbench/reference.notes", replacement: "pictures" }],
+};
+`;
+
+function galleryArtifact(): Uint8Array {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: GALLERY,
+		version: GALLERY_VERSION,
+		essential: false,
+		server: "server/plugin.js",
+		migrations: ["migrations/0001_create_pictures.sql"],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: GALLERY_PLUGIN },
+		{
+			path: "migrations/0001_create_pictures.sql",
+			content: "CREATE TABLE pictures (id text PRIMARY KEY);",
+		},
+	]);
+}
+
+function outdatedGalleryArtifact(): Uint8Array {
+	const workbench = `<${WORKBENCH_VERSION}`;
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: GALLERY,
+		version: GALLERY_VERSION,
+		essential: false,
+		workbench,
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{
+			path: "server/plugin.js",
+			content: `export default { manifest: { name: "${GALLERY}", workbench: "${workbench}" } };\n`,
+		},
+	]);
+}
+
+function startGallerySource(digest: string, artifact: Uint8Array): FakeSource {
+	const source = startFakeSource();
+	fakeSources.push(source);
+	source.serve(GALLERY_ARTIFACT, artifact);
+	source.serve(
+		SOURCE_FILE,
+		JSON.stringify({
+			format: 1,
+			publisher: "acme",
+			plugins: [
+				{
+					id: GALLERY,
+					version: GALLERY_VERSION,
+					artifact: {
+						url: source.urlOf(GALLERY_ARTIFACT).href,
+						sha256: digest,
+					},
+				},
+			],
+			signature: null,
+		}),
+	);
+	return source;
+}
+
+const GALLERY_UPDATE_VERSION = "2.0.0";
+
+function galleryUpdateArtifact(): Uint8Array {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: GALLERY,
+		version: GALLERY_UPDATE_VERSION,
+		essential: false,
+		server: "server/plugin.js",
+		migrations: [
+			"migrations/0001_create_pictures.sql",
+			"migrations/0002_add_captions.sql",
+		],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: GALLERY_PLUGIN },
+		{
+			path: "migrations/0001_create_pictures.sql",
+			content: "CREATE TABLE pictures (id text PRIMARY KEY);",
+		},
+		{
+			path: "migrations/0002_add_captions.sql",
+			content: "ALTER TABLE pictures ADD COLUMN caption text;",
+		},
+	]);
+}
+
+function offerGalleryUpdate(source: FakeSource, artifact: Uint8Array): void {
+	const path = `acme-gallery-${GALLERY_UPDATE_VERSION}.tar.gz`;
+	source.serve(path, artifact);
+	source.serve(
+		SOURCE_FILE,
+		JSON.stringify({
+			format: 1,
+			publisher: "acme",
+			plugins: [
+				{
+					id: GALLERY,
+					version: GALLERY_UPDATE_VERSION,
+					artifact: {
+						url: source.urlOf(path).href,
+						sha256: sha256Of(artifact),
+					},
+				},
+			],
+			signature: null,
+		}),
+	);
+}
+
+async function succeeded(response: Promise<Response>): Promise<unknown> {
+	const settled = await response;
+	const body: unknown = await settled.json();
+	if (!settled.ok)
+		throw new Error(
+			`the call answered ${settled.status}: ${JSON.stringify(body)}`,
+		);
+	return body;
+}
+
+function callInstanceOperation(
+	url: string,
+	token: string,
+	operation: string,
+	input: unknown,
+): Promise<unknown> {
+	return succeeded(
+		fetch(`${url}/api/operations/${operation}`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${token}` },
+			body: JSON.stringify(input),
+		}),
+	);
+}
+
+function callWorkspaceOperation(
+	url: string,
+	token: string,
+	operation: string,
+	input: unknown,
+): Promise<unknown> {
+	return succeeded(
+		fetch(`${url}/api/workspaces/${WORKSPACE.id}/operations/${operation}`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${token}` },
+			body: JSON.stringify(input),
+		}),
+	);
+}
+
+const pluginData = z.object({
+	schemas: z.number(),
+	migrations: z.number(),
+	objects: z.number(),
+	links: z.number(),
+	instanceSettingValues: z.number(),
+	workspaceSettingValues: z.number(),
+	userSettingValues: z.number(),
+	settingLocks: z.number(),
+	jobs: z.number(),
+	eventDeliveries: z.number(),
+	overrideApprovals: z.number(),
+	shortcuts: z.number(),
+});
+
+async function dataOf(database: FreshDatabase, plugin: string) {
+	const [publisher, name] = plugin.split("/");
+	const schema = `plugin_${publisher}__${name}`;
+	const prefix = `${plugin}.`;
+	const [counts] = await database.sql`
+		SELECT
+			(SELECT count(*) FROM pg_namespace WHERE nspname = ${schema})::int AS "schemas",
+			(SELECT count(*) FROM core.migrations WHERE schema_name = ${schema})::int AS "migrations",
+			(SELECT count(*) FROM core.objects WHERE plugin = ${plugin})::int AS "objects",
+			(SELECT count(*) FROM core.links
+				WHERE starts_with(link_type, ${prefix}) OR from_plugin = ${plugin} OR to_plugin = ${plugin})::int AS "links",
+			(SELECT count(*) FROM core.instance_setting_values WHERE starts_with(setting, ${prefix}))::int AS "instanceSettingValues",
+			(SELECT count(*) FROM core.workspace_setting_values WHERE starts_with(setting, ${prefix}))::int AS "workspaceSettingValues",
+			(SELECT count(*) FROM core.user_setting_values WHERE starts_with(setting, ${prefix}))::int AS "userSettingValues",
+			(SELECT count(*) FROM core.setting_locks WHERE starts_with(setting, ${prefix}))::int AS "settingLocks",
+			(SELECT count(*) FROM core.jobs WHERE starts_with(name, ${prefix}))::int AS "jobs",
+			(SELECT count(*) FROM core.event_deliveries WHERE subscriber = ${plugin})::int AS "eventDeliveries",
+			(SELECT count(*) FROM core.override_approvals WHERE plugin = ${plugin})::int AS "overrideApprovals",
+			(SELECT count(*) FROM core.shortcuts WHERE starts_with(command, ${prefix}))::int AS "shortcuts"`;
+	return pluginData.parse(counts);
 }
 
 describe("instance start", () => {
@@ -750,6 +1003,519 @@ describe("plugins of an instance", () => {
 		});
 		expect(live.status).toBe(200);
 	});
+
+	test("load all but the one whose workbench range the updated instance no longer meets", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+			"workbench/tasks",
+		]);
+		const outdated = outdatedGalleryArtifact();
+		const digest = sha256Of(outdated);
+		const sourceId = crypto.randomUUID();
+		await database.sql`
+			INSERT INTO core.plugin_sources (id, publisher, url, offered, fetched_at, added_at)
+			VALUES (${sourceId}, 'acme', 'https://example.org/source.json',
+				${JSON.stringify([{ id: GALLERY, version: GALLERY_VERSION, description: null, requires: {}, optional: {}, sha256: digest }])}::text::jsonb,
+				now(), now())`;
+		await database.sql`
+			INSERT INTO core.plugins (publisher, name, version, digest, source, source_id, active, artifact, installed_at)
+			VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${digest}, 'added', ${sourceId}, true, ${outdated}, now())`;
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		});
+
+		const startup = await readLog(instance.stdout).until("plugins started");
+
+		expect(startup).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "plugin not loaded",
+				plugin: GALLERY,
+				reason: "incompatible_workbench",
+				detail: expect.stringContaining(WORKBENCH_VERSION),
+			}),
+		);
+		expect(startup.at(-1)).toMatchObject({
+			active: ["workbench/reference", "workbench/tasks"],
+			notLoaded: [GALLERY],
+		});
+	});
+
+	test("leave nothing of one behind once the instance admin uninstalled it with its data and restarted the instance, while another plugin keeps its data", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+			"workbench/tasks",
+		]);
+		const admin = await instanceAdmin(database);
+		await createWorkspace(database.sql, WORKSPACE);
+		await grantMembership(database.sql, {
+			workspace: WORKSPACE.id,
+			actor: { kind: "service_account", id: admin.serviceAccount },
+			role: roleName("owner"),
+			createdAt: WORKSPACE.createdAt,
+		});
+		const artifact = galleryArtifact();
+		const digest = sha256Of(artifact);
+		const source = startGallerySource(digest, artifact);
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
+		const asAdmin = (operation: string, input: unknown) =>
+			callInstanceOperation(first.url, admin.token, operation, input);
+		await asAdmin("core.addSource", { url: source.urlOf(SOURCE_FILE).href });
+		await asAdmin("core.installPlugin", {
+			plugin: GALLERY,
+			version: GALLERY_VERSION,
+			digest,
+			isFullAccessAcknowledged: true,
+		});
+		await asAdmin("core.activatePlugin", { plugin: GALLERY });
+		await restartOverHttp(first.url, admin.token);
+		await first.instance.exited;
+		const second = await startInstance(env);
+		const inInstance = (operation: string, input: unknown) =>
+			callInstanceOperation(second.url, admin.token, operation, input);
+		const inWorkspace = (operation: string, input: unknown) =>
+			callWorkspaceOperation(second.url, admin.token, operation, input);
+		await inWorkspace(`${GALLERY}.addPicture`, { id: "sunset" });
+		await inWorkspace(`${GALLERY}.addPicture`, { id: "dawn" });
+		const { id: chores } = z
+			.object({ id: z.string() })
+			.parse(
+				await inWorkspace("workbench/tasks.createTask", { title: "Chores" }),
+			);
+		const { id: errands } = z
+			.object({ id: z.string() })
+			.parse(
+				await inWorkspace("workbench/tasks.createTask", { title: "Errands" }),
+			);
+		const sunset = { plugin: GALLERY, type: "picture", id: "sunset" };
+		const dawn = { plugin: GALLERY, type: "picture", id: "dawn" };
+		const choresTask = { plugin: "workbench/tasks", type: "task", id: chores };
+		const errandsTask = {
+			plugin: "workbench/tasks",
+			type: "task",
+			id: errands,
+		};
+		await inWorkspace("core.linkObjects", {
+			from: sunset,
+			to: dawn,
+			type: `${GALLERY}.similar-to`,
+		});
+		await inWorkspace("core.linkObjects", {
+			from: choresTask,
+			to: sunset,
+			type: "workbench/tasks.derived-from",
+		});
+		await inWorkspace("core.linkObjects", {
+			from: choresTask,
+			to: errandsTask,
+			type: "workbench/tasks.derived-from",
+		});
+		await inWorkspace("core.linkObjects", {
+			from: errandsTask,
+			to: choresTask,
+			type: `${GALLERY}.similar-to`,
+		});
+		await inInstance("core.setInstanceSetting", {
+			setting: `${GALLERY}.columns`,
+			value: 4,
+		});
+		await inWorkspace("core.setWorkspaceSetting", {
+			setting: `${GALLERY}.columns`,
+			value: 5,
+		});
+		await inInstance("core.setUserSetting", {
+			setting: `${GALLERY}.columns`,
+			value: 6,
+		});
+		await inInstance("core.lockSetting", { setting: `${GALLERY}.columns` });
+		await inInstance("core.setInstanceSetting", {
+			setting: "workbench/reference.noteOrder",
+			value: "oldestFirst",
+		});
+		await inInstance("core.approveOverride", {
+			plugin: GALLERY,
+			kind: "view",
+			target: "workbench/reference.notes",
+		});
+		await inInstance("core.setShortcut", {
+			command: `${GALLERY}.addPicture`,
+			shortcut: "Ctrl+G",
+		});
+		const galleryBefore = await dataOf(database, GALLERY);
+		const tasksBefore = await dataOf(database, "workbench/tasks");
+		const referenceBefore = await dataOf(database, "workbench/reference");
+		await inInstance("core.uninstallPlugin", {
+			plugin: GALLERY,
+			data: "delete",
+		});
+		await restartOverHttp(second.url, admin.token);
+		await second.instance.exited;
+
+		const third = await startInstance(env);
+
+		const ready = await fetch(`${third.url}/health/ready`);
+		expect(galleryBefore).toEqual({
+			schemas: 1,
+			migrations: 1,
+			objects: 2,
+			links: 3,
+			instanceSettingValues: 1,
+			workspaceSettingValues: 1,
+			userSettingValues: 1,
+			settingLocks: 1,
+			jobs: 2,
+			eventDeliveries: 2,
+			overrideApprovals: 1,
+			shortcuts: 1,
+		});
+		expect(await dataOf(database, GALLERY)).toEqual({
+			schemas: 0,
+			migrations: 0,
+			objects: 0,
+			links: 0,
+			instanceSettingValues: 0,
+			workspaceSettingValues: 0,
+			userSettingValues: 0,
+			settingLocks: 0,
+			jobs: 0,
+			eventDeliveries: 0,
+			overrideApprovals: 0,
+			shortcuts: 0,
+		});
+		expect(tasksBefore).toMatchObject({ schemas: 1, objects: 2, links: 3 });
+		expect(await dataOf(database, "workbench/tasks")).toEqual({
+			...tasksBefore,
+			links: 1,
+		});
+		expect(referenceBefore).toMatchObject({
+			schemas: 1,
+			instanceSettingValues: 1,
+		});
+		expect(await dataOf(database, "workbench/reference")).toEqual(
+			referenceBefore,
+		);
+		expect([
+			...(await database.sql`SELECT plugin FROM core.plugin_data_deletions`),
+		]).toEqual([]);
+		expect(third.startup).toContainEqual(
+			expect.objectContaining({
+				message: "plugin data deleted",
+				plugin: GALLERY,
+			}),
+		);
+		expect(ready.status).toBe(200);
+	});
+
+	test("start one installed again after the instance admin uninstalled it with its data on a freshly migrated schema without its old data", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
+		const admin = await instanceAdmin(database);
+		await createWorkspace(database.sql, WORKSPACE);
+		await grantMembership(database.sql, {
+			workspace: WORKSPACE.id,
+			actor: { kind: "service_account", id: admin.serviceAccount },
+			role: roleName("owner"),
+			createdAt: WORKSPACE.createdAt,
+		});
+		const artifact = galleryArtifact();
+		const digest = sha256Of(artifact);
+		const source = startGallerySource(digest, artifact);
+		const installation = {
+			plugin: GALLERY,
+			version: GALLERY_VERSION,
+			digest,
+			isFullAccessAcknowledged: true,
+		};
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
+		await callInstanceOperation(first.url, admin.token, "core.addSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+		});
+		await callInstanceOperation(
+			first.url,
+			admin.token,
+			"core.installPlugin",
+			installation,
+		);
+		await callInstanceOperation(first.url, admin.token, "core.activatePlugin", {
+			plugin: GALLERY,
+		});
+		await restartOverHttp(first.url, admin.token);
+		await first.instance.exited;
+		const second = await startInstance(env);
+		const inInstance = (operation: string, input: unknown) =>
+			callInstanceOperation(second.url, admin.token, operation, input);
+		await callWorkspaceOperation(
+			second.url,
+			admin.token,
+			`${GALLERY}.addPicture`,
+			{ id: "sunset" },
+		);
+		await inInstance("core.uninstallPlugin", {
+			plugin: GALLERY,
+			data: "delete",
+		});
+		await inInstance("core.installPlugin", installation);
+		await inInstance("core.activatePlugin", { plugin: GALLERY });
+		await restartOverHttp(second.url, admin.token);
+		await second.instance.exited;
+		const third = await startInstance(env);
+
+		const added = await callWorkspaceOperation(
+			third.url,
+			admin.token,
+			`${GALLERY}.addPicture`,
+			{ id: "sunset" },
+		);
+
+		expect({
+			added,
+			pictures: [
+				...(await database.sql`SELECT id FROM plugin_acme__gallery.pictures`),
+			],
+			data: await dataOf(database, GALLERY),
+		}).toMatchObject({
+			added: { id: "sunset" },
+			pictures: [{ id: "sunset" }],
+			data: { schemas: 1, migrations: 1, objects: 1 },
+		});
+	});
+
+	test("keep exactly one Snapshot of an updated plugin, taken before its new version migrates, when two instances start at once", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
+		const admin = await instanceAdmin(database);
+		await createWorkspace(database.sql, WORKSPACE);
+		await grantMembership(database.sql, {
+			workspace: WORKSPACE.id,
+			actor: { kind: "service_account", id: admin.serviceAccount },
+			role: roleName("owner"),
+			createdAt: WORKSPACE.createdAt,
+		});
+		const artifact = galleryArtifact();
+		const source = startGallerySource(sha256Of(artifact), artifact);
+		const env = instanceAdminEnvironment(database, admin);
+		const first = await startInstance(env);
+		const inFirst = (operation: string, input: unknown) =>
+			callInstanceOperation(first.url, admin.token, operation, input);
+		await inFirst("core.addSource", { url: source.urlOf(SOURCE_FILE).href });
+		await inFirst("core.installPlugin", {
+			plugin: GALLERY,
+			version: GALLERY_VERSION,
+			digest: sha256Of(artifact),
+			isFullAccessAcknowledged: true,
+		});
+		await inFirst("core.activatePlugin", { plugin: GALLERY });
+		await restartOverHttp(first.url, admin.token);
+		await first.instance.exited;
+		const second = await startInstance(env);
+		const inSecond = (operation: string, input: unknown) =>
+			callInstanceOperation(second.url, admin.token, operation, input);
+		await callWorkspaceOperation(
+			second.url,
+			admin.token,
+			`${GALLERY}.addPicture`,
+			{ id: "sunset" },
+		);
+		const update = galleryUpdateArtifact();
+		offerGalleryUpdate(source, update);
+		await inSecond("core.checkForUpdates", {});
+		await inSecond("core.updatePlugin", {
+			plugin: GALLERY,
+			version: GALLERY_UPDATE_VERSION,
+			digest: sha256Of(update),
+			isFullAccessAcknowledged: true,
+		});
+		const pending = await inSecond("core.getRestartStatus", {});
+		await restartOverHttp(second.url, admin.token);
+		await second.instance.exited;
+
+		const startups = await Promise.all([
+			startInstance(env),
+			startInstance(env),
+		]);
+
+		const entries = startups.flatMap(({ startup }) => startup);
+		const snapshots = [
+			...(await database.sql`
+				SELECT snapshot.plugin, snapshot.version, snapshot.replaced_by_version, rows.content
+				FROM core.plugin_snapshots snapshot
+				JOIN core.plugin_snapshot_rows rows ON rows.snapshot_id = snapshot.id
+				WHERE rows.relation = 'plugin_acme__gallery.pictures'`),
+		];
+		expect(pending).toMatchObject({
+			isRestartPending: true,
+			pendingPlugins: [{ plugin: GALLERY, isMarkedActive: true }],
+		});
+		expect(
+			entries.filter(({ message }) => message === "plugin snapshot taken"),
+		).toMatchObject([
+			{
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				replacedBy: GALLERY_UPDATE_VERSION,
+			},
+		]);
+		expect(
+			entries.filter(
+				({ message, migration }) =>
+					message === "migration applied" &&
+					migration === "0002_add_captions.sql",
+			),
+		).toHaveLength(1);
+		expect(snapshots).toEqual([
+			{
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				replaced_by_version: GALLERY_UPDATE_VERSION,
+				content: { id: "sunset" },
+			},
+		]);
+		expect([
+			...(await database.sql`SELECT id, caption FROM plugin_acme__gallery.pictures`),
+		]).toEqual([{ id: "sunset", caption: null }]);
+	});
+
+	test(
+		"put a downgraded plugin's schema and core rows back to its Snapshot and keep the data other plugins wrote since",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/reference",
+			]);
+			const admin = await instanceAdmin(database);
+			await createWorkspace(database.sql, WORKSPACE);
+			await grantMembership(database.sql, {
+				workspace: WORKSPACE.id,
+				actor: { kind: "service_account", id: admin.serviceAccount },
+				role: roleName("owner"),
+				createdAt: WORKSPACE.createdAt,
+			});
+			const artifact = galleryArtifact();
+			const source = startGallerySource(sha256Of(artifact), artifact);
+			const env = instanceAdminEnvironment(database, admin);
+			const installing = await startInstance(env);
+			const inInstalling = (operation: string, input: unknown) =>
+				callInstanceOperation(installing.url, admin.token, operation, input);
+			await inInstalling("core.addSource", {
+				url: source.urlOf(SOURCE_FILE).href,
+			});
+			await inInstalling("core.installPlugin", {
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				digest: sha256Of(artifact),
+				isFullAccessAcknowledged: true,
+			});
+			await inInstalling("core.activatePlugin", { plugin: GALLERY });
+			await restartOverHttp(installing.url, admin.token);
+			await installing.instance.exited;
+			const installed = await startInstance(env);
+			await callWorkspaceOperation(
+				installed.url,
+				admin.token,
+				`${GALLERY}.addPicture`,
+				{ id: "sunset" },
+			);
+			const update = galleryUpdateArtifact();
+			offerGalleryUpdate(source, update);
+			await callInstanceOperation(
+				installed.url,
+				admin.token,
+				"core.checkForUpdates",
+				{},
+			);
+			await callInstanceOperation(
+				installed.url,
+				admin.token,
+				"core.updatePlugin",
+				{
+					plugin: GALLERY,
+					version: GALLERY_UPDATE_VERSION,
+					digest: sha256Of(update),
+					isFullAccessAcknowledged: true,
+				},
+			);
+			await restartOverHttp(installed.url, admin.token);
+			await installed.instance.exited;
+			const updated = await startInstance(env);
+			await callWorkspaceOperation(
+				updated.url,
+				admin.token,
+				`${GALLERY}.addPicture`,
+				{ id: "noon" },
+			);
+			await database.sql`UPDATE plugin_acme__gallery.pictures SET caption = 'Evening'`;
+			const note = z
+				.object({ id: z.string() })
+				.parse(
+					await callWorkspaceOperation(
+						updated.url,
+						admin.token,
+						"workbench/reference.createNote",
+						{ title: "Plan" },
+					),
+				);
+			const downgraded = await callInstanceOperation(
+				updated.url,
+				admin.token,
+				"core.downgradePlugin",
+				{
+					plugin: GALLERY,
+					version: GALLERY_VERSION,
+					isDataLossAcknowledged: true,
+				},
+			);
+			await restartOverHttp(updated.url, admin.token);
+			await updated.instance.exited;
+
+			const restarted = await startInstance(env);
+
+			expect(downgraded).toMatchObject({
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				replacedVersion: GALLERY_UPDATE_VERSION,
+			});
+			expect(
+				restarted.startup.filter(
+					({ message }) => message === "plugin snapshot restored",
+				),
+			).toMatchObject([{ plugin: GALLERY, version: GALLERY_VERSION }]);
+			expect([
+				...(await database.sql`SELECT * FROM plugin_acme__gallery.pictures`),
+			]).toEqual([{ id: "sunset" }]);
+			expect([
+				...(await database.sql`
+				SELECT migration FROM core.migrations
+				WHERE schema_name = 'plugin_acme__gallery'`),
+			]).toEqual([{ migration: "0001_create_pictures.sql" }]);
+			expect([
+				...(await database.sql`
+				SELECT id FROM core.objects WHERE plugin = ${GALLERY} ORDER BY id`),
+			]).toEqual([{ id: "sunset" }]);
+			expect([
+				...(await database.sql`
+				SELECT version, snapshot_to_restore FROM core.plugins
+				WHERE publisher = 'acme' AND name = 'gallery'`),
+			]).toEqual([{ version: GALLERY_VERSION, snapshot_to_restore: null }]);
+			expect(await loadedPlugins(restarted.url, admin.token)).toContain(
+				GALLERY,
+			);
+			expect([
+				...(await database.sql`
+				SELECT id FROM core.objects WHERE plugin = 'workbench/reference'`),
+			]).toEqual([{ id: note.id }]);
+		},
+		FOUR_STARTS_TIMEOUT_MS,
+	);
 });
 
 describe("migrations at start", () => {
