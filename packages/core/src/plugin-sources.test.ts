@@ -1044,15 +1044,35 @@ describe("a private source", () => {
 		const { harness, source } = instance;
 		const foreign = startFakeSource();
 		stops.push(foreign.stop);
+		const wrongToken = "wrong-token-of-acme";
+		const malformedToken = "malformed-token-of-acme";
 		const answers: OperationResult[] = [];
 		const attempt = async (operation: string, input: unknown) => {
 			answers.push(await call(harness, ADMIN, operation, input));
 		};
+		const offering = (version: string) =>
+			sourceOf("acme", [
+				{
+					id: "acme/notes",
+					version,
+					artifact: {
+						url: source.urlOf(`acme-notes-${version}.tar.gz`).href,
+						sha256: DIGEST,
+					},
+				},
+			]);
+		const confirmed = (version: string) => ({
+			plugin: "acme/notes",
+			version,
+			digest: DIGEST,
+			isFullAccessAcknowledged: true,
+		});
 		source.requireToken(TOKEN);
-		source.serve(SOURCE_FILE, ACME_SOURCE);
+		source.serve(SOURCE_FILE, offering("1.2.0"));
+		source.serve(MIRROR_FILE, GLOBEX_SOURCE);
 		await attempt("core.addPrivateSource", {
 			url: source.urlOf(SOURCE_FILE).href,
-			token: "wrong-token",
+			token: wrongToken,
 		});
 		await attempt("core.addPrivateSource", {
 			url: source.urlOf("missing.json").href,
@@ -1064,12 +1084,29 @@ describe("a private source", () => {
 		});
 		await attempt("core.addPrivateSource", {
 			url: source.urlOf(SOURCE_FILE).href,
+			token: `${malformedToken}\r\nX-Injected: 1`,
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
 			token: TOKEN,
 		});
 		await attempt("core.addPrivateSource", {
 			url: source.urlOf(SOURCE_FILE).href,
 			token: TOKEN,
 		});
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: source.urlOf("missing.json").href,
+		});
+		await attempt("core.changeSourceUrl", {
+			publisher: "acme",
+			url: source.urlOf(MIRROR_FILE).href,
+		});
+		await attempt("core.installPlugin", confirmed("1.2.0"));
+		await installFromSource(harness, "acme", "notes");
+		source.serve(SOURCE_FILE, offering("1.3.0"));
+		source.answerWithServerError("acme-notes-1.3.0.tar.gz");
+		await attempt("core.updatePlugin", confirmed("1.3.0"));
 		await harness.runJobs();
 		source.redirect(SOURCE_FILE, foreign.urlOf(SOURCE_FILE));
 		await attempt("core.checkForUpdates", {});
@@ -1094,8 +1131,13 @@ describe("a private source", () => {
 			"core.source_not_served",
 			"core.source_not_served",
 			"invalid_input",
+			"invalid_input",
 			"succeeded",
 			"core.source_publisher_taken",
+			"core.source_not_served",
+			"core.source_publisher_changed",
+			"core.artifact_not_served",
+			"core.artifact_server_error",
 			"succeeded",
 			"succeeded",
 			"succeeded",
@@ -1108,6 +1150,10 @@ describe("a private source", () => {
 			{ publisher: "acme", code: "core.source_not_served" },
 			{ publisher: "acme", code: "core.source_server_error" },
 		]);
-		expect(shown).not.toContain(TOKEN);
+		expect(
+			[TOKEN, wrongToken, malformedToken].filter((token) =>
+				shown.includes(token),
+			),
+		).toEqual([]);
 	});
 });
