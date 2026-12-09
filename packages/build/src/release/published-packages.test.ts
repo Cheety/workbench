@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+} from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,15 +135,31 @@ describe("the build tool installed from the registry", () => {
 });
 
 describe("the tag of a package release", () => {
-	test("names the package and the version of its package.json", async () => {
-		const version = await workspaceVersionOf("ui");
+	let packagesDirectory: string | undefined;
 
-		expect(await releaseOfTag(`ui-v${version}`)).toEqual({
-			name: "ui",
-			version,
-			distTag: distTagOf(version),
-		});
+	afterEach(async () => {
+		if (packagesDirectory !== undefined)
+			await rm(packagesDirectory, { recursive: true, force: true });
+		packagesDirectory = undefined;
 	});
+
+	test.each([
+		["1.2.3", "latest"],
+		["1.2.3-rc.1", "next"],
+	] as const)(
+		"names the package and version %s of its package.json under the dist-tag %s",
+		async (version, distTag) => {
+			packagesDirectory = await mkdtemp(join(tmpdir(), "workbench-packages-"));
+			await Bun.write(
+				join(packagesDirectory, "ui", "package.json"),
+				JSON.stringify({ name: "@workbench/ui", version }),
+			);
+
+			const release = await releaseOfTag(`ui-v${version}`, packagesDirectory);
+
+			expect(release).toEqual({ name: "ui", version, distTag });
+		},
+	);
 
 	test.each([
 		["1.2.3", "latest"],
