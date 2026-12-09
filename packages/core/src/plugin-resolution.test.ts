@@ -291,6 +291,29 @@ describe("the resolution of optional dependencies", () => {
 			{ plugin: "acme/notes", reason: "missing_dependency" },
 		]);
 	});
+
+	test("sees no cycle through an optional dependency that sits in a cycle of required plugins", async () => {
+		const resolution = await resolve(
+			[
+				{ manifest: { name: "acme/board", optional: { "acme/notes": "*" } } },
+				{
+					manifest: {
+						name: "acme/notes",
+						requires: { "acme/board": "*", "acme/tags": "*" },
+					},
+				},
+				{ manifest: { name: "acme/tags", requires: { "acme/notes": "*" } } },
+			],
+			["acme/board", "acme/notes", "acme/tags"],
+		);
+
+		expect(resolution.order).toEqual(["acme/board"]);
+		expect(resolution.optional["acme/board"]).toEqual([]);
+		expect(resolution.failures).toEqual([
+			{ plugin: "acme/notes", reason: "dependency_cycle" },
+			{ plugin: "acme/tags", reason: "dependency_cycle" },
+		]);
+	});
 });
 
 describe("the resolution of the workbench range", () => {

@@ -43,8 +43,9 @@ export async function resolvePlugins(
 	const loads = new Map<string, PluginLoad>();
 	for (const name of new Set(enabledPlugins))
 		loads.set(name, await discovered.load(name));
-	const loadableLoads = loadable(loads, workbenchVersion);
-	const cycles = findDependencyCycles(loadableLoads);
+	const compatibleLoads = compatible(loads, workbenchVersion);
+	const loadableLoads = loadable(compatibleLoads);
+	const cycles = findDependencyCycles(compatibleLoads, loadableLoads);
 	const activationOrder: ValidPlugin[] = [];
 	const matchingOptionalDependencies = new Map<string, readonly string[]>();
 	const warnings: LoadWarning[] = [];
@@ -180,23 +181,34 @@ function incompatibleWorkbench(
 	};
 }
 
-/**
- * The loads of the plugins that can load at all, leaving out every plugin that
- * fails whatever the order: one that failed to load, one whose `workbench`
- * range misses the instance, and one whose required plugin is not marked
- * active, cannot load or misses its range. Such a plugin counts as missing to
- * an optional dependency and so closes no cycle (ADR-0074).
- */
-function loadable(
+function compatible(
 	loads: ReadonlyMap<string, PluginLoad>,
 	workbenchVersion: string,
 ): ReadonlyMap<string, PluginLoad> {
+	return new Map(
+		[...loads].filter(
+			([, load]) =>
+				load.loaded &&
+				incompatibleWorkbench(load.plugin, workbenchVersion) === undefined,
+		),
+	);
+}
+
+/**
+ * The loads of the plugins that can load at all, taken from the loads that
+ * loaded and whose `workbench` range meets the instance. Leaves out every
+ * plugin that fails whatever the order: one in a cycle of required plugins,
+ * and one whose required plugin is not marked active, cannot load or misses
+ * its range. Such a plugin counts as missing to an optional dependency and so
+ * closes no cycle (ADR-0074).
+ */
+function loadable(
+	compatibleLoads: ReadonlyMap<string, PluginLoad>,
+): ReadonlyMap<string, PluginLoad> {
+	const requiredCycles = findDependencyCycles(compatibleLoads, new Map());
 	const candidates = new Map<string, ValidPlugin>();
-	for (const [name, load] of loads)
-		if (
-			load.loaded &&
-			incompatibleWorkbench(load.plugin, workbenchVersion) === undefined
-		)
+	for (const [name, load] of compatibleLoads)
+		if (load.loaded && !requiredCycles.has(name))
 			candidates.set(name, load.plugin);
 	let changed = true;
 	while (changed) {
@@ -222,11 +234,12 @@ function loadable(
 
 function findDependencyCycles(
 	loads: ReadonlyMap<string, PluginLoad>,
+	optionalTargets: ReadonlyMap<string, PluginLoad>,
 ): ReadonlyMap<string, string> {
 	const cycles = new Map<string, string>();
 	for (const name of loads.keys()) {
 		if (cycles.has(name)) continue;
-		const members = shortestCycleThrough(name, loads);
+		const members = shortestCycleThrough(name, loads, optionalTargets);
 		if (members === undefined) continue;
 		const cycle = [...members, name].join(" -> ");
 		for (const member of members)
@@ -238,12 +251,13 @@ function findDependencyCycles(
 function shortestCycleThrough(
 	start: string,
 	loads: ReadonlyMap<string, PluginLoad>,
+	optionalTargets: ReadonlyMap<string, PluginLoad>,
 ): readonly string[] | undefined {
 	const paths = new Map<string, readonly string[]>([[start, [start]]]);
 	for (const [name, path] of paths) {
 		const load = loads.get(name);
 		if (!load?.loaded) continue;
-		for (const required of dependenciesOf(load.plugin, loads)) {
+		for (const required of dependenciesOf(load.plugin, optionalTargets)) {
 			if (required === start) return path;
 			if (!paths.has(required)) paths.set(required, [...path, required]);
 		}
@@ -253,11 +267,13 @@ function shortestCycleThrough(
 
 function dependenciesOf(
 	plugin: ValidPlugin,
-	loads: ReadonlyMap<string, PluginLoad>,
+	optionalTargets: ReadonlyMap<string, PluginLoad>,
 ): readonly string[] {
 	const matchingOptional = [...plugin.optional].flatMap(
 		([dependency, range]) =>
-			isMatchingOptional(loads.get(dependency), range) ? [dependency] : [],
+			isMatchingOptional(optionalTargets.get(dependency), range)
+				? [dependency]
+				: [],
 	);
 	return [...plugin.requires.keys(), ...matchingOptional];
 }
