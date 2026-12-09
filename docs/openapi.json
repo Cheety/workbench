@@ -1230,6 +1230,118 @@
 				}
 			}
 		},
+		"/api/operations/core.addPrivateSource": {
+			"post": {
+				"operationId": "core.addPrivateSource",
+				"parameters": [
+					{
+						"name": "X-CSRF-Token",
+						"in": "header",
+						"required": false,
+						"description": "the CSRF token of the session, which every request with the session cookie needs except GET and HEAD; a call with a bearer token needs none",
+						"schema": { "type": "string" }
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"url": { "type": "string", "maxLength": 2048 },
+									"token": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096,
+										"pattern": "^[\\x21-\\x7e]+$"
+									}
+								},
+								"required": ["url", "token"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "the output of the operation",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"publisher": { "type": "string" },
+										"url": { "type": "string" }
+									},
+									"required": ["publisher", "url"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "the request carries neither a valid API token nor a valid session cookie",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					},
+					"403": {
+						"description": "the call was denied: not_instance_admin, instance_outside_token_scope, operation_outside_token_scope, invalid_csrf_token",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"not_instance_admin",
+														"instance_outside_token_scope",
+														"operation_outside_token_scope",
+														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "the operation failed",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": { "$ref": "#/components/schemas/ProblemDetails" }
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/operations/core.addSource": {
 			"post": {
 				"operationId": "core.addSource",
@@ -8458,6 +8570,7 @@
 												"properties": {
 													"publisher": { "type": "string" },
 													"url": { "type": "string" },
+													"hasToken": { "type": "boolean" },
 													"plugins": {
 														"type": "array",
 														"items": {
@@ -8494,7 +8607,7 @@
 														}
 													}
 												},
-												"required": ["publisher", "url", "plugins"],
+												"required": ["publisher", "url", "hasToken", "plugins"],
 												"additionalProperties": false
 											}
 										}

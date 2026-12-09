@@ -13,6 +13,7 @@ import {
 import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 function laterTurn(): Promise<void> {
@@ -85,6 +86,7 @@ function startedPlugins(
 		migrateSchemas: async () => ({ stopped: false, outcomes: [] }),
 		hookTimeout: { ms: 10_000, setTimer: manualTimer().setTimer },
 		sources: OFFLINE_SOURCES,
+		secretsKey: testSecretsKey(),
 		workbenchVersion: WORKBENCH_VERSION,
 		logger,
 	});

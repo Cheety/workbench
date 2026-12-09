@@ -8,9 +8,8 @@ import { type RegisteredJob, readJobs } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { removeElapsedLoginThrottles } from "./login-throttle.ts";
 import { CORE_OWNER } from "./owner.ts";
-import { checkForUpdatesJob } from "./plugin-updates.ts";
+import { checkForUpdatesJob, type SourceReading } from "./plugin-updates.ts";
 import { removeExpiredSessions } from "./sessions.ts";
-import type { SourcesClient } from "./sources-client.ts";
 import { PURGE_LIMITS, purgeElapsedWorkspaces } from "./workspace-purge.ts";
 
 export class InvalidCoreJobsError extends Error {
@@ -22,7 +21,7 @@ export class InvalidCoreJobsError extends Error {
 
 export function coreJobs(
 	events: EventRegistry,
-	sources: SourcesClient,
+	sourceReading: SourceReading,
 	attemptTimeout: HookTimeout,
 	logger: Logger,
 ): readonly RegisteredJob[] {
@@ -36,7 +35,7 @@ export function coreJobs(
 			removeElapsedLoginFailureAudits,
 			removeRedeemedRevokedAndExpiredInvitations,
 			purgeElapsedWorkspaces({ events, limits: PURGE_LIMITS, logger }),
-			checkForUpdatesJob(sources, attemptTimeout, logger),
+			checkForUpdatesJob(sourceReading, attemptTimeout, logger),
 		],
 	});
 	if (problems.length > 0) throw new InvalidCoreJobsError(problems);

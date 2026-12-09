@@ -176,6 +176,7 @@ describe("adding a source", () => {
 				{
 					publisher: "acme",
 					url: instance.source.urlOf(SOURCE_FILE).href,
+					hasToken: false,
 					plugins: [
 						{
 							plugin: "acme/notes",
@@ -849,5 +850,231 @@ describe.each([
 				{ operation: "core.addSource" },
 			],
 		});
+	});
+});
+
+describe("a private source", () => {
+	const TOKEN = "s3cr3t-token-of-acme";
+
+	async function addPrivateSource(
+		{ harness, source }: Instance,
+		token: string,
+	): Promise<OperationResult> {
+		return call(harness, ADMIN, "core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token,
+		});
+	}
+
+	async function storedSecrets(harness: OperationHarness): Promise<unknown> {
+		return harness.sql`
+			SELECT scope, name, ciphertext FROM core.secrets ORDER BY name`;
+	}
+
+	test("is added with its token and lists the plugins it offers", async () => {
+		const instance = await startInstance();
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		const sources = await listSources(instance.harness);
+
+		expect(sources).toMatchObject({
+			sources: [
+				{
+					publisher: "acme",
+					hasToken: true,
+					plugins: [{ plugin: "acme/notes" }, { plugin: "acme/tasks" }],
+				},
+			],
+		});
+	});
+
+	test.each([
+		["core.addSource", { url: "" }],
+		["core.addPrivateSource", { url: "", token: "wrong-token" }],
+	])(
+		"is not added by %s without its token, nor is any secret kept",
+		async (operation, input) => {
+			const instance = await startInstance();
+			instance.source.requireToken(TOKEN);
+			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+
+			const result = await call(instance.harness, ADMIN, operation, {
+				...input,
+				url: instance.source.urlOf(SOURCE_FILE).href,
+			});
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { code: "core.source_not_served" },
+			});
+			expect(await listSources(instance.harness)).toEqual({ sources: [] });
+			expect(await storedSecrets(instance.harness)).toEqual([]);
+		},
+	);
+
+	test("keeps its token encrypted as a secret of the instance", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		const secrets = z
+			.array(
+				z.object({
+					scope: z.string(),
+					name: z.string(),
+					ciphertext: z.instanceof(Uint8Array),
+				}),
+			)
+			.parse(await storedSecrets(instance.harness));
+
+		expect(secrets.map(({ scope, name }) => ({ scope, name }))).toEqual([
+			{ scope: "instance", name: "core.source.acme" },
+		]);
+		expect(new TextDecoder().decode(secrets[0]?.ciphertext)).not.toContain(
+			TOKEN,
+		);
+	});
+
+	test("is checked for updates with its token", async () => {
+		const instance = await startInstance();
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE_LATER);
+
+		const checked = await succeeded(
+			call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+		);
+
+		expect(checked).toMatchObject({
+			sources: [{ publisher: "acme", failure: null }],
+		});
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [{ plugins: [{ plugin: "acme/notes", version: "1.3.0" }] }],
+		});
+	});
+
+	test("moves to a new URL with its token", async () => {
+		const instance = await startInstance();
+		instance.source.requireToken(TOKEN);
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.changeSourceUrl", {
+				publisher: "acme",
+				url: instance.source.urlOf(MIRROR_FILE).href,
+			}),
+		);
+
+		expect(await listSources(instance.harness)).toMatchObject({
+			sources: [
+				{
+					hasToken: true,
+					plugins: [{ plugin: "acme/notes", version: "1.3.0" }],
+				},
+			],
+		});
+	});
+
+	test("takes its token along when it is removed", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await succeeded(addPrivateSource(instance, TOKEN));
+
+		await succeeded(
+			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
+		);
+
+		expect(await storedSecrets(instance.harness)).toEqual([]);
+	});
+
+	test("is listed without a token when it is public", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		await addSource(instance, SOURCE_FILE);
+
+		const sources = await listSources(instance.harness);
+
+		expect(sources).toMatchObject({ sources: [{ hasToken: false }] });
+	});
+
+	test("rejects a token with other characters than visible ASCII, without naming it", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+
+		const result = await addPrivateSource(
+			instance,
+			`${TOKEN}\r\nX-Injected: 1`,
+		);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "invalid_input" },
+		});
+		expect(JSON.stringify(result)).not.toContain(TOKEN);
+	});
+
+	test("never shows its token in a log entry, an audit entry or an error message", async () => {
+		const instance = await startInstance();
+		const { harness, source } = instance;
+		const foreign = startFakeSource();
+		stops.push(foreign.stop);
+		const answers: OperationResult[] = [];
+		const attempt = async (operation: string, input: unknown) => {
+			answers.push(await call(harness, ADMIN, operation, input));
+		};
+		source.requireToken(TOKEN);
+		source.serve(SOURCE_FILE, ACME_SOURCE);
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token: "wrong-token",
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf("missing.json").href,
+			token: TOKEN,
+		});
+		await attempt("core.addPrivateSource", {
+			url: "not a url",
+			token: TOKEN,
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token: TOKEN,
+		});
+		await attempt("core.addPrivateSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+			token: TOKEN,
+		});
+		source.redirect(SOURCE_FILE, foreign.urlOf(SOURCE_FILE));
+		await attempt("core.checkForUpdates", {});
+		source.answerWithServerError(SOURCE_FILE);
+		await attempt("core.checkForUpdates", {});
+		await harness.runJobs();
+		await attempt("core.removeSource", { publisher: "acme" });
+
+		const shown = JSON.stringify({
+			logEntries: harness.logEntries,
+			audit:
+				await harness.sql`SELECT to_jsonb(audit_entries) AS entry FROM core.audit_entries`,
+			answers,
+		});
+
+		expect(
+			answers.map((answer) => (answer.ok ? "succeeded" : answer.failure.code)),
+		).toEqual([
+			"core.source_not_served",
+			"core.source_not_served",
+			"invalid_input",
+			"succeeded",
+			"core.source_publisher_taken",
+			"succeeded",
+			"succeeded",
+			"succeeded",
+		]);
+		expect(shown).not.toContain(TOKEN);
 	});
 });

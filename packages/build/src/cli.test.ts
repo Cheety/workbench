@@ -490,6 +490,7 @@ describe("building the plugins of a monorepo", () => {
 		try {
 			const fetched = await client.fetchSource(
 				source.urlOf("workbench-source.json"),
+				null,
 			);
 			const served: readonly Uint8Array[] = [
 				await bytesAt(source.urlOf("acme-notes-1.2.0.tar.gz")),

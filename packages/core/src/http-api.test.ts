@@ -825,6 +825,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "acme/ledger.addEntry", kind: "mutation" },
 				{ name: "acme/ledger.listEntries", kind: "query" },
 				{ name: "core.activatePlugin", kind: "mutation" },
+				{ name: "core.addPrivateSource", kind: "mutation" },
 				{ name: "core.addSource", kind: "mutation" },
 				{ name: "core.adoptWorkspaceLayout", kind: "mutation" },
 				{ name: "core.approveOverride", kind: "mutation" },

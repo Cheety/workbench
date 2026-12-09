@@ -748,6 +748,7 @@ async function admissionOf(
 				scoped.operation.prepare(input, {
 					sql: statementsIn(options.sql),
 					sources: options.sources,
+					secretsKey: options.secretsKey,
 				}),
 			);
 			return { kind: "admitted", admit: async () => ({ input, prepared }) };

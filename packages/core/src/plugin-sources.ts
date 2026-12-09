@@ -1,8 +1,10 @@
 import { OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { Secret } from "./config.ts";
 import {
 	defineInstanceOperation,
+	type InstanceContext,
 	type PreparationContext,
 } from "./operation-registry.ts";
 import { pluginManage } from "./plugin-administration.ts";
@@ -13,9 +15,23 @@ import {
 	pluginIdParts,
 } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-import type { FetchedSource, SourceFailureReason } from "./sources-client.ts";
+import {
+	findInstanceSecrets,
+	keepSecret,
+	MAX_SECRETS_OF_A_HOLDER,
+} from "./secrets.ts";
+import type { SecretsKey } from "./secrets-key.ts";
+import type {
+	FetchedSource,
+	SourceFailureReason,
+	SourceToken,
+} from "./sources-client.ts";
 
 const MAX_URL_LENGTH = 2048;
+
+const MAX_TOKEN_LENGTH = 4096;
+
+const TOKEN_SECRET_PREFIX = "core.source.";
 
 const sourceUrl = z
 	.string()
@@ -34,6 +50,25 @@ const sourceUrl = z
 
 const publisherName = z.string().regex(PUBLISHER_PATTERN);
 
+const sourceTokenValue = z
+	.string()
+	.min(1)
+	.max(MAX_TOKEN_LENGTH)
+	.regex(
+		/^[\x21-\x7e]+$/,
+		"Not a token of visible ASCII characters without spaces",
+	);
+
+const storedSource = z.object({
+	url: z.string(),
+	token_secret: z.string().nullable(),
+});
+
+export type StoredSource = {
+	readonly url: string;
+	readonly tokenSecret: string | null;
+};
+
 const sourceSummary = z.object({ publisher: z.string(), url: z.string() });
 
 type SourceSummary = z.infer<typeof sourceSummary>;
@@ -50,6 +85,7 @@ const offeredPlugin = z.object({
 const sourceRow = z.object({
 	publisher: z.string(),
 	url: z.string(),
+	token_secret: z.string().nullable(),
 	offered: z.array(offeredPlugin),
 });
 
@@ -69,6 +105,7 @@ const listedSources = z.object({
 		z.object({
 			publisher: z.string(),
 			url: z.string(),
+			hasToken: z.boolean(),
 			plugins: z.array(availablePlugin),
 		}),
 	),
@@ -90,11 +127,58 @@ const sourceAudit = (
 	{ publisher, url }: SourceSummary,
 ): AuditSubject => ({ ...NO_AUDIT_SUBJECT, source: { publisher, url } });
 
+function sourceTokenOf(url: string, secret: Secret): SourceToken {
+	return { origin: new URL(url).origin, secret };
+}
+
+/**
+ * The tokens of `sources`, read from the secrets of the instance, by the URL
+ * of their source; a source without a token is absent from the map.
+ */
+export async function findSourceTokens(
+	sql: Sql,
+	key: SecretsKey,
+	sources: readonly StoredSource[],
+): Promise<ReadonlyMap<string, SourceToken>> {
+	const secrets = await findInstanceSecrets(
+		sql,
+		key,
+		sources.flatMap(({ tokenSecret }) =>
+			tokenSecret === null ? [] : [tokenSecret],
+		),
+	);
+	return new Map(
+		sources.flatMap(({ url, tokenSecret }) => {
+			const secret =
+				tokenSecret === null ? undefined : secrets.get(tokenSecret);
+			return secret === undefined ? [] : [[url, sourceTokenOf(url, secret)]];
+		}),
+	);
+}
+
+export async function findStoredSource(
+	sql: Sql,
+	publisher: string,
+): Promise<StoredSource | undefined> {
+	const [source] = z
+		.array(storedSource)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT url, token_secret FROM core.plugin_sources
+				WHERE publisher = ${publisher}`,
+		);
+	return source === undefined
+		? undefined
+		: { url: source.url, tokenSecret: source.token_secret };
+}
+
 export async function fetchedSource(
 	ctx: PreparationContext,
 	url: string,
+	token: SourceToken | null,
 ): Promise<FetchedSource> {
-	const outcome = await ctx.sources.fetchSource(new URL(url));
+	const outcome = await ctx.sources.fetchSource(new URL(url), token);
 	if (outcome.kind === "failed")
 		throw new OperationError(
 			"rejected",
@@ -137,6 +221,53 @@ async function isPublisherTaken(sql: Sql, publisher: string): Promise<boolean> {
 	return taken !== undefined;
 }
 
+async function addableSource(
+	ctx: PreparationContext,
+	url: string,
+	token: SourceToken | null,
+): Promise<FetchedSource> {
+	const source = await fetchedSource(ctx, url, token);
+	if (isReservedPublisher(source.publisher))
+		throw new OperationError(
+			"rejected",
+			"source_publisher_reserved",
+			`the source at ${url} names the publisher ${quote(source.publisher)}, which the instance reserves for its built-in plugins`,
+		);
+	return source;
+}
+
+async function insertSource(
+	ctx: InstanceContext,
+	{
+		url,
+		source,
+		tokenSecret,
+	}: {
+		readonly url: string;
+		readonly source: FetchedSource;
+		readonly tokenSecret: string | null;
+	},
+): Promise<void> {
+	const { publisher } = source;
+	const taken = new OperationError(
+		"conflict",
+		"source_publisher_taken",
+		`the instance already has a source or a built-in plugin of the publisher ${quote(publisher)}; change the URL of its source instead`,
+	);
+	if (await isPublisherTaken(ctx.sql, publisher)) throw taken;
+	const now = ctx.now();
+	const id = ctx.newId();
+	const [added] = await ctx.sql`
+		INSERT INTO core.plugin_sources (id, publisher, url, offered, token_secret, fetched_at, added_at)
+		VALUES (${id}, ${publisher}, ${url}, ${offeredOf(source)}::text::jsonb, ${tokenSecret}, ${now}, ${now})
+		ON CONFLICT (publisher) DO NOTHING
+		RETURNING 1`;
+	if (added === undefined) throw taken;
+	await ctx.sql`
+		UPDATE core.plugins SET source_id = ${id}
+		WHERE publisher = ${publisher} AND source = 'added' AND source_id IS NULL`;
+}
+
 export const pluginSourceOperations = {
 	listSources: defineInstanceOperation({
 		name: "listSources",
@@ -149,12 +280,13 @@ export const pluginSourceOperations = {
 				.array(sourceRow)
 				.parse(
 					await ctx.sql`
-							SELECT publisher, url, offered FROM core.plugin_sources
+							SELECT publisher, url, token_secret, offered FROM core.plugin_sources
 							ORDER BY publisher`,
 				)
-				.map(({ publisher, url, offered }) => ({
+				.map(({ publisher, url, token_secret, offered }) => ({
 					publisher,
 					url,
+					hasToken: token_secret !== null,
 					plugins: offered.map(
 						({ id, version, description, requires, optional, sha256 }) => ({
 							plugin: id,
@@ -176,36 +308,40 @@ export const pluginSourceOperations = {
 		input: z.object({ url: sourceUrl }),
 		output: sourceSummary,
 		auditSubject: sourceAudit,
-		prepare: async ({ url }, ctx) => {
-			const source = await fetchedSource(ctx, url);
-			if (isReservedPublisher(source.publisher))
+		prepare: async ({ url }, ctx) => addableSource(ctx, url, null),
+		execute: async ({ url }, ctx, source) => {
+			await insertSource(ctx, { url, source, tokenSecret: null });
+			return { publisher: source.publisher, url };
+		},
+	}),
+	addPrivateSource: defineInstanceOperation({
+		name: "addPrivateSource",
+		kind: "mutation",
+		right: pluginManage.name,
+		input: z.object({ url: sourceUrl, token: sourceTokenValue }),
+		output: sourceSummary,
+		auditSubject: sourceAudit,
+		prepare: async ({ url, token }, ctx) =>
+			addableSource(ctx, url, sourceTokenOf(url, new Secret(token))),
+		execute: async ({ url, token }, ctx, source) => {
+			const tokenSecret = `${TOKEN_SECRET_PREFIX}${source.publisher}`;
+			await insertSource(ctx, { url, source, tokenSecret });
+			const isKept = await keepSecret(ctx.sql, ctx.secretsKey, {
+				id: ctx.newId(),
+				secret: {
+					holder: { scope: "instance" },
+					name: tokenSecret,
+					value: token,
+					at: ctx.now(),
+				},
+			});
+			if (!isKept)
 				throw new OperationError(
 					"rejected",
-					"source_publisher_reserved",
-					`the source at ${url} names the publisher ${quote(source.publisher)}, which the instance reserves for its built-in plugins`,
+					"too_many_secrets",
+					`the instance keeps at most ${MAX_SECRETS_OF_A_HOLDER} secrets, the tokens of its private sources among them; remove a private source first`,
 				);
-			return source;
-		},
-		execute: async ({ url }, ctx, source) => {
-			const { publisher } = source;
-			const taken = new OperationError(
-				"conflict",
-				"source_publisher_taken",
-				`the instance already has a source or a built-in plugin of the publisher ${quote(publisher)}; change the URL of its source instead`,
-			);
-			if (await isPublisherTaken(ctx.sql, publisher)) throw taken;
-			const now = ctx.now();
-			const id = ctx.newId();
-			const [added] = await ctx.sql`
-					INSERT INTO core.plugin_sources (id, publisher, url, offered, fetched_at, added_at)
-					VALUES (${id}, ${publisher}, ${url}, ${offeredOf(source)}::text::jsonb, ${now}, ${now})
-					ON CONFLICT (publisher) DO NOTHING
-					RETURNING 1`;
-			if (added === undefined) throw taken;
-			await ctx.sql`
-					UPDATE core.plugins SET source_id = ${id}
-					WHERE publisher = ${publisher} AND source = 'added' AND source_id IS NULL`;
-			return { publisher, url };
+			return { publisher: source.publisher, url };
 		},
 	}),
 	changeSourceUrl: defineInstanceOperation({
@@ -216,10 +352,14 @@ export const pluginSourceOperations = {
 		output: sourceSummary,
 		auditSubject: sourceAudit,
 		prepare: async ({ publisher, url }, ctx) => {
-			const [current] = await ctx.sql`
-					SELECT 1 FROM core.plugin_sources WHERE publisher = ${publisher}`;
+			const current = await findStoredSource(ctx.sql, publisher);
 			if (current === undefined) throw sourceNotFound(publisher);
-			const source = await fetchedSource(ctx, url);
+			const token = (
+				await findSourceTokens(ctx.sql, ctx.secretsKey, [
+					{ url, tokenSecret: current.tokenSecret },
+				])
+			).get(url);
+			const source = await fetchedSource(ctx, url, token ?? null);
 			if (source.publisher !== publisher)
 				throw new OperationError(
 					"conflict",
@@ -247,16 +387,20 @@ export const pluginSourceOperations = {
 		auditSubject: sourceAudit,
 		execute: async ({ publisher }, ctx) => {
 			const [removed] = z
-				.array(sourceSummary)
+				.array(sourceSummary.extend({ token_secret: z.string().nullable() }))
 				.max(1)
 				.parse(
 					await ctx.sql`
 							DELETE FROM core.plugin_sources
 							WHERE publisher = ${publisher}
-							RETURNING publisher, url`,
+							RETURNING publisher, url, token_secret`,
 				);
 			if (removed === undefined) throw sourceNotFound(publisher);
-			return removed;
+			if (removed.token_secret !== null)
+				await ctx.sql`
+					DELETE FROM core.secrets
+					WHERE scope = 'instance' AND holder = '' AND name = ${removed.token_secret}`;
+			return { publisher: removed.publisher, url: removed.url };
 		},
 	}),
 };

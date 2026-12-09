@@ -475,6 +475,7 @@ async function startLedgerPipeline(
 		migrateSchemas: (schemas) => migrateSchemas(runner, schemas, NOT_STOPPED),
 		hookTimeout: { ms: 10_000, setTimer: setSystemTimer },
 		sources: OFFLINE_SOURCES,
+		secretsKey: testSecretsKey(),
 		workbenchVersion: WORKBENCH_VERSION,
 		logger,
 	});
@@ -546,7 +547,7 @@ async function startCoreJobQueue(
 		jobs: registerJobs(
 			coreJobs(
 				registerEvents({ active: [CORE_EVENTS], notActive: [] }),
-				OFFLINE_SOURCES,
+				{ sources: OFFLINE_SOURCES, secretsKey: testSecretsKey() },
 				{ ms: 10_000, setTimer: setSystemTimer },
 				logger,
 			),

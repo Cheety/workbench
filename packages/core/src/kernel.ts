@@ -48,6 +48,7 @@ import type {
 	SchemaMigrations,
 } from "./schema-migrations.ts";
 import type { SchemaName } from "./schema-name.ts";
+import type { SecretsKey } from "./secrets-key.ts";
 import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { type DeclaredSettings, declaredSettingsOf } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
@@ -74,6 +75,7 @@ export type KernelOptions = {
 	readonly migrateSchemas: MigrateSchemas;
 	readonly hookTimeout: HookTimeout;
 	readonly sources: SourcesClient;
+	readonly secretsKey: SecretsKey;
 	readonly workbenchVersion: string;
 	readonly stopSignal?: AbortSignal;
 	readonly logger: Logger;
@@ -147,7 +149,12 @@ export async function startPlugins(
 		events,
 		jobs: registerJobs([
 			...active.flatMap((plugin) => plugin.jobs),
-			...coreJobs(events, options.sources, options.hookTimeout, logger),
+			...coreJobs(
+				events,
+				{ sources: options.sources, secretsKey: options.secretsKey },
+				options.hookTimeout,
+				logger,
+			),
 		]),
 		services: registerServices(active.flatMap((plugin) => plugin.services)),
 		contributions,

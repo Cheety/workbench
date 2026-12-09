@@ -31,6 +31,7 @@ import {
 	sourceMoved,
 } from "./plugin-installation.ts";
 import {
+	findSourceTokens,
 	offeredOf,
 	SOURCE_FAILURE_CODES,
 	sourceNotFound,
@@ -38,11 +39,19 @@ import {
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
 import { waitForMigrationLock } from "./schema-migrations.ts";
+import type { SecretsKey } from "./secrets-key.ts";
 import type {
 	FetchedSource,
 	SourcePluginOffer,
 	SourcesClient,
+	SourceToken,
 } from "./sources-client.ts";
+
+/** What reading the sources of the instance takes: the client and the key to the tokens of private sources. */
+export type SourceReading = {
+	readonly sources: SourcesClient;
+	readonly secretsKey: SecretsKey;
+};
 
 const CHECK_JOB_NAME = "checkForUpdates";
 
@@ -59,6 +68,12 @@ const sourceRow = z.object({
 });
 
 type SourceRow = z.infer<typeof sourceRow>;
+
+type ReadableSource = SourceRow & { readonly token: SourceToken | null };
+
+const storedSourceRow = sourceRow.extend({
+	token_secret: z.string().nullable(),
+});
 
 const sourceFailure = z.object({ code: z.string(), detail: z.string() });
 
@@ -106,6 +121,7 @@ const installedRow = z.object({
 	version: z.string(),
 	source_id: z.string().nullable(),
 	url: z.string().nullable(),
+	token_secret: z.string().nullable(),
 });
 
 type CheckedUpdate = {
@@ -126,19 +142,33 @@ const updateAudit = (
 	source,
 });
 
-async function sourcesOf(sql: Sql): Promise<readonly SourceRow[]> {
-	return z
-		.array(sourceRow)
+async function sourcesOf(
+	sql: Sql,
+	secretsKey: SecretsKey,
+): Promise<readonly ReadableSource[]> {
+	const rows = z
+		.array(storedSourceRow)
 		.parse(
-			await sql`SELECT id, publisher, url FROM core.plugin_sources ORDER BY publisher`,
+			await sql`SELECT id, publisher, url, token_secret FROM core.plugin_sources ORDER BY publisher`,
 		);
+	const tokens = await findSourceTokens(
+		sql,
+		secretsKey,
+		rows.map(({ url, token_secret }) => ({ url, tokenSecret: token_secret })),
+	);
+	return rows.map(({ id, publisher, url }) => ({
+		id,
+		publisher,
+		url,
+		token: tokens.get(url) ?? null,
+	}));
 }
 
 async function checkOf(
 	sources: SourcesClient,
-	source: SourceRow,
+	{ token, ...source }: ReadableSource,
 ): Promise<SourceCheck> {
-	const outcome = await sources.fetchSource(new URL(source.url));
+	const outcome = await sources.fetchSource(new URL(source.url), token);
 	if (outcome.kind === "failed")
 		return {
 			source,
@@ -166,10 +196,12 @@ async function checkOf(
 
 async function fetchSources(
 	sql: Sql,
-	sources: SourcesClient,
+	{ sources, secretsKey }: SourceReading,
 ): Promise<readonly SourceCheck[]> {
 	return Promise.all(
-		(await sourcesOf(sql)).map((source) => checkOf(sources, source)),
+		(await sourcesOf(sql, secretsKey)).map((source) =>
+			checkOf(sources, source),
+		),
 	);
 }
 
@@ -188,10 +220,10 @@ function notCheckedWithin(source: SourceRow, deadlineMs: number): SourceCheck {
 
 async function fetchSourcesWithin(
 	sql: Sql,
-	sources: SourcesClient,
+	{ sources, secretsKey }: SourceReading,
 	{ ms, setTimer }: HookTimeout,
 ): Promise<readonly SourceCheck[]> {
-	const rows = await sourcesOf(sql);
+	const rows = await sourcesOf(sql, secretsKey);
 	const deadlineMs = Math.floor(ms * CHECK_FETCH_SHARE_OF_ATTEMPT);
 	const expired = Promise.withResolvers<void>();
 	const cancel = setTimer(() => expired.resolve(), deadlineMs);
@@ -200,7 +232,12 @@ async function fetchSourcesWithin(
 			rows.map((source) =>
 				Promise.race([
 					checkOf(sources, source),
-					expired.promise.then(() => notCheckedWithin(source, deadlineMs)),
+					expired.promise.then(() =>
+						notCheckedWithin(
+							{ id: source.id, publisher: source.publisher, url: source.url },
+							deadlineMs,
+						),
+					),
 				]),
 			),
 		);
@@ -247,12 +284,12 @@ export const checkForUpdatesOperation = defineInstanceOperation<
 	input: z.object({}).strict(),
 	output: checkedSources,
 	auditSubject: () => NO_AUDIT_SUBJECT,
-	prepare: (_input, ctx) => fetchSources(ctx.sql, ctx.sources),
+	prepare: (_input, ctx) => fetchSources(ctx.sql, ctx),
 	execute: (_input, ctx, checks) => storeChecks(ctx.sql, checks, ctx.now()),
 });
 
 export function checkForUpdatesJob(
-	sources: SourcesClient,
+	reading: SourceReading,
 	attemptTimeout: HookTimeout,
 	logger: Logger,
 ): CronJobDefinition {
@@ -263,7 +300,7 @@ export function checkForUpdatesJob(
 		run: async (_job, ctx) => {
 			const checked = await storeChecks(
 				ctx.sql,
-				await fetchSourcesWithin(ctx.sql, sources, attemptTimeout),
+				await fetchSourcesWithin(ctx.sql, reading, attemptTimeout),
 				ctx.now(),
 			);
 			for (const { publisher, url, failure } of checked.sources)
@@ -321,14 +358,19 @@ export async function failOnBrokenDependents(
 async function installedFromSource(
 	ctx: PreparationContext,
 	plugin: string,
-): Promise<{ version: string; sourceId: string; url: string }> {
+): Promise<{
+	version: string;
+	sourceId: string;
+	url: string;
+	token: SourceToken | null;
+}> {
 	const { publisher, name } = pluginIdParts(pluginId(plugin));
 	const [installed] = z
 		.array(installedRow)
 		.max(1)
 		.parse(
 			await ctx.sql`
-				SELECT plugins.version, plugins.source_id, plugin_sources.url
+				SELECT plugins.version, plugins.source_id, plugin_sources.url, plugin_sources.token_secret
 				FROM core.plugins
 				LEFT JOIN core.plugin_sources ON plugin_sources.id = plugins.source_id
 				WHERE plugins.publisher = ${publisher} AND plugins.name = ${name}`,
@@ -336,10 +378,14 @@ async function installedFromSource(
 	if (installed === undefined) throw pluginNotInstalled(plugin);
 	if (installed.source_id === null || installed.url === null)
 		throw sourceNotFound(publisher);
+	const tokens = await findSourceTokens(ctx.sql, ctx.secretsKey, [
+		{ url: installed.url, tokenSecret: installed.token_secret },
+	]);
 	return {
 		version: installed.version,
 		sourceId: installed.source_id,
 		url: installed.url,
+		token: tokens.get(installed.url) ?? null,
 	};
 }
 
@@ -366,6 +412,7 @@ export function updatePluginOperationOf(
 				id: installed.sourceId,
 				publisher: pluginIdParts(pluginId(input.plugin)).publisher,
 				url: installed.url,
+				token: installed.token,
 			});
 			if (outcome.outcome.kind === "failed")
 				throw new OperationError(
@@ -375,7 +422,7 @@ export function updatePluginOperationOf(
 				);
 			const offers = outcome.outcome.fetched.plugins;
 			const offer = confirmedOffer(offers, input);
-			const bytes = await downloaded(ctx, offer);
+			const bytes = await downloaded(ctx, offer, installed.token);
 			return {
 				installedVersion: installed.version,
 				sourceId: installed.sourceId,

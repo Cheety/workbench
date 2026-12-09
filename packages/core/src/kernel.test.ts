@@ -42,6 +42,7 @@ import {
 	PostgresGate,
 } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 function packageOf(
@@ -161,6 +162,7 @@ async function start(scenario: Scenario) {
 		migrateSchemas: scenario.migrateSchemas ?? migratingIntoFreshDatabase(),
 		hookTimeout: scenario.hookTimeout ?? NEVER_EXPIRING,
 		sources: OFFLINE_SOURCES,
+		secretsKey: testSecretsKey(),
 		workbenchVersion: scenario.workbenchVersion ?? WORKBENCH_VERSION,
 		...(scenario.stopSignal === undefined
 			? {}
@@ -1481,6 +1483,7 @@ describe("plugin kernel", () => {
 			migrateSchemas: migratingIntoFreshDatabase(),
 			hookTimeout: NEVER_EXPIRING,
 			sources: OFFLINE_SOURCES,
+			secretsKey: testSecretsKey(),
 			workbenchVersion: WORKBENCH_VERSION,
 			logger,
 		});
@@ -1814,6 +1817,7 @@ describe("plugin kernel", () => {
 			migrateSchemas: migratingIntoFreshDatabase(),
 			hookTimeout: NEVER_EXPIRING,
 			sources: OFFLINE_SOURCES,
+			secretsKey: testSecretsKey(),
 			workbenchVersion: WORKBENCH_VERSION,
 			logger,
 		});

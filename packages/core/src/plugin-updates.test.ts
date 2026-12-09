@@ -18,6 +18,7 @@ import {
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
+import { testSecretsKey } from "./testing/secrets-key.ts";
 import { tarball } from "./testing/tarballs.ts";
 
 const WORKBENCH_VERSION = "2.4.0";
@@ -440,7 +441,7 @@ describe("checking the sources for updates", () => {
 			maxArtifactBytes: MAX_ARTIFACT_BYTES,
 		});
 		const healthy = instance.source.urlOf(SOURCE_FILE);
-		const answered = await fetching.fetchSource(healthy);
+		const answered = await fetching.fetchSource(healthy, null);
 		const sources: SourcesClient = {
 			fetchSource: async (url) =>
 				url.href === healthy.href
@@ -451,7 +452,7 @@ describe("checking the sources for updates", () => {
 		const attemptTimer = manualTimer();
 		const { logger, entries } = recordingLogger();
 		const job = checkForUpdatesJob(
-			sources,
+			{ sources, secretsKey: testSecretsKey() },
 			{ ms: ATTEMPT_TIMEOUT_MS, setTimer: attemptTimer.setTimer },
 			logger,
 		);
@@ -810,5 +811,46 @@ describe("the checks of an update", () => {
 		expect(updated).toMatchObject({
 			missingRequirements: [{ plugin: MAPS, range: "^1.0.0" }],
 		});
+	});
+});
+
+describe("updating a plugin from a private source", () => {
+	test("fetches the source and the new artifact with the token of the source", async () => {
+		const token = "s3cr3t-token-of-acme";
+		const instance = await startInstance();
+		instance.source.requireToken(token);
+		offer(instance, [{ id: GALLERY, version: "1.0.0", bytes: GALLERY_1 }]);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: instance.source.urlOf(SOURCE_FILE).href,
+				token,
+			}),
+		);
+		await succeeded(
+			call(
+				instance.harness,
+				ADMIN,
+				"core.installPlugin",
+				confirmed("1.0.0", GALLERY_1),
+			),
+		);
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+
+		const updated = await call(
+			instance.harness,
+			ADMIN,
+			"core.updatePlugin",
+			confirmed("2.0.0", GALLERY_2),
+		);
+
+		expect(updated).toMatchObject({
+			ok: true,
+			output: { plugin: GALLERY, version: "2.0.0" },
+		});
+		expect(
+			instance.source.authorizationsOf(
+				`${GALLERY.replace("/", "-")}-2.0.0.tar.gz`,
+			),
+		).toEqual([`Bearer ${token}`]);
 	});
 });

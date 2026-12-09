@@ -151,6 +151,7 @@ describe("the operations listed as MCP tools", () => {
 			"acme__ledger_addEntry",
 			"acme__ledger_listEntries",
 			"core_activatePlugin",
+			"core_addPrivateSource",
 			"core_addSource",
 			"core_adoptWorkspaceLayout",
 			"core_approveOverride",

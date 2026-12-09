@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SOURCE_FORMAT } from "./artifact-format.ts";
+import type { Secret } from "./config.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
 	isPluginId,
@@ -66,9 +67,16 @@ export type ArtifactFetch =
 			readonly detail: string;
 	  };
 
+/**
+ * The token of a private source. The client sends it as a bearer token only
+ * to `origin`, the origin of the source, and drops it for the rest of a
+ * transfer once a redirect leaves that origin.
+ */
+export type SourceToken = { readonly origin: string; readonly secret: Secret };
+
 export type SourcesClient = {
-	fetchSource(url: URL): Promise<SourceFetch>;
-	fetchArtifact(url: URL): Promise<ArtifactFetch>;
+	fetchSource(url: URL, token: SourceToken | null): Promise<SourceFetch>;
+	fetchArtifact(url: URL, token: SourceToken | null): Promise<ArtifactFetch>;
 };
 
 export type SourceFetcher = (url: URL, init: RequestInit) => Promise<Response>;
@@ -102,6 +110,12 @@ const sourceSchema = z
 
 const SERVER_ERROR_STATUS = 500;
 
+const MAX_REDIRECTS = 5;
+
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
+	301, 302, 303, 307, 308,
+]);
+
 type TransferFailure = {
 	readonly kind: "failed";
 	readonly reason: ArtifactFailureReason;
@@ -132,8 +146,11 @@ export function sourcesClientOf({
 }): SourcesClient {
 	const transfer = async (
 		url: URL,
-		limits: TransferLimits,
-		what: string,
+		token: SourceToken | null,
+		{
+			limits,
+			what,
+		}: { readonly limits: TransferLimits; readonly what: string },
 	): Promise<Transfer> => {
 		const aborted = new AbortController();
 		let hasTimedOut = false;
@@ -156,7 +173,13 @@ export function sourcesClientOf({
 		try {
 			let response: Response;
 			try {
-				response = await fetch(url, { signal: aborted.signal });
+				const answer = await followed(fetch, url, {
+					token,
+					signal: aborted.signal,
+					onHeaders: cancelConnect,
+				});
+				if (answer.kind === "failed") return answer;
+				response = answer.response;
 			} catch (error) {
 				return failedTransfer(error);
 			} finally {
@@ -184,23 +207,80 @@ export function sourcesClientOf({
 		}
 	};
 	return {
-		fetchSource: async (url) => {
-			const transferred = await transfer(url, SOURCE_LIMITS, "source");
+		fetchSource: async (url, token) => {
+			const transferred = await transfer(url, token, {
+				limits: SOURCE_LIMITS,
+				what: "source",
+			});
 			return transferred.kind === "failed"
 				? transferred
 				: parsed(url, transferred.bytes);
 		},
-		fetchArtifact: async (url) => {
-			const transferred = await transfer(
-				url,
-				{ ...ARTIFACT_TRANSFER_LIMITS, maxBytes: maxArtifactBytes },
-				"artifact",
-			);
+		fetchArtifact: async (url, token) => {
+			const transferred = await transfer(url, token, {
+				limits: { ...ARTIFACT_TRANSFER_LIMITS, maxBytes: maxArtifactBytes },
+				what: "artifact",
+			});
 			return transferred.kind === "failed"
 				? transferred
 				: { kind: "fetched", bytes: transferred.bytes };
 		},
 	};
+}
+
+type Followed =
+	| { readonly kind: "answered"; readonly response: Response }
+	| TransferFailure;
+
+// Redirects are followed by hand so that the token reaches no other origin,
+// whatever the injected fetch does on a redirect.
+async function followed(
+	fetch: SourceFetcher,
+	url: URL,
+	{
+		token,
+		signal,
+		onHeaders,
+	}: {
+		readonly token: SourceToken | null;
+		readonly signal: AbortSignal;
+		readonly onHeaders: () => void;
+	},
+): Promise<Followed> {
+	let current = url;
+	let isTokenDropped = false;
+	for (let redirects = 0; ; redirects += 1) {
+		isTokenDropped ||= token === null || current.origin !== token.origin;
+		const response = await fetch(current, {
+			signal,
+			redirect: "manual",
+			headers:
+				isTokenDropped || token === null
+					? {}
+					: { authorization: `Bearer ${token.secret.reveal()}` },
+		});
+		const location = response.headers.get("location");
+		if (!REDIRECT_STATUSES.has(response.status) || location === null) {
+			onHeaders();
+			return { kind: "answered", response };
+		}
+		await response.body?.cancel();
+		if (redirects === MAX_REDIRECTS)
+			return failed(
+				"not_served",
+				`${url.href} redirects more than ${MAX_REDIRECTS} times`,
+			);
+		const next = URL.parse(location, current.href);
+		if (
+			next === null ||
+			(next.protocol !== "http:" && next.protocol !== "https:")
+		)
+			return failed(
+				"not_served",
+				`${url.href} redirects to ${next?.href ?? location}, which is not an HTTP or HTTPS URL`,
+			);
+		current = next;
+	}
 }
 
 function refusalOf(
