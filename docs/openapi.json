@@ -1678,7 +1678,7 @@
 								"properties": {
 									"publisher": {
 										"type": "string",
-										"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+										"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
 									},
 									"url": { "type": "string", "maxLength": 2048 }
 								},
@@ -8833,7 +8833,7 @@
 								"properties": {
 									"publisher": {
 										"type": "string",
-										"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+										"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
 									}
 								},
 								"required": ["publisher"]
