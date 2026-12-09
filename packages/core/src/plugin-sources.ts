@@ -183,12 +183,18 @@ export const pluginSourceOperations = {
 			);
 			if (await isPublisherTaken(ctx.sql, publisher)) throw taken;
 			const now = ctx.now();
+			const id = ctx.newId();
 			const [added] = await ctx.sql`
 					INSERT INTO core.plugin_sources (id, publisher, url, offered, fetched_at, added_at)
-					VALUES (${ctx.newId()}, ${publisher}, ${url}, ${offeredOf(source)}::text::jsonb, ${now}, ${now})
+					VALUES (${id}, ${publisher}, ${url}, ${offeredOf(source)}::text::jsonb, ${now}, ${now})
 					ON CONFLICT (publisher) DO NOTHING
 					RETURNING 1`;
 			if (added === undefined) throw taken;
+			// The publisher is unique in the instance, so plugins installed from an
+			// earlier source of it, which was removed, belong to this one.
+			await ctx.sql`
+					UPDATE core.plugins SET source_id = ${id}
+					WHERE publisher = ${publisher} AND source = 'added' AND source_id IS NULL`;
 			return { publisher, url };
 		},
 	}),

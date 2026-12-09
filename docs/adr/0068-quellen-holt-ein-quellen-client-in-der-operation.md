@@ -10,7 +10,7 @@
 
 **Eindeutiger Herausgeber.** `core.plugin_sources.publisher` ist `UNIQUE`; ein Herausgeber gilt auch als vergeben, wenn ein eingebautes Plugin von ihm installiert ist. `workbench` ist reserviert, per `CHECK` und in der Operation mit eigenem Code. Eine neue Adresse derselben Quelle setzt `core.changeSourceUrl`, das ablehnt, wenn das Dokument unter der neuen URL einen anderen Herausgeber nennt.
 
-**Entfernen.** `core.plugins.source_id` verweist mit `ON DELETE SET NULL` auf die Quelle. Ein aus ihr installiertes Plugin bleibt installiert; `source = 'added'` ohne `source_id` heißt „keine Updates mehr“.
+**Entfernen.** `core.plugins.source_id` verweist mit `ON DELETE SET NULL` auf die Quelle. Ein aus ihr installiertes Plugin bleibt installiert; `source = 'added'` ohne `source_id` heißt „keine Updates mehr“. Fügt der Instanz-Admin später wieder eine Quelle desselben Herausgebers hinzu, setzt `core.addSource` bei diesen Plugins `source_id` auf die neue Quelle; der Herausgeber ist in der Instanz eindeutig, also sind es seine Plugins. `core.changeSourceUrl` muss das nicht: Solange die Quelle besteht, gibt es kein Plugin ihres Herausgebers ohne `source_id`.
 
 ## Erwogen und verworfen
 

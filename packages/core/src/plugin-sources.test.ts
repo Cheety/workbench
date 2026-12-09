@@ -619,6 +619,27 @@ describe("removing a source", () => {
 		});
 	});
 
+	test("lets the plugins installed from it receive updates again once the publisher's source is added again", async () => {
+		const instance = await startInstance();
+		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
+		instance.source.serve(MIRROR_FILE, ACME_SOURCE_LATER);
+		await addSource(instance, SOURCE_FILE);
+		await installFromSource(instance.harness, "acme", "notes");
+		await succeeded(
+			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
+		);
+
+		await addSource(instance, MIRROR_FILE);
+
+		expect(
+			await succeeded(
+				call(instance.harness, ADMIN, "core.listInstalledPlugins", {}),
+			),
+		).toMatchObject({
+			plugins: [{ plugin: "acme/notes", hasNoMoreUpdates: false }],
+		});
+	});
+
 	test("records an audit entry naming the publisher and URL of the removed source", async () => {
 		const instance = await startInstance();
 		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
