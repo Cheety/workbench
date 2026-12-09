@@ -326,6 +326,13 @@ export function coreOperations({
 			pluginSourceOperations.changeSourceUrl,
 			INSTANCE_ADMIN,
 		),
+		withoutIdempotencyKey(
+			instanceOperationOf(
+				CORE_OWNER,
+				pluginSourceOperations.changeSourceToken,
+				INSTANCE_ADMIN,
+			),
+		),
 		instanceOperationOf(
 			CORE_OWNER,
 			pluginSourceOperations.removeSource,

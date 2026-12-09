@@ -829,6 +829,7 @@ describe("the operations listed over HTTP", () => {
 				{ name: "core.addSource", kind: "mutation" },
 				{ name: "core.adoptWorkspaceLayout", kind: "mutation" },
 				{ name: "core.approveOverride", kind: "mutation" },
+				{ name: "core.changeSourceToken", kind: "mutation" },
 				{ name: "core.changeSourceUrl", kind: "mutation" },
 				{ name: "core.checkForUpdates", kind: "mutation" },
 				{ name: "core.clearInstanceSetting", kind: "mutation" },

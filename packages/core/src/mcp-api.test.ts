@@ -155,6 +155,7 @@ describe("the operations listed as MCP tools", () => {
 			"core_addSource",
 			"core_adoptWorkspaceLayout",
 			"core_approveOverride",
+			"core_changeSourceToken",
 			"core_changeSourceUrl",
 			"core_checkForUpdates",
 			"core_clearInstanceSetting",

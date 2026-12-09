@@ -232,6 +232,61 @@ export function sourceNotFound(publisher: string): OperationError {
 	);
 }
 
+function publisherChanged(
+	url: string,
+	source: FetchedSource,
+	publisher: string,
+): OperationError {
+	return new OperationError(
+		"conflict",
+		"source_publisher_changed",
+		`the source at ${url} names the publisher ${quote(source.publisher)}, not ${quote(publisher)}; add it as a source of its own`,
+	);
+}
+
+function tokenSecretOf(publisher: string): string {
+	return `${TOKEN_SECRET_PREFIX}${publisher}`;
+}
+
+async function keepSourceToken(
+	ctx: InstanceContext,
+	tokenSecret: string,
+	token: string,
+): Promise<void> {
+	const isKept = await keepSecret(ctx.sql, ctx.secretsKey, {
+		id: ctx.newId(),
+		secret: {
+			holder: { scope: "instance" },
+			name: tokenSecret,
+			value: token,
+			at: ctx.now(),
+		},
+	});
+	if (!isKept)
+		throw new OperationError(
+			"rejected",
+			"too_many_secrets",
+			`the instance keeps at most ${MAX_SECRETS_OF_A_HOLDER} secrets, the tokens of its private sources among them; remove a private source first`,
+		);
+}
+
+async function lockedStoredSource(
+	sql: Sql,
+	publisher: string,
+): Promise<z.infer<typeof storedSource>> {
+	const [stored] = z
+		.array(storedSource)
+		.max(1)
+		.parse(
+			await sql`
+				SELECT url, token_secret FROM core.plugin_sources
+				WHERE publisher = ${publisher}
+				FOR UPDATE`,
+		);
+	if (stored === undefined) throw sourceNotFound(publisher);
+	return stored;
+}
+
 async function isPublisherTaken(sql: Sql, publisher: string): Promise<boolean> {
 	const [taken] = await sql`
 		SELECT 1 FROM core.plugin_sources WHERE publisher = ${publisher}
@@ -345,23 +400,9 @@ export const pluginSourceOperations = {
 		prepare: async ({ url, token }, ctx) =>
 			addableSource(ctx, url, sourceTokenOf(url, new Secret(token))),
 		execute: async ({ url, token }, ctx, source) => {
-			const tokenSecret = `${TOKEN_SECRET_PREFIX}${source.publisher}`;
+			const tokenSecret = tokenSecretOf(source.publisher);
 			await insertSource(ctx, { url, source, tokenSecret });
-			const isKept = await keepSecret(ctx.sql, ctx.secretsKey, {
-				id: ctx.newId(),
-				secret: {
-					holder: { scope: "instance" },
-					name: tokenSecret,
-					value: token,
-					at: ctx.now(),
-				},
-			});
-			if (!isKept)
-				throw new OperationError(
-					"rejected",
-					"too_many_secrets",
-					`the instance keeps at most ${MAX_SECRETS_OF_A_HOLDER} secrets, the tokens of its private sources among them; remove a private source first`,
-				);
+			await keepSourceToken(ctx, tokenSecret, token);
 			return { publisher: source.publisher, url };
 		},
 	}),
@@ -382,24 +423,11 @@ export const pluginSourceOperations = {
 				: undefined;
 			const source = await fetchedSource(ctx, url, token ?? null);
 			if (source.publisher !== publisher)
-				throw new OperationError(
-					"conflict",
-					"source_publisher_changed",
-					`the source at ${url} names the publisher ${quote(source.publisher)}, not ${quote(publisher)}; add it as a source of its own`,
-				);
+				throw publisherChanged(url, source, publisher);
 			return source;
 		},
 		execute: async ({ publisher, url }, ctx, source) => {
-			const [stored] = z
-				.array(storedSource)
-				.max(1)
-				.parse(
-					await ctx.sql`
-						SELECT url, token_secret FROM core.plugin_sources
-						WHERE publisher = ${publisher}
-						FOR UPDATE`,
-				);
-			if (stored === undefined) throw sourceNotFound(publisher);
+			const stored = await lockedStoredSource(ctx.sql, publisher);
 			const isTokenKept = isSameOrigin(stored.url, url);
 			await ctx.sql`
 				UPDATE core.plugin_sources
@@ -408,6 +436,42 @@ export const pluginSourceOperations = {
 				WHERE publisher = ${publisher}`;
 			if (!isTokenKept && stored.token_secret !== null)
 				await deleteSourceToken(ctx.sql, stored.token_secret);
+			return { publisher, url };
+		},
+	}),
+	changeSourceToken: defineInstanceOperation({
+		name: "changeSourceToken",
+		kind: "mutation",
+		right: pluginManage.name,
+		input: z.object({ publisher: publisherName, token: sourceTokenValue }),
+		output: sourceSummary,
+		auditSubject: sourceAudit,
+		prepare: async ({ publisher, token }, ctx) => {
+			const stored = await findStoredSource(ctx.sql, publisher);
+			if (stored === undefined) throw sourceNotFound(publisher);
+			const source = await fetchedSource(
+				ctx,
+				stored.url,
+				sourceTokenOf(stored.url, new Secret(token)),
+			);
+			if (source.publisher !== publisher)
+				throw publisherChanged(stored.url, source, publisher);
+			return { url: stored.url, source };
+		},
+		execute: async ({ publisher, token }, ctx, { url, source }) => {
+			const stored = await lockedStoredSource(ctx.sql, publisher);
+			if (stored.url !== url)
+				throw new OperationError(
+					"conflict",
+					"source_url_changed",
+					`the source of the publisher ${quote(publisher)} moved from ${url} to ${stored.url} while it was fetched; change its token again`,
+				);
+			const tokenSecret = tokenSecretOf(publisher);
+			await keepSourceToken(ctx, tokenSecret, token);
+			await ctx.sql`
+				UPDATE core.plugin_sources
+				SET token_secret = ${tokenSecret}, offered = ${offeredOf(source)}::text::jsonb, fetched_at = ${ctx.now()}
+				WHERE publisher = ${publisher}`;
 			return { publisher, url };
 		},
 	}),

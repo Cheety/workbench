@@ -282,6 +282,7 @@ const REFERENCE_INSTANCE_OPERATIONS = [
 	["core.addSource", "mutation"],
 	["core.adoptWorkspaceLayout", "mutation"],
 	["core.approveOverride", "mutation"],
+	["core.changeSourceToken", "mutation"],
 	["core.changeSourceUrl", "mutation"],
 	["core.checkForUpdates", "mutation"],
 	["core.clearInstanceSetting", "mutation"],
