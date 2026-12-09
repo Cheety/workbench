@@ -1,0 +1,29 @@
+# Ein Downgrade spielt den Snapshot beim Start zurück
+
+#94 verlangt, dass der Instanz-Admin ein Plugin auf eine frühere Version zurückrollt, nachdem er den Datenverlust bestätigt hat, und dass der nächste Start Schema und Core-Zeilen des Plugins aus dem passenden Snapshot (ADR-0072) zurückspielt, ohne Daten anderer Plugins anzutasten. Ein Snapshot hält Zeilen als `jsonb` und den Stand der Sequenzen, aber keine DDL; die Struktur des Schemas steht nur in den Migrationen des Artefakts, das der Snapshot mitführt. Nach ADR-0062 wirkt jede Plugin-Verwaltung erst nach einem Neustart.
+
+## Entscheidung
+
+**Der Downgrade merkt den Snapshot vor; der Start spielt ihn zurück.** `core.downgradePlugin` nimmt `plugin`, `version` und `isDataLossAcknowledged` (muss `true` sein). Er wartet wie `core.updatePlugin` auf die Sperre der Migrationen und sperrt `core.plugins`, wählt den neuesten Snapshot dieser Version, schreibt dessen Version, Digest und Artefakt in `core.plugins`, merkt den Snapshot in `snapshot_to_restore` (Migration `0071`, Fremdschlüssel auf `core.plugin_snapshots`) und leert eine noch nicht festgehaltene ersetzte Version. Der Downgrade braucht keine Quelle: Das Artefakt steht im Snapshot, und der Instanz-Admin hat es beim Installieren bestätigt (ADR-0070). Eigene Codes: `core.plugin_downgrade_not_older` (409), wenn die Version nicht älter als die installierte ist, und `core.plugin_snapshot_not_found` (404), wenn kein Snapshot dieser Version bleibt. Wie ein Update scheitert er mit `core.plugin_required` (409), solange ein als aktiv markiertes Plugin eine Range voraussetzt, die die ältere Version nicht erfüllt.
+
+**Zurückspielen vor dem Festhalten, unter derselben Sperre.** Der Start spielt unter der Advisory-Sperre der Migrationen zuerst jeden vorgemerkten Snapshot in einer eigenen Transaktion zurück, dann hält er neue Snapshots fest (ADR-0072), dann migriert er. So löscht die Aufbewahrung der letzten drei nie den Snapshot, der noch zurückzuspielen ist, und wird das Plugin nach dem Downgrade vor dem Neustart erneut aktualisiert, hält der Start den zurückgespielten Stand als Snapshot fest und migriert von dort.
+
+**Das Schema entsteht aus den Migrationen des Snapshots neu.** Die Transaktion löscht das Schema des Plugins (`DROP SCHEMA … CASCADE`), legt es neu an und wendet die Migrationen aus dem Artefakt des Snapshots an, die seine Zeilen in `core.migrations` nennen, in derselben Reihenfolge und mit demselben `search_path` wie beim Migrieren. Danach leert sie alle Tabellen (auch Daten, die Migrationen anlegen), fügt die Zeilen des Snapshots in der Reihenfolge der Fremdschlüssel per `jsonb_populate_record` und `OVERRIDING SYSTEM VALUE` ein, lässt generierte Spalten aus und setzt jede Sequenz mit `setval`. Hängt ein Objekt außerhalb des Schemas davon ab (etwa eine View eines anderen Plugins), fehlt eine Migration im Artefakt oder eine Tabelle des Snapshots, scheitert die Transaktion, und mit ihr der Start; nichts ist dann geändert, der Snapshot bleibt vorgemerkt.
+
+**Core-Zeilen: ersetzen, aber Objekte nicht neu anlegen.** `core.migrations`, Links der Link-Typen des Plugins, Werte und Sperren seiner Settings und seine Jobs werden gelöscht und aus dem Snapshot eingefügt. Objekte des Plugins, die der Snapshot nicht kennt, werden gelöscht; die übrigen werden per `ON CONFLICT … DO UPDATE` auf den Stand des Snapshots gesetzt statt gelöscht und neu angelegt. So bleiben über die Fremdschlüssel mit `ON DELETE CASCADE` die Dokumente dieser Objekte und die Links anderer Plugins auf sie erhalten. Zeilen eines Workspaces, den es nicht mehr gibt, spielt der Start nicht zurück, und Links nur, wenn beide Objekte bestehen: Was nach dem Snapshot gelöscht wurde, etwa ein Workspace mit seinen personenbezogenen Daten, kommt nicht wieder.
+
+**Version des Snapshots.** Die Version, unter der ein Snapshot steht (#93, F7), ist die, die der Start vor dem Festhalten geladen hatte. Weicht sie vom Stand der Daten ab, bleibt das Zurückspielen trotzdem stimmig: Schema, Zeilen und `core.migrations` stammen aus demselben Snapshot, und die zurückgespielte Version migriert beim nächsten Start von genau diesem Stand weiter. Den Namen selbst korrigiert dieser Schritt nicht.
+
+## Erwogen und verworfen
+
+- **Objekte löschen und neu einfügen.** Einfacher, aber `ON DELETE CASCADE` nähme die Dokumente der Objekte und die Links anderer Plugins auf sie mit; das verletzte „Daten anderer Plugins bleiben unberührt“.
+- **DDL im Snapshot festhalten.** Der Snapshot müsste `pg_dump`-artig Tabellen, Indizes, Constraints, Trigger und Funktionen beschreiben. Die Migrationen des Artefakts beschreiben genau diesen Stand schon und sind die einzige Quelle, aus der die Instanz Schemas sonst baut.
+- **`pg_dump`/`pg_restore` aus der Instanz.** Wie in ADR-0072 verworfen: ein Binary im Image und eine zweite Verbindung außerhalb der Transaktion.
+- **Sofort im Downgrade zurückspielen.** Bis zum Neustart läuft die neuere Version weiter und schreibt in ein Schema, das ihr dann nicht mehr passt.
+
+## Folgen
+
+- Ein Snapshot hält keine Dokumente, Shortcuts, Freigaben von Overrides und Zustellungen von Events (#93, F5); der Downgrade setzt sie nicht zurück. Dokumente von Objekten, die der Snapshot kennt, behalten ihren jetzigen Inhalt; Dokumente von Objekten, die nach dem Snapshot entstanden, verschwinden mit ihnen. Ob der Snapshot diese Daten mitnehmen soll, ist eine offene Produktfrage.
+- Was das Plugin nach dem Snapshot geschrieben hat, geht verloren; deshalb verlangt `core.downgradePlugin` `isDataLossAcknowledged`.
+- Das Zurückspielen kopiert alle Zeilen eines Snapshots in einer Transaktion; für sehr große Plugins gilt dieselbe Folgearbeit wie für das Festhalten (ADR-0072).
+- Hängt ein Objekt außerhalb des Schemas davon ab, startet die Instanz nicht, bis es entfernt ist; der Fehler nennt die Abhängigkeit.

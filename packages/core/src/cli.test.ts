@@ -298,6 +298,7 @@ const REFERENCE_INSTANCE_OPERATIONS = [
 	["core.defineRole", "mutation"],
 	["core.deleteUser", "mutation"],
 	["core.deleteWorkspace", "mutation"],
+	["core.downgradePlugin", "mutation"],
 	["core.findLayout", "query"],
 	["core.getRestartStatus", "query"],
 	["core.getWorkspaceLayout", "query"],

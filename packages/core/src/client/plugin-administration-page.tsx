@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { DowngradePluginDialog } from "./downgrade-plugin-dialog.tsx";
 import {
 	InstallPluginDialog,
 	type OfferedPlugin,
@@ -19,13 +20,16 @@ import {
 	changeSourceUrl,
 	checkForUpdates,
 	type DataChoice,
+	type DowngradedPlugin,
 	deactivatePlugin,
+	downgradePlugin,
 	type InstalledFromSource,
 	type InstalledPlugin,
 	type InstalledPlugins,
 	installPlugin,
 	listInstalledPlugins,
 	listSources,
+	type OfferedDowngrade,
 	type OfferedUpdate,
 	PLUGIN_REQUIRED,
 	previewPluginUninstallation,
@@ -73,7 +77,12 @@ type ActionNotice =
 	| { readonly kind: "updates_checked"; readonly check: UpdatesCheck }
 	| { readonly kind: "updates_check_failed" }
 	| { readonly kind: "updated"; readonly updated: UpdatedPlugin }
-	| { readonly kind: "update_failed"; readonly problemCode: string | null };
+	| { readonly kind: "update_failed"; readonly problemCode: string | null }
+	| { readonly kind: "downgraded"; readonly downgraded: DowngradedPlugin }
+	| {
+			readonly kind: "downgrade_failed";
+			readonly problemCode: string | null;
+	  };
 
 const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.source_publisher_taken": "sourcePublisherTaken",
@@ -115,6 +124,13 @@ const UPDATE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 };
 
+const DOWNGRADE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
+	"core.plugin_not_installed": "pluginNoLongerInstalled",
+	"core.plugin_downgrade_not_older": "pluginDowngradeNotOlder",
+	"core.plugin_snapshot_not_found": "pluginSnapshotNotFound",
+	[PLUGIN_REQUIRED]: "pluginStillRequired",
+};
+
 const UNINSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 	"core.plugin_not_installed": "pluginNoLongerInstalled",
@@ -149,6 +165,9 @@ export function PluginAdministrationPage({
 	const updateDialog = useRef<HTMLDialogElement>(null);
 	const [confirmingUpdate, setConfirmingUpdate] =
 		useState<OfferedUpdate | null>(null);
+	const downgradeDialog = useRef<HTMLDialogElement>(null);
+	const [confirmingDowngrade, setConfirmingDowngrade] =
+		useState<OfferedDowngrade | null>(null);
 
 	const list = useCallback(() => {
 		const isLatest = listings.start();
@@ -294,6 +313,31 @@ export function PluginAdministrationPage({
 		);
 	};
 
+	const confirmDowngrade = (downgrade: OfferedDowngrade) => {
+		setNotice({ kind: "none" });
+		setConfirmingDowngrade(downgrade);
+	};
+
+	useEffect(() => {
+		if (confirmingDowngrade !== null) downgradeDialog.current?.showModal();
+	}, [confirmingDowngrade]);
+
+	const downgrade = (offered: OfferedDowngrade) => {
+		downgradePlugin(session, offered).then(
+			(downgraded) => {
+				setNotice({ kind: "downgraded", downgraded });
+				list();
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setNotice({
+					kind: "downgrade_failed",
+					problemCode: problemCodeOf(error),
+				});
+			},
+		);
+	};
+
 	const restart = () => {
 		setNotice({ kind: "restarting" });
 		restartInstance(session).catch((error: unknown) => {
@@ -327,6 +371,7 @@ export function PluginAdministrationPage({
 					onChange={change}
 					onUninstall={confirmUninstallation}
 					onUpdate={confirmUpdate}
+					onDowngrade={confirmDowngrade}
 				/>
 			) : null}
 			<div className="flex flex-wrap gap-2">
@@ -370,6 +415,12 @@ export function PluginAdministrationPage({
 				messages={messages}
 				onConfirm={update}
 			/>
+			<DowngradePluginDialog
+				dialog={downgradeDialog}
+				downgrade={confirmingDowngrade}
+				messages={messages}
+				onConfirm={downgrade}
+			/>
 		</main>
 	);
 }
@@ -380,12 +431,14 @@ function InstalledPluginsTable({
 	onChange,
 	onUninstall,
 	onUpdate,
+	onDowngrade,
 }: {
 	readonly plugins: readonly InstalledPlugin[];
 	readonly messages: ShellMessages;
 	readonly onChange: (plugin: InstalledPlugin) => void;
 	readonly onUninstall: (plugin: InstalledPlugin) => void;
 	readonly onUpdate: (update: OfferedUpdate) => void;
+	readonly onDowngrade: (downgrade: OfferedDowngrade) => void;
 }) {
 	return (
 		<table className="w-full border-collapse text-left">
@@ -427,6 +480,11 @@ function InstalledPluginsTable({
 								messages={messages}
 								onUpdate={onUpdate}
 							/>
+							<DowngradeButtons
+								plugin={plugin}
+								messages={messages}
+								onDowngrade={onDowngrade}
+							/>
 						</td>
 						<td className="py-1">
 							<div className="flex flex-wrap gap-2">
@@ -461,6 +519,36 @@ function InstalledPluginsTable({
 				))}
 			</tbody>
 		</table>
+	);
+}
+
+function DowngradeButtons({
+	plugin,
+	messages,
+	onDowngrade,
+}: {
+	readonly plugin: InstalledPlugin;
+	readonly messages: ShellMessages;
+	readonly onDowngrade: (downgrade: OfferedDowngrade) => void;
+}) {
+	if (plugin.downgrades.length === 0) return null;
+	return (
+		<div className="mt-1 flex flex-wrap gap-2">
+			{plugin.downgrades.map((downgrade) => (
+				<Button
+					key={downgrade.version}
+					variant="outline"
+					size="sm"
+					aria-label={filled(messages.downgradePluginNamed, {
+						plugin: plugin.plugin,
+						version: downgrade.version,
+					})}
+					onClick={() => onDowngrade({ ...plugin, downgrade })}
+				>
+					{filled(messages.pluginDowngradeTo, { version: downgrade.version })}
+				</Button>
+			))}
+		</div>
 	);
 }
 
@@ -575,6 +663,15 @@ function noticeText(
 				UPDATE_PROBLEMS,
 				notice.problemCode,
 				"pluginUpdateFailed",
+				messages,
+			);
+		case "downgraded":
+			return filled(messages.pluginDowngraded, notice.downgraded);
+		case "downgrade_failed":
+			return problemText(
+				DOWNGRADE_PROBLEMS,
+				notice.problemCode,
+				"pluginDowngradeFailed",
 				messages,
 			);
 	}

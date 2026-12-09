@@ -301,7 +301,7 @@ function installationChanged(plugin: string): OperationError {
 	);
 }
 
-async function failOnBrokenDependents(
+export async function failOnBrokenDependents(
 	sql: Sql,
 	attempted: AttemptedPlugins,
 	plugin: string,

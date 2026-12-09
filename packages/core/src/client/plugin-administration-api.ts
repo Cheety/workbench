@@ -17,6 +17,9 @@ const installedPluginsSchema = z.object({
 			availableUpdate: z
 				.object({ version: z.string(), digest: z.string() })
 				.nullable(),
+			downgrades: z.array(
+				z.object({ version: z.string(), takenAt: z.string() }),
+			),
 		}),
 	),
 });
@@ -110,6 +113,18 @@ export type UpdatedPlugin = z.infer<typeof updatedPluginSchema>;
 
 export type OfferedUpdate = InstalledPlugin & {
 	readonly availableUpdate: NonNullable<InstalledPlugin["availableUpdate"]>;
+};
+
+const downgradedPluginSchema = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	replacedVersion: z.string(),
+});
+
+export type DowngradedPlugin = z.infer<typeof downgradedPluginSchema>;
+
+export type OfferedDowngrade = InstalledPlugin & {
+	readonly downgrade: InstalledPlugin["downgrades"][number];
 };
 
 export const PLUGIN_REQUIRED = "core.plugin_required";
@@ -255,5 +270,22 @@ export async function updatePlugin(
 			digest: availableUpdate.digest,
 			isFullAccessAcknowledged: true,
 		}),
+	);
+}
+
+export async function downgradePlugin(
+	session: Session,
+	{ plugin, downgrade }: OfferedDowngrade,
+): Promise<DowngradedPlugin> {
+	return downgradedPluginSchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.downgradePlugin"),
+			{
+				plugin,
+				version: downgrade.version,
+				isDataLossAcknowledged: true,
+			},
+		),
 	);
 }

@@ -1,0 +1,411 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Actor } from "@workbench/sdk";
+import { z } from "zod";
+import type { ArtifactDescription } from "./artifact-format.ts";
+import { sha256Of } from "./plugin-artifacts.ts";
+import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import {
+	type FakeSource,
+	manualTimer,
+	type OperationHarness,
+	type OperationResult,
+	sourcesClientOf,
+	startFakeSource,
+	startOperationHarness,
+} from "./testing/operation-harness.ts";
+import { recordingLogger } from "./testing/recording-logger.ts";
+import { tarball } from "./testing/tarballs.ts";
+
+const ADMIN: Actor = { kind: "service_account", id: "admin" };
+
+const ALICE: Actor = {
+	kind: "user",
+	id: "00000000-0000-4000-9000-00000000a11c",
+};
+
+const SOURCE_FILE = "workbench-source.json";
+
+const GALLERY = "acme/gallery";
+
+const MAPS = "acme/maps";
+
+const NOTES = "acme/notes";
+
+const INSTALLED_AT = new Date("2026-12-01T08:00:00.000Z");
+
+const TAKEN_AT = new Date("2026-12-02T04:00:00.000Z");
+
+type Instance = {
+	readonly harness: OperationHarness;
+	readonly source: FakeSource;
+};
+
+type Offer = {
+	readonly id: string;
+	readonly version: string;
+	readonly requires: Readonly<Record<string, string>>;
+	readonly bytes: Uint8Array;
+};
+
+const stops: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+	for (const stop of stops.splice(0)) await stop();
+});
+
+function artifactOf(
+	plugin: string,
+	version: string,
+	requires: Readonly<Record<string, string>> = {},
+): Uint8Array<ArrayBuffer> {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin,
+		version,
+		essential: false,
+		requires,
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{
+			path: "server/plugin.js",
+			content: `export default { manifest: { name: "${plugin}" } };\n`,
+		},
+	]);
+}
+
+const GALLERY_1 = artifactOf(GALLERY, "1.0.0");
+
+const GALLERY_2 = artifactOf(GALLERY, "2.0.0");
+
+const NOTES_1 = artifactOf(NOTES, "1.0.0", { [GALLERY]: "^2.0.0" });
+
+function call(
+	harness: OperationHarness,
+	actor: Actor,
+	operation: string,
+	input: unknown,
+): Promise<OperationResult> {
+	return harness.call({ actor, workspace: null, operation, input });
+}
+
+async function succeeded(result: Promise<OperationResult>): Promise<unknown> {
+	const settled = await result;
+	if (!settled.ok)
+		throw new Error(
+			`the call failed with ${settled.failure.code}: ${settled.failure.detail}`,
+		);
+	return settled.output;
+}
+
+function offer({ source }: Instance, offers: readonly Offer[]): void {
+	for (const { id, version, bytes } of offers)
+		source.serve(`${id.replace("/", "-")}-${version}.tar.gz`, bytes);
+	source.serve(
+		SOURCE_FILE,
+		JSON.stringify({
+			format: 1,
+			publisher: "acme",
+			plugins: offers.map(({ id, version, requires, bytes }) => ({
+				id,
+				version,
+				requires,
+				artifact: {
+					url: source.urlOf(`${id.replace("/", "-")}-${version}.tar.gz`).href,
+					sha256: sha256Of(bytes),
+				},
+			})),
+			signature: null,
+		}),
+	);
+}
+
+async function installAndActivate(
+	{ harness }: Instance,
+	plugin: string,
+	version: string,
+	bytes: Uint8Array,
+): Promise<void> {
+	await succeeded(
+		call(harness, ADMIN, "core.installPlugin", {
+			plugin,
+			version,
+			digest: sha256Of(bytes),
+			isFullAccessAcknowledged: true,
+		}),
+	);
+	await succeeded(call(harness, ADMIN, "core.activatePlugin", { plugin }));
+}
+
+async function startWithGalleryUpdated(): Promise<Instance> {
+	const source = startFakeSource();
+	stops.push(source.stop);
+	const harness = await startOperationHarness({
+		plugins: [],
+		instanceAdmins: [ADMIN],
+		connections: 2,
+		now: () => INSTALLED_AT,
+		sources: sourcesClientOf({
+			fetch: source.fetch,
+			setTimer: manualTimer().setTimer,
+			maxArtifactBytes: 64 * 1024,
+		}),
+	});
+	stops.push(harness.stop);
+	await harness.createUser({ id: ALICE.id, name: "alice" });
+	const instance = { harness, source };
+	offer(instance, [
+		{ id: GALLERY, version: "1.0.0", requires: {}, bytes: GALLERY_1 },
+	]);
+	await succeeded(
+		call(harness, ADMIN, "core.addSource", {
+			url: source.urlOf(SOURCE_FILE).href,
+		}),
+	);
+	await installAndActivate(instance, GALLERY, "1.0.0", GALLERY_1);
+	offer(instance, [
+		{ id: GALLERY, version: "2.0.0", requires: {}, bytes: GALLERY_2 },
+		{
+			id: NOTES,
+			version: "1.0.0",
+			requires: { [GALLERY]: "^2.0.0" },
+			bytes: NOTES_1,
+		},
+	]);
+	await succeeded(call(harness, ADMIN, "core.checkForUpdates", {}));
+	await succeeded(
+		call(harness, ADMIN, "core.updatePlugin", {
+			plugin: GALLERY,
+			version: "2.0.0",
+			digest: sha256Of(GALLERY_2),
+			isFullAccessAcknowledged: true,
+		}),
+	);
+	await takePluginSnapshots(harness.sql, {
+		now: () => TAKEN_AT,
+		logger: recordingLogger(() => TAKEN_AT).logger,
+	});
+	return instance;
+}
+
+function confirmedDowngrade(version: string) {
+	return { plugin: GALLERY, version, isDataLossAcknowledged: true };
+}
+
+function downgrade(instance: Instance, input: unknown) {
+	return call(instance.harness, ADMIN, "core.downgradePlugin", input);
+}
+
+const storedRow = z.object({
+	version: z.string(),
+	digest: z.string(),
+	artifact: z.instanceof(Uint8Array),
+	active: z.boolean(),
+	is_restore_queued: z.boolean(),
+});
+
+async function storedGallery({ harness }: Instance) {
+	return z.array(storedRow).parse(
+		await harness.sql`
+			SELECT version, digest, artifact, active, snapshot_to_restore IS NOT NULL AS is_restore_queued
+			FROM core.plugins
+			WHERE publisher = 'acme' AND name = 'gallery'`,
+	);
+}
+
+async function auditEntries({ harness }: Instance): Promise<unknown> {
+	return succeeded(
+		call(harness, ADMIN, "core.listInstanceAuditEntries", {
+			limit: 1,
+			cursor: null,
+		}),
+	);
+}
+
+describe("downgrading a plugin", () => {
+	test("installs the version of its Snapshot and queues the Snapshot for the next start", async () => {
+		const instance = await startWithGalleryUpdated();
+
+		const downgraded = await succeeded(
+			downgrade(instance, confirmedDowngrade("1.0.0")),
+		);
+
+		expect(downgraded).toEqual({
+			plugin: GALLERY,
+			version: "1.0.0",
+			digest: sha256Of(GALLERY_1),
+			replacedVersion: "2.0.0",
+			takenAt: TAKEN_AT.toISOString(),
+		});
+		expect(await storedGallery(instance)).toEqual([
+			{
+				version: "1.0.0",
+				digest: sha256Of(GALLERY_1),
+				artifact: GALLERY_1,
+				active: true,
+				is_restore_queued: true,
+			},
+		]);
+	});
+
+	test("makes a restart pending until the Snapshot is restored, even for an inactive plugin", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(
+			call(instance.harness, ADMIN, "core.deactivatePlugin", {
+				plugin: GALLERY,
+			}),
+		);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		expect(
+			await succeeded(
+				call(instance.harness, ADMIN, "core.getRestartStatus", {}),
+			),
+		).toEqual({
+			isRestartPending: true,
+			pendingPlugins: [{ plugin: GALLERY, isMarkedActive: false }],
+		});
+	});
+
+	test("shows the versions of the Snapshots older than the installed one in the plugin administration", async () => {
+		const instance = await startWithGalleryUpdated();
+
+		const listed = await succeeded(
+			call(instance.harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(listed).toMatchObject({
+			plugins: [
+				{
+					plugin: GALLERY,
+					version: "2.0.0",
+					downgrades: [{ version: "1.0.0", takenAt: TAKEN_AT.toISOString() }],
+				},
+			],
+		});
+	});
+
+	test("records an audit entry naming plugin, restored version and its digest", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		expect(await auditEntries(instance)).toMatchObject({
+			entries: [
+				{
+					operation: "core.downgradePlugin",
+					actor: ADMIN,
+					result: "succeeded",
+					plugin: {
+						plugin: GALLERY,
+						version: "1.0.0",
+						digest: sha256Of(GALLERY_1),
+					},
+				},
+			],
+		});
+	});
+
+	test("denies a user who is not the instance admin, without changing the plugin", async () => {
+		const instance = await startWithGalleryUpdated();
+
+		const result = await call(
+			instance.harness,
+			ALICE,
+			"core.downgradePlugin",
+			confirmedDowngrade("1.0.0"),
+		);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "not_instance_admin" },
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", is_restore_queued: false },
+		]);
+		expect(await auditEntries(instance)).toMatchObject({
+			entries: [
+				{ operation: "core.downgradePlugin", actor: ALICE, result: "denied" },
+			],
+		});
+	});
+});
+
+describe("the confirmation of a downgrade", () => {
+	test("is refused without the acknowledgement that the data since the Snapshot is lost", async () => {
+		const instance = await startWithGalleryUpdated();
+
+		const result = await downgrade(instance, {
+			...confirmedDowngrade("1.0.0"),
+			isDataLossAcknowledged: false,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "invalid_input" },
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", is_restore_queued: false },
+		]);
+	});
+
+	test("is refused for a version without a Snapshot", async () => {
+		const instance = await startWithGalleryUpdated();
+
+		const result = await downgrade(instance, confirmedDowngrade("1.5.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.plugin_snapshot_not_found" },
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", is_restore_queued: false },
+		]);
+	});
+
+	test("is refused for a version that is not older than the installed one", async () => {
+		const instance = await startWithGalleryUpdated();
+
+		const result = await downgrade(instance, confirmedDowngrade("2.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.plugin_downgrade_not_older" },
+		});
+	});
+
+	test("is refused for a plugin that is not installed", async () => {
+		const instance = await startWithGalleryUpdated();
+
+		const result = await downgrade(instance, {
+			...confirmedDowngrade("1.0.0"),
+			plugin: MAPS,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { code: "core.plugin_not_installed" },
+		});
+	});
+
+	test("is refused while an active plugin requires the plugin in a range the older version does not satisfy", async () => {
+		const instance = await startWithGalleryUpdated();
+		await installAndActivate(instance, NOTES, "1.0.0", NOTES_1);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_required",
+				detail: expect.stringContaining(`"${NOTES}" (^2.0.0)`),
+			},
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", is_restore_queued: false },
+		]);
+	});
+});
