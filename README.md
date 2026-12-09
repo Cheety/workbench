@@ -245,7 +245,7 @@ Der Instanz-Admin listet die installierten Plugins, markiert eines als aktiv ode
 
 ### Quellen
 
-Eine Quelle ist die URL der `workbench-source.json` eines Herausgebers (siehe [packages/build/README.md](packages/build/README.md#workbench-sourcejson)). Der Instanz-Admin fügt Quellen hinzu, ändert ihre URL und entfernt sie über die [Plugin-Verwaltung](#plugin-verwaltung) der Shell, die HTTP-API, MCP (`core_listSources`, `core_addSource`, `core_changeSourceUrl`, `core_removeSource`) und die Kommandozeile (`workbench core add-source --input '{"url":"https://github.com/acme/plugins/releases/latest/download/workbench-source.json"}'`) (ADR-0068). Eine Quelle macht Plugins nur sichtbar; installiert sind sie damit noch nicht.
+Eine Quelle ist die URL der `workbench-source.json` eines Herausgebers (siehe [packages/build/README.md](packages/build/README.md#workbench-sourcejson)). Der Instanz-Admin fügt Quellen hinzu, ändert ihre URL und entfernt sie über die [Plugin-Verwaltung](#plugin-verwaltung) der Shell, die HTTP-API, MCP (`core_listSources`, `core_addSource`, `core_changeSourceUrl`, `core_removeSource`) und die Kommandozeile (`workbench core add-source --input '{"url":"https://github.com/acme/plugins/releases/latest/download/workbench-source.json"}'`) (ADR-0069). Eine Quelle macht Plugins nur sichtbar; installiert sind sie damit noch nicht.
 
 | Operation              | Art        | Wo      | Wer           | Eingabe            | Ausgabe                                                                                                             |
 | ---------------------- | ---------- | ------- | ------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
