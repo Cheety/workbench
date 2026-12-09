@@ -35,6 +35,10 @@ const MAPS = "acme/maps";
 
 const MAPS_ARTIFACT = "acme-maps-1.0.0.tar.gz";
 
+const CHARTS = "globex/charts";
+
+const GLOBEX_SOURCE_FILE = "globex/workbench-source.json";
+
 const VALID_CATALOG = {
 	messages: { en: { tiles: "Tiles" }, de: { tiles: "Kacheln" } },
 	views: [{ id: "tiles", title: "tiles", regions: ["main"] }],
@@ -652,6 +656,34 @@ describe("the required plugins of an installation", () => {
 			(await installedPlugins(instance.harness)).map(({ plugin }) => plugin),
 		).toEqual([GALLERY]);
 		expect(instance.source.requestedPaths()).not.toContain(MAPS_ARTIFACT);
+	});
+
+	test("are named when they are missing but offered by the source of another publisher", async () => {
+		const instance = await startInstance();
+		serveSource(
+			instance,
+			"globex",
+			[
+				{
+					id: CHARTS,
+					version: "2.1.0",
+					file: "globex-charts-2.1.0.tar.gz",
+					sha256: "c".repeat(64),
+				},
+			],
+			GLOBEX_SOURCE_FILE,
+		);
+		await addSource(instance, GLOBEX_SOURCE_FILE);
+		const bytes = artifactOf({ requires: { [CHARTS]: "^2.0.0" } });
+		const digest = await offerGallery(instance, bytes, {
+			requires: { [CHARTS]: "^2.0.0" },
+		});
+
+		const installed = await succeeded(install(instance, digest));
+
+		expect(installed).toMatchObject({
+			missingRequirements: [{ plugin: CHARTS, range: "^2.0.0" }],
+		});
 	});
 
 	test("are met by a plugin installed in a matching version", async () => {
