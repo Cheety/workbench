@@ -84,7 +84,6 @@ const settingPageRequest = z.object({
 	cursor: z.string().max(MAX_SETTING_CURSOR_LENGTH).nullable().default(null),
 });
 
-/** The settings in the order of their names, which the declared settings keep. */
 const settingsByName: Keyset<string, string> = {
 	list: "the settings",
 	row: z.string(),
@@ -93,7 +92,6 @@ const settingsByName: Keyset<string, string> = {
 	encode: (name) => name,
 };
 
-/** The page of the declared settings the request asks for. */
 async function settingPageOf(
 	declared: DeclaredSettings,
 	request: PageRequest,

@@ -85,10 +85,6 @@ export type ClientCatalogCheck =
 	| { readonly catalog: ValidClientCatalog; readonly problem?: undefined }
 	| { readonly catalog?: undefined; readonly problem: string };
 
-/**
- * The catalog of a client part as the shell uses it, keeping only the texts
- * its views, commands and settings name, or the problem that makes it invalid.
- */
 export function checkClientCatalog(catalog: unknown): ClientCatalogCheck {
 	const parsed = clientCatalogSchema.safeParse(catalog);
 	return parsed.success
