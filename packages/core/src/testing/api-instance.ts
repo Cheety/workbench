@@ -43,7 +43,11 @@ import {
 	PostgresGate,
 } from "./postgres.ts";
 import { type LogEntry, recordingLogger } from "./recording-logger.ts";
-import { TEST_SECRETS_KEY, testSecretsKey } from "./secrets-key.ts";
+import {
+	countingRandomBytes,
+	TEST_SECRETS_KEY,
+	testSecretsKey,
+} from "./secrets-key.ts";
 
 export const API_INSTANCE_WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
 
@@ -353,6 +357,7 @@ async function startedApiInstance(
 					INSTANCE_ADMIN_USERS: id,
 				},
 				readSecretFile: (path) => readFileSync(path, "utf8"),
+				randomBytes: countingRandomBytes(),
 			});
 			instanceAdmins.push(...config.instanceAdmins);
 			return id;
