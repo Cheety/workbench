@@ -105,10 +105,49 @@ export type FreshDatabase = {
 };
 
 export async function createFreshDatabase(): Promise<FreshDatabase> {
+	return createDatabase(null);
+}
+
+export type DatabaseTemplate = {
+	createDatabase(): Promise<FreshDatabase>;
+	drop(): Promise<void>;
+};
+
+/**
+ * Fills one database once and copies it for every test that reads the same,
+ * expensive data. Each copy is a database of its own, as from
+ * `createFreshDatabase()`; nothing a test writes reaches the template or
+ * another copy.
+ */
+export async function createDatabaseTemplate(
+	fill: (database: FreshDatabase) => Promise<void>,
+): Promise<DatabaseTemplate> {
+	const template = await createFreshDatabase();
+	try {
+		await fill(template);
+		// CREATE DATABASE … TEMPLATE refuses a template anyone is connected to.
+		await template.cancellation.close();
+		await template.sql.close();
+	} catch (error) {
+		await template.drop();
+		throw error;
+	}
+	const name = new URL(template.url).pathname.slice(1);
+	return {
+		createDatabase: () => createDatabase(name),
+		drop: () => template.drop(),
+	};
+}
+
+async function createDatabase(template: string | null): Promise<FreshDatabase> {
 	await testDatabaseIsSupported();
 	const name = `workbench_test_${crypto.randomUUID().replaceAll("-", "")}`;
 	const admin = new SQL(TEST_DATABASE_URL, { max: 1 });
-	await admin.unsafe(`CREATE DATABASE ${name}`);
+	await admin.unsafe(
+		template === null
+			? `CREATE DATABASE ${name}`
+			: `CREATE DATABASE ${name} TEMPLATE ${template}`,
+	);
 	const url = new URL(TEST_DATABASE_URL);
 	url.pathname = `/${name}`;
 	const sql = new SQL(url.href, { max: 1 });

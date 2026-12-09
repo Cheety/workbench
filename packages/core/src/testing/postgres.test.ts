@@ -3,6 +3,8 @@ import { SQL } from "bun";
 import { z } from "zod";
 import {
 	assertSupportedPostgresVersion,
+	createDatabaseTemplate,
+	type FreshDatabase,
 	PostgresGate,
 	TEST_DATABASE_URL,
 	UnsupportedPostgresVersionError,
@@ -75,5 +77,54 @@ describe("a PostgresGate going silent", () => {
 		expect(await outcome).toMatchObject({
 			code: "ERR_POSTGRES_CONNECTION_CLOSED",
 		});
+	});
+});
+
+const books = z.array(z.object({ title: z.string() }));
+
+describe("a database template", () => {
+	const databases: { drop(): Promise<void> }[] = [];
+
+	afterEach(async () => {
+		for (const database of databases.splice(0).reverse()) await database.drop();
+	});
+
+	async function templateOfOneBook(): Promise<{
+		createDatabase(): Promise<FreshDatabase>;
+	}> {
+		const template = await createDatabaseTemplate(async ({ sql }) => {
+			await sql`CREATE TABLE books (title text NOT NULL)`;
+			await sql`INSERT INTO books (title) VALUES ('Dune')`;
+		});
+		databases.push(template);
+		return {
+			createDatabase: async () => {
+				const database = await template.createDatabase();
+				databases.push(database);
+				return database;
+			},
+		};
+	}
+
+	test("starts each database with the rows it was filled with", async () => {
+		const template = await templateOfOneBook();
+
+		const database = await template.createDatabase();
+
+		expect(books.parse(await database.sql`SELECT title FROM books`)).toEqual([
+			{ title: "Dune" },
+		]);
+	});
+
+	test("keeps what one database of it changes out of the next", async () => {
+		const template = await templateOfOneBook();
+		const first = await template.createDatabase();
+		await first.sql`INSERT INTO books (title) VALUES ('Emma')`;
+
+		const next = await template.createDatabase();
+
+		expect(books.parse(await next.sql`SELECT title FROM books`)).toEqual([
+			{ title: "Dune" },
+		]);
 	});
 });
