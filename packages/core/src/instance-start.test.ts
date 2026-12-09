@@ -222,7 +222,7 @@ describe("instance start", () => {
 		);
 	});
 
-	test("has failed and says why when the plugins cannot be started", async () => {
+	test("has failed, says why once and reports an incomplete deactivation when the plugins cannot be started", async () => {
 		const { logger, entries } = recordingLogger();
 		const instance = createInstanceStart(
 			steps({
@@ -232,19 +232,26 @@ describe("instance start", () => {
 			logger,
 		);
 
-		await instance.run().catch(() => {});
+		const plugins = await instance.run();
 
-		expect(instance.status()).toBe("failed");
-		expect(entries).toContainEqual(
-			expect.objectContaining({
-				level: "error",
-				message: "instance failed to start",
-				reason: "plugins_not_started",
-				error: expect.objectContaining({
-					message: "ENOSPC: no space left on device",
+		expect({
+			status: instance.status(),
+			entries,
+			deactivation: await plugins.deactivate(),
+		}).toEqual({
+			status: "failed",
+			entries: [
+				expect.objectContaining({
+					level: "error",
+					message: "instance failed to start",
+					reason: "plugins_not_started",
+					error: expect.objectContaining({
+						message: "ENOSPC: no space left on device",
+					}),
 				}),
-			}),
-		);
+			],
+			deactivation: "incomplete",
+		});
 	});
 
 	test("provides the plugin service accounts of the active plugins before it switches to their registries and reports started", async () => {
@@ -382,7 +389,9 @@ describe("instance start", () => {
 
 	test("has failed when a step throws unexpectedly, and passes the error on", async () => {
 		const instance = createInstanceStart(
-			steps({ startPlugins: () => Promise.reject(new Error("disk on fire")) }),
+			steps({
+				waitForDatabase: () => Promise.reject(new Error("disk on fire")),
+			}),
 			recordingLogger().logger,
 		);
 
