@@ -179,20 +179,6 @@ function openedOrUnopenable(
 	}
 }
 
-export async function findInstanceSecrets(
-	sql: Sql,
-	key: SecretsKey,
-	names: readonly string[],
-): Promise<ReadonlyMap<string, Secret>> {
-	const readings = await findInstanceSecretReadings(sql, key, names);
-	return new Map(
-		[...readings].map(([name, reading]) => {
-			if (reading.kind === "unopenable") throw new UnopenableSecretError();
-			return [name, reading.secret];
-		}),
-	);
-}
-
 export type KeptSecret = {
 	readonly holder: SecretHolder;
 	readonly name: string;
