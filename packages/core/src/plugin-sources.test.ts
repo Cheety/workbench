@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-	type Actor,
-	defineOperation,
-	definePlugin,
-	defineRight,
-	SECRETS_CAPABILITY,
-} from "@workbench/sdk";
+import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	type FakeSource,
@@ -13,7 +7,6 @@ import {
 	manualTimer,
 	type OperationHarness,
 	type OperationResult,
-	type PluginPackage,
 	sourcesClientOf,
 	startFakeSource,
 	startOperationHarness,
@@ -107,19 +100,13 @@ afterEach(async () => {
 	for (const stop of stops.splice(0)) await stop();
 });
 
-function startInstance(): Promise<Instance> {
-	return startInstanceWith([]);
-}
-
-async function startInstanceWith(
-	plugins: readonly PluginPackage[],
-): Promise<Instance> {
+async function startInstance(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
 	let now = STARTED_AT;
 	const harness = await startOperationHarness({
-		plugins,
+		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
 		now: () => now,
@@ -900,56 +887,6 @@ describe("a private source", () => {
 			SELECT scope, name, ciphertext FROM core.secrets ORDER BY name`;
 	}
 
-	const secretRead = defineRight({
-		name: "initech/vault.secret.read",
-		defaultRoles: ["owner"],
-	});
-
-	const VAULT: PluginPackage = {
-		packageName: "@initech/plugin-vault",
-		pluginId: "initech/vault",
-		version: "1.0.0",
-		loadDefinition: async () =>
-			definePlugin({
-				manifest: { name: "initech/vault", capabilities: [SECRETS_CAPABILITY] },
-				rights: [secretRead],
-				operations: [
-					defineOperation({
-						name: "findInstanceSecret",
-						kind: "query",
-						target: "workspace",
-						right: secretRead.name,
-						input: z.object({ name: z.string() }),
-						output: z.object({ isKept: z.boolean() }),
-						execute: async ({ name }, ctx) => ({
-							isKept: (await ctx.findSecret("instance", name)) !== null,
-						}),
-					}),
-				],
-			}),
-	};
-
-	async function startInstanceWithVault(): Promise<
-		Instance & { readonly isTokenOfAcmeKept: () => Promise<unknown> }
-	> {
-		const instance = await startInstanceWith([VAULT]);
-		const workspace = await instance.harness.createWorkspace("Vault", [
-			{ actor: ALICE, role: "owner" },
-		]);
-		return {
-			...instance,
-			isTokenOfAcmeKept: async () =>
-				succeeded(
-					instance.harness.call({
-						actor: ALICE,
-						workspace,
-						operation: "initech/vault.findInstanceSecret",
-						input: { name: "core.source.acme" },
-					}),
-				),
-		};
-	}
-
 	test("is added with its token and lists the plugins it offers", async () => {
 		const instance = await startInstance();
 		instance.source.requireToken(TOKEN);
@@ -973,9 +910,9 @@ describe("a private source", () => {
 		["core.addSource", { url: "" }],
 		["core.addPrivateSource", { url: "", token: "wrong-token" }],
 	])(
-		"is not added by %s without its token, nor is its token kept",
+		"is not added by %s without its token, nor is any secret kept",
 		async (operation, input) => {
-			const instance = await startInstanceWithVault();
+			const instance = await startInstance();
 			instance.source.requireToken(TOKEN);
 			instance.source.serve(SOURCE_FILE, ACME_SOURCE);
 
@@ -989,7 +926,7 @@ describe("a private source", () => {
 				failure: { code: "core.source_not_served" },
 			});
 			expect(await listSources(instance.harness)).toEqual({ sources: [] });
-			expect(await instance.isTokenOfAcmeKept()).toEqual({ isKept: false });
+			expect(await storedSecrets(instance.harness)).toEqual([]);
 		},
 	);
 
@@ -1065,7 +1002,7 @@ describe("a private source", () => {
 	});
 
 	test("takes its token along when it is removed", async () => {
-		const instance = await startInstanceWithVault();
+		const instance = await startInstance();
 		instance.source.serve(SOURCE_FILE, ACME_SOURCE);
 		await succeeded(addPrivateSource(instance, TOKEN));
 
@@ -1073,7 +1010,7 @@ describe("a private source", () => {
 			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
 		);
 
-		expect(await instance.isTokenOfAcmeKept()).toEqual({ isKept: false });
+		expect(await storedSecrets(instance.harness)).toEqual([]);
 	});
 
 	test("is listed without a token when it is public", async () => {
