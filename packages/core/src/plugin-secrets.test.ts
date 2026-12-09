@@ -20,7 +20,7 @@ import {
 	type ApiInstance,
 	startApiInstance,
 } from "./testing/api-instance.ts";
-import { testSecretsKey } from "./testing/secrets-key.ts";
+import { countingRandomBytes, testSecretsKey } from "./testing/secrets-key.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const PASSWORD = "correct horse battery staple";
@@ -31,6 +31,7 @@ const KEPT_AT = new Date("2026-11-26T08:00:00.000Z");
 
 const OTHER_SECRETS_KEY = SecretsKey.fromBase64(
 	"b3RoZXItc2VjcmV0cy1rZXktb2Ytd29ya2JlbmNoLTM=",
+	countingRandomBytes(),
 );
 
 const tokenRead = defineRight({

@@ -9,7 +9,8 @@ import { LOG_LEVELS, type LogLevel } from "./logger.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import {
-	InvalidSecretsKeyError,
+	isSecretsKeyText,
+	type RandomBytes,
 	SECRETS_KEY_BYTES,
 	SecretsKey,
 } from "./secrets-key.ts";
@@ -82,6 +83,8 @@ export type ClientBuildConfig = {
 export type ConfigSource = {
 	readonly env: Readonly<Record<string, string | undefined>>;
 	readonly readSecretFile: (path: string) => string;
+	/** The source of the nonces that the secrets key of the config seals with. */
+	readonly randomBytes: RandomBytes;
 };
 
 export type ConfigIssue = {
@@ -182,19 +185,9 @@ const builtInSourcesDirectory = absolutePath(
 	DEFAULT_BUILT_IN_SOURCES_DIRECTORY,
 );
 
-const secretsKey = z.string().transform((text, context) => {
-	try {
-		return SecretsKey.fromBase64(text);
-	} catch (error) {
-		if (!(error instanceof InvalidSecretsKeyError)) throw error;
-		context.addIssue({ code: "custom", message: "invalid secrets key" });
-		return z.NEVER;
-	}
-});
-
 const schema = z.object({
 	DATABASE_URL: z.string().refine(isPostgresUrl),
-	SECRETS_KEY: secretsKey,
+	SECRETS_KEY: z.string().refine(isSecretsKeyText),
 	PORT: integerIn(PORT_RANGE).default(DEFAULT_PORT),
 	LOG_LEVEL: z.enum(LOG_LEVELS).default(DEFAULT_LOG_LEVEL),
 	READINESS_TIMEOUT_MS: integerIn(READINESS_TIMEOUT_MS_RANGE).default(
@@ -431,7 +424,10 @@ export function loadConfig(source: ConfigSource): Config {
 
 	return {
 		databaseUrl: new Secret(parsed.data.DATABASE_URL),
-		secretsKey: parsed.data.SECRETS_KEY,
+		secretsKey: SecretsKey.fromBase64(
+			parsed.data.SECRETS_KEY,
+			source.randomBytes,
+		),
 		port: parsed.data.PORT,
 		logLevel: parsed.data.LOG_LEVEL,
 		readinessTimeoutMs: parsed.data.READINESS_TIMEOUT_MS,
@@ -472,10 +468,11 @@ export function loadConfig(source: ConfigSource): Config {
 	};
 }
 
-export function loadConfigFromEnvironment(): Config {
+export function loadConfigFromEnvironment(randomBytes: RandomBytes): Config {
 	return loadConfig({
 		env: process.env,
 		readSecretFile: (path) => readFileSync(path, "utf8"),
+		randomBytes,
 	});
 }
 

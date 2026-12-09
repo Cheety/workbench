@@ -34,6 +34,9 @@ const NOT_STOPPED = new AbortController().signal;
 
 const now = (): Date => new Date();
 
+const randomBytes = (length: number): Uint8Array =>
+	crypto.getRandomValues(new Uint8Array(length));
+
 const request = z.object({
 	name: serviceAccountNameSchema,
 	validDays: z
@@ -94,7 +97,7 @@ if (wanted === undefined) {
 
 let config: Config;
 try {
-	config = loadConfigFromEnvironment();
+	config = loadConfigFromEnvironment(randomBytes);
 } catch (error) {
 	if (!(error instanceof InvalidConfigError)) throw error;
 	abort(logger, "invalid configuration, not creating a service account", {
@@ -138,8 +141,7 @@ const created = await createServiceAccount(
 	{
 		now,
 		newId: () => crypto.randomUUID(),
-		newToken: () =>
-			newApiToken((length) => crypto.getRandomValues(new Uint8Array(length))),
+		newToken: () => newApiToken(randomBytes),
 	},
 )
 	.finally(() => sql.close())

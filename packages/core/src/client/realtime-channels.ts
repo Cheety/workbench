@@ -7,7 +7,7 @@ import type {
 	PresenceSession,
 } from "@workbench/sdk/client";
 import { CollabDocumentSync, type DocumentFrame } from "../collab-sync.ts";
-import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
+import type { SetTimer } from "../hook-timeout.ts";
 import { isRecord } from "../is-record.ts";
 import { parseJsonText } from "../json-text.ts";
 import {
@@ -41,6 +41,9 @@ export type ChannelSocket = {
 };
 
 export type OpenSocket = (events: SocketEvents) => ChannelSocket;
+
+/** Opens new realtime channels to the instance; the caller closes them. */
+export type OpenChannels = () => RealtimeChannels;
 
 export type Reconnection = {
 	readonly setTimer: SetTimer;
@@ -547,10 +550,18 @@ function openBrowserSocket(events: SocketEvents): ChannelSocket {
 	return { send: (text) => socket.send(text), close: () => socket.close() };
 }
 
-export function browserChannels(): RealtimeChannels {
+/**
+ * The realtime channels of the browser to the instance of the page, which
+ * wait for their reconnects with `setTimer` and spread them with `random`, a
+ * number in [0, 1).
+ */
+export function browserChannels({
+	setTimer,
+	random,
+}: Pick<Reconnection, "setTimer" | "random">): RealtimeChannels {
 	return new RealtimeChannels(openBrowserSocket, {
-		setTimer: setSystemTimer,
-		random: Math.random,
+		setTimer,
+		random,
 		firstDelayMs: FIRST_RECONNECT_DELAY_MS,
 		maxDelayMs: MAX_RECONNECT_DELAY_MS,
 	});

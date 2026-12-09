@@ -93,10 +93,9 @@
 			"includes": [
 				"packages/core/src/client/command-center.tsx",
 				"packages/core/src/client/docking/region-dock.tsx",
-				"packages/core/src/client/plugin-administration-page.tsx",
+				"packages/core/src/client/plugin-listing.ts",
 				"packages/core/src/client/plugin-parts.tsx",
-				"packages/core/src/client/shell.tsx",
-				"packages/plugin-reference/src/client/index.tsx"
+				"packages/core/src/client/shell.tsx"
 			],
 			"linter": {
 				"rules": {

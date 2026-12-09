@@ -84,6 +84,9 @@ const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
 
 const now = (): Date => new Date();
 
+const randomBytes = (length: number): Uint8Array =>
+	crypto.getRandomValues(new Uint8Array(length));
+
 export type BuiltInPluginsPolicy =
 	| "install_on_first_start"
 	| "refresh_on_start";
@@ -98,7 +101,7 @@ const BUILT_IN_POLICIES: Record<
 
 function loadConfigOrExit(): Config {
 	try {
-		return loadConfigFromEnvironment();
+		return loadConfigFromEnvironment(randomBytes);
 	} catch (error) {
 		if (!(error instanceof InvalidConfigError)) throw error;
 		const logger = createLogger({
@@ -414,7 +417,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		now,
 		newId: () => crypto.randomUUID(),
 		random: Math.random,
-		randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+		randomBytes,
 		oidcFetch: (url, init) => fetch(url, init),
 		sourceFetch: (url, init) => fetch(url, init),
 		setTimer: setSystemTimer,

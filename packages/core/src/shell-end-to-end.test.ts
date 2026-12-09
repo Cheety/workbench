@@ -3011,6 +3011,37 @@ describe("live updates in a browser", () => {
 	);
 
 	test(
+		"list in the reference view only the notes of the workspace the user switched to",
+		async () => {
+			const noted = await createWorkspace("Noted", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const empty = await createWorkspace("Empty", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, noted));
+			await logInByKeyboard(page, COMMANDER);
+			await runFromPalette(page, "create");
+			const main = page.getByRole("main");
+			const notes = main.getByRole("list", { name: "Notes of this workspace" });
+			await notes.getByText("Untitled note").waitFor();
+
+			const workspaces = page.getByRole("combobox", { name: "Workspace" });
+			await workspaces.selectOption(empty);
+			await main.getByText("This workspace has no notes yet.").waitFor();
+			const notesOfEmpty = await notes.count();
+			await workspaces.selectOption(noted);
+			await notes.getByText("Untitled note").waitFor();
+
+			expect({
+				notesOfEmpty,
+				notesOfNoted: await notes.getByRole("listitem").allTextContents(),
+			}).toEqual({ notesOfEmpty: 0, notesOfNoted: ["Untitled note"] });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"show two members working in the same note with cursor and selection, and remove presence when one leaves",
 		async () => {
 			const workspace = await createWorkspace("Presence", [

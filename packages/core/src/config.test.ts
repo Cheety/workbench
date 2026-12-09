@@ -11,6 +11,7 @@ import {
 	loadClientBuildConfig,
 	loadConfig,
 } from "./config.ts";
+import { countingRandomBytes } from "./testing/secrets-key.ts";
 
 const DATABASE_URL =
 	"postgres://workbench:s3cr3t-pass@db.internal:5432/workbench";
@@ -72,7 +73,7 @@ function captureInvalidConfig(
 	readSecretFile: (path: string) => string = noSecretFiles,
 ): InvalidConfigError {
 	try {
-		loadConfig({ env, readSecretFile });
+		loadConfig({ env, readSecretFile, randomBytes: countingRandomBytes() });
 	} catch (error) {
 		if (error instanceof InvalidConfigError) return error;
 		throw error;
@@ -84,6 +85,7 @@ describe("loadConfig", () => {
 	test("returns a typed config with defaults when only the required variable is set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -107,6 +109,7 @@ describe("loadConfig", () => {
 					PORT: port,
 					READINESS_TIMEOUT_MS: timeout,
 				},
+				randomBytes: countingRandomBytes(),
 				readSecretFile: noSecretFiles,
 			});
 
@@ -202,6 +205,7 @@ describe("loadConfig", () => {
 	test("treats an empty variable as unset", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PORT: "", LOG_LEVEL: "" },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -215,6 +219,7 @@ describe("loadConfig", () => {
 				DATABASE_URL_FILE: "/run/secrets/database_url",
 				SECRETS_KEY,
 			},
+			randomBytes: countingRandomBytes(),
 			readSecretFile: secretFilesOf({
 				"/run/secrets/database_url": `${DATABASE_URL}\n`,
 			}),
@@ -270,6 +275,7 @@ describe("loadConfig", () => {
 	test("never exposes a secret through serialization or inspection", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -285,6 +291,7 @@ describe("loadConfig", () => {
 	test("gives a plugin ten seconds to activate or deactivate unless told otherwise", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -297,6 +304,7 @@ describe("loadConfig", () => {
 	])("reads PLUGIN_HOOK_TIMEOUT_MS %s", (value, expected) => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PLUGIN_HOOK_TIMEOUT_MS: value },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -324,6 +332,7 @@ describe("loadConfig", () => {
 	test("accepts artifacts up to 32 MiB unless told otherwise", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -336,6 +345,7 @@ describe("loadConfig", () => {
 	])("reads PLUGIN_ARTIFACT_MAX_BYTES %s", (value, expected) => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PLUGIN_ARTIFACT_MAX_BYTES: value },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -363,6 +373,7 @@ describe("loadConfig", () => {
 	test("reads the client bundle from dist/client in the repository when CLIENT_DIRECTORY is not set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -378,6 +389,7 @@ describe("loadConfig", () => {
 				SECRETS_KEY,
 				CLIENT_DIRECTORY: "/srv/workbench/client",
 			},
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -402,6 +414,7 @@ describe("loadConfig", () => {
 	test("loads the built-in sources from dist/sources and unpacks them into dist/plugin-cache in the repository when the directories are not set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -433,6 +446,7 @@ describe("loadConfig", () => {
 				BUILT_IN_SOURCES_DIRECTORY: "/srv/workbench/sources",
 				PLUGIN_CACHE_DIRECTORY: "/tmp/workbench-plugins",
 			},
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -460,6 +474,7 @@ describe("loadConfig", () => {
 	test("ignores PLUGINS, since the database marks which plugins are active", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PLUGINS: "workbench/reference,,Acme" },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -469,6 +484,7 @@ describe("loadConfig", () => {
 	test("names no instance admin when INSTANCE_ADMIN_SERVICE_ACCOUNTS is not set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -487,6 +503,7 @@ describe("loadConfig", () => {
 					SECRETS_KEY,
 					INSTANCE_ADMIN_SERVICE_ACCOUNTS: value,
 				},
+				randomBytes: countingRandomBytes(),
 				readSecretFile: noSecretFiles,
 			});
 
@@ -502,6 +519,7 @@ describe("loadConfig", () => {
 				INSTANCE_ADMIN_SERVICE_ACCOUNTS:
 					"7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e, 51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
 			},
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -538,6 +556,7 @@ describe("loadConfig", () => {
 				INSTANCE_ADMIN_SERVICE_ACCOUNTS: "7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e",
 				INSTANCE_ADMIN_USERS: "51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
 			},
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -673,10 +692,12 @@ describe("loadConfig with the secrets key", () => {
 	test("reads the key from the file named by SECRETS_KEY_FILE", () => {
 		const fromVariable = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 		const fromFile = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY_FILE: "/run/secrets/secrets_key" },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: secretFilesOf({
 				"/run/secrets/secrets_key": `${SECRETS_KEY}\n`,
 			}),
@@ -703,6 +724,7 @@ describe("loadConfig with the secrets key", () => {
 	])("renders the key as redacted in %s", (_case, render, expected) => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -716,6 +738,7 @@ describe("loadConfig with the secrets key", () => {
 		(_form, _subject, inspect, leak) => {
 			const config = loadConfig({
 				env: { DATABASE_URL, SECRETS_KEY },
+				randomBytes: countingRandomBytes(),
 				readSecretFile: noSecretFiles,
 			});
 
@@ -737,6 +760,7 @@ describe("loadConfig with OIDC", () => {
 	test("leaves only the local login when no OIDC variable is set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -746,6 +770,7 @@ describe("loadConfig with OIDC", () => {
 	test("reads the provider, client and redirect URL when every OIDC variable is set", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY, ...OIDC },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -767,6 +792,7 @@ describe("loadConfig with OIDC", () => {
 				...withoutSecret,
 				OIDC_CLIENT_SECRET_FILE: "/run/secrets/oidc_client_secret",
 			},
+			randomBytes: countingRandomBytes(),
 			readSecretFile: secretFilesOf({
 				"/run/secrets/oidc_client_secret": "s3cr3t-from-file\n",
 			}),
@@ -856,6 +882,7 @@ describe("loadConfig with OIDC", () => {
 
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY, ...OIDC, OIDC_ISSUER: issuer },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 
@@ -865,6 +892,7 @@ describe("loadConfig with OIDC", () => {
 	test("never exposes the client secret through the config", () => {
 		const config = loadConfig({
 			env: { DATABASE_URL, SECRETS_KEY, ...OIDC },
+			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
 

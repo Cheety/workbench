@@ -25,7 +25,7 @@ async function main(args: readonly string[]): Promise<number> {
 		process.stderr.write(`${USAGE}\n`);
 		return EXIT_USAGE;
 	}
-	const monorepo = await buildExampleMonorepo(tarball);
+	const monorepo = await buildExampleMonorepo(tarball, Bun.env);
 	try {
 		for (const [step, result] of [
 			["bun install", monorepo.installation],

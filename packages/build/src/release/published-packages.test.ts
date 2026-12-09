@@ -55,7 +55,7 @@ describe("the build tool installed from the registry", () => {
 	beforeAll(async () => {
 		packed = await mkdtemp(join(tmpdir(), "workbench-packed-"));
 		const { file } = await packPublishedPackage("build", packed);
-		monorepo = await buildExampleMonorepo(file);
+		monorepo = await buildExampleMonorepo(file, Bun.env);
 	}, INSTALL_TIMEOUT_MS);
 
 	afterAll(async () => {
