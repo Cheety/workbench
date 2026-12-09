@@ -14,6 +14,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import {
 	type ActivePlugin,
@@ -336,14 +337,35 @@ function useTheme(
 	);
 }
 
+type RealtimeConnection = {
+	readonly subscribe: (onChange: () => void) => () => void;
+	readonly channels: () => RealtimeChannels | null;
+};
+
+/**
+ * The realtime channels to the instance, opened when the first and only
+ * subscriber subscribes and closed when it unsubscribes.
+ */
+function realtimeConnection(): RealtimeConnection {
+	let open: RealtimeChannels | null = null;
+	return {
+		subscribe: (onChange) => {
+			const opened = browserChannels();
+			open = opened;
+			onChange();
+			return () => {
+				opened.close();
+				open = null;
+			};
+		},
+		channels: () => open,
+	};
+}
+
+/** The realtime channels to the instance while mounted, null until open. */
 function useChannels(): RealtimeChannels | null {
-	const [channels, setChannels] = useState<RealtimeChannels | null>(null);
-	useEffect(() => {
-		const opened = browserChannels();
-		setChannels(opened);
-		return () => opened.close();
-	}, []);
-	return channels;
+	const [connection] = useState(realtimeConnection);
+	return useSyncExternalStore(connection.subscribe, connection.channels);
 }
 
 function useReloadOnOtherPlugins(
@@ -364,6 +386,13 @@ function useReloadOnOtherPlugins(
 	);
 }
 
+function useReloadOnReconnect(channels: RealtimeChannels | null): void {
+	useEffect(
+		() => channels?.watchReconnects(() => window.location.reload()),
+		[channels],
+	);
+}
+
 function AdministeringPlugins({ session }: { readonly session: Session }) {
 	useTheme(session);
 	const channels = useChannels();
@@ -375,10 +404,7 @@ function AdministeringPlugins({ session }: { readonly session: Session }) {
 function FailedShell({ session }: { readonly session: Session }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const channels = useChannels();
-	useEffect(
-		() => channels?.watchReconnects(() => window.location.reload()),
-		[channels],
-	);
+	useReloadOnReconnect(channels);
 	return (
 		<main className="flex min-h-screen flex-col items-center justify-center gap-2 p-4">
 			<p role="status">{messages.loadFailed}</p>
