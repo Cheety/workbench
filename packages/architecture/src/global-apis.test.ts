@@ -75,6 +75,85 @@ describe("uses of a global API", () => {
 		},
 	);
 
+	test.each([
+		['import { randomBytes } from "node:crypto";', 1],
+		["import { randomUUID } from 'crypto';", 1],
+		['import { createHash, randomInt } from "node:crypto";', 1],
+		['import { randomFillSync as fill } from "node:crypto";', 1],
+		['import { randomFill } from "node:crypto";', 1],
+		['import { getRandomValues } from "node:crypto";', 1],
+		['import { generateKey } from "node:crypto";', 1],
+		['import { generateKeySync } from "node:crypto";', 1],
+		['import { generateKeyPair } from "node:crypto";', 1],
+		['import { generateKeyPairSync } from "node:crypto";', 1],
+		['import { generatePrime } from "node:crypto";', 1],
+		['import { generatePrimeSync } from "node:crypto";', 1],
+		['export { randomBytes } from "node:crypto";', 1],
+		[
+			'import {\n\tcreateCipheriv,\n\ttype KeyObject,\n\trandomBytes,\n} from "node:crypto";',
+			4,
+		],
+		[
+			'import * as nodeCrypto from "node:crypto";\nconst nonce = nodeCrypto.randomBytes(12);',
+			2,
+		],
+		['import crypto from "crypto";\nconst roll = crypto . randomInt(6);', 2],
+		[
+			'import nodeCrypto, { createHash } from "node:crypto";\nconst nonce = nodeCrypto.randomBytes(12);',
+			2,
+		],
+		['const { randomBytes } = require("node:crypto");', 1],
+		['const { randomBytes: bytes } = require("crypto");', 1],
+		[
+			'const nodeCrypto = require("node:crypto");\nconst nonce = nodeCrypto.randomBytes(12);',
+			2,
+		],
+		['const nonce = require("node:crypto").randomBytes(12);', 1],
+		['const { randomUUID } = await import("node:crypto");', 1],
+	] as const)(
+		"are found where randomness is drawn through node:crypto: %s",
+		async (source, line) => {
+			const packages = await packagesDirectoryWith({
+				"core/src/jobs.ts": source,
+			});
+
+			expect(await findGlobalApiUses(packages, OWNERS)).toEqual([
+				{ file: "core/src/jobs.ts", line, api: "randomness" },
+			]);
+		},
+	);
+
+	test.each([
+		['import { timingSafeEqual } from "node:crypto";'],
+		['import { createHash } from "node:crypto";'],
+		[
+			'import {\n\tcreateCipheriv,\n\tcreateDecipheriv,\n\ttype KeyObject,\n} from "node:crypto";',
+		],
+		['const { createHash } = require("node:crypto");'],
+		[
+			'import * as nodeCrypto from "node:crypto";\nconst digest = nodeCrypto.createHash("sha256");',
+		],
+		['import { randomBytes } from "./random-bytes.ts";'],
+		[
+			'import * as random from "./random.ts";\nconst nonce = random.randomBytes(12);',
+		],
+		[
+			"function randomBytesLength(size: number): number {\n\treturn size;\n}\nconst length = randomBytesLength(12);",
+		],
+		[
+			"export function seal(randomBytes: RandomBytes) {\n\treturn randomBytes(12);\n}",
+		],
+	])(
+		"are not found where node:crypto draws no randomness: %s",
+		async (source) => {
+			const packages = await packagesDirectoryWith({
+				"core/src/jobs.ts": source,
+			});
+
+			expect(await findGlobalApiUses(packages, OWNERS)).toEqual([]);
+		},
+	);
+
 	test("are not found in the owner of each global API", async () => {
 		const packages = await packagesDirectoryWith({
 			"core/src/config.ts": "export const env = process.env;",

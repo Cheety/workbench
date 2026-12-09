@@ -37,7 +37,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 ## Globale APIs
 
-- Jede globale API hat einen Besitzer: `process.env` liest nur `config.ts` (in Tests `testing/postgres.ts`), Uhr (`new Date()`, `Date.now()`) und Zufall (`Math.random`, auch IDs aus `crypto.randomUUID()` und Bytes aus `crypto.getRandomValues()`) erzeugt ein Einstiegspunkt wie `main.ts` und reicht sie als Parameter hinein, eine Frist, deren Ablauf ein Test steuern muss, kommt als `SetTimer` aus `hook-timeout.ts` herein, und statt `console` schreibt jeder über den `Logger`. So steuert ein Test Zeit, Zufall und Fristen, statt auf sie zu warten. Umgebung, Uhr, Zufall und Timer (`setTimeout`, `setInterval`) prüft ein Architekturtest; die Besitzer nennt `packages/architecture/src/global-apis.ts`, geduldete Ausnahmen mit Grund sein Test.
+- Jede globale API hat einen Besitzer: `process.env` liest nur `config.ts` (in Tests `testing/postgres.ts`), Uhr (`new Date()`, `Date.now()`) und Zufall (`Math.random`, auch IDs aus `crypto.randomUUID()` und Bytes aus `crypto.getRandomValues()` oder `randomBytes` aus `node:crypto`) erzeugt ein Einstiegspunkt wie `main.ts` und reicht sie als Parameter hinein, eine Frist, deren Ablauf ein Test steuern muss, kommt als `SetTimer` aus `hook-timeout.ts` herein, und statt `console` schreibt jeder über den `Logger`. So steuert ein Test Zeit, Zufall und Fristen, statt auf sie zu warten. Umgebung, Uhr, Zufall und Timer (`setTimeout`, `setInterval`) prüft ein Architekturtest; die Besitzer nennt `packages/architecture/src/global-apis.ts`, geduldete Ausnahmen mit Grund sein Test.
 
 ## Client
 
