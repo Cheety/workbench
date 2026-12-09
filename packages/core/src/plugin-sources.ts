@@ -175,7 +175,7 @@ export const pluginSourceOperations = {
 			const taken = new OperationError(
 				"conflict",
 				"source_publisher_taken",
-				`the instance already has a source of the publisher ${quote(publisher)}; change its URL instead`,
+				`the instance already has a source or a built-in plugin of the publisher ${quote(publisher)}; change the URL of its source instead`,
 			);
 			if (await isPublisherTaken(ctx.sql, publisher)) throw taken;
 			const now = ctx.now();
