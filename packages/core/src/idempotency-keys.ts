@@ -79,6 +79,24 @@ export async function runIdempotently(
 	throw new IdempotencyKeyKeptRemovedError();
 }
 
+export type StoredAnswer =
+	| { readonly found: true; readonly answer: unknown }
+	| { readonly found: false };
+
+/**
+ * Finds the answer stored for an earlier call of the actor with the key,
+ * claiming nothing; finding none says only that no call has committed one yet.
+ * Throws IdempotencyKeyReusedError if the key belongs to another call.
+ */
+export async function findStoredAnswer(
+	sql: SQL,
+	call: IdempotentCall,
+): Promise<StoredAnswer> {
+	const stored = await findStoredCall(sql, call, inputHashOf(call.input));
+	if (stored === undefined) return { found: false };
+	return { found: true, answer: replay(stored) };
+}
+
 async function claim(
 	transaction: SQL,
 	call: IdempotentCall,

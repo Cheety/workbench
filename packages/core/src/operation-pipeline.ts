@@ -31,9 +31,11 @@ import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import {
+	findStoredAnswer,
 	IDEMPOTENCY_KEY_RULE,
 	type IdempotencyKey,
 	IdempotencyKeyReusedError,
+	type IdempotentCall,
 	parseIdempotencyKey,
 	runIdempotently,
 } from "./idempotency-keys.ts";
@@ -643,7 +645,17 @@ async function invoke(
 		const publisher = publisherOf(operation, options);
 		const enqueuer = enqueuerOf(operation, options);
 		const restart = restartRequestOf();
-		const admit = await admissionOf(scoped.call, call, options);
+		const idempotent =
+			key.key === null
+				? null
+				: idempotentCallOf(call, operation, key.key, options.now());
+		const admission = await admissionOf(scoped.call, call, {
+			options,
+			idempotent,
+		});
+		if (admission.kind === "replayed")
+			return { ok: true, output: admission.answer };
+		const { admit } = admission;
 		const output = await setting.begin(operation, async (transaction) => {
 			const { input, prepared } = await admit(transaction);
 			const run = async (): Promise<unknown> => {
@@ -663,19 +675,8 @@ async function invoke(
 					);
 				return executed;
 			};
-			if (key.key === null) return run();
-			return runIdempotently(
-				transaction,
-				{
-					actor: call.actor,
-					key: key.key,
-					operation: operation.name,
-					workspace: call.workspace,
-					input: call.input,
-					calledAt: options.now(),
-				},
-				run,
-			);
+			if (idempotent === null) return run();
+			return runIdempotently(transaction, idempotent, run);
 		});
 		if (publisher.hasPublished()) options.eventsCommitted();
 		if (enqueuer.hasEnqueued()) options.jobsCommitted();
@@ -692,10 +693,33 @@ async function invoke(
 	}
 }
 
+function idempotentCallOf(
+	call: OperationCall,
+	operation: RegisteredOperation,
+	key: IdempotencyKey,
+	calledAt: Date,
+): IdempotentCall {
+	return {
+		actor: call.actor,
+		key,
+		operation: operation.name,
+		workspace: call.workspace,
+		input: call.input,
+		calledAt,
+	};
+}
+
 type Admission = {
 	readonly input: unknown;
 	readonly prepared: unknown;
 };
+
+type AdmissionOf =
+	| { readonly kind: "replayed"; readonly answer: unknown }
+	| {
+			readonly kind: "admitted";
+			readonly admit: (transaction: SQL) => Promise<Admission>;
+	  };
 
 /**
  * Authorizes the call, validates its input and, on the instance, prepares the
@@ -704,12 +728,23 @@ type Admission = {
  * fetch over the network; a nested call runs inside the transaction of its
  * caller, which stays open meanwhile. A workspace operation is authorized
  * against the database, inside its transaction.
+ *
+ * An instance call whose idempotency key already holds a stored answer is
+ * replayed before the preparation, so a retry neither fetches again nor fails
+ * on a fetch the first call has done. Finding none claims nothing: the claim in
+ * the transaction still decides between concurrent calls.
  */
 async function admissionOf(
 	scoped: ScopedCall,
 	call: OperationCall,
-	options: OperationPipelineOptions,
-): Promise<(transaction: SQL) => Promise<Admission>> {
+	{
+		options,
+		idempotent,
+	}: {
+		readonly options: OperationPipelineOptions;
+		readonly idempotent: IdempotentCall | null;
+	},
+): Promise<AdmissionOf> {
 	switch (scoped.scope) {
 		case "instance": {
 			authorizeOnInstance(
@@ -718,26 +753,33 @@ async function admissionOf(
 				options.isInstanceAdmin,
 			);
 			const input = await validInputOf(scoped.operation, call.input);
+			if (idempotent !== null) {
+				const stored = await findStoredAnswer(options.sql, idempotent);
+				if (stored.found) return { kind: "replayed", answer: stored.answer };
+			}
 			const prepared = await executedBy(() =>
 				scoped.operation.prepare(input, {
 					sql: statementsIn(options.sql),
 					sources: options.sources,
 				}),
 			);
-			return async () => ({ input, prepared });
+			return { kind: "admitted", admit: async () => ({ input, prepared }) };
 		}
 		case "workspace":
-			return async (transaction) => {
-				await authorizeOnWorkspace(
-					transaction,
-					callerOf(call),
-					scoped,
-					options.isInstanceAdmin,
-				);
-				return {
-					input: await validInputOf(scoped.operation, call.input),
-					prepared: undefined,
-				};
+			return {
+				kind: "admitted",
+				admit: async (transaction) => {
+					await authorizeOnWorkspace(
+						transaction,
+						callerOf(call),
+						scoped,
+						options.isInstanceAdmin,
+					);
+					return {
+						input: await validInputOf(scoped.operation, call.input),
+						prepared: undefined,
+					};
+				},
 			};
 	}
 }

@@ -24,6 +24,6 @@
 
 - Eine Quelle, die langsam antwortet, hält weder Verbindung noch Sperre; der Aufruf wartet bis zu 15 s.
 - Ein verschachtelter Aufruf (`invokeWithin`) läuft in der Transaktion seines Aufrufers; dessen Transaktion bleibt während `prepare` offen, und die Abfragen von `prepare` laufen auf einer anderen Verbindung, sehen also nicht, was der Aufrufer noch nicht festgeschrieben hat. Heute ruft kein verschachtelter Aufruf eine Operation mit `prepare` auf; wer das ändert, muss beides bedenken.
-- Ein wiederholter Aufruf mit demselben Idempotenzschlüssel holt die Quelle erneut, bevor die Pipeline das gespeicherte Ergebnis findet.
+- Ein wiederholter Aufruf mit demselben Idempotenzschlüssel holt die Quelle nicht erneut: Nach Autorisierung und Prüfung der Eingabe sucht die Pipeline das gespeicherte Ergebnis außerhalb der Transaktion und gibt es ohne `prepare` zurück. Findet sie keines, bleibt der Anspruch auf den Schlüssel in der Transaktion maßgeblich; zwei gleichzeitige Aufrufe holen die Quelle also beide, und nur einer schreibt.
 - Die Instanz ruft URLs ab, die der Instanz-Admin nennt, auch in interne Netze. Das ist eine Befugnis des Instanz-Admins; nur HTTP und HTTPS ohne Zugangsdaten sind erlaubt.
 - Private Quellen (#96), Installation (#91) und Updates (#93) bauen auf dem Client und `core.plugin_sources` auf.
