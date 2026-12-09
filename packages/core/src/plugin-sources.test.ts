@@ -90,9 +90,7 @@ afterEach(async () => {
 	for (const stop of stops.splice(0)) await stop();
 });
 
-async function startInstance(
-	fetchSource: SourceFetcher = (url, init) => fetch(url, init),
-): Promise<Instance> {
+async function startInstance(fetchSource?: SourceFetcher): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
@@ -101,7 +99,7 @@ async function startInstance(
 		instanceAdmins: [ADMIN],
 		connections: 2,
 		sources: sourcesClientOf({
-			fetch: fetchSource,
+			fetch: fetchSource ?? source.fetch,
 			setTimer: timer.setTimer,
 		}),
 	});
@@ -415,14 +413,14 @@ describe("adding a source", () => {
 	test("times out after 5 s while the source sends no headers", async () => {
 		const instance = await startInstance();
 		instance.source.hang(SOURCE_FILE);
-		const fetching = instance.timer.set();
 		const result = call(instance.harness, ADMIN, "core.addSource", {
 			url: instance.source.urlOf(SOURCE_FILE).href,
 		});
-		await fetching;
-		expect(instance.timer.pendingDelaysMs()).toEqual([15_000, 5_000]);
+		await instance.source.requestReceived(SOURCE_FILE);
+		instance.timer.advanceBy(4_999);
+		expect(instance.source.isAbandoned()).toBe(false);
 
-		instance.timer.expire();
+		instance.timer.advanceBy(1);
 
 		expect(await result).toMatchObject({
 			ok: false,
