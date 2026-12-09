@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
@@ -24,6 +24,7 @@ const MIGRATIONS_DIRECTORY = "migrations";
 const CATALOG_FILE = "catalog.json";
 const STYLESHEET_NAME = "styles";
 const ASSET_NAME = "[name]-[hash].[ext]";
+const OUTPUT_STAGING_PREFIX = ".workbench-build-";
 
 const DESIGN_SYSTEM_TOKENS = Bun.resolveSync(
 	"@workbench/ui/theme.css",
@@ -61,10 +62,7 @@ export type ArtifactBuildOptions = {
 export async function buildArtifacts(
 	options: ArtifactBuildOptions,
 ): Promise<WorkbenchSource> {
-	const plugins = ofPublisher(
-		await checkedPluginsOf(options.repository),
-		options,
-	);
+	const plugins = await pluginsToBuild(options);
 	const publisher = publisherOf(plugins);
 	const staging = await mkdtemp(join(tmpdir(), "workbench-artifacts-"));
 	try {
@@ -73,12 +71,10 @@ export async function buildArtifacts(
 			artifacts.push(
 				await buildArtifact(plugin, join(staging, plugin.pluginId)),
 			);
-		await mkdir(options.outputDirectory, { recursive: true });
-		const sourcePlugins = [];
-		for (const { plugin, bytes } of artifacts) {
-			const fileName = artifactFileName(plugin);
-			await Bun.write(join(options.outputDirectory, fileName), bytes);
-			sourcePlugins.push({
+		const source: WorkbenchSource = {
+			format: SOURCE_FORMAT,
+			publisher,
+			plugins: artifacts.map(({ plugin, bytes }) => ({
 				id: plugin.pluginId,
 				version: plugin.version,
 				...(plugin.description === null
@@ -87,41 +83,87 @@ export async function buildArtifacts(
 				requires: plugin.requires,
 				optional: plugin.optional,
 				artifact: {
-					url: new URL(fileName, options.baseUrl).href,
+					url: new URL(artifactFileName(plugin), options.baseUrl).href,
 					sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
 				},
-			});
-		}
-		const source: WorkbenchSource = {
-			format: SOURCE_FORMAT,
-			publisher,
-			plugins: sourcePlugins,
+			})),
 			signature: null,
 		};
-		await Bun.write(
-			join(options.outputDirectory, SOURCE_FILE),
-			`${JSON.stringify(source, null, "\t")}\n`,
-		);
+		await writeOutputFiles(options.outputDirectory, [
+			...artifacts.map(({ plugin, bytes }) => ({
+				name: artifactFileName(plugin),
+				content: bytes,
+			})),
+			{
+				name: SOURCE_FILE,
+				content: `${JSON.stringify(source, null, "\t")}\n`,
+			},
+		]);
 		return source;
 	} finally {
 		await rm(staging, { recursive: true, force: true });
 	}
 }
 
-async function checkedPluginsOf(
-	repository: string,
-): Promise<readonly CheckedPluginPackage[]> {
+type OutputFile = {
+	readonly name: string;
+	readonly content: Uint8Array | string;
+};
+
+async function writeOutputFiles(
+	directory: string,
+	files: readonly OutputFile[],
+): Promise<void> {
+	const staging = await writing(directory, async () => {
+		await mkdir(directory, { recursive: true });
+		return mkdtemp(join(directory, OUTPUT_STAGING_PREFIX));
+	});
+	try {
+		for (const { name, content } of files)
+			await writing(join(directory, name), () =>
+				Bun.write(join(staging, name), content),
+			);
+		for (const { name } of files)
+			await writing(join(directory, name), () =>
+				rename(join(staging, name), join(directory, name)),
+			);
+	} finally {
+		await rm(staging, { recursive: true, force: true });
+	}
+}
+
+async function writing<Result>(
+	path: string,
+	write: () => Promise<Result>,
+): Promise<Result> {
+	try {
+		return await write();
+	} catch (error) {
+		throw new ArtifactBuildError([
+			`${path} cannot be written: ${error instanceof Error ? error.message : String(error)}`,
+		]);
+	}
+}
+
+async function pluginsToBuild({
+	repository,
+	publisher,
+}: ArtifactBuildOptions): Promise<readonly CheckedPluginPackage[]> {
 	const checks = await Promise.all(
 		(await packageRootsOf(repository)).map(checkPluginPackage),
 	);
 	const problems: string[] = [];
 	const plugins: CheckedPluginPackage[] = [];
 	for (const check of checks) {
-		if (check.kind === "invalid") problems.push(...check.problems);
+		if (check.kind === "invalid" && belongsToBuild(check.publisher, publisher))
+			problems.push(...check.problems);
 		if (check.kind === "plugin") plugins.push(check.pluginPackage);
 	}
+	const built = plugins.filter((plugin) =>
+		belongsToBuild(plugin.publisher, publisher),
+	);
 	for (const [pluginId, declaring] of Map.groupBy(
-		plugins,
+		built,
 		(plugin) => plugin.pluginId,
 	))
 		if (declaring.length > 1)
@@ -130,9 +172,24 @@ async function checkedPluginsOf(
 			);
 	if (problems.length === 0 && plugins.length === 0)
 		problems.push(`no plugin package found in ${repository}`);
+	else if (problems.length === 0 && built.length === 0)
+		problems.push(
+			`no plugin package of the publisher ${JSON.stringify(publisher)} found in ${repository}`,
+		);
 	if (problems.length > 0) throw new ArtifactBuildError(problems);
-	return plugins.toSorted((left, right) =>
+	return built.toSorted((left, right) =>
 		left.pluginId < right.pluginId ? -1 : 1,
+	);
+}
+
+function belongsToBuild(
+	packagePublisher: string | null,
+	builtPublisher: string | null,
+): boolean {
+	return (
+		builtPublisher === null ||
+		packagePublisher === null ||
+		packagePublisher === builtPublisher
 	);
 }
 
@@ -172,19 +229,6 @@ function workspacePatternsOf(packageJson: unknown): readonly string[] {
 					typeof pattern === "string" && !pattern.startsWith("!"),
 			)
 		: [];
-}
-
-function ofPublisher(
-	plugins: readonly CheckedPluginPackage[],
-	{ repository, publisher }: ArtifactBuildOptions,
-): readonly CheckedPluginPackage[] {
-	if (publisher === null) return plugins;
-	const own = plugins.filter((plugin) => plugin.publisher === publisher);
-	if (own.length === 0)
-		throw new ArtifactBuildError([
-			`no plugin package of the publisher ${JSON.stringify(publisher)} found in ${repository}`,
-		]);
-	return own;
 }
 
 function publisherOf(plugins: readonly CheckedPluginPackage[]): string {

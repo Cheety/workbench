@@ -7,15 +7,17 @@ import {
 	test,
 } from "bun:test";
 import { mkdtempSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Glob, type Subprocess, type TCPSocketListener } from "bun";
 import { z } from "zod";
 import { type ArtifactDescription, SOURCE_FILE } from "./artifact-format.ts";
 import { buildBuiltInSource } from "./built-in-source-build.ts";
+import { stagingDirectoryOf } from "./built-in-sources.ts";
 import { grantMembership } from "./memberships.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
+import { thisInstanceProcess } from "./plugin-cache.ts";
 import { roleName } from "./role-name.ts";
 import { CORE_MIGRATIONS_DIRECTORY } from "./schema-migrations.ts";
 import { type FakeSource, startFakeSource } from "./testing/fake-source.ts";
@@ -742,6 +744,32 @@ describe("built-in sources of an instance", () => {
 			}),
 		);
 		expect(live.status).toBe(200);
+	});
+
+	test("lose the staging directory a crashed build left when the instance starts", async () => {
+		const database = await freshDatabase();
+		const sources = await mkdtemp(join(tmpdir(), "workbench-sources-"));
+		temporaryDirectories.push(sources);
+		const crashed = Bun.spawn([process.execPath, "--version"], {
+			stdout: "ignore",
+		});
+		await crashed.exited;
+		const staging = stagingDirectoryOf(sources, "acme", {
+			...(await thisInstanceProcess()),
+			pid: crashed.pid,
+		});
+		await mkdir(staging);
+		await writeFile(join(staging, "acme-notes-1.2.0.tar.gz"), "partial");
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+			BUILT_IN_SOURCES_DIRECTORY: sources,
+		});
+
+		await readLog(instance.stdout).until("instance started");
+
+		expect(await readdir(sources)).toEqual([]);
 	});
 
 	test("abort the start when the plugin cache cannot be written", async () => {

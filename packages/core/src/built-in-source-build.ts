@@ -1,7 +1,15 @@
 import { readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SOURCE_FILE } from "./artifact-format.ts";
-import { readPluginDeclaration } from "./plugin-discovery.ts";
+import {
+	removeEndedStagingDirectories,
+	stagingDirectoryOf,
+} from "./built-in-sources.ts";
+import { type InstanceProcess, thisInstanceProcess } from "./plugin-cache.ts";
+import {
+	type PluginDeclarationRead,
+	readPluginDeclaration,
+} from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -35,10 +43,12 @@ export async function buildBuiltInSource({
 		throw new BuiltInSourceBuildError([
 			`no plugin package found in ${repository}`,
 		]);
+	const builder = await thisInstanceProcess();
+	await removeEndedStagingDirectories(sourcesDirectory, builder);
 	const problems: string[] = [];
 	for (const publisher of publishers) {
 		try {
-			await buildSource(repository, sourcesDirectory, publisher);
+			await buildSource({ repository, sourcesDirectory }, publisher, builder);
 		} catch (error) {
 			if (!(error instanceof BuiltInSourceBuildError)) throw error;
 			problems.push(...error.problems);
@@ -54,13 +64,24 @@ async function publishersIn(
 	const directories = await subdirectoriesOf(packagesDirectory);
 	const publishers = new Set<string>();
 	for (const directory of directories) {
-		const read = await readPluginDeclaration(directory);
-		if (read.kind === "declared")
-			publishers.add(
-				pluginIdParts(pluginId(read.declaration.pluginId)).publisher,
-			);
+		const declaredId = declaredPluginIdOf(
+			await readPluginDeclaration(directory),
+		);
+		if (declaredId !== null)
+			publishers.add(pluginIdParts(pluginId(declaredId)).publisher);
 	}
 	return [...publishers].sort();
+}
+
+function declaredPluginIdOf(read: PluginDeclarationRead): string | null {
+	switch (read.kind) {
+		case "none":
+			return null;
+		case "unreadable":
+			return read.pluginId;
+		case "declared":
+			return read.declaration.pluginId;
+	}
 }
 
 async function removeSourcesOfOtherPublishers(
@@ -91,13 +112,12 @@ async function subdirectoriesOf(directory: string): Promise<readonly string[]> {
 }
 
 async function buildSource(
-	repository: string,
-	sourcesDirectory: string,
+	{ repository, sourcesDirectory }: BuiltInSourceBuildOptions,
 	publisher: string,
+	builder: InstanceProcess,
 ): Promise<void> {
 	const source = join(sourcesDirectory, publisher);
-	const staging = join(sourcesDirectory, `.${publisher}.staging`);
-	await rm(staging, { recursive: true, force: true });
+	const staging = stagingDirectoryOf(sourcesDirectory, publisher, builder);
 	try {
 		await runBuild(repository, staging, publisher);
 		await rm(source, { recursive: true, force: true });

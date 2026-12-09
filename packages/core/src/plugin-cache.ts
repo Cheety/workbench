@@ -14,7 +14,7 @@ const SDK_PACKAGE = "@workbench/sdk";
 
 const RUN_PREFIX = "run-";
 
-const RUN_NAME = /^run-(?<pid>\d+)-(?<host>.+)-[A-Za-z0-9]{6}$/;
+const RUN_NAME = /^run-(?<owner>.+)-[A-Za-z0-9]{6}$/;
 
 const PID_NAMESPACE_LINK = "/proc/self/ns/pid";
 
@@ -39,7 +39,7 @@ export async function prepareArtifactCache(
 	await mkdir(cacheDirectory, { recursive: true });
 	await removeEndedRuns(cacheDirectory, owner);
 	const directory = await mkdtemp(
-		join(cacheDirectory, `${RUN_PREFIX}${owner.pid}-${hostLabel(owner.host)}-`),
+		join(cacheDirectory, `${RUN_PREFIX}${ownerLabel(owner)}-`),
 	);
 	const link = join(directory, "node_modules", SDK_PACKAGE);
 	await mkdir(dirname(link), { recursive: true });
@@ -47,30 +47,51 @@ export async function prepareArtifactCache(
 	return { directory };
 }
 
-async function removeEndedRuns(
-	cacheDirectory: string,
-	owner: InstanceProcess,
-): Promise<void> {
-	const host = hostLabel(owner.host);
-	for (const entry of await readdir(cacheDirectory)) {
-		const run = RUN_NAME.exec(entry)?.groups;
-		if (run === undefined || run.host !== host) continue;
-		if (!isRunning(Number(run.pid)))
-			await removeEndedRun(join(cacheDirectory, entry));
-	}
+export function ownerLabel(owner: InstanceProcess): string {
+	return `${owner.pid}-${hostLabel(owner.host)}`;
 }
 
-async function removeEndedRun(directory: string): Promise<void> {
+const OWNER_LABEL = /^(?<pid>\d+)-(?<host>.+)$/;
+
+export function ownerIn(label: string): InstanceProcess | null {
+	const { pid, host } = OWNER_LABEL.exec(label)?.groups ?? {};
+	if (pid === undefined || host === undefined) return null;
+	return { host, pid: Number(pid) };
+}
+
+export function hasEnded(
+	owner: InstanceProcess,
+	observer: InstanceProcess,
+): boolean {
+	return (
+		hostLabel(owner.host) === hostLabel(observer.host) && !isRunning(owner.pid)
+	);
+}
+
+export async function removeLeftDirectory(directory: string): Promise<void> {
 	try {
 		await rm(directory, { recursive: true, force: true });
 	} catch (error) {
 		switch (systemFailureReason(error)) {
 			case "EACCES":
 			case "EPERM":
+			case "EROFS":
 				return;
 			default:
 				throw error;
 		}
+	}
+}
+
+async function removeEndedRuns(
+	cacheDirectory: string,
+	observer: InstanceProcess,
+): Promise<void> {
+	for (const entry of await readdir(cacheDirectory)) {
+		const label = RUN_NAME.exec(entry)?.groups?.owner;
+		const owner = label === undefined ? null : ownerIn(label);
+		if (owner !== null && hasEnded(owner, observer))
+			await removeLeftDirectory(join(cacheDirectory, entry));
 	}
 }
 

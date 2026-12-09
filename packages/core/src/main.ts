@@ -1,4 +1,5 @@
 import { SQL } from "bun";
+import { removeEndedStagingDirectories } from "./built-in-sources.ts";
 import { loadClientAssets } from "./client-assets.ts";
 import {
 	type Config,
@@ -20,6 +21,7 @@ import { startPlugins } from "./kernel.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
 	type ArtifactCache,
+	type InstanceProcess,
 	prepareArtifactCache,
 	thisInstanceProcess,
 } from "./plugin-cache.ts";
@@ -110,13 +112,11 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 
 async function prepareArtifactCacheOrExit(
 	cacheDirectory: string,
+	owner: InstanceProcess,
 	logger: Logger,
 ): Promise<ArtifactCache> {
 	try {
-		return await prepareArtifactCache(
-			cacheDirectory,
-			await thisInstanceProcess(),
-		);
+		return await prepareArtifactCache(cacheDirectory, owner);
 	} catch (error) {
 		logger.error("plugin cache unusable", {
 			cacheDirectory,
@@ -124,6 +124,24 @@ async function prepareArtifactCacheOrExit(
 			error: describeThrown(error),
 		});
 		process.exit(1);
+	}
+}
+
+// A crashed build leaves its staging directory behind; the instance never
+// reads it, and removing it must not keep the instance from starting.
+async function removeCrashedBuildsStaging(
+	sourcesDirectory: string,
+	observer: InstanceProcess,
+	logger: Logger,
+): Promise<void> {
+	try {
+		await removeEndedStagingDirectories(sourcesDirectory, observer);
+	} catch (error) {
+		logger.warn("build staging not removed", {
+			directory: sourcesDirectory,
+			reason: systemFailureReason(error),
+			error: describeThrown(error),
+		});
 	}
 }
 
@@ -138,7 +156,13 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		write: (line) => process.stdout.write(`${line}\n`),
 	});
 	const { sourcesDirectory, cacheDirectory } = config.builtInSources;
-	const cache = await prepareArtifactCacheOrExit(cacheDirectory, logger);
+	const thisProcess = await thisInstanceProcess();
+	const cache = await prepareArtifactCacheOrExit(
+		cacheDirectory,
+		thisProcess,
+		logger,
+	);
+	await removeCrashedBuildsStaging(sourcesDirectory, thisProcess, logger);
 	const checkDatabase = createPostgresCheck({
 		url: config.databaseUrl,
 		timeoutMs: config.readinessTimeoutMs,
