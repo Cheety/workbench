@@ -553,15 +553,23 @@ const clientOver = (fetch: SourceFetcher): SourcesClient =>
 	});
 
 describe("redirects", () => {
-	test("follows up to 5 redirects", async () => {
-		source.serve("hop-5", ACME_SOURCE);
-		for (const hop of [0, 1, 2, 3, 4])
-			source.redirect(`hop-${hop}`, source.urlOf(`hop-${hop + 1}`));
+	test.each([301, 302, 303, 307, 308] as const)(
+		"follows up to 5 redirects with status %d and keeps the token within the origin of the source",
+		async (status) => {
+			source.requireToken("token-of-the-source");
+			source.serve("hop-5", ACME_SOURCE);
+			for (const hop of [0, 1, 2, 3, 4])
+				source.redirect(`hop-${hop}`, source.urlOf(`hop-${hop + 1}`), status);
+			const url = source.urlOf("hop-0");
 
-		const fetched = await client.fetchSource(source.urlOf("hop-0"), null);
+			const fetched = await client.fetchSource(url, {
+				origin: url.origin,
+				secret: new Secret("token-of-the-source"),
+			});
 
-		expect(fetched).toMatchObject({ kind: "fetched" });
-	});
+			expect(fetched).toMatchObject({ kind: "fetched" });
+		},
+	);
 
 	test("reports a source that redirects more than 5 times as not served", async () => {
 		source.serve("hop-6", ACME_SOURCE);

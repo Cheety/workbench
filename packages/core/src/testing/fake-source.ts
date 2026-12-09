@@ -9,7 +9,9 @@ const SERVER_ERROR = 503;
 
 const UNAUTHORIZED = 401;
 
-const FOUND = 302;
+const FOUND: RedirectStatus = 302;
+
+export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
 
 export type FakeSource = {
 	urlOf(path: string): URL;
@@ -23,7 +25,7 @@ export type FakeSource = {
 	serveDirectory(directory: string): Promise<void>;
 	answerWithServerError(path: string): void;
 	hang(path: string): void;
-	redirect(path: string, to: URL): void;
+	redirect(path: string, to: URL, status?: RedirectStatus): void;
 	requireToken(token: string): void;
 	authorizationsOf(path: string): readonly (string | null)[];
 	serveEndlessly(path: string): void;
@@ -45,7 +47,11 @@ type Behavior =
 	  }
 	| { readonly kind: "file_without_length"; readonly bytes: Uint8Array }
 	| { readonly kind: "server_error" }
-	| { readonly kind: "redirect"; readonly to: URL }
+	| {
+			readonly kind: "redirect";
+			readonly to: URL;
+			readonly status: RedirectStatus;
+	  }
 	| { readonly kind: "hang" }
 	| { readonly kind: "endless" }
 	| { readonly kind: "stalled" };
@@ -97,7 +103,7 @@ export function startFakeSource(): FakeSource {
 					return new Response("unavailable", { status: SERVER_ERROR });
 				case "redirect":
 					return new Response(null, {
-						status: FOUND,
+						status: behavior.status,
 						headers: { location: behavior.to.href },
 					});
 				case "hang":
@@ -138,7 +144,8 @@ export function startFakeSource(): FakeSource {
 		},
 		answerWithServerError: (path) => set(path, { kind: "server_error" }),
 		hang: (path) => set(path, { kind: "hang" }),
-		redirect: (path, to) => set(path, { kind: "redirect", to }),
+		redirect: (path, to, status = FOUND) =>
+			set(path, { kind: "redirect", to, status }),
 		requireToken: (token) => {
 			requiredAuthorization = `Bearer ${token}`;
 		},
