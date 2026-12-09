@@ -28,4 +28,4 @@ Bisher holte die Instanz jede Quelle und jedes Artefakt ohne Zugangsdaten (#90, 
 - Ein neues Token setzt man bisher nur, indem man die Quelle entfernt und neu hinzufügt. Die installierten Plugins bleiben dabei installiert (`hasNoMoreUpdates`, bis die Quelle zurück ist). Eine Operation zum Wechseln des Tokens ist ein Follow-up.
 - Die Plugin-Verwaltung der Shell kann private Quellen noch nicht hinzufügen; HTTP-API, MCP und Kommandozeile können es.
 - Fehlt das Secret einer Quelle, etwa nach einem manuellen Eingriff in die Datenbank, holt die Instanz die Quelle ohne Token. Die Quelle antwortet dann mit `core.source_not_served`.
-- Wer `SECRETS_KEY` wechselt, kann die Tokens privater Quellen nicht mehr öffnen, wie jedes andere Secret.
+- Wer `SECRETS_KEY` wechselt, kann die Tokens privater Quellen nicht mehr öffnen, wie jedes andere Secret. Die Prüfung auf Updates meldet eine solche Quelle mit `core.source_not_served`, ohne sie abzurufen, und prüft die übrigen Quellen weiter.

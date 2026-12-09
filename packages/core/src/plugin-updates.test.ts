@@ -386,6 +386,46 @@ describe("checking the sources for updates", () => {
 		});
 	});
 
+	test("counts a private source whose token cannot be opened as not served and still checks the others", async () => {
+		const token = "token-of-beta";
+		const instance = await startWithGalleryInstalled();
+		const beta = startFakeSource();
+		stops.push(beta.stop);
+		beta.requireToken(token);
+		beta.serve(
+			SOURCE_FILE,
+			JSON.stringify({
+				format: 1,
+				publisher: "beta",
+				plugins: [],
+				signature: null,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addPrivateSource", {
+				url: beta.urlOf(SOURCE_FILE).href,
+				token,
+			}),
+		);
+		await instance.harness.sql`
+			UPDATE core.secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255)
+			WHERE scope = 'instance' AND name = 'core.source.beta'`;
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: GALLERY_2 }]);
+
+		const checked = await succeeded(
+			call(instance.harness, ADMIN, "core.checkForUpdates", {}),
+		);
+
+		expect(checked).toMatchObject({
+			sources: [
+				{ publisher: "acme", failure: null },
+				{ publisher: "beta", failure: { code: "core.source_not_served" } },
+			],
+			updates: [{ plugin: GALLERY, version: "2.0.0" }],
+		});
+		expect(JSON.stringify(checked)).not.toContain(token);
+	});
+
 	test("runs every day at 04:00 UTC as a cron job of the core", async () => {
 		const instance = await startWithGalleryInstalled();
 		await instance.harness.runJobs();
