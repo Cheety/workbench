@@ -1,21 +1,11 @@
-import type {
-	Actor,
-	OperationContext,
-	OperationKind,
-	WorkspaceId,
-} from "@workbench/sdk";
+import type { Actor, OperationContext, WorkspaceId } from "@workbench/sdk";
 import type { SQL } from "bun";
 import type { NewAuditEntry } from "./audit.ts";
-import { binaryStarterOf } from "./binaries.ts";
-import { collabOf } from "./collab-documents.ts";
 import type { ContributionRegistry } from "./contribution-registry.ts";
-import { recordEventInWorkspaces } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import type { SetTimer } from "./hook-timeout.ts";
-import { enqueueJob } from "./job-enqueueing.ts";
 import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
-import { objectRegisterOf } from "./object-register.ts";
 import {
 	denialBufferOf,
 	newAuditEntryOf,
@@ -41,9 +31,18 @@ import type {
 	OperationResult,
 } from "./operation-call.ts";
 import {
+	type Enqueuer,
+	enqueuerOf,
+	instanceContextOf,
+	type Publisher,
+	publisherOf,
+	type RestartRequest,
+	restartRequestOf,
+	workspaceContextOf,
+} from "./operation-context.ts";
+import {
 	type AuditedDenial,
 	CallFailedError,
-	deniedExecution,
 	executedBy,
 	failed,
 	INVALID_IDEMPOTENCY_KEY,
@@ -70,14 +69,10 @@ import {
 	inOwnTransaction,
 	inSavepointOf,
 } from "./operation-transactions.ts";
-import { ownerName } from "./owner.ts";
-import { quote } from "./quote.ts";
-import { type PresenceLookup, realtimeOf } from "./realtime.ts";
+import type { PresenceLookup } from "./realtime.ts";
 import type { Secret } from "./secret.ts";
-import { secretFinderOf } from "./secrets.ts";
 import type { SecretsKey } from "./secrets-key.ts";
 import type { ServiceRegistry } from "./service-registry.ts";
-import { settingReaderOf } from "./setting-operations.ts";
 import type { SettingLookup } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
 import { statementsIn } from "./transaction-statements.ts";
@@ -127,24 +122,6 @@ export type OperationPipeline = NestedPipeline & {
 		request: ExecutableOperationsRequest,
 	): Promise<ExecutableOperationsResult>;
 };
-
-class EventPublishedByQueryError extends Error {
-	constructor(operation: string) {
-		super(
-			`the query ${quote(operation)} published an event; only a mutation publishes events`,
-		);
-		this.name = "EventPublishedByQueryError";
-	}
-}
-
-class JobEnqueuedByQueryError extends Error {
-	constructor(operation: string) {
-		super(
-			`the query ${quote(operation)} enqueued a job; only a mutation enqueues jobs`,
-		);
-		this.name = "JobEnqueuedByQueryError";
-	}
-}
 
 export function createOperationPipeline(
 	options: OperationPipelineOptions,
@@ -321,21 +298,6 @@ type CallEffects = {
 	readonly restart: RestartRequest;
 };
 
-type RestartRequest = {
-	request(): void;
-	isRequested(): boolean;
-};
-
-function restartRequestOf(): RestartRequest {
-	let isRequested = false;
-	return {
-		request: () => {
-			isRequested = true;
-		},
-		isRequested: () => isRequested,
-	};
-}
-
 async function executeScoped(
 	scoped: ScopedCall,
 	{ input, prepared }: Admission,
@@ -352,90 +314,30 @@ async function executeScoped(
 			return executeOnWorkspace(
 				scoped.operation,
 				input,
-				contextOf(
-					{ actor, workspace: scoped.workspace, transaction },
-					options,
+				workspaceContextOf(
 					{
-						auth: access.auth,
-						publish: publisher.publishIn(transaction, scoped.workspace),
-						enqueue: enqueuer.enqueueIn(transaction, {
-							workspace: scoped.workspace,
-							actor,
-						}),
-						realtime: realtimeOf(
-							statementsIn(transaction),
-							{
-								plugin: ownerName(scoped.operation.owner),
-								workspace: scoped.workspace,
-								operation: scoped.operation.name,
-								kind: scoped.operation.kind,
-							},
-							options.presenceIn,
-						),
-						readSetting: settingReaderOf(options.settings, {
-							sql: statementsIn(transaction),
-							plugin: ownerName(scoped.operation.owner),
-							workspace: scoped.workspace,
-							actor,
-						}),
-						contributionsTo: (extensionPoint) =>
-							options.contributions.contributionsTo(
-								ownerName(scoped.operation.owner),
-								extensionPoint,
-							),
-						findSecret: secretFinderOf({
-							sql: statementsIn(transaction),
-							key: options.secretsKey,
-							plugin: ownerName(scoped.operation.owner),
-							capabilities: scoped.operation.capabilities,
-							actor,
-							workspace: scoped.workspace,
-						}),
-						exec: binaryStarterOf({
-							plugin: ownerName(scoped.operation.owner),
-							capabilities: scoped.operation.capabilities,
-							setTimer: options.execTimer,
-						}),
-						collab: collabOf({
-							transaction: statementsIn(transaction),
-							plugin: ownerName(scoped.operation.owner),
-							workspace: scoped.workspace,
-							operation: scoped.operation.name,
-							kind: scoped.operation.kind,
-							grantableRights: options.registry.grantableRights(),
-							now: options.now,
-						}),
-						objects: objectRegisterOf({
-							transaction,
-							plugin: ownerName(scoped.operation.owner),
-							workspace: scoped.workspace,
-							operation: scoped.operation.name,
-							kind: scoped.operation.kind,
-						}),
+						actor,
+						workspace: scoped.workspace,
+						operation: scoped.operation,
+						transaction,
 					},
+					options,
+					{ auth: access.auth, publisher, enqueuer },
 				),
 				access,
 			);
 		}
 		case "instance":
-			return executeOnInstance(scoped.operation, input, prepared, {
-				actor,
-				apiToken: call.apiToken,
-				sql: statementsIn(transaction),
-				grantableRights: options.registry.grantableRights(),
-				operationNames: options.registry.operationNames(),
-				isInstanceAdmin: options.isInstanceAdmin,
-				deny: (denial, member) => {
-					throw deniedExecution(denial, member);
-				},
-				now: options.now,
-				newId: options.newId,
-				newApiToken: options.newApiToken,
-				newInvitationToken: options.newInvitationToken,
-				secretsKey: options.secretsKey,
-				publish: publisher.publishInWorkspacesOf(transaction),
-				requestRestart: restart.request,
-			});
+			return executeOnInstance(
+				scoped.operation,
+				input,
+				prepared,
+				instanceContextOf(
+					{ actor, apiToken: call.apiToken, transaction },
+					options,
+					{ publisher, restart },
+				),
+			);
 	}
 }
 
@@ -482,137 +384,6 @@ function loggerOf(
 		correlationId: call.correlationId,
 		operation: operation.name,
 	});
-}
-
-const CAN_PUBLISH: Record<OperationKind, boolean> = {
-	query: false,
-	mutation: true,
-};
-
-const CAN_ENQUEUE: Record<OperationKind, boolean> = {
-	query: false,
-	mutation: true,
-};
-
-type WorkspaceTransaction = {
-	readonly actor: Actor;
-	readonly workspace: WorkspaceId;
-	readonly transaction: SQL;
-};
-
-function contextOf(
-	{ actor, workspace, transaction }: WorkspaceTransaction,
-	sources: Pick<
-		OperationPipelineOptions,
-		"now" | "newId" | "random" | "services"
-	>,
-	effects: Pick<
-		OperationContext,
-		| "auth"
-		| "publish"
-		| "enqueue"
-		| "realtime"
-		| "collab"
-		| "readSetting"
-		| "objects"
-		| "contributionsTo"
-		| "findSecret"
-		| "exec"
-	>,
-): OperationContext {
-	return {
-		actor,
-		workspace,
-		auth: effects.auth,
-		sql: statementsIn(transaction),
-		now: sources.now,
-		newId: sources.newId,
-		random: sources.random,
-		publish: effects.publish,
-		enqueue: effects.enqueue,
-		realtime: effects.realtime,
-		collab: effects.collab,
-		readSetting: effects.readSetting,
-		objects: effects.objects,
-		services: (contract) => sources.services.implementationsOf(contract),
-		contributionsTo: effects.contributionsTo,
-		findSecret: effects.findSecret,
-		exec: effects.exec,
-	};
-}
-
-type Publisher = {
-	publishIn(
-		transaction: SQL,
-		workspace: WorkspaceId,
-	): OperationContext["publish"];
-	publishInWorkspacesOf(transaction: SQL): InstanceContext["publish"];
-	hasPublished(): boolean;
-};
-
-function publisherOf(
-	operation: RegisteredOperation,
-	sources: Pick<OperationPipelineOptions, "events" | "now" | "newEventId">,
-): Publisher {
-	let hasPublished = false;
-	const publishInWorkspacesOf =
-		(transaction: SQL): InstanceContext["publish"] =>
-		async (definition, payload, workspaces) => {
-			if (!CAN_PUBLISH[operation.kind])
-				throw new EventPublishedByQueryError(operation.name);
-			if (workspaces.length === 0) return;
-			await recordEventInWorkspaces(transaction, sources.events, {
-				publisher: ownerName(operation.owner),
-				definition,
-				payload,
-				occurredAt: sources.now(),
-				occurrences: workspaces.map((workspace) => ({
-					id: sources.newEventId(),
-					workspace,
-				})),
-			});
-			hasPublished = true;
-		};
-	return {
-		publishIn: (transaction, workspace) => (definition, payload) =>
-			publishInWorkspacesOf(transaction)(definition, payload, [workspace]),
-		publishInWorkspacesOf,
-		hasPublished: () => hasPublished,
-	};
-}
-
-type Enqueuer = {
-	enqueueIn(
-		transaction: SQL,
-		on: { readonly workspace: WorkspaceId; readonly actor: Actor },
-	): OperationContext["enqueue"];
-	hasEnqueued(): boolean;
-};
-
-function enqueuerOf(
-	operation: RegisteredOperation,
-	sources: Pick<OperationPipelineOptions, "jobs" | "now" | "newJobId">,
-): Enqueuer {
-	let hasEnqueued = false;
-	return {
-		enqueueIn:
-			(transaction, { workspace, actor }) =>
-			async (definition, payload) => {
-				if (!CAN_ENQUEUE[operation.kind])
-					throw new JobEnqueuedByQueryError(operation.name);
-				await enqueueJob(transaction, sources.jobs, {
-					id: sources.newJobId(),
-					owner: operation.owner,
-					definition,
-					payload,
-					enqueuedAt: sources.now(),
-					workspace,
-					trigger: { actor, operation: operation.name },
-				});
-				hasEnqueued = true;
-			},
-		hasEnqueued: () => hasEnqueued,
-	};
 }
 
 async function executeOnWorkspace(
