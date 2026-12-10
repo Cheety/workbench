@@ -243,21 +243,29 @@ type SessionCheck = {
 
 /**
  * Asks the instance for the session of the browser each time `isChecking`
- * turns true, and reports the session found, or null without one.
+ * turns true, and reports the session found, or null without one. An answer
+ * to a check that another one replaced, or that was dropped, is not reported.
  */
 function useSessionCheck(isChecking: boolean, check: SessionCheck): void {
+	const [checks] = useState(latestRequest);
 	const onChecked = useEffectEvent(check.onChecked);
 	const onFailed = useEffectEvent(check.onFailed);
 	useEffect(() => {
 		if (!isChecking) return;
+		const isLatest = checks.start();
 		findSession().then(
-			(session) => onChecked(session),
+			(session) => {
+				if (isLatest()) onChecked(session);
+			},
 			(error: unknown) => {
 				reportDefect(error, reportError);
-				onFailed();
+				if (isLatest()) onFailed();
 			},
 		);
-	}, [isChecking]);
+		return () => {
+			checks.start();
+		};
+	}, [isChecking, checks]);
 }
 
 function reloadShell(): void {
