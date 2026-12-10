@@ -10,52 +10,50 @@ Der Branch `refactor/code-rules-audit` hat die Befunde in vier Gruppen geteilt. 
 
 ### Behoben
 
-| Bereich             | Kennungen                                                                                                              |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Lint-Regeln         | LINT-1 bis LINT-8, LINT-10 bis LINT-13, LINT-15, LINT-30, LINT-31, LINT-32, LINT-34 bis LINT-38, LINT-40, LINT-42      |
-| Architekturtests    | STRUCT-13, DRY-10, STRUCT-2 und LINT-33 (als Architekturtest `shell-boundary.ts`, ADR-0077)                            |
-| Fehler              | BUG-1 bis BUG-6, BUG-8, BUG-9, BUG-10, BUG-12, BUG-13, ERR-2                                                           |
-| React und Reducer   | REACT-3, REACT-4, REACT-8, RED-1, RED-2, RED-5                                                                         |
-| Typen               | TYPE-2, TYPE-3 (milde Variante), TYPE-4, TYPE-6, TYPE-8, TYPE-10, TYPE-11, TYPE-12, TYPE-14, TYPE-16, TYPE-22, TYPE-25 |
-| Fehlermodell        | ERR-11, ERR-12, ERR-14, ERR-15, ERR-17, ERR-19                                                                         |
-| Wissen einer Stelle | DRY-1, DRY-2, DRY-8, DRY-9                                                                                             |
-| Struktur und Doku   | STRUCT-7, STRUCT-11, STRUCT-12, NAME-2, DOC-2 bis DOC-6                                                                |
+| Bereich             | Kennungen                                                                                                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint-Regeln         | LINT-1 bis LINT-8, LINT-10 bis LINT-13, LINT-15, LINT-30, LINT-31, LINT-32, LINT-34 bis LINT-38, LINT-40, LINT-42                                   |
+| Architekturtests    | STRUCT-13, DRY-10, STRUCT-2 und LINT-33 (als Architekturtest `shell-boundary.ts`, ADR-0077)                                                         |
+| Fehler              | BUG-1 bis BUG-6, BUG-8, BUG-9, BUG-10, BUG-12, BUG-13, ERR-2                                                                                        |
+| React und Reducer   | REACT-2, REACT-3, REACT-4, REACT-8, RED-1, RED-2, RED-5                                                                                             |
+| Typen               | TYPE-2, TYPE-3 (milde Variante), TYPE-4, TYPE-6, TYPE-8, TYPE-10, TYPE-11, TYPE-12, TYPE-13, TYPE-14, TYPE-16, TYPE-21 (ADR-0080), TYPE-22, TYPE-25 |
+| Fehlermodell        | ERR-11, ERR-12, ERR-14, ERR-15, ERR-17, ERR-19                                                                                                      |
+| Wissen einer Stelle | DRY-1, DRY-2, DRY-8, DRY-9                                                                                                                          |
+| Struktur und Doku   | STRUCT-7, STRUCT-11, STRUCT-12, NAME-2, DOC-2 bis DOC-6                                                                                             |
 
 Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed-rejection.grit` gilt außerhalb von Tests, auch in `secrets-key.ts`. `noImportCycles` zählt Typ-Importe mit.
 
 ### Entscheidungen
 
-| Kennung | Entscheidung                                                                           | Umgesetzt durch                                         |
-| ------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| DEC-1   | eigener Store über `useSyncExternalStore`, keine neue Abhängigkeit                     | `client/loadable.ts`                                    |
-| DEC-2   | Der Core bleibt flach; Shell und Instanz trennt ein Architekturtest                    | ADR-0077, `packages/architecture/src/shell-boundary.ts` |
-| DEC-3   | Brands und engere Typen dürfen in die öffentliche SDK-API                              | `WorkspaceId`, `OperationName`                          |
-| DEC-4   | Client und Instanz behalten getrennte Schemas; ein Test gleicht sie ab                 | `client/core-answers.test.ts`                           |
-| DEC-5   | Fachliche Fehler bleiben Ausnahmen; eine Operation deklariert ihre Codes additiv       | ADR-0078, Feld `errors`                                 |
-| DEC-6   | Typ-Zyklen sind verboten                                                               | `noImportCycles` mit `ignoreTypes: false`               |
-| DEC-7   | Der React Compiler wird nicht eingebaut (damit ist REACT-6 entschieden, nicht behoben) | ADR-0079                                                |
+| Kennung | Entscheidung                                                                           | Umgesetzt durch                                                                |
+| ------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| DEC-1   | eigener Store über `useSyncExternalStore`, keine neue Abhängigkeit                     | `client/loadable.ts`                                                           |
+| DEC-2   | Der Core bleibt flach; Shell und Instanz trennt ein Architekturtest                    | ADR-0077, `packages/architecture/src/shell-boundary.ts`                        |
+| DEC-3   | Brands und engere Typen dürfen in die öffentliche SDK-API                              | `WorkspaceId`, `ActorId`, `OperationName`, `Capabilities`, `OperationContract` |
+| DEC-4   | Client und Instanz behalten getrennte Schemas; ein Test gleicht sie ab                 | `client/core-answers.test.ts`                                                  |
+| DEC-5   | Fachliche Fehler bleiben Ausnahmen; eine Operation deklariert ihre Codes additiv       | ADR-0078, Feld `errors`                                                        |
+| DEC-6   | Typ-Zyklen sind verboten                                                               | `noImportCycles` mit `ignoreTypes: false`                                      |
+| DEC-7   | Der React Compiler wird nicht eingebaut (damit ist REACT-6 entschieden, nicht behoben) | ADR-0079                                                                       |
 
 ### Teilweise behoben
 
-| Kennung | Erledigt                                                                                     | Offen                                                                                                                          |
-| ------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| ERR-1   | Layout, Shell, Docking, Anmeldung; eine Instanz, die nicht antwortet, ist kein Defekt        | `plugin-reference/src/client/live-notes.ts` (braucht die SDK-API)                                                              |
-| ERR-18  | Jede Übersetzung eines gefangenen Fehlers trägt ihn als `cause` (`useErrorCause`)            | die `String(error)`-Abkürzungen                                                                                                |
-| ERR-20  | Feld `errors`, OpenAPI, Warnung bei nicht deklariertem Code; fünf Operationen deklarieren    | Installation, Update und Quellen (Codes aus Tabellen berechnet); übrige Module des Cores; kein Plugin im Repo deklariert       |
-| BUG-7   | Prüfung der Updates                                                                          | übrige Aktionen der Plugin-Verwaltung                                                                                          |
-| LINT-14 | `noUselessTypeConversion`, `useAwaitThenable`                                                | `noBaseToString`, `noMisusedSpread`                                                                                            |
-| REACT-1 | Persönliche Einstellungen, Kürzel, ausführbare Operationen, Plugin-Liste über ein `Loadable` | Sitzungsprüfung, aktive Plugins, Workspaces: Sie steuern eine Abfolge                                                          |
-| REACT-7 | `useTheme` zeigt nur noch; `usePersonalShortcuts` entfällt                                   | `useSessionCheck`, `useWorkspaceLayout`                                                                                        |
-| TYPE-1  | Installation, Update, Downgrade, Snapshots, Deinstallation, Verwaltung, Quellen              | Stellen, die Test-Literale oder exportierte Typen speisen (`LoadedPlugin.plugin`, `kernel.ts`, `ValidPlugin.name`)             |
-| TYPE-5  | `WorkspaceId` in SDK und Instanz                                                             | `ActorId` (IDs sind nicht alle UUIDs, rund 250 Testliterale); `WorkspaceId` im Client; `OperationCall.workspace` bleibt String |
-| TYPE-7  | Guards vergeben `SemVerRange` und `SemVerVersion`                                            | `workbenchVersion`, `notOlder`, `notNewer`                                                                                     |
-| TYPE-9b | `ownedNamePrefix`, `extensionPointName`                                                      | `link-types.ts`, `rights.ts`, `collab-documents.ts`, `client/dev-panel.ts`; keine Template-Literal-Typen                       |
-| TYPE-13 | Codes der Anmeldung, des Downgrades und der Deinstallation                                   | Installation, Update und Quellen in `client/plugin-administration-page.tsx`                                                    |
-| TYPE-15 | Client-Schema nutzt `AUDITED_PLUGIN_DATA`                                                    | `DataChoice`: `DATA_CHOICES` müsste in eine importarme Datei                                                                   |
-| TYPE-17 | `client/session.ts`, `client/workspace-api.ts`                                               | `realtime.ts` ist kein Befund (`JsonValue` des SDK ist readonly)                                                               |
-| TYPE-19 | `http-api.ts` und `server.ts`                                                                | Realtime, Collab, Objektregister: Für den gemeinsamen Typ fehlt ein Begriff im Glossar                                         |
-| TYPE-21 | Ein Service-Contract ohne Typargument nimmt keine Implementierung an                         | typisiertes `capability()` und `invoke`: brauchen einen Cast oder einen eigenen API-Entwurf                                    |
-| DOC-8   | Reducer-Ereignisse, `reportDefect`, Brand vom Guard, `Loadable`, Schema-Paare, Typ-Zyklen    | Werteliste als `as const`, Ergebnis statt gefangenem Fehler                                                                    |
+| Kennung | Erledigt                                                                                                                                                      | Offen                                                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ERR-1   | Layout, Shell, Docking, Anmeldung; eine Instanz, die nicht antwortet, ist kein Defekt                                                                         | `plugin-reference/src/client/live-notes.ts` (braucht die SDK-API)                                                                                                                     |
+| ERR-18  | Jede Übersetzung eines gefangenen Fehlers trägt ihn als `cause` (`useErrorCause`)                                                                             | die `String(error)`-Abkürzungen                                                                                                                                                       |
+| ERR-20  | Feld `errors`, OpenAPI, Warnung bei nicht deklariertem Code; die Operationen der Plugin-Verwaltung, der Installation, der Updates und der Quellen deklarieren | übrige Module des Cores; kein Plugin im Repo deklariert                                                                                                                               |
+| BUG-7   | Prüfung der Updates                                                                                                                                           | übrige Aktionen der Plugin-Verwaltung                                                                                                                                                 |
+| LINT-14 | `noUselessTypeConversion`, `useAwaitThenable`                                                                                                                 | `noBaseToString`, `noMisusedSpread`                                                                                                                                                   |
+| REACT-1 | Persönliche Einstellungen, Kürzel, ausführbare Operationen, Plugin-Liste über ein `Loadable`                                                                  | Sitzungsprüfung, aktive Plugins, Workspaces: Sie steuern eine Abfolge                                                                                                                 |
+| REACT-7 | `useTheme` zeigt nur noch; `usePersonalShortcuts` entfällt                                                                                                    | `useSessionCheck`, `useWorkspaceLayout`                                                                                                                                               |
+| TYPE-1  | Installation, Update, Downgrade, Snapshots, Deinstallation, Verwaltung, Quellen                                                                               | Stellen, die Test-Literale oder exportierte Typen speisen (`LoadedPlugin.plugin`, `kernel.ts`, `ValidPlugin.name`)                                                                    |
+| TYPE-5  | `WorkspaceId` und `ActorId` in SDK und Instanz                                                                                                                | beide im Client; `OperationCall.workspace`, die Eingabe von `grantMembership`/`revokeMembership`, die Job-Zeile und das Audit bleiben String, weil Tests dort ungültige IDs verlangen |
+| TYPE-7  | Guards vergeben `SemVerRange` und `SemVerVersion`                                                                                                             | `workbenchVersion`, `notOlder`, `notNewer`                                                                                                                                            |
+| TYPE-9b | `ownedNamePrefix`, `extensionPointName`                                                                                                                       | `link-types.ts`, `rights.ts`, `collab-documents.ts`, `client/dev-panel.ts`; keine Template-Literal-Typen                                                                              |
+| TYPE-15 | Client-Schema nutzt `AUDITED_PLUGIN_DATA`                                                                                                                     | `DataChoice`: `DATA_CHOICES` müsste in eine importarme Datei                                                                                                                          |
+| TYPE-17 | `client/session.ts`, `client/workspace-api.ts`                                                                                                                | `realtime.ts` ist kein Befund (`JsonValue` des SDK ist readonly)                                                                                                                      |
+| TYPE-19 | `http-api.ts` und `server.ts`                                                                                                                                 | Realtime, Collab, Objektregister: Für den gemeinsamen Typ fehlt ein Begriff im Glossar                                                                                                |
+| DOC-8   | Reducer-Ereignisse, `reportDefect`, Brand vom Guard, `Loadable`, Schema-Paare, Typ-Zyklen                                                                     | Werteliste als `as const`, Ergebnis statt gefangenem Fehler                                                                                                                           |
 
 ### Beim Umbau als kein Befund eingestuft
 
@@ -67,12 +65,12 @@ Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed
 
 ### Offen
 
-| Grund                                      | Kennungen                                                                                                                                                                               |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Braucht eine neue Abhängigkeit             | LINT-44, YAGNI-1                                                                                                                                                                        |
-| Regel hat Fehlalarme oder zu viele Befunde | LINT-16, LINT-17, LINT-39                                                                                                                                                               |
-| Abgewogen und gelassen                     | STRUCT-1 (DEC-2), REACT-6 (DEC-7), DRY-3 (ein Helfer für drei SQL-Wörter verdeckt die Abfrage), DRY-6, RED-3, RED-4                                                                     |
-| Nicht angegangen                           | alles Übrige, darunter LINT-18 bis LINT-20, STRUCT-3 bis STRUCT-6, STRUCT-8 bis STRUCT-10, ERR-10, REACT-2, REACT-5, NAME-1, NAME-3, DATA-1 bis DATA-3, TEST-1 bis TEST-3, DOC-1, DOC-7 |
+| Grund                                      | Kennungen                                                                                                                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Braucht eine neue Abhängigkeit             | LINT-44, YAGNI-1                                                                                                                                                               |
+| Regel hat Fehlalarme oder zu viele Befunde | LINT-16, LINT-17, LINT-39                                                                                                                                                      |
+| Abgewogen und gelassen                     | STRUCT-1 (DEC-2), REACT-6 (DEC-7), DRY-3 (ein Helfer für drei SQL-Wörter verdeckt die Abfrage), DRY-6, RED-3, RED-4                                                            |
+| Nicht angegangen                           | alles Übrige, darunter LINT-18 bis LINT-20, STRUCT-3 bis STRUCT-6, STRUCT-8 bis STRUCT-10, ERR-10, REACT-5, NAME-1, NAME-3, DATA-1 bis DATA-3, TEST-1 bis TEST-3, DOC-1, DOC-7 |
 
 ## Wie belastbar die Befunde sind
 
