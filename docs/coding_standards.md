@@ -24,6 +24,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 - Ein Plugin nennt `defineEvent` nur in Dateien seines Contracts, Tests ausgenommen; der Architekturtest sucht den Namen im Quelltext, auch in Kommentaren und Strings (ADR-0009).
 - Ein Plugin liest und schreibt nur sein eigenes Schema `plugin_<herausgeber>__<name>` (ADR-0003, ADR-0043). Fremde Daten kommen über den Contract oder ein eigenes, per Event gepflegtes Read Model.
 - Modulpfade stehen als einfaches String-Literal da; einen berechneten Import sieht kein Architekturtest.
+- Ein Paket importiert ein anderes über dessen Namen (`@workbench/sdk`), nie über einen relativen Pfad in dessen `src`; Biome lehnt den Pfad ab.
 
 ## Typen
 

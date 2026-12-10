@@ -36,7 +36,13 @@
 								"importNames": ["mock", "spyOn", "jest", "vi"],
 								"message": "A test runs the real code of this repository and replaces only a system outside of it, by a fake that implements its contract. A mock or a spy binds the test to how the code calls instead of to what a caller sees."
 							}
-						}
+						},
+						"patterns": [
+							{
+								"group": ["**/../*/src/**"],
+								"message": "A package imports another package by its name (@workbench/sdk), never by a relative path into its src: the name goes through the exports of the package, the path reaches its inside."
+							}
+						]
 					}
 				}
 			},
@@ -114,7 +120,13 @@
 										"importNames": ["mock", "spyOn", "jest", "vi"],
 										"message": "A test runs the real code of this repository and replaces only a system outside of it, by a fake that implements its contract. A mock or a spy binds the test to how the code calls instead of to what a caller sees."
 									}
-								}
+								},
+								"patterns": [
+									{
+										"group": ["**/../*/src/**"],
+										"message": "A package imports another package by its name (@workbench/sdk), never by a relative path into its src: the name goes through the exports of the package, the path reaches its inside."
+									}
+								]
 							}
 						}
 					}
