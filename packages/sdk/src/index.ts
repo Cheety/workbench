@@ -18,6 +18,7 @@ import type { ServiceImplementation } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
 
 export * from "./actor.ts";
+export * from "./actor-id.ts";
 export * from "./collab.ts";
 export * from "./collab-events.ts";
 export * from "./event.ts";
