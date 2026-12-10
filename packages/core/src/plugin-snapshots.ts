@@ -1,7 +1,12 @@
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { Logger } from "./logger.ts";
-import { pluginId, pluginIdParts, pluginSchemaName } from "./plugin-id.ts";
+import {
+	isPluginId,
+	type PluginId,
+	pluginIdParts,
+	pluginSchemaName,
+} from "./plugin-id.ts";
 
 export const KEPT_SNAPSHOTS_PER_PLUGIN = 3;
 
@@ -10,7 +15,7 @@ export type SnapshotTaking = {
 	readonly logger: Logger;
 };
 
-const updatedPlugin = z.object({ plugin: z.string() });
+const updatedPlugin = z.object({ plugin: z.string().refine(isPluginId) });
 
 const replacedRow = z.object({
 	version: z.string(),
@@ -57,10 +62,10 @@ export async function takePluginSnapshots(
 
 async function takeSnapshot(
 	sql: SQL,
-	plugin: string,
+	plugin: PluginId,
 	takenAt: Date,
 ): Promise<{ version: string; replacedBy: string } | undefined> {
-	const { publisher, name } = pluginIdParts(pluginId(plugin));
+	const { publisher, name } = pluginIdParts(plugin);
 	const [replaced] = z
 		.array(replacedRow)
 		.max(1)
@@ -98,7 +103,7 @@ async function takeSnapshot(
 async function keepSchemaRows(
 	sql: SQL,
 	snapshot: string,
-	plugin: string,
+	plugin: PluginId,
 ): Promise<void> {
 	const relations = z.array(schemaRelation).parse(
 		await sql`
@@ -122,7 +127,7 @@ async function keepSchemaRows(
 async function keepCoreRows(
 	sql: SQL,
 	snapshot: string,
-	plugin: string,
+	plugin: PluginId,
 ): Promise<void> {
 	const schema = pluginSchemaName(plugin);
 	const prefix = `${plugin}.`;
