@@ -7,7 +7,6 @@ import { createCollabStore } from "../collab-documents.ts";
 import { loadConfig, Secret } from "../config.ts";
 import { setSystemTimer } from "../hook-timeout.ts";
 import type { HttpApi } from "../http-api.ts";
-import { isInstanceAdminOf } from "../instance-admins.ts";
 import type { PluginPackage } from "../kernel.ts";
 import { grantMembership } from "../memberships.ts";
 import { newOidcLoginChecks, type OidcLogInSetup } from "../oidc-api.ts";
@@ -17,6 +16,7 @@ import {
 	createOperationPipeline,
 	type OperationPipeline,
 } from "../operation-pipeline.ts";
+import { isInstanceAdminOf } from "../operation-registry.ts";
 import { quote } from "../quote.ts";
 import { createRealtimeHub } from "../realtime-hub.ts";
 import { roleName } from "../role-name.ts";

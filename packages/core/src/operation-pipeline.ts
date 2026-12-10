@@ -10,7 +10,7 @@ import {
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
-import { isSameActor } from "./actor.ts";
+import { isSameActor } from "./actor-id.ts";
 import {
 	type CallingToken,
 	type TokenScope,
