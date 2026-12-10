@@ -9,6 +9,7 @@
 		"ignoreUnknown": false
 	},
 	"plugins": [
+		"./lint/no-react-effect-bypass.grit",
 		{
 			"path": "./lint/no-type-assertion.grit",
 			"includes": [

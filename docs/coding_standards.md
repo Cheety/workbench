@@ -47,7 +47,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 ## Client
 
-- Ein Effect (`useEffect`, `useLayoutEffect`) synchronisiert nur mit einem externen System: einem Abo, einer Sitzung, einem DOM-Listener. Abgeleitete Werte entstehen im Render, Folgen einer Nutzeraktion im Event-Handler, ein externer Store kommt über `useSyncExternalStore`, ein Dialog öffnet aus seinem Event. Ein nötiger Effect steckt in einem Hook, der nach dem System heißt, mit dem er synchronisiert (`useLiveNotes`, `useWindowKeyDown`). Biome verbietet den Import außerhalb der in `biome.json` genannten Dateien; die Liste wächst nur nach Rückfrage.
+- Ein Effect (`useEffect`, `useLayoutEffect`) synchronisiert nur mit einem externen System: einem Abo, einer Sitzung, einem DOM-Listener. Abgeleitete Werte entstehen im Render, Folgen einer Nutzeraktion im Event-Handler, ein externer Store kommt über `useSyncExternalStore`, ein Dialog öffnet aus seinem Event. Ein nötiger Effect steckt in einem Hook, der nach dem System heißt, mit dem er synchronisiert (`useLiveNotes`, `useWindowKeyDown`). Biome verbietet den Import außerhalb der in `biome.json` genannten Dateien; die Liste wächst nur nach Rückfrage. Den Umweg über einen Namespace-, Default- oder dynamischen Import von `react` lehnt `lint/no-react-effect-bypass.grit` überall ab.
 - Der Client-Code besteht `nursery/useReactCompiler`: keine Refs im Render lesen oder schreiben, kein `setState` synchron im Effect, `useMemo` nur mit Inline-Callback.
 
 ## Kommentare
