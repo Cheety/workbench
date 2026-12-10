@@ -202,14 +202,19 @@ export async function waitForMigrationLock(sql: Sql): Promise<void> {
 	await sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`;
 }
 
+const lockAttemptRow = z.object({ acquired: z.boolean() });
+
 async function acquireLock(
 	connection: ReservedSQL,
 	logger: Logger,
 	stopSignal: AbortSignal,
 ): Promise<"acquired" | "stopped"> {
-	const [row]: { acquired: boolean }[] =
-		await connection`SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS acquired`;
-	if (row?.acquired) return "acquired";
+	const [attempt] = z
+		.tuple([lockAttemptRow])
+		.parse(
+			await connection`SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS acquired`,
+		);
+	if (attempt.acquired) return "acquired";
 	logger.info("migration lock held by another run, waiting");
 	// The statement timeout bounds migrations, not the wait for another run.
 	await connection`SELECT set_config('statement_timeout', '0', false)`;
@@ -315,12 +320,17 @@ async function migrateSchema(
 	return { schema, migrated: true, applied };
 }
 
+const appliedMigrationRow = z.object({ migration: z.string() });
+
 async function appliedMigrations(
 	connection: SQL,
 	schema: SchemaName,
 ): Promise<ReadonlySet<string>> {
-	const rows: { migration: string }[] =
-		await connection`SELECT migration FROM core.migrations WHERE schema_name = ${schema}`;
+	const rows = z
+		.array(appliedMigrationRow)
+		.parse(
+			await connection`SELECT migration FROM core.migrations WHERE schema_name = ${schema}`,
+		);
 	return new Set(rows.map((row) => row.migration));
 }
 
