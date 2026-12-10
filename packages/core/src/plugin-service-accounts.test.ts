@@ -9,6 +9,7 @@ import {
 	defineOperation,
 	definePlugin,
 	eventSubscriptionCapability,
+	isOperationName,
 	isWorkspaceId,
 	OperationError,
 	type WorkspaceId,
@@ -138,7 +139,7 @@ const refuseDigest = defineOperation({
 const invokeAsked = defineJob({
 	name: "invokeAsked",
 	payload: z.object({
-		operation: z.string(),
+		operation: z.string().refine(isOperationName),
 		workspace: z.string().refine(isWorkspaceId),
 		input: z.record(z.string(), z.unknown()),
 	}),

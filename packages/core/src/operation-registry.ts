@@ -10,6 +10,7 @@ import {
 	type OperationDefinition,
 	type OperationErrors,
 	type OperationKind,
+	type OperationName,
 	type OperationTarget,
 	type Schema,
 	type Sql,
@@ -76,7 +77,7 @@ export type PreparationContext = {
 export type DeclaredErrors = ReadonlyMap<string, DeclaredOperationError>;
 
 type DescribedOperation = {
-	readonly name: string;
+	readonly name: OperationName;
 	readonly owner: Owner;
 	readonly kind: OperationKind;
 	readonly right: string;
@@ -292,7 +293,7 @@ export type QualifiedOperationName = {
 export function qualifiedOperationName({
 	plugin,
 	name,
-}: QualifiedOperationName): string {
+}: QualifiedOperationName): OperationName {
 	return `${plugin}${OPERATION_NAME_SEPARATOR}${name}`;
 }
 
@@ -504,7 +505,7 @@ function isOneOf<Member extends string>(
 export function registerOperations(
 	operations: readonly RegisteredOperation[],
 ): OperationRegistry {
-	const byName = new Map(
+	const byName = new Map<string, RegisteredOperation>(
 		operations.map((operation) => [operation.name, operation]),
 	);
 	const grantableRights = grantableRightsOf([...byName.values()]);

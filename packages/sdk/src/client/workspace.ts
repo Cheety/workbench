@@ -1,5 +1,6 @@
 import type { CollabDoc } from "../collab.ts";
 import type { ObjectRef } from "../object.ts";
+import type { OperationName } from "../operation-name.ts";
 import type { ObjectPresence, PresenceState } from "../realtime.ts";
 
 export type { CollabDoc } from "../collab.ts";
@@ -32,7 +33,7 @@ export type DocumentSession = {
 
 export type ShellWorkspace = {
 	readonly id: string;
-	readonly call: (operation: string, input: unknown) => Promise<unknown>;
+	readonly call: (operation: OperationName, input: unknown) => Promise<unknown>;
 	readonly subscribe: (
 		channel: string,
 		listener: ChannelListener,

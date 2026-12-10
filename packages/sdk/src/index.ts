@@ -18,6 +18,7 @@ export * from "./job.ts";
 export * from "./link.ts";
 export * from "./object.ts";
 export * from "./operation.ts";
+export * from "./operation-name.ts";
 export * from "./override.ts";
 export * from "./realtime.ts";
 export * from "./secret.ts";

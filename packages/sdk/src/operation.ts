@@ -7,6 +7,7 @@ import type {
 } from "./extension-point.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
+import type { OperationName } from "./operation-name.ts";
 import type { Realtime } from "./realtime.ts";
 import type { SecretScope, SecretValue } from "./secret.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
@@ -205,7 +206,10 @@ export type OperationInvoker = {
 	 * back. Also throws, with an error that is not exported, once the
 	 * deadline of the calling job or handler has passed.
 	 */
-	invoke(operation: string, invocation: OperationInvocation): Promise<unknown>;
+	invoke(
+		operation: OperationName,
+		invocation: OperationInvocation,
+	): Promise<unknown>;
 };
 
 export type OperationFailureKind =
