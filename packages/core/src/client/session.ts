@@ -90,7 +90,7 @@ export function reportDefect(
  */
 export async function requestInstance(
 	path: string,
-	init?: RequestInit,
+	init: RequestInit,
 ): Promise<Response> {
 	try {
 		return await fetch(path, init);
@@ -100,7 +100,7 @@ export async function requestInstance(
 }
 
 export async function findSession(): Promise<Session | null> {
-	const response = await requestInstance(SESSION_PATH);
+	const response = await requestInstance(SESSION_PATH, { method: "GET" });
 	if (response.status === UNAUTHENTICATED_STATUS) return null;
 	if (!response.ok)
 		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
@@ -193,7 +193,7 @@ export async function callOperation(
 }
 
 export async function listActivePlugins(): Promise<readonly ActivePlugin[]> {
-	const response = await requestInstance(PLUGIN_LIST_PATH);
+	const response = await requestInstance(PLUGIN_LIST_PATH, { method: "GET" });
 	if (!response.ok)
 		throw new UnexpectedResponseError(PLUGIN_LIST_PATH, response.status, null);
 	return pluginListSchema

@@ -35,7 +35,7 @@ export async function listExecutableOperations(
 	workspace: string,
 ): Promise<ReadonlySet<string>> {
 	const path = `${workspacePath(workspace)}/operations`;
-	const response = await requestInstance(path);
+	const response = await requestInstance(path, { method: "GET" });
 	if (!response.ok)
 		throw new UnexpectedResponseError(path, response.status, null);
 	return new Set(
