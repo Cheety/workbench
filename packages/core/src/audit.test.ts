@@ -386,23 +386,23 @@ describe("the audit of a workspace", () => {
 	});
 
 	test.each([
-		[
-			"a mutation the role of the actor does not grant",
-			VIEWER,
-			"acme/ledger.addEntry",
-			{ amount: 42 },
-			"missing_right",
-		],
-		[
-			"a query of an actor without membership",
-			STRANGER,
-			"acme/ledger.listEntries",
-			{},
-			"workspace_not_found",
-		],
+		{
+			case: "a mutation the role of the actor does not grant",
+			actor: VIEWER,
+			operation: "acme/ledger.addEntry",
+			input: { amount: 42 },
+			reason: "missing_right",
+		},
+		{
+			case: "a query of an actor without membership",
+			actor: STRANGER,
+			operation: "acme/ledger.listEntries",
+			input: {},
+			reason: "workspace_not_found",
+		},
 	])(
-		"names %s as denied with its reason",
-		async (_case, actor, operation, input, reason) => {
+		"names $case as denied with its reason",
+		async ({ actor, operation, input, reason }) => {
 			const harness = await startLedger();
 			const workspace = await harness.createWorkspace("Accounts", MEMBERS);
 			await harness.call({ actor, workspace, operation, input });

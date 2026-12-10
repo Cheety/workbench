@@ -138,16 +138,6 @@ async function startInstanceDeclaring(
 	return harness;
 }
 
-function call(
-	harness: OperationHarness,
-	actor: Actor,
-	workspace: string | null,
-	operation: string,
-	input: unknown,
-): Promise<OperationResult> {
-	return harness.call({ actor, workspace, operation, input });
-}
-
 async function succeeded(result: Promise<OperationResult>): Promise<unknown> {
 	const settled = await result;
 	if (!settled.ok)
@@ -168,11 +158,16 @@ async function listedSettingOf(
 	workspace: string,
 	setting: string,
 ): Promise<z.infer<typeof listedSetting> | undefined> {
-	const { settings } = z
-		.object({ settings: z.array(listedSetting) })
-		.parse(
-			await succeeded(call(harness, actor, workspace, "core.listSettings", {})),
-		);
+	const { settings } = z.object({ settings: z.array(listedSetting) }).parse(
+		await succeeded(
+			harness.call({
+				actor,
+				workspace,
+				operation: "core.listSettings",
+				input: {},
+			}),
+		),
+	);
 	return settings.find((listed) => listed.setting === setting);
 }
 
@@ -186,35 +181,59 @@ async function effectiveFontSize(
 	)?.effective;
 }
 
+type FontSizeToSet = {
+	readonly level: SettingLevel;
+	readonly actor: Actor;
+	readonly workspace: string;
+	readonly value: number;
+};
+
 async function setFontSize(
 	harness: OperationHarness,
-	level: SettingLevel,
-	actor: Actor,
-	workspace: string,
-	value: number,
+	{ level, actor, workspace, value }: FontSizeToSet,
 ): Promise<OperationResult> {
 	switch (level) {
 		case "instance":
-			return call(harness, actor, null, "core.setInstanceSetting", {
-				setting: "example/editor.fontSize",
-				value,
+			return harness.call({
+				actor,
+				workspace: null,
+				operation: "core.setInstanceSetting",
+				input: {
+					setting: "example/editor.fontSize",
+					value,
+				},
 			});
 		case "workspace":
-			return call(harness, actor, workspace, "core.setWorkspaceSetting", {
-				setting: "example/editor.fontSize",
-				value,
+			return harness.call({
+				actor,
+				workspace,
+				operation: "core.setWorkspaceSetting",
+				input: {
+					setting: "example/editor.fontSize",
+					value,
+				},
 			});
 		case "user":
-			return call(harness, actor, null, "core.setUserSetting", {
-				setting: "example/editor.fontSize",
-				value,
+			return harness.call({
+				actor,
+				workspace: null,
+				operation: "core.setUserSetting",
+				input: {
+					setting: "example/editor.fontSize",
+					value,
+				},
 			});
 	}
 }
 
 function lockFontSize(harness: OperationHarness): Promise<OperationResult> {
-	return call(harness, ADMIN, null, "core.lockSetting", {
-		setting: "example/editor.fontSize",
+	return harness.call({
+		actor: ADMIN,
+		workspace: null,
+		operation: "core.lockSetting",
+		input: {
+			setting: "example/editor.fontSize",
+		},
 	});
 }
 
@@ -225,13 +244,12 @@ describe("the settings listed in a workspace", () => {
 			{ actor: ALICE, role: "viewer" },
 		]);
 
-		const listed = await call(
-			harness,
-			ALICE,
+		const listed = await harness.call({
+			actor: ALICE,
 			workspace,
-			"core.listSettings",
-			{},
-		);
+			operation: "core.listSettings",
+			input: {},
+		});
 
 		expect(listed).toEqual({
 			ok: true,
@@ -276,13 +294,12 @@ describe("the theme", () => {
 			{ actor: ALICE, role: "viewer" },
 		]);
 
-		const listed = await call(
-			harness,
-			ALICE,
+		const listed = await harness.call({
+			actor: ALICE,
 			workspace,
-			"core.listSettings",
-			{},
-		);
+			operation: "core.listSettings",
+			input: {},
+		});
 
 		expect(listed).toEqual({
 			ok: true,
@@ -311,13 +328,23 @@ describe("the theme", () => {
 		await harness.createUser({ id: ALICE.id, name: "alice" });
 
 		const answers = [
-			await call(harness, ALICE, null, "core.setUserSetting", {
-				setting: "core.theme",
-				value: "dark",
+			await harness.call({
+				actor: ALICE,
+				workspace: null,
+				operation: "core.setUserSetting",
+				input: {
+					setting: "core.theme",
+					value: "dark",
+				},
 			}),
-			await call(harness, ALICE, null, "core.setUserSetting", {
-				setting: "core.theme",
-				value: "purple",
+			await harness.call({
+				actor: ALICE,
+				workspace: null,
+				operation: "core.setUserSetting",
+				input: {
+					setting: "core.theme",
+					value: "purple",
+				},
 			}),
 		];
 
@@ -332,31 +359,45 @@ describe("the settings listed for the user without a workspace", () => {
 	test("name each setting that takes no workspace value, with the values of the instance and of the caller", async () => {
 		const harness = await startInstance();
 		await succeeded(
-			call(harness, ADMIN, null, "core.setInstanceSetting", {
-				setting: "core.theme",
-				value: "dark",
+			harness.call({
+				actor: ADMIN,
+				workspace: null,
+				operation: "core.setInstanceSetting",
+				input: {
+					setting: "core.theme",
+					value: "dark",
+				},
 			}),
 		);
 		await succeeded(
-			call(harness, ALICE, null, "core.setUserSetting", {
-				setting: "example/editor.spellCheck",
-				value: false,
+			harness.call({
+				actor: ALICE,
+				workspace: null,
+				operation: "core.setUserSetting",
+				input: {
+					setting: "example/editor.spellCheck",
+					value: false,
+				},
 			}),
 		);
 		await succeeded(
-			call(harness, BOB, null, "core.setUserSetting", {
-				setting: "core.theme",
-				value: "light",
+			harness.call({
+				actor: BOB,
+				workspace: null,
+				operation: "core.setUserSetting",
+				input: {
+					setting: "core.theme",
+					value: "light",
+				},
 			}),
 		);
 
-		const listed = await call(
-			harness,
-			ALICE,
-			null,
-			"core.listPersonalSettings",
-			{},
-		);
+		const listed = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.listPersonalSettings",
+			input: {},
+		});
 
 		expect(listed).toEqual({
 			ok: true,
@@ -382,24 +423,33 @@ describe("the settings listed for the user without a workspace", () => {
 	test("holds the instance value of a locked setting the user chose otherwise", async () => {
 		const harness = await startInstance();
 		await succeeded(
-			call(harness, ALICE, null, "core.setUserSetting", {
-				setting: "core.theme",
-				value: "dark",
+			harness.call({
+				actor: ALICE,
+				workspace: null,
+				operation: "core.setUserSetting",
+				input: {
+					setting: "core.theme",
+					value: "dark",
+				},
 			}),
 		);
 		await succeeded(
-			call(harness, ADMIN, null, "core.lockSetting", { setting: "core.theme" }),
+			harness.call({
+				actor: ADMIN,
+				workspace: null,
+				operation: "core.lockSetting",
+				input: { setting: "core.theme" },
+			}),
 		);
 
-		const listed = await call(
-			harness,
-			ALICE,
-			null,
-			"core.listPersonalSettings",
-			{
+		const listed = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.listPersonalSettings",
+			input: {
 				limit: 1,
 			},
-		);
+		});
 
 		expect(listed).toMatchObject({
 			ok: true,
@@ -436,13 +486,12 @@ describe("a page of the settings", () => {
 
 			const listed = page.parse(
 				await succeeded(
-					call(
-						harness,
+					harness.call({
 						actor,
-						operation === "core.listSettings" ? workspace : null,
+						workspace: operation === "core.listSettings" ? workspace : null,
 						operation,
-						{ limit: 1 },
-					),
+						input: { limit: 1 },
+					}),
 				),
 			);
 
@@ -460,15 +509,25 @@ describe("a page of the settings", () => {
 		]);
 		const first = page.parse(
 			await succeeded(
-				call(harness, ALICE, workspace, "core.listSettings", { limit: 2 }),
+				harness.call({
+					actor: ALICE,
+					workspace,
+					operation: "core.listSettings",
+					input: { limit: 2 },
+				}),
 			),
 		);
 
 		const next = page.parse(
 			await succeeded(
-				call(harness, ALICE, workspace, "core.listSettings", {
-					limit: 2,
-					cursor: first.nextCursor,
+				harness.call({
+					actor: ALICE,
+					workspace,
+					operation: "core.listSettings",
+					input: {
+						limit: 2,
+						cursor: first.nextCursor,
+					},
 				}),
 			),
 		);
@@ -487,8 +546,13 @@ describe("a page of the settings", () => {
 			{ actor: ALICE, role: "viewer" },
 		]);
 
-		const listed = await call(harness, ALICE, workspace, "core.listSettings", {
-			cursor: "not-a-cursor",
+		const listed = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "core.listSettings",
+			input: {
+				cursor: "not-a-cursor",
+			},
 		});
 
 		expect(listed).toMatchObject({
@@ -504,9 +568,30 @@ describe("the value of a setting that applies", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "instance",
+				actor: ADMIN,
+				workspace,
+				value: 12,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 
 		const listed = await listedSettingOf(
 			harness,
@@ -531,9 +616,30 @@ describe("the value of a setting that applies", () => {
 			{ actor: ALICE, role: "owner" },
 			{ actor: BOB, role: "viewer" },
 		]);
-		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "instance",
+				actor: ADMIN,
+				workspace,
+				value: 12,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 
 		const effective = await effectiveFontSize(harness, BOB, workspace);
 
@@ -548,8 +654,22 @@ describe("the value of a setting that applies", () => {
 		const other = await harness.createWorkspace("Sales", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "instance", ADMIN, configured, 12));
-		await succeeded(setFontSize(harness, "workspace", ALICE, configured, 16));
+		await succeeded(
+			setFontSize(harness, {
+				level: "instance",
+				actor: ADMIN,
+				workspace: configured,
+				value: 12,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace: configured,
+				value: 16,
+			}),
+		);
 
 		const effective = await effectiveFontSize(harness, ALICE, other);
 
@@ -561,12 +681,31 @@ describe("the value of a setting that applies", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 
 		await succeeded(
-			call(harness, ALICE, null, "core.clearUserSetting", {
-				setting: "example/editor.fontSize",
+			harness.call({
+				actor: ALICE,
+				workspace: null,
+				operation: "core.clearUserSetting",
+				input: {
+					setting: "example/editor.fontSize",
+				},
 			}),
 		);
 
@@ -581,9 +720,23 @@ describe("the value of a setting that applies", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
+		);
 
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 18));
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 18,
+			}),
+		);
 
 		expect(await effectiveFontSize(harness, ALICE, workspace)).toEqual({
 			level: "workspace",
@@ -608,17 +761,37 @@ describe("a plugin reading its setting", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
-
-		const read = await call(
-			harness,
-			ALICE,
-			workspace,
-			"example/editor.readFontSize",
-			{},
+		await succeeded(
+			setFontSize(harness, {
+				level: "instance",
+				actor: ADMIN,
+				workspace,
+				value: 12,
+			}),
 		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
+
+		const read = await harness.call({
+			actor: ALICE,
+			workspace,
+			operation: "example/editor.readFontSize",
+			input: {},
+		});
 
 		expect(read).toEqual({ ok: true, output: { fontSize: 20 } });
 	});
@@ -628,17 +801,30 @@ describe("a plugin reading its setting", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "instance",
+				actor: ADMIN,
+				workspace,
+				value: 12,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 		await succeeded(lockFontSize(harness));
 
-		const read = await call(
-			harness,
-			ALICE,
+		const read = await harness.call({
+			actor: ALICE,
 			workspace,
-			"example/editor.readFontSize",
-			{},
-		);
+			operation: "example/editor.readFontSize",
+			input: {},
+		});
 
 		expect(read).toEqual({ ok: true, output: { fontSize: 12 } });
 	});
@@ -649,13 +835,12 @@ describe("a plugin reading its setting", () => {
 			{ actor: ALICE, role: "owner" },
 		]);
 
-		const read = await call(
-			harness,
-			ALICE,
+		const read = await harness.call({
+			actor: ALICE,
 			workspace,
-			"example/editor.readUndeclared",
-			{},
-		);
+			operation: "example/editor.readUndeclared",
+			input: {},
+		});
 
 		expect(read).toMatchObject({ ok: false, failure: { kind: "internal" } });
 		expect(harness.logEntries).toContainEqual(
@@ -685,16 +870,26 @@ describe("the audit entry of a change", () => {
 			const harness = await startInstance();
 
 			await succeeded(
-				call(harness, actor, null, operation, {
-					setting: "example/editor.fontSize",
-					...input,
+				harness.call({
+					actor,
+					workspace: null,
+					operation,
+					input: {
+						setting: "example/editor.fontSize",
+						...input,
+					},
 				}),
 			);
 
 			const listed = await succeeded(
-				call(harness, ADMIN, null, "core.listInstanceAuditEntries", {
-					limit: 10,
-					cursor: null,
+				harness.call({
+					actor: ADMIN,
+					workspace: null,
+					operation: "core.listInstanceAuditEntries",
+					input: {
+						limit: 10,
+						cursor: null,
+					},
 				}),
 			);
 			expect(listed).toMatchObject({
@@ -722,16 +917,26 @@ describe("the audit entry of a change", () => {
 			]);
 
 			await succeeded(
-				call(harness, ALICE, workspace, operation, {
-					setting: "example/editor.fontSize",
-					...input,
+				harness.call({
+					actor: ALICE,
+					workspace,
+					operation,
+					input: {
+						setting: "example/editor.fontSize",
+						...input,
+					},
 				}),
 			);
 
 			const listed = await succeeded(
-				call(harness, ALICE, workspace, "core.listAuditEntries", {
-					limit: 10,
-					cursor: null,
+				harness.call({
+					actor: ALICE,
+					workspace,
+					operation: "core.listAuditEntries",
+					input: {
+						limit: 10,
+						cursor: null,
+					},
 				}),
 			);
 			expect(listed).toMatchObject({
@@ -774,8 +979,22 @@ describe("a stored value the schema of its setting no longer accepts", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 
 		largest.size = 18;
 
@@ -799,9 +1018,30 @@ describe("a locked setting", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "instance",
+				actor: ADMIN,
+				workspace,
+				value: 12,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
+		);
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 
 		await succeeded(lockFontSize(harness));
 
@@ -823,7 +1063,14 @@ describe("a locked setting", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 
 		await succeeded(lockFontSize(harness));
 
@@ -842,7 +1089,12 @@ describe("a locked setting", () => {
 			]);
 			await succeeded(lockFontSize(harness));
 
-			const refused = await setFontSize(harness, level, ALICE, workspace, 20);
+			const refused = await setFontSize(harness, {
+				level,
+				actor: ALICE,
+				workspace,
+				value: 20,
+			});
 
 			expect(refused).toMatchObject({
 				ok: false,
@@ -862,7 +1114,14 @@ describe("a locked setting", () => {
 		]);
 		await succeeded(lockFontSize(harness));
 
-		await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
+		await succeeded(
+			setFontSize(harness, {
+				level: "instance",
+				actor: ADMIN,
+				workspace,
+				value: 12,
+			}),
+		);
 
 		expect(await effectiveFontSize(harness, ALICE, workspace)).toEqual({
 			level: "instance",
@@ -875,12 +1134,24 @@ describe("a locked setting", () => {
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
 		]);
-		await succeeded(setFontSize(harness, "user", ALICE, workspace, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace,
+				value: 20,
+			}),
+		);
 		await succeeded(lockFontSize(harness));
 
 		await succeeded(
-			call(harness, ADMIN, null, "core.unlockSetting", {
-				setting: "example/editor.fontSize",
+			harness.call({
+				actor: ADMIN,
+				workspace: null,
+				operation: "core.unlockSetting",
+				input: {
+					setting: "example/editor.fontSize",
+				},
 			}),
 		);
 
@@ -908,7 +1179,12 @@ describe("a value set on a level", () => {
 			]);
 			const actor = level === "instance" ? ADMIN : ALICE;
 
-			const refused = await setFontSize(harness, level, actor, workspace, 200);
+			const refused = await setFontSize(harness, {
+				level,
+				actor,
+				workspace,
+				value: 200,
+			});
 
 			expect(refused).toMatchObject({
 				ok: false,
@@ -927,13 +1203,12 @@ describe("a value set on a level", () => {
 			{ actor: ALICE, role: "owner" },
 		]);
 
-		const refused = await call(
-			harness,
-			ALICE,
+		const refused = await harness.call({
+			actor: ALICE,
 			workspace,
-			"core.setWorkspaceSetting",
-			{ setting: "example/editor.spellCheck", value: false },
-		);
+			operation: "core.setWorkspaceSetting",
+			input: { setting: "example/editor.spellCheck", value: false },
+		});
 
 		expect(refused).toMatchObject({
 			ok: false,
@@ -962,9 +1237,14 @@ describe("a value set on a level", () => {
 				{ actor: ALICE, role: "owner" },
 			]);
 
-			const refused = await call(harness, actor, null, operation, {
-				setting: "example/editor.fontSize",
-				value: 16,
+			const refused = await harness.call({
+				actor,
+				workspace: null,
+				operation,
+				input: {
+					setting: "example/editor.fontSize",
+					value: 16,
+				},
 			});
 
 			expect(refused).toMatchObject({
@@ -991,9 +1271,14 @@ describe("a value set on a level", () => {
 			{ actor: ALICE, role: "viewer" },
 		]);
 
-		const set = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "example/editor.theme",
-			value: "  dark  ",
+		const set = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.setUserSetting",
+			input: {
+				setting: "example/editor.theme",
+				value: "  dark  ",
+			},
 		});
 
 		expect(set).toMatchObject({ ok: true, output: { value: "dark" } });
@@ -1008,9 +1293,14 @@ describe("a value set on a level", () => {
 	test("is refused for a setting no active plugin declares", async () => {
 		const harness = await startInstance();
 
-		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "example/editor.lineHeight",
-			value: 2,
+		const refused = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.setUserSetting",
+			input: {
+				setting: "example/editor.lineHeight",
+				value: 2,
+			},
 		});
 
 		expect(refused).toMatchObject({
@@ -1022,9 +1312,14 @@ describe("a value set on a level", () => {
 	test("is refused for a setting under the name of the core that the core does not declare", async () => {
 		const harness = await startInstance();
 
-		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "core.fontSize",
-			value: 2,
+		const refused = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.setUserSetting",
+			input: {
+				setting: "core.fontSize",
+				value: 2,
+			},
 		});
 
 		expect(refused).toMatchObject({
@@ -1048,7 +1343,14 @@ describe("a value set on a level", () => {
 			{ actor: ALICE, role: "viewer" },
 		]);
 
-		await succeeded(setFontSize(harness, "user", ALICE, accounts, 20));
+		await succeeded(
+			setFontSize(harness, {
+				level: "user",
+				actor: ALICE,
+				workspace: accounts,
+				value: 20,
+			}),
+		);
 
 		expect([
 			await effectiveFontSize(harness, ALICE, accounts),
@@ -1080,9 +1382,14 @@ describe("the size of a value", () => {
 		const harness = await startInstanceDeclaring([recentSizes]);
 		const zeros = new Array(30_000).fill(0);
 
-		const refused = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "example/editor.recentSizes",
-			value: zeros,
+		const refused = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.setUserSetting",
+			input: {
+				setting: "example/editor.recentSizes",
+				value: zeros,
+			},
 		});
 
 		expect(refused).toMatchObject({
@@ -1095,9 +1402,14 @@ describe("the size of a value", () => {
 		const harness = await startInstanceDeclaring([signature]);
 		const longest = "x".repeat(65_536 - '""'.length);
 
-		const taken = await call(harness, ALICE, null, "core.setUserSetting", {
-			setting: "example/editor.signature",
-			value: longest,
+		const taken = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.setUserSetting",
+			input: {
+				setting: "example/editor.signature",
+				value: longest,
+			},
 		});
 
 		expect(taken).toMatchObject({ ok: true });
@@ -1119,7 +1431,12 @@ describe("who sets a value or a lock", () => {
 				{ actor: ALICE, role: "owner" },
 			]);
 
-			const refused = await call(harness, ALICE, null, operation, input);
+			const refused = await harness.call({
+				actor: ALICE,
+				workspace: null,
+				operation,
+				input,
+			});
 
 			expect(refused).toMatchObject({
 				ok: false,
@@ -1146,10 +1463,22 @@ describe("who sets a value or a lock", () => {
 			const workspace = await harness.createWorkspace("Accounts", [
 				{ actor: ALICE, role: "owner" },
 			]);
-			await succeeded(setFontSize(harness, "instance", ADMIN, workspace, 12));
+			await succeeded(
+				setFontSize(harness, {
+					level: "instance",
+					actor: ADMIN,
+					workspace,
+					value: 12,
+				}),
+			);
 			await succeeded(lockFontSize(harness));
 
-			const refused = await call(harness, ALICE, null, operation, input);
+			const refused = await harness.call({
+				actor: ALICE,
+				workspace: null,
+				operation,
+				input,
+			});
 
 			expect(refused).toMatchObject({
 				ok: false,
@@ -1172,13 +1501,12 @@ describe("who sets a value or a lock", () => {
 	test("refuses the instance values and locks to an actor who is not an instance admin", async () => {
 		const harness = await startInstance();
 
-		const refused = await call(
-			harness,
-			ALICE,
-			null,
-			"core.listInstanceSettings",
-			{},
-		);
+		const refused = await harness.call({
+			actor: ALICE,
+			workspace: null,
+			operation: "core.listInstanceSettings",
+			input: {},
+		});
 
 		expect(refused).toMatchObject({
 			ok: false,
@@ -1194,13 +1522,12 @@ describe("who sets a value or a lock", () => {
 				{ actor: ALICE, role },
 			]);
 
-			const refused = await setFontSize(
-				harness,
-				"workspace",
-				ALICE,
+			const refused = await setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
 				workspace,
-				16,
-			);
+				value: 16,
+			});
 
 			expect(refused).toMatchObject({
 				ok: false,
@@ -1219,15 +1546,21 @@ describe("who sets a value or a lock", () => {
 			{ actor: ALICE, role: "owner" },
 			{ actor: BOB, role: "viewer" },
 		]);
-		await succeeded(setFontSize(harness, "workspace", ALICE, workspace, 16));
-
-		const refused = await call(
-			harness,
-			BOB,
-			workspace,
-			"core.clearWorkspaceSetting",
-			{ setting: "example/editor.fontSize" },
+		await succeeded(
+			setFontSize(harness, {
+				level: "workspace",
+				actor: ALICE,
+				workspace,
+				value: 16,
+			}),
 		);
+
+		const refused = await harness.call({
+			actor: BOB,
+			workspace,
+			operation: "core.clearWorkspaceSetting",
+			input: { setting: "example/editor.fontSize" },
+		});
 
 		expect(refused).toMatchObject({
 			ok: false,
@@ -1245,13 +1578,12 @@ describe("who sets a value or a lock", () => {
 			{ actor: ALICE, role: "owner" },
 		]);
 
-		const refused = await call(
-			harness,
-			BOB,
+		const refused = await harness.call({
+			actor: BOB,
 			workspace,
-			"core.listSettings",
-			{},
-		);
+			operation: "core.listSettings",
+			input: {},
+		});
 
 		expect(refused).toMatchObject({
 			ok: false,
@@ -1262,24 +1594,33 @@ describe("who sets a value or a lock", () => {
 	test("shows the instance admin the instance values and locks without a membership", async () => {
 		const harness = await startInstance();
 		await succeeded(
-			call(harness, ADMIN, null, "core.setInstanceSetting", {
-				setting: "example/editor.fontSize",
-				value: 12,
+			harness.call({
+				actor: ADMIN,
+				workspace: null,
+				operation: "core.setInstanceSetting",
+				input: {
+					setting: "example/editor.fontSize",
+					value: 12,
+				},
 			}),
 		);
 		await succeeded(
-			call(harness, ADMIN, null, "core.lockSetting", {
-				setting: "example/editor.spellCheck",
+			harness.call({
+				actor: ADMIN,
+				workspace: null,
+				operation: "core.lockSetting",
+				input: {
+					setting: "example/editor.spellCheck",
+				},
 			}),
 		);
 
-		const listed = await call(
-			harness,
-			ADMIN,
-			null,
-			"core.listInstanceSettings",
-			{},
-		);
+		const listed = await harness.call({
+			actor: ADMIN,
+			workspace: null,
+			operation: "core.listInstanceSettings",
+			input: {},
+		});
 
 		expect(listed).toMatchObject({
 			ok: true,

@@ -446,12 +446,33 @@ describe("the body of a note in the reference view", () => {
 	});
 
 	test.each([
-		["typed after it", "Hel", 3, "lo", "Hel w", "Hello w"],
-		["deleted before it", "abc", 3, "X", "ab", "abX"],
-		["typed before it", "abc", 0, "X", "abcd", "Xabcd"],
-	] as const)(
-		"keeps a change of another member that arrived after the view showed the body it was edited from (%s)",
-		(_case, shown, index, inserted, edited, expected) => {
+		{
+			case: "typed after it",
+			shown: "Hel",
+			index: 3,
+			inserted: "lo",
+			edited: "Hel w",
+			expected: "Hello w",
+		},
+		{
+			case: "deleted before it",
+			shown: "abc",
+			index: 3,
+			inserted: "X",
+			edited: "ab",
+			expected: "abX",
+		},
+		{
+			case: "typed before it",
+			shown: "abc",
+			index: 0,
+			inserted: "X",
+			edited: "abcd",
+			expected: "Xabcd",
+		},
+	])(
+		"keeps a change of another member that arrived after the view showed the body it was edited from ($case)",
+		({ shown, index, inserted, edited, expected }) => {
 			const fake = new FakeWorkspace();
 			const { editor } = editedBody(fake);
 			const body = openedWith(fake, shown);
