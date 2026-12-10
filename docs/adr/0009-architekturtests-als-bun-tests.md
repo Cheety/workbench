@@ -22,6 +22,8 @@ Dass keine Biome-Regel stillgelegt wird, prüft eine Suche in allen Quelltext-, 
 
 Dass das Gate die Biome-Version nutzt, für die `biome.json` geschrieben ist, prüft ein Vergleich: `@biomejs/biome` steht in den `devDependencies` der Wurzel-`package.json` als exakte Version, ohne `^`, `~`, Vergleich, Platzhalter oder Tag, und gleicht der Version im `$schema` von `biome.json` (`https://biomejs.dev/schemas/<Version>/schema.json`). Regeln aus `nursery` dürfen sich zwischen zwei Versionen ändern oder umbenannt werden; ein Bereich ließe das Gate mit einer Neuinstallation still anders prüfen, und ein Update wird so eine bewusste Änderung an beiden Stellen. Erwogen wurde, `$schema` auf die Schema-Datei im installierten Paket zeigen zu lassen; dann stimmten Schema und Paket immer überein, aber die Abhängigkeit dürfte weiter ein Bereich sein.
 
+Dass kein Sammelbecken entsteht, prüft eine Suche über die Pfade aller Dateien der Pakete, Tests eingeschlossen: Kein Verzeichnis und keine Datei (Name bis zum ersten Punkt) heißt `util`, `utils`, `helper`, `helpers`, `common`, `shared` oder `misc`; ein zusammengesetzter Name wie `shared-modules.ts` benennt, was er enthält, und zählt nicht.
+
 ## Consequences
 
 - Die Liste der Fachbegriffe ist nie vollständig. Wer ein fachliches Plugin anlegt, trägt dessen Kernbegriffe in `packages/architecture/src/domain-language.ts` ein.
