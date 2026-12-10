@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
 import {
 	type OperationHarness,
 	startOperationHarness,

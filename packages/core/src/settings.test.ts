@@ -9,7 +9,7 @@ import {
 	type SettingLevel,
 } from "@workbench/sdk";
 import { z } from "zod";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,

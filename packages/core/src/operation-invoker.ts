@@ -2,14 +2,44 @@ import {
 	type Actor,
 	InvokedOperationFailedError,
 	type OperationInvoker,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { TransactionSQL } from "bun";
 import { describeThrown } from "./failure-reason.ts";
 import type { Logger } from "./logger.ts";
-import type { NestedCalls, OperationPipeline } from "./operation-pipeline.ts";
+import type {
+	OperationCall,
+	OperationFailure,
+	OperationResult,
+} from "./operation-call.ts";
 import { StatementRefusedError } from "./transaction-deadline.ts";
 
-export type NestedPipeline = Pick<OperationPipeline, "nestedCalls">;
+export type Reauthorization = {
+	readonly operation: string;
+	readonly actor: Actor;
+	readonly workspace: WorkspaceId;
+};
+
+export type ReauthorizationResult =
+	| { readonly ok: true }
+	| { readonly ok: false; readonly failure: OperationFailure };
+
+export type NestedCalls = {
+	invokeWithin(
+		transaction: TransactionSQL,
+		call: OperationCall,
+	): Promise<OperationResult>;
+	authorizeWithin(
+		transaction: TransactionSQL,
+		reauthorization: Reauthorization,
+	): Promise<ReauthorizationResult>;
+	recordDenials(): Promise<void>;
+	committed(): void;
+};
+
+export type NestedPipeline = {
+	nestedCalls(): NestedCalls;
+};
 
 export type AttemptTransaction = {
 	readonly transaction: TransactionSQL;

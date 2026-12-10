@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
 import { roleName } from "./role-name.ts";
 import { keepSecret, type SecretHolder } from "./secrets.ts";
 import { SecretsKey } from "./secrets-key.ts";

@@ -1,4 +1,4 @@
-import type { FailureKind } from "./operation-pipeline.ts";
+import type { FailureKind } from "./operation-call.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 
 export type ProblemKind =

@@ -18,10 +18,10 @@ import { createJobQueue } from "../job-queue.ts";
 import type { PluginPackage, RunningPlugins } from "../kernel.ts";
 import type { Logger } from "../logger.ts";
 import { grantMembership } from "../memberships.ts";
+import type { OperationResult } from "../operation-call.ts";
 import {
 	createOperationPipeline,
 	type OperationPipeline,
-	type OperationResult,
 } from "../operation-pipeline.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
@@ -55,7 +55,7 @@ export type {
 	FailureKind,
 	OperationFailure,
 	OperationResult,
-} from "../operation-pipeline.ts";
+} from "../operation-call.ts";
 
 import { EVERY_JOB } from "../worker-jobs.ts";
 import { testSecretsKey } from "./secrets-key.ts";

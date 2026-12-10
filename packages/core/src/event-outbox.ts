@@ -22,9 +22,9 @@ import {
 	type AttemptTransaction,
 	attemptAuditingDenials,
 	invokerWithin,
+	type NestedCalls,
 	type NestedPipeline,
 } from "./operation-invoker.ts";
-import type { NestedCalls } from "./operation-pipeline.ts";
 import { pluginOwner } from "./owner.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";

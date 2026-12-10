@@ -1,4 +1,4 @@
-import type { OperationFailure } from "./operation-pipeline.ts";
+import type { OperationFailure } from "./operation-call.ts";
 
 export const WORKSPACE_NOT_FOUND: OperationFailure = {
 	code: "workspace_not_found",

@@ -26,9 +26,10 @@ import {
 	type AttemptTransaction,
 	attemptAuditingDenials,
 	invokerWithin,
+	type NestedCalls,
 	type NestedPipeline,
+	type Reauthorization,
 } from "./operation-invoker.ts";
-import type { NestedCalls, Reauthorization } from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";

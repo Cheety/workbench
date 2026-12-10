@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { OperationFailure } from "./operation-pipeline.ts";
+import type { OperationFailure } from "./operation-call.ts";
 import { toProblemDetails } from "./problem-details.ts";
 
 describe("problem details of a failed operation", () => {

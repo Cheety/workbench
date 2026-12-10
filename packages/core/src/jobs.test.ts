@@ -17,7 +17,7 @@ import { Secret } from "./config.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
 import { grantMembership } from "./memberships.ts";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
 import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,

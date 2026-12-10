@@ -10,7 +10,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
 import {
 	type OperationHarness,
 	type OperationHarnessOptions,

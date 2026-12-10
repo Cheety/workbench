@@ -12,10 +12,10 @@ import { setSystemTimer } from "./hook-timeout.ts";
 import { isInstanceAdminOf } from "./instance-admins.ts";
 import { type PluginPackage, startPlugins } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
+import type { OperationResult } from "./operation-call.ts";
 import {
 	createOperationPipeline,
 	type OperationPipeline,
-	type OperationResult,
 } from "./operation-pipeline.ts";
 import { roleName } from "./role-name.ts";
 import {

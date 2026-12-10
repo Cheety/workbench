@@ -4,7 +4,6 @@ import {
 	type OperationAuth,
 	type OperationContext,
 	OperationError,
-	type OperationFailureKind,
 	type OperationKind,
 	type OperationTarget,
 	type WorkspaceId,
@@ -46,6 +45,16 @@ import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
 import { objectRegisterOf } from "./object-register.ts";
+import type {
+	OperationCall,
+	OperationFailure,
+	OperationResult,
+} from "./operation-call.ts";
+import type {
+	NestedPipeline,
+	Reauthorization,
+	ReauthorizationResult,
+} from "./operation-invoker.ts";
 import {
 	type ExecutionDenial,
 	type InstanceContext,
@@ -72,31 +81,7 @@ import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
-export type OperationCall = {
-	readonly operation: string;
-	readonly actor: Actor;
-	readonly apiToken: CallingToken | null;
-	readonly idempotencyKey: string | null;
-	/** As the caller named it; no workspace has an ID that is no `WorkspaceId`. */
-	readonly workspace: string | null;
-	readonly input: unknown;
-	readonly correlationId: string;
-};
-
 type CallInScope = OperationCall & { readonly workspace: WorkspaceId | null };
-
-export type FailureKind = OperationFailureKind;
-
-export type OperationFailure = {
-	readonly code: string;
-	readonly kind: FailureKind;
-	readonly detail: string;
-	readonly issues: readonly ValidationIssue[];
-};
-
-export type OperationResult =
-	| { readonly ok: true; readonly output: unknown }
-	| { readonly ok: false; readonly failure: OperationFailure };
 
 export type OperationPipelineOptions = {
 	readonly sql: SQL;
@@ -125,35 +110,11 @@ export type OperationPipelineOptions = {
 	readonly logger: Logger;
 };
 
-export type Reauthorization = {
-	readonly operation: string;
-	readonly actor: Actor;
-	readonly workspace: WorkspaceId;
-};
-
-export type ReauthorizationResult =
-	| { readonly ok: true }
-	| { readonly ok: false; readonly failure: OperationFailure };
-
-export type NestedCalls = {
-	invokeWithin(
-		transaction: TransactionSQL,
-		call: OperationCall,
-	): Promise<OperationResult>;
-	authorizeWithin(
-		transaction: TransactionSQL,
-		reauthorization: Reauthorization,
-	): Promise<ReauthorizationResult>;
-	recordDenials(): Promise<void>;
-	committed(): void;
-};
-
-export type OperationPipeline = {
+export type OperationPipeline = NestedPipeline & {
 	invoke(call: OperationCall): Promise<OperationResult>;
 	listExecutableOperations(
 		request: ExecutableOperationsRequest,
 	): Promise<ExecutableOperationsResult>;
-	nestedCalls(): NestedCalls;
 };
 
 function unknownOperation(name: string): OperationFailure {
