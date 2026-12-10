@@ -6,6 +6,7 @@ import {
 	defineOperation,
 	defineRight,
 	defineSetting,
+	isActorId,
 	isWorkspaceId,
 	type OperationContext,
 	workspaceDeleted,
@@ -142,7 +143,7 @@ export const listNoteTemplates = defineOperation({
 const accessedNoteRow = z.object({
 	workspace_id: z.string().refine(isWorkspaceId),
 	holder_kind: z.enum(ACTOR_KINDS).nullable(),
-	holder_id: z.string().nullable(),
+	holder_id: z.string().refine(isActorId).nullable(),
 });
 
 function accessedNoteOf(row: z.infer<typeof accessedNoteRow>): AccessedObject {

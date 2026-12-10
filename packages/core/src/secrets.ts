@@ -1,5 +1,6 @@
 import {
 	type Actor,
+	type ActorId,
 	defineRight,
 	type OperationContext,
 	OperationError,
@@ -36,8 +37,8 @@ export const personalSecretManage = defineRight({
 export type SecretHolder =
 	| { readonly scope: "instance" }
 	| { readonly scope: "workspace"; readonly workspace: WorkspaceId }
-	| { readonly scope: "user"; readonly user: string }
-	| { readonly scope: "service_account"; readonly serviceAccount: string };
+	| { readonly scope: "user"; readonly user: ActorId }
+	| { readonly scope: "service_account"; readonly serviceAccount: ActorId };
 
 type HolderColumns = {
 	readonly workspace: WorkspaceId | null;

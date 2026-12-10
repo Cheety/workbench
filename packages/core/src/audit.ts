@@ -1,6 +1,7 @@
 import {
 	ACTOR_KINDS,
 	type Actor,
+	type ActorId,
 	defineCronJob,
 	defineOperation,
 	defineRight,
@@ -12,6 +13,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import {
 	AUDITED_PLUGIN_DATA,
+	type AuditedActor,
 	type AuditedOverride,
 	type AuditedPlugin,
 	type AuditedPluginData,
@@ -73,14 +75,14 @@ const LOGIN_SUCCESSES = ["logged_in", "user_created"] as const;
 
 export type FailedLogin = {
 	readonly result: "login_failed";
-	readonly user: string | null;
+	readonly user: ActorId | null;
 	readonly reason: LoginFailure;
 };
 
 export type LoginOutcome =
 	| {
 			readonly result: (typeof LOGIN_SUCCESSES)[number];
-			readonly user: string;
+			readonly user: ActorId;
 	  }
 	| FailedLogin;
 
@@ -101,7 +103,7 @@ export type AuditOutcome =
 export type NewAuditEntry = {
 	readonly id: string;
 	readonly occurredAt: Date;
-	readonly actor: Actor;
+	readonly actor: AuditedActor;
 	readonly apiTokenId: string | null;
 	readonly operation: string;
 	readonly workspace: WorkspaceId | null;
@@ -266,7 +268,7 @@ function sourceOf(row: AuditEntryRow): { readonly source?: AuditedSource } {
 	return { source: { publisher, url } };
 }
 
-function memberOf(row: AuditEntryRow): Actor | null {
+function memberOf(row: AuditEntryRow): AuditedActor | null {
 	if (row.member_kind === null && row.member_id === null) return null;
 	if (row.member_kind === null || row.member_id === null)
 		throw new InconsistentAuditEntryError(row.id, "names half a member");
@@ -276,7 +278,7 @@ function memberOf(row: AuditEntryRow): Actor | null {
 type ListedOutcome =
 	| {
 			readonly result: "succeeded";
-			readonly member: Actor | null;
+			readonly member: AuditedActor | null;
 			readonly role: RoleName | null;
 			readonly rights?: string[];
 			readonly subjectApiTokenId?: string;
@@ -290,7 +292,7 @@ type ListedOutcome =
 	| {
 			readonly result: "denied";
 			readonly reason: DenialReason;
-			readonly member?: Actor;
+			readonly member?: AuditedActor;
 	  };
 
 function outcomeOf(row: AuditEntryRow): ListedOutcome {
@@ -369,7 +371,7 @@ type InstanceAuditEntry = z.infer<typeof instanceAuditEntry>;
 
 type LoggedInUser = z.infer<typeof loggedInUser>;
 
-function actorOf(row: AuditEntryRow): Actor | null {
+function actorOf(row: AuditEntryRow): AuditedActor | null {
 	if (row.actor_kind === null && row.actor_id === null) return null;
 	if (row.actor_kind === null || row.actor_id === null)
 		throw new InconsistentAuditEntryError(row.id, "names half an actor");

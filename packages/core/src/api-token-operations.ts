@@ -1,5 +1,11 @@
-import { type Actor, defineRight, OperationError } from "@workbench/sdk";
+import {
+	type Actor,
+	type ActorId,
+	defineRight,
+	OperationError,
+} from "@workbench/sdk";
 import { z } from "zod";
+import { actorIdInputSchema, actorIdSchema } from "./actor-id.ts";
 import {
 	apiTokenHash,
 	type CallingToken,
@@ -58,7 +64,7 @@ const listedNames = z.array(z.string()).nullable();
 
 const listedScope = { operations: listedNames, workspaces: listedNames };
 
-function holderOf(ctx: InstanceContext): string {
+function holderOf(ctx: InstanceContext): ActorId {
 	if (ctx.actor.kind !== "service_account")
 		throw new OperationError(
 			"rejected",
@@ -123,7 +129,7 @@ type RequestedScope = {
 };
 
 type NewApiToken = {
-	readonly holder: string;
+	readonly holder: ActorId;
 	readonly scope: TokenScope;
 	readonly createdAt: Date;
 	readonly expiresAt: Date;
@@ -213,8 +219,8 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 	name: "createServiceAccountApiToken",
 	kind: "mutation",
 	right: serviceAccountManage.name,
-	input: z.object({ serviceAccount: z.uuid(), ...requestedToken }),
-	output: z.object({ serviceAccount: z.string(), ...createdTokenOutput }),
+	input: z.object({ serviceAccount: actorIdInputSchema, ...requestedToken }),
+	output: z.object({ serviceAccount: actorIdSchema, ...createdTokenOutput }),
 	execute: async ({ serviceAccount, ...requested }, ctx) => {
 		const member: Actor = { kind: "service_account", id: serviceAccount };
 		if (ctx.isInstanceAdmin(member))
@@ -274,7 +280,7 @@ const listedTokensOutput = z.object({
 
 async function listApiTokensOf(
 	ctx: InstanceContext,
-	holder: string,
+	holder: ActorId,
 	request: PageRequest,
 ): Promise<z.infer<typeof listedTokensOutput>> {
 	const page = await pageOf(listedTokens, request, (after, upTo) => {
@@ -314,7 +320,7 @@ export const listServiceAccountApiTokensOperation = defineInstanceOperation({
 	kind: "query",
 	right: serviceAccountManage.name,
 	input: z.object({
-		serviceAccount: z.uuid(),
+		serviceAccount: actorIdInputSchema,
 		...newestFirstPageRequestFields,
 	}),
 	output: listedTokensOutput,
@@ -330,7 +336,7 @@ const revokedTokenOutput = { id: z.string(), revokedAt: z.iso.datetime() };
 
 async function revokeApiTokenOf(
 	ctx: InstanceContext,
-	holder: string,
+	holder: ActorId,
 	id: string,
 ) {
 	const rows = await ctx.sql`
@@ -371,8 +377,8 @@ export const revokeServiceAccountApiTokenOperation = defineInstanceOperation({
 	name: "revokeServiceAccountApiToken",
 	kind: "mutation",
 	right: serviceAccountManage.name,
-	input: z.object({ serviceAccount: z.uuid(), id: z.uuid() }),
-	output: z.object({ serviceAccount: z.string(), ...revokedTokenOutput }),
+	input: z.object({ serviceAccount: actorIdInputSchema, id: z.uuid() }),
+	output: z.object({ serviceAccount: actorIdSchema, ...revokedTokenOutput }),
 	execute: async ({ serviceAccount, id }, ctx) => {
 		const member: Actor = { kind: "service_account", id: serviceAccount };
 		if (ctx.isInstanceAdmin(member))

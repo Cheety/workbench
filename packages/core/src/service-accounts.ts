@@ -1,11 +1,14 @@
 import {
 	type Actor,
+	type ActorId,
+	actorId,
 	defineRight,
 	OperationError,
 	type Sql,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdInputSchema, actorIdSchema } from "./actor-id.ts";
 import { apiTokenHash } from "./api-tokens.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
@@ -32,7 +35,7 @@ export type ServiceAccountSources = {
 };
 
 export type IssuedToken = {
-	readonly serviceAccountId: string;
+	readonly serviceAccountId: ActorId;
 	readonly token: Secret;
 	readonly expiresAt: Date;
 };
@@ -86,7 +89,7 @@ export async function createServiceAccount(
 	sources: ServiceAccountSources,
 ): Promise<IssuedToken> {
 	checkValidDays(account.validDays);
-	const serviceAccountId = sources.newId();
+	const serviceAccountId = actorId(sources.newId());
 	const tokenId = sources.newId();
 	const token = sources.newToken();
 	const createdAt = sources.now();
@@ -108,7 +111,7 @@ export const serviceAccountManage = defineRight({
 });
 
 const describedServiceAccount = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	plugin: z.string().nullable(),
 	createdAt: z.iso.datetime(),
@@ -118,7 +121,7 @@ const describedServiceAccount = z.object({
 type DescribedServiceAccount = z.infer<typeof describedServiceAccount>;
 
 const storedServiceAccount = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	plugin: z.string().nullable(),
 	created_at: z.date(),
@@ -157,7 +160,7 @@ const serviceAccountId = z.guid();
 
 export async function getServiceAccount(
 	sql: Sql,
-	id: string,
+	id: ActorId,
 ): Promise<StoredServiceAccount> {
 	return onlyServiceAccountOf(
 		await sql`
@@ -171,7 +174,7 @@ const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
 
 export async function isDeactivatedOrMissingServiceAccount(
 	sql: Sql,
-	id: string,
+	id: ActorId,
 ): Promise<boolean> {
 	const [found] = z
 		.array(deactivationRow)
@@ -233,7 +236,7 @@ export const createServiceAccountOperation = defineInstanceOperation({
 	input: z.object({ name: serviceAccountNameSchema }),
 	output: describedServiceAccount,
 	execute: async ({ name }, ctx) => {
-		const id = ctx.newId();
+		const id = actorId(ctx.newId());
 		const createdAt = ctx.now();
 		await insertServiceAccount(ctx.sql, { id, name, createdAt });
 		return {
@@ -253,7 +256,10 @@ export const renameServiceAccountOperation = defineInstanceOperation({
 	name: "renameServiceAccount",
 	kind: "mutation",
 	right: serviceAccountManage.name,
-	input: z.object({ serviceAccount: z.uuid(), name: serviceAccountNameSchema }),
+	input: z.object({
+		serviceAccount: actorIdInputSchema,
+		name: serviceAccountNameSchema,
+	}),
 	output: describedServiceAccount,
 	execute: async ({ serviceAccount, name }, ctx) =>
 		describeServiceAccount(
@@ -272,7 +278,7 @@ export const deactivateServiceAccountOperation = defineInstanceOperation({
 	name: "deactivateServiceAccount",
 	kind: "mutation",
 	right: serviceAccountManage.name,
-	input: z.object({ serviceAccount: z.uuid() }),
+	input: z.object({ serviceAccount: actorIdInputSchema }),
 	output: describedServiceAccount,
 	execute: async ({ serviceAccount }, ctx) => {
 		const member: Actor = { kind: "service_account", id: serviceAccount };

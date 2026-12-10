@@ -12,6 +12,7 @@ import {
 	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import { objectKey } from "./object-register.ts";
 import { isPluginId, PLUGIN_ID_PATTERN } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
@@ -139,7 +140,7 @@ export type Revocation =
 	| { readonly kind: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly kind: "actor"; readonly actor: Actor };
 
-const actorSchema = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
+const actorSchema = z.object({ kind: z.enum(ACTOR_KINDS), id: actorIdSchema });
 
 export const revocationSchema = z.discriminatedUnion("kind", [
 	z.object({

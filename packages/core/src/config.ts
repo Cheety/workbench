@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
+import { actorIdInputSchema } from "./actor-id.ts";
 import { MAX_ARTIFACT_ARCHIVE_BYTES } from "./artifact-archive.ts";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
@@ -166,7 +167,7 @@ function commaList() {
 		);
 }
 
-const actorIds = commaList().pipe(z.array(z.uuid()));
+const actorIds = commaList().pipe(z.array(actorIdInputSchema));
 
 function absolutePath(fallback: string) {
 	return z

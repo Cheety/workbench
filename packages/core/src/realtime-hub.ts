@@ -1,5 +1,6 @@
 import {
 	type Actor,
+	type ActorId,
 	type ActorKind,
 	isWorkspaceId,
 	type ObjectPresence,
@@ -230,7 +231,7 @@ function isCovered(
 
 const IS_DEACTIVATED_OR_MISSING: Record<
 	ActorKind,
-	(sql: SQL, id: string) => Promise<boolean>
+	(sql: SQL, id: ActorId) => Promise<boolean>
 > = {
 	user: isDeactivatedOrMissingUser,
 	service_account: isDeactivatedOrMissingServiceAccount,

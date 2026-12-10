@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type Actor, workspaceId } from "@workbench/sdk";
+import { type Actor, type ActorId, workspaceId } from "@workbench/sdk";
 import { SQL } from "bun";
 import { authenticateToken } from "../api-tokens.ts";
 import type { PluginClient } from "../client/client-catalog.ts";
@@ -79,7 +79,7 @@ export class OidcIdentityNotLinkedError extends Error {
 
 export type IdentifiedToken = {
 	readonly token: string;
-	readonly serviceAccountId: string;
+	readonly serviceAccountId: ActorId;
 	readonly apiTokenId: string;
 };
 
@@ -101,9 +101,9 @@ export type ApiInstance = {
 	issueToken(role: string): Promise<string>;
 	issueIdentifiedToken(role: string): Promise<IdentifiedToken>;
 	issueInstanceAdminToken(): Promise<IdentifiedToken>;
-	createUser(name: string, password: string): Promise<string>;
-	createInstanceAdminUser(name: string, password: string): Promise<string>;
-	linkOidcIdentity(user: string, subject: string): Promise<void>;
+	createUser(name: string, password: string): Promise<ActorId>;
+	createInstanceAdminUser(name: string, password: string): Promise<ActorId>;
+	linkOidcIdentity(user: ActorId, subject: string): Promise<void>;
 	setClock(now: Date): void;
 	post(
 		path: string,
@@ -330,7 +330,7 @@ async function startedApiInstance(
 	const createTestUser = async (
 		name: string,
 		password: string,
-	): Promise<string> => {
+	): Promise<ActorId> => {
 		const creation = await createUser(
 			database.sql,
 			{ name, password: new Secret(password) },

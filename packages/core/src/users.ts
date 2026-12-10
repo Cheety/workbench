@@ -1,5 +1,7 @@
 import {
 	type Actor,
+	type ActorId,
+	actorId,
 	defineRight,
 	OperationError,
 	type Sql,
@@ -8,6 +10,7 @@ import {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdInputSchema, actorIdSchema } from "./actor-id.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
 import {
@@ -96,7 +99,7 @@ export async function insertHashedUser(
 }
 
 export type UserCreation =
-	| { readonly created: true; readonly id: string }
+	| { readonly created: true; readonly id: ActorId }
 	| { readonly created: false; readonly reason: "user_name_taken" };
 
 export async function createUser(
@@ -105,7 +108,7 @@ export async function createUser(
 	sources: UserSources,
 ): Promise<UserCreation> {
 	checkPassword(user.password);
-	const id = sources.newId();
+	const id = actorId(sources.newId());
 	const creation = await insertHashedUser(sql, {
 		id,
 		name: user.name,
@@ -118,7 +121,7 @@ export async function createUser(
 }
 
 export type StoredUser = {
-	readonly id: string;
+	readonly id: ActorId;
 	readonly name: string;
 	readonly passwordHash: string | null;
 	readonly isDeactivated: boolean;
@@ -126,7 +129,7 @@ export type StoredUser = {
 
 const storedUserRow = z
 	.object({
-		id: z.string(),
+		id: actorIdSchema,
 		name: z.string(),
 		password_hash: z.string().nullable(),
 		deactivated_at: z.date().nullable(),
@@ -165,7 +168,7 @@ async function findHeldDeactivation(
 
 export async function isDeactivatedOrMissingUser(
 	sql: Sql,
-	id: string,
+	id: ActorId,
 ): Promise<boolean> {
 	if (!userId.safeParse(id).success) return true;
 	const found = await findHeldDeactivation(sql, id);
@@ -199,7 +202,7 @@ export const userManage = defineRight({
 });
 
 const describedUser = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	createdAt: z.iso.datetime(),
 	deactivatedAt: z.iso.datetime().nullable(),
@@ -208,7 +211,7 @@ const describedUser = z.object({
 type DescribedUser = z.infer<typeof describedUser>;
 
 const managedUserRow = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	created_at: z.date(),
 	deactivated_at: z.date().nullable(),
@@ -238,7 +241,7 @@ function onlyUserOf(rows: readonly unknown[]): ManagedUserRow | undefined {
 	return found;
 }
 
-async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+async function getUser(sql: Sql, id: ActorId): Promise<ManagedUserRow> {
 	const found = onlyUserOf(
 		await sql`
 			SELECT id, name, created_at, deactivated_at
@@ -249,7 +252,7 @@ async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
 	return found;
 }
 
-async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+async function holdUser(sql: Sql, id: ActorId): Promise<ManagedUserRow> {
 	const found = onlyUserOf(
 		await sql`
 			SELECT id, name, created_at, deactivated_at
@@ -278,7 +281,7 @@ async function workspacesOfMember(
 		.map(({ workspace_id }) => workspace_id);
 }
 
-function manageableUser(ctx: InstanceContext, user: string): Actor {
+function manageableUser(ctx: InstanceContext, user: ActorId): Actor {
 	const member: Actor = { kind: "user", id: user };
 	if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
 	return member;
@@ -286,7 +289,7 @@ function manageableUser(ctx: InstanceContext, user: string): Actor {
 
 const affectedUser = (
 	_input: unknown,
-	{ id }: { readonly id: string },
+	{ id }: { readonly id: ActorId },
 ): AuditSubject => ({
 	...NO_AUDIT_SUBJECT,
 	member: { kind: "user", id },
@@ -296,7 +299,7 @@ export const deactivateUserOperation = defineInstanceOperation({
 	name: "deactivateUser",
 	kind: "mutation",
 	right: userManage.name,
-	input: z.object({ user: z.uuid() }),
+	input: z.object({ user: actorIdInputSchema }),
 	output: describedUser,
 	execute: async ({ user }, ctx) => {
 		const member = manageableUser(ctx, user);
@@ -326,7 +329,7 @@ export const deleteUserOperation = defineInstanceOperation({
 	name: "deleteUser",
 	kind: "mutation",
 	right: userManage.name,
-	input: z.object({ user: z.uuid() }),
+	input: z.object({ user: actorIdInputSchema }),
 	output: deletedUser,
 	execute: async ({ user }, ctx) => {
 		manageableUser(ctx, user);

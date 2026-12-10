@@ -1,4 +1,5 @@
 import {
+	type ActorId,
 	defineCronJob,
 	defineRight,
 	OperationError,
@@ -62,7 +63,7 @@ export type InvitationLock = "update" | "none";
 
 export type InvitationRedemption = {
 	readonly invitation: string;
-	readonly user: string;
+	readonly user: ActorId;
 	readonly redeemedAt: Date;
 };
 

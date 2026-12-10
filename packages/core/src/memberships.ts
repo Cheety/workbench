@@ -1,13 +1,16 @@
 import {
 	ACTOR_KINDS,
 	type Actor,
+	actorId,
 	defineRight,
+	isActorId,
 	OperationError,
 	type Sql,
 	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import type { NamedActor } from "./actor-id.ts";
 import { defineInstanceAdminWorkspaceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { revokeChannelAccess } from "./realtime.ts";
@@ -121,14 +124,16 @@ const memberActor = z.object({
 	id: z.string().min(1).max(MAX_ACTOR_ID_LENGTH),
 });
 
-async function requireGrantee(sql: Sql, actor: Actor): Promise<void> {
-	switch (actor.kind) {
+async function holdGrantee(sql: Sql, named: NamedActor): Promise<Actor> {
+	switch (named.kind) {
 		case "service_account":
-			await holdActiveServiceAccount(sql, actor.id);
-			return;
+			await holdActiveServiceAccount(sql, named.id);
+			break;
 		case "user":
-			await holdActiveUser(sql, actor.id);
+			await holdActiveUser(sql, named.id);
 	}
+	// Held, so a user or service account has this ID and it is an actor ID.
+	return { kind: named.kind, id: actorId(named.id) };
 }
 
 export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
@@ -149,12 +154,12 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 				"unknown_role",
 				`no role is named ${quote(role)}`,
 			);
-		await requireGrantee(ctx.sql, actor);
+		const grantee = await holdGrantee(ctx.sql, actor);
 		await ctx.sql`
 			INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at)
-			VALUES (${ctx.workspace}, ${actor.kind}, ${actor.id}, ${role}, ${ctx.now()})
+			VALUES (${ctx.workspace}, ${grantee.kind}, ${grantee.id}, ${role}, ${ctx.now()})
 			ON CONFLICT (workspace_id, actor_kind, actor_id) DO UPDATE SET role = EXCLUDED.role`;
-		return { workspace: ctx.workspace, actor, role };
+		return { workspace: ctx.workspace, actor: grantee, role };
 	},
 	auditSubject: ({ actor, role }) => ({
 		workspace: null,
@@ -185,11 +190,14 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 				WHERE workspace_id = ${ctx.workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}
 				RETURNING role`,
 		);
-		await revokeChannelAccess(ctx.sql, {
-			kind: "membership",
-			workspace: ctx.workspace,
-			actor,
-		});
+		// An ID that is no actor ID belongs to no caller, so no channel access
+		// ends with it.
+		if (isActorId(actor.id))
+			await revokeChannelAccess(ctx.sql, {
+				kind: "membership",
+				workspace: ctx.workspace,
+				actor: { kind: actor.kind, id: actor.id },
+			});
 		return revoked === undefined
 			? { revoked: false, role: null }
 			: { revoked: true, role: revoked.role };

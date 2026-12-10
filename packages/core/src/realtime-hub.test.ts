@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	type ActorId,
 	type PresenceState,
 	type WorkspaceId,
 	workspaceId,
@@ -221,7 +222,7 @@ class ManualTimers {
 type TimedHub = {
 	readonly hub: RealtimeHub;
 	readonly timers: ManualTimers;
-	readonly member: string;
+	readonly member: ActorId;
 	readonly database: FreshDatabase;
 };
 
@@ -243,7 +244,7 @@ async function startTimedHub(): Promise<TimedHub> {
 }
 
 function presenceOf(
-	member: string,
+	member: ActorId,
 	states: readonly PresenceState[],
 ): ServerFrame {
 	return {
@@ -260,7 +261,7 @@ function presenceOf(
 async function memberOf(
 	database: FreshDatabase,
 	workspaces: readonly WorkspaceId[],
-): Promise<string> {
+): Promise<ActorId> {
 	for (const workspace of workspaces)
 		await createWorkspace(database.sql, {
 			id: workspace,
@@ -273,7 +274,7 @@ async function memberOf(
 async function joinedMemberOf(
 	database: FreshDatabase,
 	workspaces: readonly WorkspaceId[],
-): Promise<string> {
+): Promise<ActorId> {
 	return await joinedInRoleOf(database, workspaces, "viewer");
 }
 
@@ -281,7 +282,7 @@ async function joinedInRoleOf(
 	database: FreshDatabase,
 	workspaces: readonly WorkspaceId[],
 	role: string,
-): Promise<string> {
+): Promise<ActorId> {
 	const { serviceAccountId } = await createServiceAccount(
 		database.sql,
 		{ name: "agent", validDays: 30 },
@@ -1062,7 +1063,7 @@ describe("presence in the realtime hub", () => {
 
 function connectRecording(
 	hub: RealtimeHub,
-	serviceAccount: string,
+	serviceAccount: ActorId,
 	frames: ServerFrame[],
 ): RealtimeConnection {
 	const { logger } = recordingLogger();
@@ -1078,7 +1079,7 @@ function connectRecording(
 
 function connectAs(
 	hub: RealtimeHub,
-	serviceAccount: string,
+	serviceAccount: ActorId,
 	frames: ReceivedFrames<ServerFrame>,
 ): RealtimeConnection {
 	const { logger } = recordingLogger();

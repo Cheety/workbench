@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { SQL } from "bun";
 import { z } from "zod";
+import { actorIdInputSchema } from "./actor-id.ts";
 import { loadConfigFromEnvironment } from "./config.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { createLogger, type Logger } from "./logger.ts";
@@ -26,7 +27,7 @@ const randomBytes = (length: number): Uint8Array =>
 	crypto.getRandomValues(new Uint8Array(length));
 
 const linkArguments = z.object({
-	user: z.uuid(),
+	user: actorIdInputSchema,
 	subject: oidcSubjectSchema,
 });
 

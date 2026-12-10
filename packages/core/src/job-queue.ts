@@ -544,7 +544,7 @@ async function reauthorizedActorOf(
 			reason: "access_denied",
 			code: authorized.failure.code,
 		});
-	return async () => trigger.actor;
+	return async () => authorized.actor;
 }
 
 class IncompleteJobTriggerError extends Error {

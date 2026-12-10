@@ -1,5 +1,6 @@
 import {
 	type Actor,
+	isActorId,
 	isWorkspaceId,
 	type OperationAuth,
 	type OperationContext,
@@ -11,6 +12,7 @@ import {
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import { isSameActor } from "./actor.ts";
+import type { NamedActor } from "./actor-id.ts";
 import {
 	type CallingToken,
 	type TokenScope,
@@ -516,15 +518,14 @@ async function authorizeAgain(
 	const scoped = scopedCallOf(operation, workspace);
 	if (!scoped.ok) return scoped;
 	try {
-		const deactivation = await deactivationOf(transaction, actor);
-		if (deactivation !== null) throw deniedCall(deactivation);
+		const active = await activeActorOf(transaction, actor);
 		await authorize(
 			transaction,
-			{ actor, scope: UNLIMITED_TOKEN_SCOPE },
+			{ actor: active, scope: UNLIMITED_TOKEN_SCOPE },
 			scoped.call,
 			options.isInstanceAdmin,
 		);
-		return { ok: true };
+		return { ok: true, actor: active };
 	} catch (error) {
 		if (!(error instanceof CallFailedError)) throw error;
 		if (error.denial !== null)
@@ -540,20 +541,26 @@ async function authorizeAgain(
 	}
 }
 
-async function deactivationOf(
+const DEACTIVATION = {
+	user: {
+		reason: "deactivated_user",
+		isDeactivated: isDeactivatedOrMissingUser,
+	},
+	service_account: {
+		reason: "deactivated_service_account",
+		isDeactivated: isDeactivatedOrMissingServiceAccount,
+	},
+} as const;
+
+async function activeActorOf(
 	transaction: TransactionSQL,
-	actor: Actor,
-): Promise<"deactivated_service_account" | "deactivated_user" | null> {
-	switch (actor.kind) {
-		case "user":
-			return (await isDeactivatedOrMissingUser(transaction, actor.id))
-				? "deactivated_user"
-				: null;
-		case "service_account":
-			return (await isDeactivatedOrMissingServiceAccount(transaction, actor.id))
-				? "deactivated_service_account"
-				: null;
-	}
+	named: NamedActor,
+): Promise<Actor> {
+	const { reason, isDeactivated } = DEACTIVATION[named.kind];
+	// An ID that is no actor ID belongs to nobody, which denies like a missing actor.
+	if (!isActorId(named.id) || (await isDeactivated(transaction, named.id)))
+		throw deniedCall(reason);
+	return { kind: named.kind, id: named.id };
 }
 
 type CallSetting = {
@@ -1391,7 +1398,9 @@ function enqueuerOf(
 }
 
 function newAuditEntryOf(
-	call: Pick<CallInScope, "actor" | "apiToken" | "workspace">,
+	call: Pick<CallInScope, "apiToken" | "workspace"> & {
+		readonly actor: NamedActor;
+	},
 	operation: RegisteredOperation,
 	sources: Pick<OperationPipelineOptions, "now" | "newAuditEntryId">,
 	outcome: AuditOutcome,

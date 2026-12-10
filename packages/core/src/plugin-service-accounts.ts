@@ -1,6 +1,7 @@
 import type { Actor } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import { type Owner, ownerName } from "./owner.ts";
 import { quote } from "./quote.ts";
 
@@ -35,7 +36,7 @@ export async function providePluginServiceAccounts(
 		ON CONFLICT (plugin) DO NOTHING`;
 }
 
-const pluginServiceAccountRow = z.object({ id: z.string() });
+const pluginServiceAccountRow = z.object({ id: actorIdSchema });
 
 export async function getPluginServiceAccount(
 	sql: SQL,

@@ -1,5 +1,6 @@
 import {
 	type Actor,
+	actorId,
 	type CronJobDefinition,
 	defineCronJob,
 	type JobContext,
@@ -31,7 +32,10 @@ export const PURGE_LIMITS: PurgeLimits = {
 
 const PURGE_JOB_NAME = "purgeElapsedWorkspaces";
 
-const CORE_ACTOR: Actor = { kind: "service_account", id: CORE_OWNER_NAME };
+const CORE_ACTOR: Actor = {
+	kind: "service_account",
+	id: actorId(CORE_OWNER_NAME),
+};
 
 const elapsedWorkspaceRow = z.object({ id: workspaceIdSchema });
 

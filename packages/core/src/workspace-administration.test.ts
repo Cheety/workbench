@@ -1,20 +1,32 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, defineOperation, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	actorId,
+	defineOperation,
+	definePlugin,
+} from "@workbench/sdk";
 import { z } from "zod";
+import type { NamedActor } from "./actor-id.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
-const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
+const BOB: Actor = {
+	kind: "user",
+	id: actorId("00000000-0000-4000-9000-000000000b0b"),
+};
 
 const addEntry = defineOperation({
 	name: "addEntry",
@@ -89,7 +101,7 @@ async function createWorkspaceAsAdmin(
 async function grant(
 	harness: OperationHarness,
 	workspace: string,
-	actor: Actor,
+	actor: NamedActor,
 	role: string,
 ): Promise<unknown> {
 	return harness.call({
@@ -521,10 +533,11 @@ describe("granting a membership to an actor the instance does not know", () => {
 			ok: false,
 			failure: { code, kind: "not_found" },
 		});
-		expect(await listWorkspacesOf(harness, actor)).toEqual({
-			ok: true,
-			output: { workspaces: [], nextCursor: null },
-		});
+		expect(
+			await harness.sql`
+				SELECT workspace_id FROM core.memberships
+				WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}`,
+		).toEqual([]);
 	});
 });
 
