@@ -1,5 +1,6 @@
 import type { LayoutPlugin } from "./client-plugins.ts";
 import type { SavedRegions } from "./docking/docking-layout.ts";
+import { latestRequest } from "./latest-request.ts";
 import { chooseLayout, DEFAULT_LAYOUT_PLUGIN } from "./layout-choice.ts";
 import { LayoutSaving } from "./layout-saving.ts";
 import { reportDefect } from "./session.ts";
@@ -83,16 +84,273 @@ export type WorkspaceLayoutOptions = {
 	readonly reportError: (error: unknown) => void;
 };
 
-type Arranged = {
-	readonly arrangement: number;
+/**
+ * What the address opened in the shown workspace: nothing, a workspace layout
+ * that could not be opened, or one the user has not adopted yet.
+ */
+type Opening =
+	| { readonly kind: "none" }
+	| { readonly kind: "missing" }
+	| {
+			readonly kind: "opened";
+			readonly summary: WorkspaceLayoutSummary;
+			readonly isChanged: boolean;
+			readonly isAdopting: boolean;
+	  };
+
+const NOTHING_OPENED: Opening = { kind: "none" };
+
+/**
+ * What became of the workspace layout the address names: it names none, the
+ * user cannot open it, or it was found.
+ */
+type Found =
+	| { readonly kind: "none" }
+	| { readonly kind: "missing" }
+	| { readonly kind: "opened"; readonly layout: OpenedWorkspaceLayout };
+
+function openingOf(found: Found): Opening {
+	switch (found.kind) {
+		case "none":
+		case "missing":
+			return { kind: found.kind };
+		case "opened":
+			return {
+				kind: "opened",
+				summary: summaryOf(found.layout),
+				isChanged: false,
+				isAdopting: false,
+			};
+	}
+}
+
+type Progress = {
+	readonly workspaces: readonly Workspace[];
+	/** Counts the showings of a workspace; answers to an earlier one are stale. */
+	readonly showing: number;
+	readonly arrangements: number;
+};
+
+type Loading = Progress & { readonly kind: "loading" };
+
+/** `regions` is the arrangement on screen, null until the layout reports one. */
+type Arranged = Progress & {
+	readonly kind: "arranged";
 	readonly workspace: string | null;
 	readonly preferredPlugin: string | null;
 	readonly saved: SavedRegions | null;
-	readonly opened: WorkspaceLayoutSummary | null;
+	readonly regions: SavedRegions | null;
+	readonly workspaceLayouts: readonly WorkspaceLayoutSummary[];
+	readonly opening: Opening;
+	readonly isSaveFailed: boolean;
+	readonly publication: Publication | null;
 };
 
-/** One showing of a workspace; answers that arrive after the next are stale. */
-type Showing = { readonly workspace: string | null };
+type LayoutState = Loading | Arranged | { readonly kind: "failed" };
+
+const INITIAL_STATE: LayoutState = {
+	kind: "loading",
+	workspaces: [],
+	showing: 0,
+	arrangements: 0,
+};
+
+type LayoutEvent =
+	| { readonly kind: "startFailed" }
+	| {
+			readonly kind: "workspaceChosen";
+			readonly workspaces: readonly Workspace[];
+	  }
+	| {
+			readonly kind: "layoutLoaded";
+			readonly showing: number;
+			readonly workspace: string | null;
+			readonly layout: SavedLayout | null;
+			readonly workspaceLayouts: readonly WorkspaceLayoutSummary[];
+			readonly opening: Opening;
+	  }
+	| { readonly kind: "loadFailed"; readonly showing: number }
+	| { readonly kind: "regionsArranged"; readonly regions: SavedRegions }
+	| { readonly kind: "layoutReset" }
+	| { readonly kind: "layoutSaved"; readonly workspace: string }
+	| { readonly kind: "saveFailed"; readonly workspace: string }
+	| { readonly kind: "adoptionRequested" }
+	| { readonly kind: "layoutAdopted"; readonly showing: number }
+	| { readonly kind: "adoptionFailed"; readonly showing: number }
+	| { readonly kind: "publicationRequested" }
+	| {
+			readonly kind: "publicationSettled";
+			readonly showing: number;
+			readonly publication: Exclude<
+				Publication,
+				{ readonly kind: "publishing" }
+			>;
+	  };
+
+/** Whether the event answers a showing or a workspace the user has left. */
+function isStale(state: Loading | Arranged, event: LayoutEvent): boolean {
+	switch (event.kind) {
+		case "layoutLoaded":
+		case "loadFailed":
+		case "layoutAdopted":
+		case "adoptionFailed":
+		case "publicationSettled":
+			return event.showing !== state.showing;
+		case "layoutSaved":
+		case "saveFailed":
+			return state.kind !== "arranged" || state.workspace !== event.workspace;
+		case "startFailed":
+		case "workspaceChosen":
+		case "regionsArranged":
+		case "layoutReset":
+		case "adoptionRequested":
+		case "publicationRequested":
+			return false;
+	}
+}
+
+function reduce(state: LayoutState, event: LayoutEvent): LayoutState {
+	if (state.kind === "failed" || isStale(state, event)) return state;
+	switch (event.kind) {
+		case "startFailed":
+		case "loadFailed":
+			return { kind: "failed" };
+		case "workspaceChosen":
+			return {
+				kind: "loading",
+				workspaces: event.workspaces,
+				showing: state.showing + 1,
+				arrangements: state.arrangements,
+			};
+		case "layoutLoaded":
+			return {
+				kind: "arranged",
+				workspaces: state.workspaces,
+				showing: state.showing,
+				arrangements: state.arrangements + 1,
+				workspace: event.workspace,
+				preferredPlugin: event.layout?.layoutPlugin ?? null,
+				saved: event.layout?.regions ?? null,
+				regions: event.layout?.regions ?? null,
+				workspaceLayouts: event.workspaceLayouts,
+				opening: event.opening,
+				isSaveFailed: false,
+				publication: null,
+			};
+		case "regionsArranged":
+		case "layoutReset":
+		case "layoutSaved":
+		case "saveFailed":
+		case "adoptionRequested":
+		case "layoutAdopted":
+		case "adoptionFailed":
+		case "publicationRequested":
+		case "publicationSettled":
+			return state.kind === "arranged" ? rearrange(state, event) : state;
+	}
+}
+
+type ArrangedEvent = Exclude<
+	LayoutEvent,
+	{
+		readonly kind:
+			| "startFailed"
+			| "loadFailed"
+			| "workspaceChosen"
+			| "layoutLoaded";
+	}
+>;
+
+function rearrange(state: Arranged, event: ArrangedEvent): Arranged {
+	const { opening } = state;
+	switch (event.kind) {
+		case "regionsArranged":
+			return {
+				...state,
+				regions: event.regions,
+				opening:
+					opening.kind === "opened" ? { ...opening, isChanged: true } : opening,
+			};
+		case "layoutReset":
+			return {
+				...state,
+				arrangements: state.arrangements + 1,
+				preferredPlugin: DEFAULT_LAYOUT_PLUGIN,
+				saved: null,
+				regions: null,
+				opening: opening.kind === "opened" ? NOTHING_OPENED : opening,
+			};
+		case "layoutSaved":
+			return state.isSaveFailed ? { ...state, isSaveFailed: false } : state;
+		case "saveFailed":
+			return state.isSaveFailed ? state : { ...state, isSaveFailed: true };
+		case "adoptionRequested":
+			return opening.kind === "opened"
+				? { ...state, opening: { ...opening, isAdopting: true } }
+				: state;
+		case "layoutAdopted":
+			return opening.kind === "opened"
+				? { ...state, opening: NOTHING_OPENED }
+				: state;
+		case "adoptionFailed":
+			return {
+				...state,
+				isSaveFailed: true,
+				opening:
+					opening.kind === "opened"
+						? { ...opening, isAdopting: false }
+						: opening,
+			};
+		case "publicationRequested":
+			return { ...state, publication: { kind: "publishing" } };
+		case "publicationSettled":
+			return {
+				...state,
+				publication: event.publication,
+				workspaceLayouts:
+					event.publication.kind === "published"
+						? [event.publication.workspaceLayout, ...state.workspaceLayouts]
+						: state.workspaceLayouts,
+			};
+	}
+}
+
+function shownStateOf(
+	state: LayoutState,
+	layouts: readonly LayoutPlugin[],
+): WorkspaceLayoutState {
+	if (state.kind !== "arranged") return { kind: state.kind };
+	const chosen = chooseLayout(layouts, state.preferredPlugin);
+	if (chosen === null) return { kind: "no_layout" };
+	const { opening } = state;
+	return {
+		kind: "shown",
+		arrangement: state.arrangements,
+		workspaces: state.workspaces,
+		workspace: state.workspace,
+		layout: chosen.layout,
+		replacingPlugin: chosen.replacesDefault ? chosen.layout.plugin : null,
+		saved: state.saved,
+		isSaveFailed: state.isSaveFailed,
+		workspaceLayouts: state.workspaceLayouts,
+		opened: opening.kind === "opened" ? opening.summary : null,
+		isWorkspaceLayoutMissing: opening.kind === "missing",
+		publication: state.publication,
+		canPublish:
+			state.workspace !== null &&
+			state.regions !== null &&
+			state.publication?.kind !== "publishing",
+	};
+}
+
+/** What the user arranged in the opened workspace layout, null if nothing. */
+function changedSinceOpened(state: LayoutState): SavedRegions | null {
+	return state.kind === "arranged" &&
+		state.opening.kind === "opened" &&
+		state.opening.isChanged
+		? state.regions
+		: null;
+}
 
 type WorkspaceArrangement = {
 	readonly workspace: string;
@@ -122,20 +380,9 @@ export class WorkspaceLayout {
 	readonly #onChange: (state: WorkspaceLayoutState) => void;
 	readonly #reportError: (error: unknown) => void;
 	readonly #saving: LayoutSaving<WorkspaceArrangement>;
-	#workspaces: readonly Workspace[] = [];
-	#workspaceLayouts: readonly WorkspaceLayoutSummary[] = [];
-	#showing: Showing | null = null;
-	#arranged: Arranged | null = null;
-	#adopting: Arranged | null = null;
-	#shownRegions: SavedRegions | null = null;
-	#isChangedSinceOpened = false;
-	#arrangements = 0;
-	#isSaveFailed = false;
-	#isWorkspaceLayoutMissing = false;
-	#publication: Publication | null = null;
-	#isFailed = false;
+	readonly #starts = latestRequest();
+	#state = INITIAL_STATE;
 	#isStopped = false;
-	#currentStart: object | null = null;
 
 	constructor({ api, layouts, onChange, reportError }: WorkspaceLayoutOptions) {
 		this.#api = api;
@@ -147,39 +394,17 @@ export class WorkspaceLayout {
 				try {
 					await api.saveLayout(workspace, layout);
 				} catch (error) {
-					this.#reportSaveFailed(workspace, true);
+					this.#dispatch({ kind: "saveFailed", workspace });
 					throw error;
 				}
-				this.#reportSaveFailed(workspace, false);
+				this.#dispatch({ kind: "layoutSaved", workspace });
 			},
 			(error) => reportDefect(error, reportError),
 		);
 	}
 
 	get state(): WorkspaceLayoutState {
-		if (this.#isFailed) return { kind: "failed" };
-		const arranged = this.#arranged;
-		if (arranged === null) return { kind: "loading" };
-		const chosen = chooseLayout(this.#layouts, arranged.preferredPlugin);
-		if (chosen === null) return { kind: "no_layout" };
-		return {
-			kind: "shown",
-			arrangement: arranged.arrangement,
-			workspaces: this.#workspaces,
-			workspace: arranged.workspace,
-			layout: chosen.layout,
-			replacingPlugin: chosen.replacesDefault ? chosen.layout.plugin : null,
-			saved: arranged.saved,
-			isSaveFailed: this.#isSaveFailed,
-			workspaceLayouts: this.#workspaceLayouts,
-			opened: arranged.opened,
-			isWorkspaceLayoutMissing: this.#isWorkspaceLayoutMissing,
-			publication: this.#publication,
-			canPublish:
-				arranged.workspace !== null &&
-				this.#shownRegions !== null &&
-				this.#publication?.kind !== "publishing",
-		};
+		return shownStateOf(this.#state, this.#layouts);
 	}
 
 	/**
@@ -191,50 +416,46 @@ export class WorkspaceLayout {
 	 */
 	start({ workspace, workspaceLayout }: Address): () => void {
 		this.#isStopped = false;
-		const thisStart = {};
-		this.#currentStart = thisStart;
-		const isCurrent = () => this.#currentStart === thisStart;
-		this.#api.listWorkspaces().then(
-			(listed) => {
-				if (!isCurrent()) return;
-				this.#workspaces = listed;
-				const chosen =
-					(listed.find(({ id }) => id === workspace) ?? listed[0])?.id ?? null;
-				if (workspace === null || workspaceLayout === null) {
-					this.#show(chosen, null);
-					return;
-				}
-				this.#api.findWorkspaceLayout({ workspace, workspaceLayout }).then(
-					(found) => {
-						if (!isCurrent()) return;
-						this.#isWorkspaceLayoutMissing = found === null;
-						this.#show(found === null ? chosen : workspace, found);
-					},
-					(error: unknown) => {
-						reportDefect(error, this.#reportError);
-						if (isCurrent()) this.#fail();
-					},
-				);
-			},
-			(error: unknown) => {
-				reportDefect(error, this.#reportError);
-				if (isCurrent()) this.#fail();
-			},
-		);
+		const isCurrent = this.#starts.start();
+		const failStart = (error: unknown) => {
+			reportDefect(error, this.#reportError);
+			if (isCurrent()) this.#dispatch({ kind: "startFailed" });
+		};
+		this.#api.listWorkspaces().then((workspaces) => {
+			if (!isCurrent()) return;
+			const chosen =
+				(workspaces.find(({ id }) => id === workspace) ?? workspaces[0])?.id ??
+				null;
+			if (workspace === null || workspaceLayout === null) {
+				this.#show(workspaces, chosen, { kind: "none" });
+				return;
+			}
+			this.#api
+				.findWorkspaceLayout({ workspace, workspaceLayout })
+				.then((found) => {
+					if (!isCurrent()) return;
+					if (found === null)
+						this.#show(workspaces, chosen, { kind: "missing" });
+					else
+						this.#show(workspaces, workspace, {
+							kind: "opened",
+							layout: found,
+						});
+				}, failStart);
+		}, failStart);
 		return () => {
 			this.#isStopped = true;
 		};
 	}
 
 	switchWorkspace(workspace: string | null): void {
-		this.#isWorkspaceLayoutMissing = false;
-		this.#show(workspace, null);
+		if (this.#state.kind === "failed") return;
+		this.#show(this.#state.workspaces, workspace, { kind: "none" });
 	}
 
 	/** Shows the default layout in its default arrangement. */
 	reset(): void {
-		if (this.#arranged === null) return;
-		this.#arrange(this.#arranged.workspace, DEFAULT_LAYOUT_PLUGIN, null, null);
+		this.#dispatch({ kind: "layoutReset" });
 	}
 
 	/**
@@ -244,13 +465,8 @@ export class WorkspaceLayout {
 	save(regions: SavedRegions): void {
 		const shown = this.state;
 		if (shown.kind !== "shown" || shown.workspace === null) return;
-		const isFirstArrangement = this.#shownRegions === null;
-		this.#shownRegions = regions;
-		if (isFirstArrangement) this.#report();
-		if (shown.opened !== null) {
-			this.#isChangedSinceOpened = true;
-			return;
-		}
+		this.#dispatch({ kind: "regionsArranged", regions });
+		if (shown.opened !== null) return;
 		this.#saving.request({
 			workspace: shown.workspace,
 			layout: { layoutPlugin: shown.layout.plugin, regions },
@@ -259,34 +475,33 @@ export class WorkspaceLayout {
 
 	/**
 	 * Adopts the opened workspace layout as a copy and saves what the user
-	 * changed in it since it opened.
+	 * changed in it since it opened. Does nothing while an adoption is in
+	 * flight.
 	 */
 	adopt(): void {
-		const arranged = this.#arranged;
+		const state = this.#state;
 		if (
-			arranged === null ||
-			arranged.workspace === null ||
-			arranged.opened === null ||
-			this.#adopting === arranged
+			state.kind !== "arranged" ||
+			state.workspace === null ||
+			state.opening.kind !== "opened" ||
+			state.opening.isAdopting
 		)
 			return;
-		const { workspace, opened } = arranged;
-		this.#adopting = arranged;
+		const { showing, workspace, opening } = state;
+		this.#dispatch({ kind: "adoptionRequested" });
 		this.#api
-			.adoptWorkspaceLayout({ workspace, workspaceLayout: opened.id })
+			.adoptWorkspaceLayout({ workspace, workspaceLayout: opening.summary.id })
 			.then(
 				() => {
-					if (this.#arranged !== arranged) return;
-					this.#arranged = { ...arranged, opened: null };
-					this.#report();
-					const regions = this.#shownRegions;
-					if (this.#isChangedSinceOpened && regions !== null)
-						this.save(regions);
+					const adopting = this.#state;
+					const adopted = this.#dispatch({ kind: "layoutAdopted", showing });
+					if (adopted === adopting) return;
+					const changed = changedSinceOpened(adopting);
+					if (changed !== null) this.save(changed);
 				},
 				(error: unknown) => {
 					reportDefect(error, this.#reportError);
-					if (this.#adopting === arranged) this.#adopting = null;
-					this.#reportSaveFailed(workspace, true);
+					this.#dispatch({ kind: "adoptionFailed", showing });
 				},
 			);
 	}
@@ -298,106 +513,86 @@ export class WorkspaceLayout {
 	 */
 	publish(name: string): void {
 		const shown = this.state;
-		const regions = this.#shownRegions;
+		const state = this.#state;
 		if (
 			shown.kind !== "shown" ||
 			!shown.canPublish ||
 			shown.workspace === null ||
-			regions === null
+			state.kind !== "arranged" ||
+			state.regions === null
 		)
 			return;
-		const showing = this.#showing;
-		this.#publication = { kind: "publishing" };
-		this.#report();
+		const { showing, regions } = state;
+		this.#dispatch({ kind: "publicationRequested" });
 		this.#api
 			.publishLayout(shown.workspace, name, {
 				layoutPlugin: shown.layout.plugin,
 				regions,
 			})
 			.then(
-				(publication) => this.#reportPublication(showing, publication),
+				(publication) => {
+					this.#dispatch({ kind: "publicationSettled", showing, publication });
+				},
 				(error: unknown) => {
 					reportDefect(error, this.#reportError);
-					this.#reportPublication(showing, { kind: "failed" });
+					this.#dispatch({
+						kind: "publicationSettled",
+						showing,
+						publication: { kind: "failed" },
+					});
 				},
 			);
 	}
 
-	#show(workspace: string | null, opened: OpenedWorkspaceLayout | null): void {
-		const showing = { workspace };
-		this.#showing = showing;
-		this.#arranged = null;
-		this.#isSaveFailed = false;
-		this.#publication = null;
-		this.#report();
+	/**
+	 * Shows the workspace in the workspace layout found, else in the layout
+	 * the user saved for it.
+	 */
+	#show(
+		workspaces: readonly Workspace[],
+		workspace: string | null,
+		found: Found,
+	): void {
+		const state = this.#dispatch({ kind: "workspaceChosen", workspaces });
+		if (state.kind === "failed") return;
+		const { showing } = state;
+		const opening = openingOf(found);
 		if (workspace === null) {
-			this.#workspaceLayouts = [];
-			this.#arrange(null, null, null, null);
+			this.#dispatch({
+				kind: "layoutLoaded",
+				showing,
+				workspace,
+				layout: null,
+				workspaceLayouts: [],
+				opening,
+			});
 			return;
 		}
 		Promise.all([
-			opened === null ? this.#api.findLayout(workspace) : opened,
+			found.kind === "opened" ? found.layout : this.#api.findLayout(workspace),
 			this.#api.listWorkspaceLayouts(workspace),
 		]).then(
 			([layout, workspaceLayouts]) => {
-				if (this.#showing !== showing) return;
-				this.#workspaceLayouts = workspaceLayouts;
-				this.#arrange(
+				this.#dispatch({
+					kind: "layoutLoaded",
+					showing,
 					workspace,
-					layout?.layoutPlugin ?? null,
-					layout?.regions ?? null,
-					opened === null ? null : summaryOf(opened),
-				);
+					layout,
+					workspaceLayouts,
+					opening,
+				});
 			},
 			(error: unknown) => {
 				reportDefect(error, this.#reportError);
-				if (this.#showing === showing) this.#fail();
+				this.#dispatch({ kind: "loadFailed", showing });
 			},
 		);
 	}
 
-	#arrange(
-		workspace: string | null,
-		preferredPlugin: string | null,
-		saved: SavedRegions | null,
-		opened: WorkspaceLayoutSummary | null,
-	): void {
-		this.#arrangements += 1;
-		this.#arranged = {
-			arrangement: this.#arrangements,
-			workspace,
-			preferredPlugin,
-			saved,
-			opened,
-		};
-		this.#shownRegions = saved;
-		this.#isChangedSinceOpened = false;
-		this.#report();
-	}
-
-	#reportPublication(showing: Showing | null, publication: Publication): void {
-		if (this.#showing !== showing) return;
-		if (publication.kind === "published")
-			this.#workspaceLayouts = [
-				publication.workspaceLayout,
-				...this.#workspaceLayouts,
-			];
-		this.#publication = publication;
-		this.#report();
-	}
-
-	#reportSaveFailed(workspace: string, isSaveFailed: boolean): void {
-		if (this.#arranged?.workspace !== workspace) return;
-		this.#isSaveFailed = isSaveFailed;
-		this.#report();
-	}
-
-	#report(): void {
-		if (!this.#isStopped) this.#onChange(this.state);
-	}
-
-	#fail(): void {
-		this.#isFailed = true;
-		this.#report();
+	#dispatch(event: LayoutEvent): LayoutState {
+		const before = this.#state;
+		this.#state = reduce(before, event);
+		if (this.#state !== before && !this.#isStopped) this.#onChange(this.state);
+		return this.#state;
 	}
 }
