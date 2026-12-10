@@ -11,6 +11,7 @@ import {
 	CHANGE_SHORTCUTS_COMMAND,
 	type CommandOutcome,
 	offeredCommands,
+	type PersonalShortcuts,
 	resolveShortcuts,
 	runCommand,
 	SHOW_LINKS_COMMAND,
@@ -18,14 +19,16 @@ import {
 import {
 	callOnWorkspace,
 	changeShortcut,
+	listShortcuts,
 	type ShortcutChange,
 } from "./commands-api.ts";
+import { useHeld } from "./held-value.ts";
 import { LinksDialog } from "./links-dialog.tsx";
+import { Loadable, useLoadable } from "./loadable.ts";
 import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
 import type { Session } from "./session.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
 import { useExecutableOperations } from "./use-executable-operations.ts";
-import { usePersonalShortcuts } from "./use-personal-shortcuts.ts";
 import { useWindowKeyDown } from "./use-window-key-down.ts";
 
 export type CommandCenterProps = {
@@ -118,18 +121,22 @@ export function CommandCenter({
 	const { ref: linksDialog, show: showLinksDialog } = useModalDialog();
 	const [announcement, setAnnouncement] =
 		useState<Announcement>(NOTHING_ANNOUNCED);
-	const announceShortcutsNotLoaded = useCallback(
-		() => setAnnouncement(SHORTCUTS_NOT_LOADED),
-		[],
-	);
 	const {
 		operations: executableHere,
 		isKnown: isExecutableKnown,
 		refresh: refreshExecutable,
 	} = useExecutableOperations(workspace);
-	const { personal, refresh: refreshPersonal } = usePersonalShortcuts(
-		session,
-		announceShortcutsNotLoaded,
+	const listedShortcuts = useHeld(
+		[session],
+		(session) => new Loadable(() => listShortcuts(session), reportError),
+	);
+	const listed = useLoadable(listedShortcuts);
+	const personal = useMemo(
+		(): PersonalShortcuts =>
+			listed.kind === "loaded"
+				? { kind: "loaded", shortcuts: listed.value }
+				: listed,
+		[listed],
 	);
 
 	const openPalette = useCallback(() => {
@@ -218,7 +225,7 @@ export function CommandCenter({
 	);
 	const change = async (shortcutChange: ShortcutChange) => {
 		const answer = await changeShortcut(session, shortcutChange);
-		await refreshPersonal();
+		await listedShortcuts.invalidate();
 		return answer;
 	};
 
@@ -251,7 +258,14 @@ export function CommandCenter({
 					{messages.links}
 				</Button>
 			)}
-			<p role="status">{announcementText(messages, announcement)}</p>
+			<p role="status">
+				{announcementText(
+					messages,
+					announcement.kind === "none" && personal.kind === "failed"
+						? SHORTCUTS_NOT_LOADED
+						: announcement,
+				)}
+			</p>
 			<CommandPalette
 				dialog={palette}
 				commands={offered}
