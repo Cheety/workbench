@@ -1,0 +1,11 @@
+language js(typescript, jsx)
+
+or {
+	TsAsExpression() as $cast where {
+		not $cast <: r"(?s).*\bas\s+const",
+		register_diagnostic(span=$cast, message="A type assertion hides what the compiler cannot prove. Narrow with a type guard or parse with a schema; only `as const` is free.", severity="error")
+	},
+	TsTypeAssertionExpression() as $cast where {
+		register_diagnostic(span=$cast, message="A type assertion hides what the compiler cannot prove. Narrow with a type guard or parse with a schema.", severity="error")
+	}
+}
