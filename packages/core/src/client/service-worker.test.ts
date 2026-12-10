@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { fakeServiceWorkerScope } from "./fake-service-worker-scope.ts";
 import { serveShell } from "./service-worker.ts";
 import type { ShellRelease } from "./shell-release.ts";
+import { fakeServiceWorkerScope } from "./testing/fake-service-worker-scope.ts";
 
 const RELEASE: ShellRelease = {
 	cache: "workbench-shell-next",

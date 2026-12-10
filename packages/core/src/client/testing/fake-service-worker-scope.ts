@@ -2,7 +2,7 @@ import type {
 	ReleaseCache,
 	ServiceWorkerEvents,
 	ServiceWorkerScope,
-} from "./service-worker.ts";
+} from "../service-worker.ts";
 
 export const FAKE_ORIGIN = "https://workbench.example";
 
