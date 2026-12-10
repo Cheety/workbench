@@ -1,10 +1,14 @@
 import {
 	type Actor,
+	type DeclaredOperationError,
 	type EventDefinition,
+	isOperationErrorCode,
+	OPERATION_ERROR_KINDS,
 	OPERATION_KINDS,
 	OPERATION_TARGETS,
 	type OperationContext,
 	type OperationDefinition,
+	type OperationErrors,
 	type OperationKind,
 	type OperationTarget,
 	type Schema,
@@ -67,11 +71,16 @@ export type PreparationContext = {
 	readonly secretsKey: SecretsKey;
 };
 
+/** The domain errors an operation declares, by their code without the prefix of the owner. */
+export type DeclaredErrors = ReadonlyMap<string, DeclaredOperationError>;
+
 type DescribedOperation = {
 	readonly name: string;
 	readonly owner: Owner;
 	readonly kind: OperationKind;
 	readonly right: string;
+	/** `null` for an operation that says nothing about its errors. */
+	readonly declaredErrors: DeclaredErrors | null;
 	readonly takesIdempotencyKey: boolean;
 	readonly validateInput: Validator;
 	readonly validateOutput: Validator;
@@ -115,6 +124,7 @@ export type InstanceOperationDefinition<Input, Output, Prepared = undefined> = {
 	readonly right: string;
 	readonly input: Schema<Input>;
 	readonly output: Schema<Output>;
+	readonly errors?: OperationErrors;
 	prepare?(input: Input, ctx: PreparationContext): Promise<Prepared>;
 	execute(
 		input: Input,
@@ -141,7 +151,7 @@ export function defineInstanceAdminWorkspaceOperation<Input, Output>(
 export class InvalidCoreOperationError extends Error {
 	constructor(name: string) {
 		super(
-			`the core operation ${quote(name)} must be named in camelCase, name a right of its owner and declare its input and output as schemas`,
+			`the core operation ${quote(name)} must be named in camelCase, name a right of its owner, declare its input and output as schemas and its errors, if any, by their code`,
 		);
 		this.name = "InvalidCoreOperationError";
 	}
@@ -152,6 +162,7 @@ type CoreOperationDeclaration = {
 	readonly right: string;
 	readonly input: unknown;
 	readonly output: unknown;
+	readonly errors?: unknown;
 } & AuditedBy<unknown, unknown>;
 
 function describedCoreOperationOf(
@@ -160,11 +171,13 @@ function describedCoreOperationOf(
 ): DescribedOperation {
 	const validateInput = validatorOf(definition.input);
 	const validateOutput = validatorOf(definition.output);
+	const declaredErrors = readDeclaredErrors(definition.errors);
 	if (
 		!OPERATION_NAME.test(definition.name) ||
 		!isRightOf(owner, definition.right) ||
 		validateInput === undefined ||
-		validateOutput === undefined
+		validateOutput === undefined ||
+		declaredErrors === undefined
 	)
 		throw new InvalidCoreOperationError(definition.name);
 	return {
@@ -175,6 +188,7 @@ function describedCoreOperationOf(
 		owner,
 		kind: definition.kind,
 		right: definition.right,
+		declaredErrors,
 		takesIdempotencyKey: TAKES_IDEMPOTENCY_KEY[definition.kind],
 		validateInput,
 		validateOutput,
@@ -352,7 +366,8 @@ function readOperation(
 			valid: false,
 			problems: [`operations[${position}] must be an operation`],
 		};
-	const { name, kind, target, right, input, output, execute } = candidate;
+	const { name, kind, target, right, input, output, errors, execute } =
+		candidate;
 	if (typeof name !== "string" || !OPERATION_NAME.test(name))
 		return {
 			valid: false,
@@ -402,6 +417,10 @@ function readOperation(
 		validatorOf(output),
 		`${operation} must declare its output as a schema`,
 	);
+	const declaredErrors = accepted(
+		readDeclaredErrors(errors),
+		`${operation} must declare its errors as a record from an error code of lowercase letters, digits and underscores that starts with a letter to its kind (${alternatives(OPERATION_ERROR_KINDS)}) and a description`,
+	);
 	const validExecute = accepted(
 		typeof execute === "function" ? execute : undefined,
 		`${operation} must have an execute function`,
@@ -413,6 +432,7 @@ function readOperation(
 		grantedTo === undefined ||
 		validateInput === undefined ||
 		validateOutput === undefined ||
+		declaredErrors === undefined ||
 		validExecute === undefined ||
 		problems.length > 0
 	)
@@ -427,6 +447,7 @@ function readOperation(
 			target: validTarget,
 			capabilities,
 			right: validRight,
+			declaredErrors,
 			takesIdempotencyKey: TAKES_IDEMPOTENCY_KEY[validKind],
 			grant: { by: "role", grantedTo },
 			validateInput,
@@ -440,6 +461,32 @@ function readOperation(
 			},
 		},
 	};
+}
+
+/** The declared errors, `null` without a declaration and `undefined` for an invalid one. */
+function readDeclaredErrors(
+	declared: unknown,
+): DeclaredErrors | null | undefined {
+	if (declared === undefined) return null;
+	if (!isRecord(declared)) return undefined;
+	const errors = new Map<string, DeclaredOperationError>();
+	for (const [code, error] of Object.entries(declared)) {
+		if (!isOperationErrorCode(code) || !isRecord(error)) return undefined;
+		const { kind, description } = error;
+		if (
+			!isOneOf(kind, OPERATION_ERROR_KINDS) ||
+			typeof description !== "string" ||
+			description.trim() === ""
+		)
+			return undefined;
+		errors.set(code, { kind, description });
+	}
+	return errors;
+}
+
+/** The code a caller reads for a domain error of an operation of the owner. */
+export function problemCodeOf(owner: Owner, errorCode: string): string {
+	return `${ownerName(owner)}.${errorCode}`;
 }
 
 function alternatives(members: readonly string[]): string {

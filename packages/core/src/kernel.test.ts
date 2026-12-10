@@ -2626,6 +2626,40 @@ describe("operations of plugins", () => {
 			['"acme/board.createCard"', "execute function"],
 		],
 		[
+			"an operation whose errors are not a record by code",
+			[{ ...createCard, errors: ["card_archived"] }],
+			['"acme/board.createCard"', "errors", "record"],
+		],
+		[
+			"an operation with an error code that is not in snake_case",
+			[
+				{
+					...createCard,
+					errors: {
+						CardArchived: { kind: "conflict", description: "archived" },
+					},
+				},
+			],
+			['"acme/board.createCard"', "errors", "lowercase letters"],
+		],
+		[
+			"an operation with an error of unknown kind",
+			[
+				{
+					...createCard,
+					errors: {
+						card_archived: { kind: "forbidden", description: "archived" },
+					},
+				},
+			],
+			['"acme/board.createCard"', "errors", '"conflict"'],
+		],
+		[
+			"an operation with an error without a description",
+			[{ ...createCard, errors: { card_archived: { kind: "conflict" } } }],
+			['"acme/board.createCard"', "errors", "description"],
+		],
+		[
 			"operations that are not a list",
 			{ createCard },
 			["operations must", "list"],

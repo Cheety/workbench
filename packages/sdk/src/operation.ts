@@ -122,6 +122,17 @@ export type OperationDefinition<Input, Output> = {
 	readonly right: string;
 	readonly input: Schema<Input>;
 	readonly output: Schema<Output>;
+	/**
+	 * The domain errors `execute` answers with, each under the code it throws
+	 * as an `OperationError`. Without the field the operation says nothing
+	 * about its errors. With it, the HTTP API description names each code
+	 * under the status of its kind, and an `OperationError` whose code is
+	 * missing here, or declared under another kind, is still answered as
+	 * thrown and logged as a warning. The instance does not load a plugin
+	 * whose declaration is not a record from a valid error code to a kind and
+	 * a description.
+	 */
+	readonly errors?: OperationErrors;
 	execute(input: Input, ctx: OperationContext): Promise<Output>;
 };
 
@@ -168,9 +179,48 @@ export class InvokedOperationFailedError extends Error {
 	}
 }
 
-export type OperationErrorKind = "not_found" | "conflict" | "rejected";
+export const OPERATION_ERROR_KINDS = [
+	"not_found",
+	"conflict",
+	"rejected",
+] as const;
+export type OperationErrorKind = (typeof OPERATION_ERROR_KINDS)[number];
 
 const ERROR_CODE = /^[a-z][a-z0-9_]*$/;
+
+/** Whether an `OperationError` accepts the code: lowercase letters, digits and underscores, starting with a letter. */
+export function isOperationErrorCode(code: string): boolean {
+	return ERROR_CODE.test(code);
+}
+
+export type DeclaredOperationError = {
+	readonly kind: OperationErrorKind;
+	/** What went wrong, for the reader of the API description: a short English phrase. */
+	readonly description: string;
+};
+
+/** The domain errors of an operation by the code it throws, without the prefix of its plugin. */
+export type OperationErrors = Readonly<Record<string, DeclaredOperationError>>;
+
+/**
+ * Keeps the codes of the declaration as literal types, so that
+ * `OperationProblemCode` can name them.
+ */
+export function defineOperationErrors<const Errors extends OperationErrors>(
+	errors: Errors,
+): Errors {
+	return errors;
+}
+
+/**
+ * The codes a caller of the operation reads in `code` of the problem details
+ * for the declared errors: `<owner>.<code>`, the owner being the plugin ID or
+ * `core`. A `Record` over it makes a client decide on every declared code.
+ */
+export type OperationProblemCode<
+	Owner extends string,
+	Errors extends OperationErrors,
+> = `${Owner}.${keyof Errors & string}`;
 
 export class InvalidErrorCodeError extends Error {
 	constructor(code: string) {
@@ -186,7 +236,7 @@ export class OperationError extends Error {
 	readonly code: string;
 
 	constructor(kind: OperationErrorKind, code: string, detail: string) {
-		if (!ERROR_CODE.test(code)) throw new InvalidErrorCodeError(code);
+		if (!isOperationErrorCode(code)) throw new InvalidErrorCodeError(code);
 		super(detail);
 		this.name = "OperationError";
 		this.kind = kind;

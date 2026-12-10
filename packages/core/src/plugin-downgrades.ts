@@ -9,6 +9,7 @@ import {
 } from "./plugin-administration.ts";
 import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
 import { isPluginId, type PluginId, pluginIdParts } from "./plugin-id.ts";
+import { downgradePluginErrors } from "./plugin-problems.ts";
 import { migrationsToRestore } from "./plugin-snapshot-restores.ts";
 import { failOnBrokenDependents } from "./plugin-updates.ts";
 import { quote } from "./quote.ts";
@@ -93,6 +94,7 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 		right: pluginManage.name,
 		input: confirmedDowngrade,
 		output: downgradedPlugin,
+		errors: downgradePluginErrors,
 		auditSubject: downgradeAudit,
 		execute: async ({ plugin, version }, ctx) => {
 			await waitForMigrationLock(ctx.sql);

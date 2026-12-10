@@ -44,15 +44,16 @@ import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
 import { objectRegisterOf } from "./object-register.ts";
-import type {
-	ExecutionDenial,
-	InstanceContext,
-	InstanceOperation,
-	OperationRegistry,
-	RegisteredOperation,
-	WorkspaceOperation,
+import {
+	type ExecutionDenial,
+	type InstanceContext,
+	type InstanceOperation,
+	type OperationRegistry,
+	problemCodeOf,
+	type RegisteredOperation,
+	type WorkspaceOperation,
 } from "./operation-registry.ts";
-import { type Owner, ownerName, schemaOf } from "./owner.ts";
+import { ownerName, schemaOf } from "./owner.ts";
 import { quote } from "./quote.ts";
 import { type PresenceLookup, realtimeOf } from "./realtime.ts";
 import type { RoleName } from "./role-name.ts";
@@ -683,7 +684,7 @@ async function invoke(
 				failure: error.failure,
 				setting,
 			});
-		return failed(logAndMapFailure(error, logger, operation.owner));
+		return failed(logAndMapFailure(error, logger, operation));
 	}
 }
 
@@ -927,7 +928,7 @@ async function deny(
 			logAndMapFailure(
 				error,
 				loggerOf(call, operation, options.logger),
-				operation.owner,
+				operation,
 			),
 		);
 	}
@@ -1486,17 +1487,19 @@ async function validOutputOf(
 function logAndMapFailure(
 	error: unknown,
 	logger: Logger,
-	owner: Owner,
+	operation: Pick<RegisteredOperation, "owner" | "declaredErrors">,
 ): OperationFailure {
 	if (error instanceof CallFailedError) return error.failure;
 	if (error instanceof IdempotencyKeyReusedError) return IDEMPOTENCY_KEY_REUSED;
-	if (error instanceof OperationError)
-		return {
-			code: `${ownerName(owner)}.${error.code}`,
-			kind: error.kind,
-			detail: error.message,
-			issues: [],
-		};
+	if (error instanceof OperationError) {
+		const code = problemCodeOf(operation.owner, error.code);
+		if (!isDeclaredBy(operation, error))
+			logger.warn("operation answered an undeclared error", {
+				code,
+				kind: error.kind,
+			});
+		return { code, kind: error.kind, detail: error.message, issues: [] };
+	}
 	if (error instanceof InvalidOutputError)
 		logger.error("operation failed", {
 			reason: "invalid_output",
@@ -1515,6 +1518,16 @@ function logAndMapFailure(
 			error: describeThrown(error),
 		});
 	return INTERNAL_ERROR;
+}
+
+function isDeclaredBy(
+	{ declaredErrors }: Pick<RegisteredOperation, "declaredErrors">,
+	error: OperationError,
+): boolean {
+	return (
+		declaredErrors === null ||
+		declaredErrors.get(error.code)?.kind === error.kind
+	);
 }
 
 function failed(failure: OperationFailure): OperationResult {

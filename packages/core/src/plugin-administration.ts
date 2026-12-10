@@ -16,6 +16,10 @@ import {
 	pluginIdParts,
 } from "./plugin-id.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
+import {
+	activatePluginErrors,
+	deactivatePluginErrors,
+} from "./plugin-problems.ts";
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
 import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
@@ -348,6 +352,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: namedPlugin,
 			output: markedPlugin,
+			errors: activatePluginErrors,
 			auditSubject: markedPluginAudit,
 			execute: async ({ plugin }, ctx) => {
 				const marked = await mark(ctx.sql, plugin, "active");
@@ -367,6 +372,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: namedPlugin,
 			output: markedPlugin,
+			errors: deactivatePluginErrors,
 			auditSubject: markedPluginAudit,
 			execute: async ({ plugin }, ctx) => {
 				const marked = await mark(ctx.sql, plugin, "inactive");

@@ -1214,6 +1214,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_requirements_unmet (plugins the plugin requires are not active in a matching version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_requirements_unmet"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -3465,6 +3509,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_required"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -4230,6 +4318,62 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed), core.plugin_snapshot_not_found (no Snapshot of the plugin in the version is kept)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_not_installed",
+														"core.plugin_snapshot_not_found"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_data_deletion_pending (the data of the plugin is deleted at the next start), core.plugin_downgrade_not_older (the version is not older than the installed one), core.plugin_snapshot_not_restorable (the Snapshot names applied migrations that its artifact lacks), core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_data_deletion_pending",
+														"core.plugin_downgrade_not_older",
+														"core.plugin_snapshot_not_restorable",
+														"core.plugin_required"
 													]
 												}
 											}
@@ -9442,6 +9586,28 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -12102,6 +12268,50 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_required"] }
 											}
 										}
 									]

@@ -44,6 +44,36 @@ const addEntry = defineOperation({
 	},
 });
 
+const addDeclaredEntry = defineOperation({
+	...addEntry,
+	name: "addDeclaredEntry",
+	errors: {
+		zero_amount: {
+			kind: "rejected",
+			description: "the entry has the amount zero",
+		},
+	},
+});
+
+const addHalfDeclaredEntry = defineOperation({
+	...addEntry,
+	name: "addHalfDeclaredEntry",
+	errors: {
+		ledger_closed: { kind: "conflict", description: "the ledger is closed" },
+	},
+});
+
+const addMiskindedEntry = defineOperation({
+	...addEntry,
+	name: "addMiskindedEntry",
+	errors: {
+		zero_amount: {
+			kind: "conflict",
+			description: "the entry has the amount zero",
+		},
+	},
+});
+
 const addMalformedEntry = {
 	...addEntry,
 	name: "addMalformedEntry",
@@ -179,6 +209,9 @@ const ledger: PluginPackage = {
 		],
 		operations: [
 			addEntry,
+			addDeclaredEntry,
+			addHalfDeclaredEntry,
+			addMiskindedEntry,
 			addMalformedEntry,
 			listEntries,
 			addEntryWhileReading,
@@ -321,6 +354,75 @@ describe("an actor calling an operation", () => {
 		});
 		expect(listed).toEqual({ ok: true, output: { entries: [] } });
 	});
+
+	test.each([
+		["a code the operation does not declare", "addHalfDeclaredEntry"],
+		["a declared code under another kind", "addMiskindedEntry"],
+	])(
+		"is told the error as before when execute throws %s, and the log warns of it",
+		async (_case, operation) => {
+			const harness = await startLedger();
+			const workspace = await harness.createWorkspace("Accounts", [
+				{ actor: ALICE, role: "owner" },
+			]);
+
+			const added = await harness.call({
+				actor: ALICE,
+				workspace,
+				operation: `acme/ledger.${operation}`,
+				input: { amount: 0 },
+			});
+
+			expect(added).toEqual({
+				ok: false,
+				failure: {
+					code: "acme/ledger.zero_amount",
+					kind: "rejected",
+					detail: "an entry needs an amount other than zero",
+					issues: [],
+				},
+			});
+			expect(
+				harness.logEntries.filter(({ level }) => level === "warn"),
+			).toEqual([
+				expect.objectContaining({
+					message: "operation answered an undeclared error",
+					correlationId: "harness-call-1",
+					operation: `acme/ledger.${operation}`,
+					code: "acme/ledger.zero_amount",
+					kind: "rejected",
+				}),
+			]);
+		},
+	);
+
+	test.each([
+		["declares the error it throws", "addDeclaredEntry"],
+		["declares no errors at all", "addEntry"],
+	])(
+		"finds no warning in the log when the operation %s",
+		async (_case, operation) => {
+			const harness = await startLedger();
+			const workspace = await harness.createWorkspace("Accounts", [
+				{ actor: ALICE, role: "owner" },
+			]);
+
+			const added = await harness.call({
+				actor: ALICE,
+				workspace,
+				operation: `acme/ledger.${operation}`,
+				input: { amount: 0 },
+			});
+
+			expect(added).toMatchObject({
+				ok: false,
+				failure: { code: "acme/ledger.zero_amount", kind: "rejected" },
+			});
+			expect(
+				harness.logEntries.filter(({ level }) => level === "warn"),
+			).toEqual([]);
+		},
+	);
 
 	test("is told internal_error without internals when execute throws unexpectedly, and the log has the details", async () => {
 		const harness = await startLedger();

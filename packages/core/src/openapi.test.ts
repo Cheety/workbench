@@ -34,6 +34,26 @@ const moveLabel = defineOperation({
 	target: "object",
 });
 
+const archiveLabel = defineOperation({
+	...renameLabel,
+	name: "archiveLabel",
+	target: "object",
+	errors: {
+		label_in_use: {
+			kind: "conflict",
+			description: "cards still carry the label",
+		},
+		label_archived: {
+			kind: "conflict",
+			description: "the label is archived already",
+		},
+		label_set_not_found: {
+			kind: "not_found",
+			description: "the label names a label set that does not exist",
+		},
+	},
+});
+
 const opaqueSchema = {
 	"~standard": {
 		version: 1,
@@ -62,7 +82,7 @@ const board: PluginPackage = {
 			{ name: "acme/board.label.edit", defaultRoles: ["owner"] },
 			{ name: "acme/board.label.read", defaultRoles: ["owner"] },
 		],
-		operations: [renameLabel, countLabels, moveLabel],
+		operations: [renameLabel, countLabels, moveLabel, archiveLabel],
 	}),
 };
 
@@ -341,6 +361,109 @@ describe("the OpenAPI document of the HTTP API", () => {
 			});
 		},
 	);
+
+	test("names the errors an operation declares under the status of their kind, after the codes of a denied call", async () => {
+		const document = await describeHttpApi([board], setSystemTimer);
+
+		const responses =
+			document.paths[
+				"/api/workspaces/{workspace}/operations/acme/board.archiveLabel"
+			]?.post?.responses;
+
+		expect(Object.keys(responses ?? {})).toEqual([
+			"200",
+			"401",
+			"403",
+			"404",
+			"409",
+			"default",
+		]);
+		expect(responses).toMatchObject({
+			"404": {
+				description:
+					"the call was denied: workspace_not_found, object_not_found; the operation failed: acme/board.label_set_not_found (the label names a label set that does not exist)",
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: {
+										code: {
+											enum: [
+												"workspace_not_found",
+												"object_not_found",
+												"acme/board.label_set_not_found",
+											],
+										},
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+			"409": {
+				description:
+					"the operation failed: acme/board.label_in_use (cards still carry the label), acme/board.label_archived (the label is archived already)",
+				headers: CORRELATION_ID_HEADERS,
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: {
+										code: {
+											enum: [
+												"acme/board.label_in_use",
+												"acme/board.label_archived",
+											],
+										},
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+		});
+	});
+
+	test("names the errors a core operation declares, such as a plugin that is still required", async () => {
+		const document = await describeHttpApi([board], setSystemTimer);
+
+		expect(
+			document.paths["/api/operations/core.deactivatePlugin"]?.post?.responses,
+		).toMatchObject({
+			"404": {
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: { code: { enum: ["core.plugin_not_installed"] } },
+								},
+							],
+						},
+					},
+				},
+			},
+			"409": {
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{ properties: { code: { enum: ["core.plugin_required"] } } },
+							],
+						},
+					},
+				},
+			},
+		});
+	});
 
 	test("describes an operation on the instance as a POST without a workspace in its path", async () => {
 		const document = await describeHttpApi([], setSystemTimer);

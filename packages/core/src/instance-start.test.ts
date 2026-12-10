@@ -476,6 +476,7 @@ const renameLabel: RegisteredOperation = {
 	validateOutput: async (value) => ({ valid: true, value }),
 	describeInput: () => ({}),
 	describeOutput: () => ({}),
+	declaredErrors: null,
 	auditSubjectOf: () => NO_AUDIT_SUBJECT,
 	execute: async () => ({}),
 };

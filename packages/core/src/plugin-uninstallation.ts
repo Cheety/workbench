@@ -23,6 +23,10 @@ import {
 	type PluginId,
 	pluginIdParts,
 } from "./plugin-id.ts";
+import {
+	previewPluginUninstallationErrors,
+	uninstallPluginErrors,
+} from "./plugin-problems.ts";
 import { quote } from "./quote.ts";
 import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
 
@@ -114,6 +118,7 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: z.object({ plugin: pluginInput }),
 			output: uninstallationPreview,
+			errors: previewPluginUninstallationErrors,
 			execute: async ({ plugin }, ctx) => {
 				const { publisher, name } = pluginIdParts(plugin);
 				const prefix = ownedNamePrefix(plugin);
@@ -150,6 +155,7 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: requestedUninstallation,
 			output: uninstalledPlugin,
+			errors: uninstallPluginErrors,
 			auditSubject: uninstallationAudit,
 			execute: async ({ plugin, data }, ctx) => {
 				const removed = await removeInstallation(ctx.sql, plugin);
