@@ -8,7 +8,12 @@ import {
 } from "./client-assets.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
-import { API_PATH_PREFIX, answerApiRequest, type HttpApi } from "./http-api.ts";
+import {
+	API_PATH_PREFIX,
+	type ApiRequest,
+	answerApiRequest,
+	type HttpApi,
+} from "./http-api.ts";
 import type { Logger } from "./logger.ts";
 import { answerMcpRequest, MCP_PATH } from "./mcp-api.ts";
 import type { DatabaseCheck } from "./postgres.ts";
@@ -44,13 +49,6 @@ const HEALTH_STATUS = {
 } as const;
 
 export type StartupStatus = "started" | UnreadyStartupStatus;
-
-type IncomingRequest = {
-	readonly request: Request;
-	readonly path: string;
-	readonly correlationId: string;
-	readonly logger: Logger;
-};
 
 export type ServerOptions = {
 	readonly port: number;
@@ -179,7 +177,7 @@ function acceptCorrelationId(request: Request): string | undefined {
 }
 
 async function route(
-	incoming: IncomingRequest,
+	incoming: ApiRequest,
 	options: ServerOptions,
 	upgrade: UpgradeToRealtime,
 ): Promise<Response | undefined> {
