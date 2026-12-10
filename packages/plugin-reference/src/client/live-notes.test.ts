@@ -6,6 +6,7 @@ import {
 	NOTES_CHANNEL,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
+import { actorId } from "@workbench/sdk";
 import type {
 	ChannelSubscriber,
 	DocumentStatus,
@@ -289,7 +290,10 @@ describe("the presence in a note", () => {
 
 	const ALICE_PRESENT: readonly ObjectPresence[] = [
 		{
-			actor: { kind: "user", id: "alice" },
+			actor: {
+				kind: "user",
+				id: actorId("00000000-0000-4000-9000-00000000a11c"),
+			},
 			cursor: 3,
 			selection: { start: 1, end: 3 },
 		},

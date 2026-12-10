@@ -9,6 +9,7 @@ import {
 	startOperationHarness,
 } from "@workbench/core/testing";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	NOTE_BODY_TEXT,
@@ -18,12 +19,12 @@ import {
 
 const OWEN: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000000e1",
+	id: actorId("00000000-0000-4000-f000-0000000000e1"),
 };
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const BIND_NOTE_DOCUMENTS = `${REFERENCE_PLUGIN}.bindNoteDocuments`;

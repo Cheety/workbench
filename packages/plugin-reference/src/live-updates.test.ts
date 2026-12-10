@@ -7,24 +7,28 @@ import {
 	startOperationHarness,
 } from "@workbench/core/testing";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import { NOTES_CHANNEL, REFERENCE_PLUGIN } from "./contract/index.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const BOB: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-000000000b0b",
+	id: actorId("00000000-0000-4000-f000-000000000b0b"),
 };
 
 const CAROL: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000ca201",
+	id: actorId("00000000-0000-4000-f000-0000000ca201"),
 };
 
 const NOTES = `${REFERENCE_PLUGIN}.${NOTES_CHANNEL}`;
