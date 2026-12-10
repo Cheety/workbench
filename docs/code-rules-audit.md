@@ -4,6 +4,62 @@ Stand `ee98a8b` (Branch `docs/audit-project-code-rules`), geprüft am 2026-12-10
 
 Dieses Dokument ist eine Arbeitsliste. Jeder Befund hat eine Kennung, damit Commits und Issues darauf verweisen können.
 
+## Stand nach dem Umbau
+
+Der Branch `refactor/code-rules-audit` hat die Befunde in vier Gruppen geteilt. Die Abschnitte darunter beschreiben weiter den Stand vor dem Umbau; Zeilennummern und Befundzahlen dort gelten nicht mehr.
+
+### Behoben
+
+| Bereich             | Kennungen                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| Lint-Regeln         | LINT-1 bis LINT-8, LINT-10 bis LINT-13, LINT-30, LINT-31, LINT-32, LINT-35, LINT-36, LINT-40, LINT-42 |
+| Architekturtests    | STRUCT-13, DRY-10                                                                                     |
+| Fehler              | BUG-1 bis BUG-6, BUG-8, BUG-9, BUG-10, BUG-12, BUG-13, ERR-2                                          |
+| React und Reducer   | REACT-3, REACT-4, REACT-8, RED-1, RED-2, RED-5                                                        |
+| Typen               | TYPE-2, TYPE-4, TYPE-8, TYPE-10, TYPE-11, TYPE-12, TYPE-14, TYPE-22, TYPE-25                          |
+| Fehlermodell        | ERR-11, ERR-12, ERR-14, ERR-15, ERR-17                                                                |
+| Wissen einer Stelle | DRY-1, DRY-2, DRY-8, DRY-9                                                                            |
+| Struktur und Doku   | STRUCT-12, DOC-2 bis DOC-6                                                                            |
+
+Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed-rejection.grit` gilt außerhalb von Tests und `secrets-key.ts`.
+
+### Teilweise behoben
+
+| Kennung | Erledigt                                                                              | Offen                                                                                                              |
+| ------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| ERR-1   | Layout, Shell, Docking, Anmeldung; eine Instanz, die nicht antwortet, ist kein Defekt | `plugin-reference/src/client/live-notes.ts` (braucht die SDK-API)                                                  |
+| BUG-7   | Prüfung der Updates                                                                   | übrige Aktionen der Plugin-Verwaltung                                                                              |
+| LINT-14 | `noUselessTypeConversion`, `useAwaitThenable`                                         | `noBaseToString`, `noMisusedSpread`                                                                                |
+| TYPE-1  | Installation, Update, Downgrade, Snapshots, Deinstallation, Verwaltung, Quellen       | Stellen, die Test-Literale oder exportierte Typen speisen (`LoadedPlugin.plugin`, `kernel.ts`, `ValidPlugin.name`) |
+| TYPE-7  | Guards vergeben `SemVerRange` und `SemVerVersion`                                     | `workbenchVersion`, `notOlder`, `notNewer`                                                                         |
+| TYPE-9b | `ownedNamePrefix`, `extensionPointName`                                               | `link-types.ts`, `rights.ts`, `collab-documents.ts`, `client/dev-panel.ts`; keine Template-Literal-Typen           |
+| TYPE-13 | Codes der Anmeldung                                                                   | `client/plugin-administration-page.tsx`: Der Server hat keine Liste der `core.*`-Codes                             |
+| TYPE-15 | Client-Schema nutzt `AUDITED_PLUGIN_DATA`                                             | `DataChoice`: `DATA_CHOICES` müsste in eine importarme Datei                                                       |
+| TYPE-17 | `client/session.ts`, `client/workspace-api.ts`                                        | `realtime.ts` ist kein Befund (`JsonValue` des SDK ist readonly)                                                   |
+| TYPE-19 | `http-api.ts` und `server.ts`                                                         | Realtime, Collab, Objektregister: Für den gemeinsamen Typ fehlt ein Begriff im Glossar                             |
+| DOC-8   | Reducer-Ereignisse, `reportDefect`, Brand vom Guard                                   | Werteliste als `as const`, Ergebnis statt gefangenem Fehler                                                        |
+
+### Beim Umbau als kein Befund eingestuft
+
+- **BUG-11:** kein Fehler.
+- **ERR-13, ERR-16:** Andere Aufrufer verlassen sich auf den Wurf, und Tests prüfen ihn; eine Union erzwänge dort erneutes Werfen.
+- **DRY-4:** `grantMembership` fügt ein, die Operation überschreibt die Rolle; das sind zwei Verhalten.
+- **DRY-5:** `SAFE_METHODS` und `READ_METHODS` sind zwei Fakten, die zufällig gleich lauten.
+- **ERR-1 in `client/plugin-chunks.ts`:** Der verworfene Fehler stammt aus der Statusprüfung eines Chunks, dessen Laden schon gemeldet ist.
+
+### Offen
+
+| Grund                                          | Kennungen                                                                                                                                                 |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hängt an einer Entscheidung DEC-1 bis DEC-7    | REACT-1, REACT-6, STRUCT-1, STRUCT-2, TYPE-5, TYPE-6, TYPE-16, TYPE-21, LINT-33, LINT-34, ERR-20                                                          |
+| Ändert eine öffentliche API                    | STRUCT-11 (`cn` aus `@workbench/ui`), LINT-15 (`cause` im Konstruktor der SDK-Fehler), ERR-19                                                             |
+| Ändert Tests                                   | TYPE-3 (eine Testzeile in der milden, rund neun Stellen in der strengen Variante)                                                                         |
+| Braucht eine neue Abhängigkeit                 | LINT-44, YAGNI-1                                                                                                                                          |
+| Regel hat Fehlalarme oder zu viele Befunde     | LINT-16, LINT-17, LINT-39                                                                                                                                 |
+| Regeldatei liegt bereit, ist nicht registriert | LINT-37 (`lint/no-boolean-parameter.grit`, 3 Befunde), LINT-38 (`lint/no-optional-parameter.grit`, rund 10 Befunde, davon 5 in `logger.ts`)               |
+| Abgewogen und gelassen                         | DRY-3 (ein Helfer für drei SQL-Wörter verdeckt die Abfrage), DRY-6 (keine Abstraktion, die der Leser nicht öffnen müsste), RED-3, RED-4                   |
+| Nicht angegangen                               | alles Übrige, darunter LINT-18 bis LINT-20, STRUCT-3 bis STRUCT-10, ERR-10, ERR-18, NAME-1 bis NAME-3, DATA-1 bis DATA-3, TEST-1 bis TEST-3, DOC-1, DOC-7 |
+
 ## Wie belastbar die Befunde sind
 
 - `bun run style` und `bun run typecheck` liefen auf einer Kopie von HEAD grün. Tests und Architekturtests liefen nicht.
