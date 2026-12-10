@@ -19,6 +19,7 @@
 			"style": {
 				"noNonNullAssertion": "error",
 				"useThrowOnlyError": "error",
+				"noEnum": "error",
 				"noRestrictedImports": {
 					"level": "error",
 					"options": {
