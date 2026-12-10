@@ -3,14 +3,13 @@ import {
 	type Actor,
 	actorId,
 	defineRight,
-	isActorId,
 	OperationError,
 	type Sql,
 	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
-import type { NamedActor } from "./actor-id.ts";
+import { isUuidActorId, type NamedActor } from "./actor-id.ts";
 import { defineInstanceAdminWorkspaceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { revokeChannelAccess } from "./realtime.ts";
@@ -124,6 +123,11 @@ const memberActor = z.object({
 	id: z.string().min(1).max(MAX_ACTOR_ID_LENGTH),
 });
 
+const grantedMemberActor = z.object({
+	kind: z.enum(ACTOR_KINDS),
+	id: z.string().min(1).max(MAX_ACTOR_ID_LENGTH).refine(isUuidActorId),
+});
+
 async function holdGrantee(sql: Sql, named: NamedActor): Promise<Actor> {
 	switch (named.kind) {
 		case "service_account":
@@ -144,7 +148,7 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 	input: z.object({ actor: memberActor, role: roleNameSchema }),
 	output: z.object({
 		workspace: z.string(),
-		actor: memberActor,
+		actor: grantedMemberActor,
 		role: roleNameSchema,
 	}),
 	execute: async ({ actor, role }, ctx) => {
@@ -161,7 +165,7 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 			ON CONFLICT (workspace_id, actor_kind, actor_id) DO UPDATE SET role = EXCLUDED.role`;
 		return { workspace: ctx.workspace, actor: grantee, role };
 	},
-	auditSubject: ({ actor, role }) => ({
+	auditSubject: (_input, { actor, role }) => ({
 		workspace: null,
 		member: actor,
 		role,
@@ -190,9 +194,9 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 				WHERE workspace_id = ${ctx.workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}
 				RETURNING role`,
 		);
-		// An ID that is no actor ID belongs to no caller, so no channel access
-		// ends with it.
-		if (isActorId(actor.id))
+		// An ID that is no UUID actor ID belongs to no caller, so no channel
+		// access ends with it.
+		if (isUuidActorId(actor.id))
 			await revokeChannelAccess(ctx.sql, {
 				kind: "membership",
 				workspace: ctx.workspace,
@@ -204,7 +208,7 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 	},
 	auditSubject: ({ actor }, { role }) => ({
 		workspace: null,
-		member: actor,
+		member: isUuidActorId(actor.id) ? { kind: actor.kind, id: actor.id } : null,
 		role,
 		rights: null,
 		apiToken: null,

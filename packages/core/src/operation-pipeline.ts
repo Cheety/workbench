@@ -1,6 +1,5 @@
 import {
 	type Actor,
-	isActorId,
 	isWorkspaceId,
 	type OperationAuth,
 	type OperationContext,
@@ -12,7 +11,6 @@ import {
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import { isSameActor } from "./actor.ts";
-import type { NamedActor } from "./actor-id.ts";
 import {
 	type CallingToken,
 	type TokenScope,
@@ -518,14 +516,14 @@ async function authorizeAgain(
 	const scoped = scopedCallOf(operation, workspace);
 	if (!scoped.ok) return scoped;
 	try {
-		const active = await activeActorOf(transaction, actor);
+		await requireActiveActor(transaction, actor);
 		await authorize(
 			transaction,
-			{ actor: active, scope: UNLIMITED_TOKEN_SCOPE },
+			{ actor, scope: UNLIMITED_TOKEN_SCOPE },
 			scoped.call,
 			options.isInstanceAdmin,
 		);
-		return { ok: true, actor: active };
+		return { ok: true };
 	} catch (error) {
 		if (!(error instanceof CallFailedError)) throw error;
 		if (error.denial !== null)
@@ -552,15 +550,12 @@ const DEACTIVATION = {
 	},
 } as const;
 
-async function activeActorOf(
+async function requireActiveActor(
 	transaction: TransactionSQL,
-	named: NamedActor,
-): Promise<Actor> {
-	const { reason, isDeactivated } = DEACTIVATION[named.kind];
-	// An ID that is no actor ID belongs to nobody, which denies like a missing actor.
-	if (!isActorId(named.id) || (await isDeactivated(transaction, named.id)))
-		throw deniedCall(reason);
-	return { kind: named.kind, id: named.id };
+	actor: Actor,
+): Promise<void> {
+	const { reason, isDeactivated } = DEACTIVATION[actor.kind];
+	if (await isDeactivated(transaction, actor.id)) throw deniedCall(reason);
 }
 
 type CallSetting = {
@@ -1398,9 +1393,7 @@ function enqueuerOf(
 }
 
 function newAuditEntryOf(
-	call: Pick<CallInScope, "apiToken" | "workspace"> & {
-		readonly actor: NamedActor;
-	},
+	call: Pick<CallInScope, "actor" | "apiToken" | "workspace">,
 	operation: RegisteredOperation,
 	sources: Pick<OperationPipelineOptions, "now" | "newAuditEntryId">,
 	outcome: AuditOutcome,

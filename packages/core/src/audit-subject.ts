@@ -1,4 +1,4 @@
-import type { ActorKind, OverrideKind, WorkspaceId } from "@workbench/sdk";
+import type { Actor, OverrideKind, WorkspaceId } from "@workbench/sdk";
 import type { RoleName } from "./role-name.ts";
 
 export type AuditedApiTokenLimits = {
@@ -28,19 +28,9 @@ export const AUDITED_PLUGIN_DATA = ["kept", "deleted"] as const;
 
 export type AuditedPluginData = (typeof AUDITED_PLUGIN_DATA)[number];
 
-/**
- * An actor as the audit records it. Its ID is a string, not an `ActorId`: the
- * audit keeps the ID a caller or a job row named, whether or not an actor has
- * it.
- */
-export type AuditedActor = {
-	readonly kind: ActorKind;
-	readonly id: string;
-};
-
 export type AuditSubject = {
 	readonly workspace: WorkspaceId | null;
-	readonly member: AuditedActor | null;
+	readonly member: Actor | null;
 	readonly role: RoleName | null;
 	readonly rights: readonly string[] | null;
 	readonly apiToken: string | null;

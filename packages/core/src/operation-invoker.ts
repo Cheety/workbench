@@ -9,7 +9,6 @@ import {
 	type WorkspaceId,
 } from "@workbench/sdk";
 import type { TransactionSQL } from "bun";
-import type { NamedActor } from "./actor-id.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { Logger } from "./logger.ts";
 import type {
@@ -21,12 +20,12 @@ import { StatementRefusedError } from "./transaction-deadline.ts";
 
 export type Reauthorization = {
 	readonly operation: string;
-	readonly actor: NamedActor;
+	readonly actor: Actor;
 	readonly workspace: WorkspaceId;
 };
 
 export type ReauthorizationResult =
-	| { readonly ok: true; readonly actor: Actor }
+	| { readonly ok: true }
 	| { readonly ok: false; readonly failure: OperationFailure };
 
 export type NestedCalls = {

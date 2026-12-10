@@ -1,11 +1,20 @@
-import { type ActorKind, isActorId } from "@workbench/sdk";
+import { type ActorId, type ActorKind, isActorId } from "@workbench/sdk";
 import { z } from "zod";
 
+const CORE_ACTOR_ID = "core";
+
 /**
- * An actor as a caller or a row names it. Its ID is a string, not an
- * `ActorId`: `core.grantMembership` and `core.revokeMembership` take the ID
- * their caller gives and a job row names its triggering actor in a text
- * column, whether or not an actor has that ID.
+ * Whether `value` is a UUID `ActorId` of a user or service account, excluding
+ * the reserved `core` ID.
+ */
+export function isUuidActorId(value: unknown): value is ActorId {
+	return value !== CORE_ACTOR_ID && isActorId(value);
+}
+
+/**
+ * An actor as a caller names it. Its ID is a string, not an `ActorId`:
+ * `core.grantMembership`, `core.revokeMembership`, and `operation-harness.ts`
+ * take the ID their caller gives, whether or not an actor has that ID.
  */
 export type NamedActor = {
 	readonly kind: ActorKind;

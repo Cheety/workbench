@@ -11,6 +11,7 @@ import {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import { fullJitterBackoff } from "./database-wait.ts";
 import { DAY_MS } from "./day.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
@@ -147,7 +148,7 @@ const claimedJob = z.object({
 	enqueued_at: z.date(),
 	attempts: z.number(),
 	actor_kind: z.enum(ACTOR_KINDS).nullable(),
-	actor_id: z.string().nullable(),
+	actor_id: actorIdSchema.nullable(),
 	operation: z.string().nullable(),
 });
 
@@ -544,7 +545,7 @@ async function reauthorizedActorOf(
 			reason: "access_denied",
 			code: authorized.failure.code,
 		});
-	return async () => authorized.actor;
+	return async () => trigger.actor;
 }
 
 class IncompleteJobTriggerError extends Error {

@@ -8,7 +8,11 @@ import {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { actorIdInputSchema, actorIdSchema } from "./actor-id.ts";
+import {
+	actorIdInputSchema,
+	actorIdSchema,
+	isUuidActorId,
+} from "./actor-id.ts";
 import { apiTokenHash } from "./api-tokens.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
@@ -176,6 +180,7 @@ export async function isDeactivatedOrMissingServiceAccount(
 	sql: Sql,
 	id: ActorId,
 ): Promise<boolean> {
+	if (!isUuidActorId(id)) return true;
 	const [found] = z
 		.array(deactivationRow)
 		.max(1)

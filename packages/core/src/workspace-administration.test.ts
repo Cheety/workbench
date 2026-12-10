@@ -676,6 +676,49 @@ describe("the audit of administering workspaces", () => {
 		});
 	});
 
+	test.each([
+		{
+			label: "a non-UUID user ID",
+			actor: { kind: "user", id: "alice" },
+		},
+		{
+			label: "core as a service account ID",
+			actor: { kind: "service_account", id: "core" },
+		},
+	] satisfies readonly { label: string; actor: NamedActor }[])(
+		"records no member when revoking a membership with $label",
+		async ({ actor }) => {
+			const harness = await startLedger();
+			const workspace = await createWorkspaceAsAdmin(harness, "Accounts");
+
+			const revoked = await harness.call({
+				actor: ADMIN,
+				workspace,
+				operation: "core.revokeMembership",
+				input: { actor },
+			});
+			const audit = await instanceAuditOf(harness);
+
+			expect(revoked).toEqual({
+				ok: true,
+				output: { revoked: false, role: null },
+			});
+			expect(audit).toMatchObject({
+				ok: true,
+				output: {
+					entries: [
+						{
+							operation: "core.revokeMembership",
+							member: null,
+							role: null,
+						},
+						{ operation: "core.createWorkspace" },
+					],
+				},
+			});
+		},
+	);
+
 	test("names the member and the role of a changed membership to the owners of the workspace", async () => {
 		const harness = await startLedger();
 		const workspace = await createWorkspaceAsAdmin(harness, "Accounts");

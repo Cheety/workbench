@@ -11,9 +11,9 @@ import {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import {
 	AUDITED_PLUGIN_DATA,
-	type AuditedActor,
 	type AuditedOverride,
 	type AuditedPlugin,
 	type AuditedPluginData,
@@ -103,14 +103,14 @@ export type AuditOutcome =
 export type NewAuditEntry = {
 	readonly id: string;
 	readonly occurredAt: Date;
-	readonly actor: AuditedActor;
+	readonly actor: Actor;
 	readonly apiTokenId: string | null;
 	readonly operation: string;
 	readonly workspace: WorkspaceId | null;
 	readonly outcome: AuditOutcome;
 };
 
-const auditedActor = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
+const auditedActor = z.object({ kind: z.enum(ACTOR_KINDS), id: actorIdSchema });
 
 const auditedOverride = z.object({
 	plugin: z.string(),
@@ -171,7 +171,7 @@ const workspaceAuditEntry = auditEntryOn(z.string());
 
 const operationAuditEntry = auditEntryOn(z.string().nullable());
 
-const loggedInUser = z.object({ kind: z.literal("user"), id: z.string() });
+const loggedInUser = z.object({ kind: z.literal("user"), id: actorIdSchema });
 
 function loginAuditEntryOf<
 	LoggedIn extends z.ZodType<z.infer<typeof loggedInUser> | null>,
@@ -204,7 +204,7 @@ const auditEntryRow = z.object({
 	id: z.string(),
 	occurred_at: z.date(),
 	actor_kind: z.enum(ACTOR_KINDS).nullable(),
-	actor_id: z.string().nullable(),
+	actor_id: actorIdSchema.nullable(),
 	api_token_id: z.string().nullable(),
 	operation: z.string().nullable(),
 	workspace_id: z.string().nullable(),
@@ -212,7 +212,7 @@ const auditEntryRow = z.object({
 	login_failure: z.enum(LOGIN_FAILURES).nullable(),
 	reason: z.enum(DENIAL_REASONS).nullable(),
 	member_kind: z.enum(ACTOR_KINDS).nullable(),
-	member_id: z.string().nullable(),
+	member_id: actorIdSchema.nullable(),
 	role_name: roleNameSchema.nullable(),
 	rights: z.array(z.string()).nullable(),
 	subject_api_token_id: z.string().nullable(),
@@ -268,7 +268,7 @@ function sourceOf(row: AuditEntryRow): { readonly source?: AuditedSource } {
 	return { source: { publisher, url } };
 }
 
-function memberOf(row: AuditEntryRow): AuditedActor | null {
+function memberOf(row: AuditEntryRow): Actor | null {
 	if (row.member_kind === null && row.member_id === null) return null;
 	if (row.member_kind === null || row.member_id === null)
 		throw new InconsistentAuditEntryError(row.id, "names half a member");
@@ -278,7 +278,7 @@ function memberOf(row: AuditEntryRow): AuditedActor | null {
 type ListedOutcome =
 	| {
 			readonly result: "succeeded";
-			readonly member: AuditedActor | null;
+			readonly member: Actor | null;
 			readonly role: RoleName | null;
 			readonly rights?: string[];
 			readonly subjectApiTokenId?: string;
@@ -292,7 +292,7 @@ type ListedOutcome =
 	| {
 			readonly result: "denied";
 			readonly reason: DenialReason;
-			readonly member?: AuditedActor;
+			readonly member?: Actor;
 	  };
 
 function outcomeOf(row: AuditEntryRow): ListedOutcome {
@@ -371,7 +371,7 @@ type InstanceAuditEntry = z.infer<typeof instanceAuditEntry>;
 
 type LoggedInUser = z.infer<typeof loggedInUser>;
 
-function actorOf(row: AuditEntryRow): AuditedActor | null {
+function actorOf(row: AuditEntryRow): Actor | null {
 	if (row.actor_kind === null && row.actor_id === null) return null;
 	if (row.actor_kind === null || row.actor_id === null)
 		throw new InconsistentAuditEntryError(row.id, "names half an actor");
