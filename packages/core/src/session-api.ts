@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
+import type { ApiRequest } from "./api-request.ts";
 import { Secret } from "./config.ts";
-import type { ApiRequest, HttpApi } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import {
 	REFUSED_LOGIN_CODES,
@@ -62,7 +62,10 @@ export const openedSessionSchema = z.object({
 	expiresAt: z.iso.datetime(),
 });
 
-export type SessionAnswering = Pick<HttpApi, "sessions" | "isInstanceAdmin">;
+export type SessionAnswering = {
+	readonly sessions: Sessions;
+	readonly isInstanceAdmin: (actor: Actor) => boolean;
+};
 
 export type SessionRequest = Omit<ApiRequest, "path">;
 

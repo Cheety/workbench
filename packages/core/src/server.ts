@@ -1,4 +1,5 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
+import type { ApiRequest } from "./api-request.ts";
 import { PLUGIN_FILES_PATH_PREFIX } from "./client/shell-release.ts";
 import {
 	type ClientAssets,
@@ -8,12 +9,7 @@ import {
 } from "./client-assets.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
-import {
-	API_PATH_PREFIX,
-	type ApiRequest,
-	answerApiRequest,
-	type HttpApi,
-} from "./http-api.ts";
+import { API_PATH_PREFIX, answerApiRequest, type HttpApi } from "./http-api.ts";
 import type { Logger } from "./logger.ts";
 import { answerMcpRequest, MCP_PATH } from "./mcp-api.ts";
 import type { DatabaseCheck } from "./postgres.ts";

@@ -1,4 +1,5 @@
 import { type Actor, isWorkspaceId } from "@workbench/sdk";
+import type { ApiRequest } from "./api-request.ts";
 import type {
 	AuthenticatedToken,
 	Authentication,
@@ -7,7 +8,6 @@ import type {
 import type { PluginClient } from "./client/client-catalog.ts";
 import { answerInvitationRequest, INVITATION_PATH } from "./invitation-api.ts";
 import { parseJsonText } from "./json-text.ts";
-import type { Logger } from "./logger.ts";
 import {
 	answerOidcRequest,
 	isOidcPath,
@@ -29,9 +29,9 @@ import {
 	answerSessionRequest,
 	authenticateSession,
 	SESSION_PATH,
+	type SessionAnswering,
 	sessionTokenOf,
 } from "./session-api.ts";
-import type { Sessions } from "./sessions.ts";
 
 export const API_PATH_PREFIX = "/api/";
 
@@ -86,23 +86,14 @@ const STRUCTURED_FIELD_STRING = /^"((?:[^"\\]|\\["\\])*)"$/;
 
 const STRUCTURED_FIELD_ESCAPE = /\\(["\\])/g;
 
-export type HttpApi = {
+export type HttpApi = SessionAnswering & {
 	readonly authenticate: (token: string) => Promise<Authentication>;
-	readonly sessions: Sessions;
-	readonly isInstanceAdmin: (actor: Actor) => boolean;
 	readonly oidc: OidcLogInSetup | null;
 	readonly pipeline: OperationPipeline;
 	readonly operations: Pick<OperationRegistry, "list">;
 	readonly activePlugins: () => readonly string[];
 	readonly pluginClients: Pick<ReadonlyMap<string, PluginClient>, "get">;
 	readonly realtime: RealtimeHub;
-};
-
-export type ApiRequest = {
-	readonly request: Request;
-	readonly path: string;
-	readonly correlationId: string;
-	readonly logger: Logger;
 };
 
 type ApiAuthentication =

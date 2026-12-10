@@ -11,13 +11,9 @@ import {
 	type OperationKind,
 	type WorkspaceId,
 } from "@workbench/sdk";
+import type { ApiRequest } from "./api-request.ts";
 import type { AuthenticatedToken } from "./api-tokens.ts";
-import {
-	API_VERSION,
-	type ApiRequest,
-	authenticateRequest,
-	type HttpApi,
-} from "./http-api.ts";
+import { API_VERSION, authenticateRequest, type HttpApi } from "./http-api.ts";
 import { IDEMPOTENCY_KEY_PATTERN } from "./idempotency-keys.ts";
 import {
 	INVALID_IDEMPOTENCY_KEY,
