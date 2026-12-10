@@ -40,15 +40,17 @@ async function documentedCodesOf(
 	status: number,
 ): Promise<readonly string[]> {
 	const { paths } = await coreApi;
-	const response =
-		paths[`/api/operations/${operation}`]?.post?.responses[String(status)];
+	const pathItem =
+		paths[`/api/operations/${operation}`] ??
+		paths[`/api/workspaces/{workspace}/operations/${operation}`];
+	const response = pathItem?.post?.responses[String(status)];
 	if (response === undefined) return [];
 	return documentedCodes.parse(response).content["application/problem+json"]
 		.schema.allOf[1].properties.code.enum;
 }
 
 /**
- * The harness, throwing when one of the `operations` on the instance
+ * The harness, throwing when one of the `operations`
  * answers a call with a domain error that the HTTP API description does not
  * name for it under the status of the error's kind.
  */
