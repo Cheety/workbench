@@ -241,15 +241,22 @@ export function PluginAdministrationPage({
 	};
 
 	const checkUpdates = () => {
-		setNotice({ kind: "checking_updates" });
+		const checking: ActionNotice = { kind: "checking_updates" };
+		// A check takes as long as its sources; the outcome of an action started
+		// meanwhile, or of a later check, is not replaced by its answer.
+		const answer = (answered: ActionNotice) =>
+			setNotice((shown) =>
+				shown === checking || shown.kind === "none" ? answered : shown,
+			);
+		setNotice(checking);
 		checkForUpdates(session).then(
 			(check) => {
-				setNotice({ kind: "updates_checked", check });
+				answer({ kind: "updates_checked", check });
 				list();
 			},
 			(error: unknown) => {
 				reportDefect(error, reportError);
-				setNotice({ kind: "updates_check_failed" });
+				answer({ kind: "updates_check_failed" });
 			},
 		);
 	};
