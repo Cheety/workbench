@@ -8,7 +8,7 @@ import {
 	SHELL_PATH,
 	WEB_APP_MANIFEST_PATH,
 } from "./client/shell-release.ts";
-import { systemFailureReason } from "./system-error.ts";
+import { systemFailureReason } from "./failure-reason.ts";
 
 export const CLIENT_INDEX_FILE = "index.html";
 

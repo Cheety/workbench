@@ -1,5 +1,5 @@
 import { type Actor, isWorkspaceId } from "@workbench/sdk";
-import type { ApiRequest } from "./api-request.ts";
+import { type ApiRequest, limitedText } from "./api-request.ts";
 import type {
 	AuthenticatedToken,
 	Authentication,
@@ -24,7 +24,6 @@ import {
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
 import type { RealtimeHub } from "./realtime-hub.ts";
-import { limitedText } from "./request-body.ts";
 import {
 	answerSessionRequest,
 	authenticateSession,

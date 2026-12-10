@@ -6,7 +6,10 @@ import {
 	type LoadedCliConfig,
 	loadCliConfigFromEnvironment,
 } from "./config.ts";
-import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
+import {
+	systemFailureReason,
+	UNKNOWN_FAILURE_REASON,
+} from "./failure-reason.ts";
 import { type HookTimeout, setSystemTimer } from "./hook-timeout.ts";
 import {
 	IDEMPOTENCY_KEY_HEADER,
@@ -26,7 +29,6 @@ import {
 	qualifiedOperationName,
 } from "./operation-registry.ts";
 import { isOwnerName } from "./owner.ts";
-import { systemFailureReason } from "./system-error.ts";
 
 const USAGE = [
 	"usage: workbench operations",
