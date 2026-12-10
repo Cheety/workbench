@@ -30,6 +30,8 @@ Dass die Typprüfung nirgends abgeschaltet wird, prüft eine Suche in allen Quel
 
 Dass nur das SDK Typen berechnet, prüft eine Suche in allen Quelltextdateien der übrigen Pakete, Tests eingeschlossen, nach `infer` und nach einem `extends`, dem außerhalb jeder Klammer seines Typs ein `?` folgt; die Schranke eines Typparameters und die Basis einer Klasse oder eines Interface zählen nicht. Die Prüfung liest den Text ohne Kommentare, Strings und reguläre Ausdrücke, nicht den Syntaxbaum: TypeScript 7 bietet dafür keine stabile API mehr, und ein Parser wäre eine weitere Abhängigkeit.
 
+Dass Shell und Instanz im Core getrennt bleiben (ADR-0077), prüft eine Suche über die Importe in `packages/core/src` außerhalb von Tests und Test-Harness (`testing/`): Eine Datei in `client/` importiert von außerhalb nur die Dateien, die `SHARED_CORE_FILES.instance` in `shell-boundary.ts` nennt, eine Datei außerhalb aus `client/` nur die unter `SHARED_CORE_FILES.shell`. Eine geteilte Datei importiert aus dem Core nur geteilte Dateien ihrer Seite, weil alles, was sie importiert, auf beiden Seiten geladen und typgeprüft wird, und jede genannte Datei wird von der anderen Seite gebraucht, direkt oder über eine andere geteilte Datei. Erwogen wurde Biomes `noRestrictedImports` mit Mustern je Verzeichnis; ein Override ersetzt dort die übrigen Einschränkungen der Regel, statt sie zu ergänzen, und die beiden letzten Regeln kann es nicht ausdrücken.
+
 ## Consequences
 
 - Die Liste der Fachbegriffe ist nie vollständig. Wer ein fachliches Plugin anlegt, trägt dessen Kernbegriffe in `packages/architecture/src/domain-language.ts` ein.

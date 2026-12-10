@@ -23,6 +23,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 - Ein Plugin importiert aus einem anderen nur `<Paket>/contract`. Der Contract enthält Typen, Schemas, Event-Definitionen und Werte-Typen, kein Verhalten.
 - Ein Plugin nennt `defineEvent` nur in Dateien seines Contracts, Tests ausgenommen; der Architekturtest sucht den Namen im Quelltext, auch in Kommentaren und Strings (ADR-0009).
 - Ein Plugin liest und schreibt nur sein eigenes Schema `plugin_<herausgeber>__<name>` (ADR-0003, ADR-0043). Fremde Daten kommen über den Contract oder ein eigenes, per Event gepflegtes Read Model.
+- Im Core importiert die Shell (`packages/core/src/client`) von außerhalb nur, was beide Seiten ohne Code der Instanz teilen (Namen, Muster, Frames, Pfade), und die Instanz aus `client/` ebenso; die Dateien nennt `SHARED_CORE_FILES` in `packages/architecture/src/shell-boundary.ts`, ein Architekturtest prüft es (ADR-0077). Alles andere erreicht die Shell über eine Operation.
 - Modulpfade stehen als einfaches String-Literal da; einen berechneten Import sieht kein Architekturtest.
 - Ein Paket importiert ein anderes über dessen Namen (`@workbench/sdk`), nie über einen relativen Pfad in dessen `src`; Biome lehnt den Pfad ab.
 
