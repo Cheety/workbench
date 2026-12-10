@@ -28,6 +28,8 @@ Dass kein Sammelbecken entsteht, prüft eine Suche über die Pfade aller Dateien
 
 Dass die Typprüfung nirgends abgeschaltet wird, prüft eine Suche in allen Quelltextdateien der Pakete, Tests eingeschlossen: Ein Kommentar, der mit `@ts-ignore` oder `@ts-nocheck` beginnt, ist überall ein Verstoß, einer mit `@ts-expect-error` außerhalb der Typtests, die `type-check-directives.ts` als Liste mit Grund nennt, und dort, wenn er den erwarteten Fehler nicht nennt.
 
+Dass nur das SDK Typen berechnet, prüft eine Suche in allen Quelltextdateien der übrigen Pakete, Tests eingeschlossen, nach `infer` und nach einem `extends`, dem außerhalb jeder Klammer seines Typs ein `?` folgt; die Schranke eines Typparameters und die Basis einer Klasse oder eines Interface zählen nicht. Die Prüfung liest den Text ohne Kommentare, Strings und reguläre Ausdrücke, nicht den Syntaxbaum: TypeScript 7 bietet dafür keine stabile API mehr, und ein Parser wäre eine weitere Abhängigkeit.
+
 ## Consequences
 
 - Die Liste der Fachbegriffe ist nie vollständig. Wer ein fachliches Plugin anlegt, trägt dessen Kernbegriffe in `packages/architecture/src/domain-language.ts` ein.

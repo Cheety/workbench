@@ -31,6 +31,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 - Eine Assertion (`as`, `x!`) ist ein verstecktes `any`. Erlaubt ist sie nur im validierenden Konstruktor eines Werte-Typs, direkt nach der Prüfung (`schemaName()` in `schema-name.ts`); `as const` und `satisfies` sind keine Assertionen.
 - `@ts-expect-error` steht nur in einem Typtest, der zeigt, was nicht kompilieren darf, und nennt den erwarteten Fehler; `@ts-ignore` und `@ts-nocheck` stehen nirgends. Die Typtests nennt `packages/architecture/src/type-check-directives.ts` mit Grund, ein Architekturtest prüft es (ADR-0009).
 - Eine Fallunterscheidung über eine Union nennt jedes Mitglied: als `Record<Union, …>` (wie `EXPECTATIONS` in `config.ts`) oder als `switch` ohne `default`. Ein neues Mitglied, etwa ein neuer Grund eines Ladefehlers, bricht dann `tsc`, bis jede Stelle entschieden hat, statt still im Rückfallzweig zu landen.
+- Conditional Types (`T extends U ? X : Y`) und `infer` stehen nur in `packages/sdk`, das aus der Definition eines Plugins ableitet, was es von ihm verlangt; überall sonst wird ein Typ ausgeschrieben. Ein Architekturtest prüft es (ADR-0009).
 - Optionale Parameter und Felder sind verdächtig: Wer sie weglässt, bekommt still ein Verhalten, das niemand gewählt hat. Ein Parameter ist Pflicht, außer das Weglassen ist fachlich richtig.
 
 ## Fehler
