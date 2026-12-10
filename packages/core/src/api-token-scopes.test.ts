@@ -526,7 +526,7 @@ describe("an API token that is revoked or expired", () => {
 			bearer(owner),
 		);
 
-		const statuses = [];
+		const statuses: number[] = [];
 		for (const token of [child.token, grandchild.token])
 			statuses.push(
 				(

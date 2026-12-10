@@ -663,7 +663,7 @@ describe("revoking an API token of a service account", () => {
 			},
 		);
 
-		const statuses = [];
+		const statuses: number[] = [];
 		for (const token of [leaked.token, descendant.token, kept.token])
 			statuses.push((await listWorkspacesWith(api, token)).status);
 		expect(statuses).toEqual([401, 401, 200]);

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import { z } from "zod";
-import type { ArtifactDescription } from "./artifact-format.ts";
+import type { ArtifactDescription, SourcePlugin } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
 import {
 	installBuiltInPluginsOnFirstStart,
@@ -99,7 +99,7 @@ async function writeSource(
 	const directory = join(sourcesDirectory, publisher);
 	await rm(directory, { recursive: true, force: true });
 	await mkdir(directory, { recursive: true });
-	const plugins = [];
+	const plugins: SourcePlugin[] = [];
 	for (const offer of offers) {
 		const version = offer.version ?? "1.0.0";
 		const bytes = offer.bytes ?? artifact(offer);

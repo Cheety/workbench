@@ -66,7 +66,7 @@ export async function buildArtifacts(
 	const publisher = publisherOf(plugins);
 	const staging = await mkdtemp(join(tmpdir(), "workbench-artifacts-"));
 	try {
-		const artifacts = [];
+		const artifacts: BuiltArtifact[] = [];
 		for (const plugin of plugins)
 			artifacts.push(
 				await buildArtifact(plugin, join(staging, plugin.pluginId)),
@@ -297,7 +297,7 @@ async function writeMigrations(
 	{ migrations }: CheckedPluginPackage,
 	directory: string,
 ): Promise<readonly string[]> {
-	const paths = [];
+	const paths: string[] = [];
 	for (const { name, sql } of migrations) {
 		const path = `${MIGRATIONS_DIRECTORY}/${name}`;
 		await Bun.write(join(directory, path), sql);
