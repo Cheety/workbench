@@ -103,7 +103,8 @@
 				"noMisusedPromises": "error",
 				"useExhaustiveSwitchCases": "error",
 				"noUselessTypeAssertion": "error",
-				"useReactCompiler": "error"
+				"useReactCompiler": "error",
+				"useStrictBooleanExpressions": "error"
 			}
 		}
 	},
