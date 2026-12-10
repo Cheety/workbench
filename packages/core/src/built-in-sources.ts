@@ -15,6 +15,7 @@ import type { UnreadablePackage } from "./discovered-plugins.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import {
 	type StoredArtifact,
+	sha256Digest,
 	sha256Of,
 	verifyArtifact,
 } from "./plugin-artifacts.ts";
@@ -49,7 +50,7 @@ const sourceSchema = z.object({
 			version: z.string(),
 			artifact: z.object({
 				url: z.url(),
-				sha256: z.string().regex(/^[0-9a-f]{64}$/),
+				sha256: sha256Digest,
 			}),
 		}),
 	),

@@ -3,6 +3,7 @@ import { SOURCE_FORMAT } from "./artifact-format.ts";
 import type { Secret } from "./config.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import { type JsonText, parseJsonText } from "./json-text.ts";
+import { sha256Digest } from "./plugin-artifacts.ts";
 import { isPluginId, PUBLISHER_PATTERN, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
@@ -85,7 +86,7 @@ const sourceSchema = z
 				optional: z.record(z.string(), z.string()).optional(),
 				artifact: z.object({
 					url: z.url({ protocol: /^https?$/ }),
-					sha256: z.string().regex(/^[0-9a-f]{64}$/),
+					sha256: sha256Digest,
 				}),
 			}),
 		),

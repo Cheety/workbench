@@ -12,6 +12,7 @@ import {
 } from "./operation-registry.ts";
 import { pluginManage } from "./plugin-administration.ts";
 import {
+	sha256Digest,
 	sha256Of,
 	type VerifiedDescription,
 	verifyArtifact,
@@ -36,12 +37,10 @@ import type {
 } from "./sources-client.ts";
 import { unmetWorkbenchRange } from "./workbench-version.ts";
 
-const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-
 export const confirmedInstallation = z.object({
 	plugin: z.string().refine(isPluginId, "Not a plugin ID"),
 	version: z.string().min(1),
-	digest: z.string().regex(SHA256_PATTERN),
+	digest: sha256Digest,
 	isFullAccessAcknowledged: z.literal(true),
 });
 
