@@ -19,16 +19,16 @@ import {
 import {
 	callOnWorkspace,
 	changeShortcut,
+	listExecutableOperations,
 	listShortcuts,
 	type ShortcutChange,
 } from "./commands-api.ts";
 import { useHeld } from "./held-value.ts";
 import { LinksDialog } from "./links-dialog.tsx";
-import { Loadable, useLoadable } from "./loadable.ts";
+import { Loadable, loadablesByKey, useLoadable } from "./loadable.ts";
 import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
 import type { Session } from "./session.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
-import { useExecutableOperations } from "./use-executable-operations.ts";
 import { useWindowKeyDown } from "./use-window-key-down.ts";
 
 export type CommandCenterProps = {
@@ -37,6 +37,8 @@ export type CommandCenterProps = {
 	readonly commands: readonly ShellCommand[];
 	readonly shell: CommandContext;
 };
+
+const NO_OPERATIONS: ReadonlySet<string> = new Set();
 
 const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
 	new Map();
@@ -121,11 +123,15 @@ export function CommandCenter({
 	const { ref: linksDialog, show: showLinksDialog } = useModalDialog();
 	const [announcement, setAnnouncement] =
 		useState<Announcement>(NOTHING_ANNOUNCED);
-	const {
-		operations: executableHere,
-		isKnown: isExecutableKnown,
-		refresh: refreshExecutable,
-	} = useExecutableOperations(workspace);
+	const [executableIn] = useState(() =>
+		loadablesByKey(listExecutableOperations, reportError),
+	);
+	const executable = workspace === null ? null : executableIn(workspace);
+	const listedExecutable = useLoadable(executable);
+	const executableHere =
+		listedExecutable?.kind === "loaded"
+			? listedExecutable.value
+			: NO_OPERATIONS;
 	const listedShortcuts = useHeld(
 		[session],
 		(session) => new Loadable(() => listShortcuts(session), reportError),
@@ -140,9 +146,9 @@ export function CommandCenter({
 	);
 
 	const openPalette = useCallback(() => {
-		refreshExecutable();
+		void executable?.invalidate();
 		showPalette();
-	}, [refreshExecutable, showPalette]);
+	}, [executable, showPalette]);
 
 	const allCommands = useMemo(
 		(): readonly ShellCommand[] => [
@@ -269,7 +275,7 @@ export function CommandCenter({
 			<CommandPalette
 				dialog={palette}
 				commands={offered}
-				isLoading={!isExecutableKnown}
+				isLoading={listedExecutable?.kind === "loading"}
 				shortcuts={shortcuts}
 				onRun={run}
 			/>
