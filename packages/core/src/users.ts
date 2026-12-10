@@ -4,6 +4,7 @@ import {
 	OperationError,
 	type Sql,
 	userDeactivated,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -20,6 +21,7 @@ import {
 	type InstanceContext,
 } from "./operation-registry.ts";
 import { revokeChannelAccess } from "./realtime.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 const MAX_USER_NAME_LENGTH = 200;
 
@@ -259,9 +261,12 @@ async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
 	return found;
 }
 
-const memberWorkspaceRow = z.object({ workspace_id: z.string() });
+const memberWorkspaceRow = z.object({ workspace_id: workspaceIdSchema });
 
-async function workspacesOfMember(sql: Sql, member: Actor): Promise<string[]> {
+async function workspacesOfMember(
+	sql: Sql,
+	member: Actor,
+): Promise<WorkspaceId[]> {
 	return z
 		.array(memberWorkspaceRow)
 		.parse(

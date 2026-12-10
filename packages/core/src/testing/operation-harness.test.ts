@@ -248,7 +248,7 @@ describe("the operation harness", () => {
 			input: {},
 		});
 
-		expect(workspace).toBe("00000000-0000-4000-8000-000000000001");
+		expect<string>(workspace).toBe("00000000-0000-4000-8000-000000000001");
 		expect(described).toEqual({
 			ok: true,
 			output: {

@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { defineOperation, definePlugin, OperationError } from "@workbench/sdk";
+import {
+	defineOperation,
+	definePlugin,
+	OperationError,
+	workspaceId,
+} from "@workbench/sdk";
 import * as Y from "yjs";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
@@ -15,7 +20,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const WORKSPACE = API_INSTANCE_WORKSPACE;
 
-const OTHER_WORKSPACE = "00000000-0000-4000-8000-00000000bbbb";
+const OTHER_WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000bbbb");
 
 const ENTRIES_CHANNEL = "acme/ledger.entries";
 

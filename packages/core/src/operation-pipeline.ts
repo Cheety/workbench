@@ -1,11 +1,13 @@
 import {
 	type Actor,
+	isWorkspaceId,
 	type OperationAuth,
 	type OperationContext,
 	OperationError,
 	type OperationFailureKind,
 	type OperationKind,
 	type OperationTarget,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
@@ -75,10 +77,13 @@ export type OperationCall = {
 	readonly actor: Actor;
 	readonly apiToken: CallingToken | null;
 	readonly idempotencyKey: string | null;
+	/** As the caller named it; no workspace has an ID that is no `WorkspaceId`. */
 	readonly workspace: string | null;
 	readonly input: unknown;
 	readonly correlationId: string;
 };
+
+type CallInScope = OperationCall & { readonly workspace: WorkspaceId | null };
 
 export type FailureKind = OperationFailureKind;
 
@@ -123,7 +128,7 @@ export type OperationPipelineOptions = {
 export type Reauthorization = {
 	readonly operation: string;
 	readonly actor: Actor;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type ReauthorizationResult =
@@ -600,12 +605,16 @@ type ScopedCall =
 	| {
 			readonly scope: "workspace";
 			readonly operation: WorkspaceOperation;
-			readonly workspace: string;
+			readonly workspace: WorkspaceId;
 	  }
 	| { readonly scope: "instance"; readonly operation: InstanceOperation };
 
 type ScopedCallOf =
-	| { readonly ok: true; readonly call: ScopedCall }
+	| {
+			readonly ok: true;
+			readonly call: ScopedCall;
+			readonly workspace: WorkspaceId | null;
+	  }
 	| { readonly ok: false; readonly failure: OperationFailure };
 
 function scopedCallOf(
@@ -614,25 +623,32 @@ function scopedCallOf(
 ): ScopedCallOf {
 	switch (operation.scope) {
 		case "workspace":
-			return workspace === null
-				? { ok: false, failure: WORKSPACE_REQUIRED }
-				: { ok: true, call: { scope: "workspace", operation, workspace } };
+			if (workspace === null) return { ok: false, failure: WORKSPACE_REQUIRED };
+			if (!isWorkspaceId(workspace))
+				return { ok: false, failure: WORKSPACE_NOT_FOUND };
+			return {
+				ok: true,
+				call: { scope: "workspace", operation, workspace },
+				workspace,
+			};
 		case "instance":
 			return workspace === null
-				? { ok: true, call: { scope: "instance", operation } }
+				? { ok: true, call: { scope: "instance", operation }, workspace }
 				: { ok: false, failure: WORKSPACE_NOT_EXPECTED };
 	}
 }
 
 async function invoke(
-	call: OperationCall,
+	received: OperationCall,
 	options: OperationPipelineOptions,
 	setting: CallSetting,
 ): Promise<OperationResult> {
-	const operation = options.registry.find(call.operation);
-	if (operation === undefined) return failed(unknownOperation(call.operation));
-	const scoped = scopedCallOf(operation, call.workspace);
+	const operation = options.registry.find(received.operation);
+	if (operation === undefined)
+		return failed(unknownOperation(received.operation));
+	const scoped = scopedCallOf(operation, received.workspace);
 	if (!scoped.ok) return failed(scoped.failure);
+	const call: CallInScope = { ...received, workspace: scoped.workspace };
 	const logger = loggerOf(call, operation, options.logger);
 	const key = idempotencyKeyOf(call, operation);
 	if (!key.valid) return failed(INVALID_IDEMPOTENCY_KEY);
@@ -689,7 +705,7 @@ async function invoke(
 }
 
 function idempotentCallOf(
-	call: OperationCall,
+	call: CallInScope,
 	operation: RegisteredOperation,
 	key: IdempotencyKey,
 	calledAt: Date,
@@ -902,7 +918,7 @@ async function executeScoped(
 }
 
 async function deny(
-	call: OperationCall,
+	call: CallInScope,
 	operation: RegisteredOperation,
 	options: OperationPipelineOptions,
 	{
@@ -1078,7 +1094,10 @@ async function authorizeOnWorkspace(
 	{
 		operation,
 		workspace,
-	}: { readonly operation: WorkspaceOperation; readonly workspace: string },
+	}: {
+		readonly operation: WorkspaceOperation;
+		readonly workspace: WorkspaceId;
+	},
 	isInstanceAdmin: (actor: Actor) => boolean,
 ): Promise<void> {
 	const membership = await findMembership(
@@ -1130,7 +1149,7 @@ function decideOnWorkspace(
 		membership,
 	}: {
 		readonly operation: WorkspaceOperation;
-		readonly workspace: string;
+		readonly workspace: WorkspaceId;
 		readonly membership: MembershipOfCaller;
 	},
 	isInstanceAdmin: (actor: Actor) => boolean,
@@ -1180,7 +1199,7 @@ async function roleGrants(
 export type ExecutableOperationsRequest = {
 	readonly actor: Actor;
 	readonly apiToken: CallingToken | null;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type ExecutableOperationsResult =
@@ -1263,7 +1282,7 @@ const REQUIRES_ACCESS_CHECK: Record<OperationTarget, boolean> = {
 	workspace: false,
 };
 
-function accessOf(workspace: string, actor: Actor): CallAccess {
+function accessOf(workspace: WorkspaceId, actor: Actor): CallAccess {
 	let recordedDenial: CallFailedError | undefined;
 	let hasBeenChecked = false;
 	const recordDenial = (reason: AccessDenialReason): CallFailedError => {
@@ -1291,7 +1310,7 @@ function accessOf(workspace: string, actor: Actor): CallAccess {
 
 type WorkspaceTransaction = {
 	readonly actor: Actor;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly transaction: SQL;
 };
 
@@ -1337,7 +1356,10 @@ function contextOf(
 }
 
 type Publisher = {
-	publishIn(transaction: SQL, workspace: string): OperationContext["publish"];
+	publishIn(
+		transaction: SQL,
+		workspace: WorkspaceId,
+	): OperationContext["publish"];
 	publishInWorkspacesOf(transaction: SQL): InstanceContext["publish"];
 	hasPublished(): boolean;
 };
@@ -1376,7 +1398,7 @@ function publisherOf(
 type Enqueuer = {
 	enqueueIn(
 		transaction: SQL,
-		on: { readonly workspace: string; readonly actor: Actor },
+		on: { readonly workspace: WorkspaceId; readonly actor: Actor },
 	): OperationContext["enqueue"];
 	hasEnqueued(): boolean;
 };
@@ -1408,7 +1430,7 @@ function enqueuerOf(
 }
 
 function newAuditEntryOf(
-	call: Pick<OperationCall, "actor" | "apiToken" | "workspace">,
+	call: Pick<CallInScope, "actor" | "apiToken" | "workspace">,
 	operation: RegisteredOperation,
 	sources: Pick<OperationPipelineOptions, "now" | "newAuditEntryId">,
 	outcome: AuditOutcome,
@@ -1424,7 +1446,7 @@ function newAuditEntryOf(
 	};
 }
 
-function auditedWorkspaceOf(outcome: AuditOutcome): string | null {
+function auditedWorkspaceOf(outcome: AuditOutcome): WorkspaceId | null {
 	switch (outcome.result) {
 		case "succeeded":
 			return outcome.subject.workspace;

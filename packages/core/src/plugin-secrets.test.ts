@@ -7,6 +7,7 @@ import {
 	SECRET_SCOPES,
 	SECRETS_CAPABILITY,
 	UndeclaredCapabilityError,
+	workspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
@@ -25,7 +26,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const PASSWORD = "correct horse battery staple";
 
-const OTHER_WORKSPACE = "00000000-0000-4000-8000-00000000bbbb";
+const OTHER_WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000bbbb");
 
 const KEPT_AT = new Date("2026-11-26T08:00:00.000Z");
 

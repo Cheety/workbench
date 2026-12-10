@@ -6,6 +6,7 @@ import {
 	OperationError,
 	SETTING_LEVELS,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
@@ -259,7 +260,7 @@ async function storedBytes(sql: Sql, value: JsonValue): Promise<number> {
 /** Whose value of a setting it is, by the level it is set on. */
 type ValueOwner =
 	| { readonly level: "instance" }
-	| { readonly level: "workspace"; readonly workspace: string }
+	| { readonly level: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly level: "user"; readonly actor: Actor };
 
 /** Sets the value of the owner, replacing the one it had. */
@@ -361,7 +362,7 @@ const leveledValue = z.object({ level: settingLevel, value: z.json() });
 export type SettingReader = {
 	readonly sql: Sql;
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly actor: Actor;
 };
 

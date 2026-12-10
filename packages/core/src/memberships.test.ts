@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, defineOperation, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	defineOperation,
+	definePlugin,
+	workspaceId,
+} from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -33,7 +38,7 @@ const ALICE: Actor = {
 
 const ADMIN: Actor = { kind: "service_account", id: "admin" };
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NOT_STOPPED = new AbortController().signal;
 

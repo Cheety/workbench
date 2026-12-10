@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { type Actor, defineCronJob, type OperationKind } from "@workbench/sdk";
+import {
+	type Actor,
+	defineCronJob,
+	type OperationKind,
+	type WorkspaceId,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { DAY_MS } from "./day.ts";
@@ -42,7 +47,7 @@ export type IdempotentCall = {
 	readonly actor: Actor;
 	readonly key: IdempotencyKey;
 	readonly operation: string;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly input: unknown;
 	readonly calledAt: Date;
 };

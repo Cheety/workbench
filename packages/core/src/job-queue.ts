@@ -7,6 +7,7 @@ import {
 	jobName,
 	type OperationFailureKind,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -35,6 +36,7 @@ import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
 import { isInShare, type JobShare, takenJobsOf } from "./worker-jobs.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export class UndeclaredJobError extends Error {
@@ -69,7 +71,7 @@ export type JobEnqueueing = {
 	readonly definition: JobDefinition<unknown>;
 	readonly payload: unknown;
 	readonly enqueuedAt: Date;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly trigger: JobTrigger | null;
 };
 
@@ -139,7 +141,7 @@ const claimedJob = z.object({
 	id: z.string(),
 	name: z.string(),
 	payload: z.unknown(),
-	workspace_id: z.string().nullable(),
+	workspace_id: workspaceIdSchema.nullable(),
 	due_at: z.date().nullable(),
 	enqueued_at: z.date(),
 	attempts: z.number(),
@@ -150,7 +152,7 @@ const claimedJob = z.object({
 
 type ClaimedJob = z.infer<typeof claimedJob>;
 
-const enqueuedDetails = z.object({ workspace_id: z.string() });
+const enqueuedDetails = z.object({ workspace_id: workspaceIdSchema });
 
 const cronDetails = z.object({ due_at: z.date() });
 

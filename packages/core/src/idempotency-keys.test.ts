@@ -5,6 +5,7 @@ import {
 	defineOperation,
 	definePlugin,
 	OperationError,
+	workspaceId,
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
@@ -447,7 +448,7 @@ afterEach(async () => {
 
 const NOT_STOPPED = new AbortController().signal;
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const CONCURRENT_CALLS = 3;
 

@@ -1,4 +1,4 @@
-import type { Actor } from "@workbench/sdk";
+import { type Actor, isWorkspaceId } from "@workbench/sdk";
 import type {
 	AuthenticatedToken,
 	Authentication,
@@ -32,7 +32,6 @@ import {
 	sessionTokenOf,
 } from "./session-api.ts";
 import type { Sessions } from "./sessions.ts";
-import { isWorkspaceId } from "./workspaces.ts";
 
 export const API_PATH_PREFIX = "/api/";
 

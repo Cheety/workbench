@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { defineOperation, definePlugin } from "@workbench/sdk";
+import { defineOperation, definePlugin, workspaceId } from "@workbench/sdk";
 import { z } from "zod";
 import { UNLIMITED_TOKEN_SCOPE } from "./api-tokens.ts";
 import type { PluginPackage } from "./kernel.ts";
@@ -18,7 +18,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const WORKSPACE = API_INSTANCE_WORKSPACE;
 
-const OTHER_WORKSPACE = "00000000-0000-4000-8000-00000000bbbb";
+const OTHER_WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000bbbb");
 
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 

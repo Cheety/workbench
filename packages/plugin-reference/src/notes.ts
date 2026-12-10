@@ -6,6 +6,7 @@ import {
 	defineOperation,
 	defineRight,
 	defineSetting,
+	isWorkspaceId,
 	type OperationContext,
 	workspaceDeleted,
 } from "@workbench/sdk";
@@ -139,7 +140,7 @@ export const listNoteTemplates = defineOperation({
 });
 
 const accessedNoteRow = z.object({
-	workspace_id: z.string(),
+	workspace_id: z.string().refine(isWorkspaceId),
 	holder_kind: z.enum(ACTOR_KINDS).nullable(),
 	holder_id: z.string().nullable(),
 });

@@ -9,11 +9,13 @@ import {
 	type Realtime,
 	RealtimeMessageTooLargeError,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { objectKey } from "./object-register.ts";
 import { isPluginId, PLUGIN_ID_PATTERN } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 export const MESSAGE_NOTIFICATIONS = "workbench_realtime_messages";
 
@@ -70,20 +72,20 @@ export function isValidObjectRef(object: ObjectRef): boolean {
 }
 
 export const committedMessageSchema = z.object({
-	workspace: z.string(),
+	workspace: workspaceIdSchema,
 	channel: z.string(),
 	payload: z.json(),
 });
 
 export type CommittedMessage = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly channel: string;
 	readonly payload: JsonValue;
 };
 
 export type RealtimeCall = {
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly operation: string;
 	readonly kind: OperationKind;
 };
@@ -94,7 +96,7 @@ const CAN_PUBLISH: Record<OperationKind, boolean> = {
 };
 
 export type PresenceLookup = (
-	workspace: string,
+	workspace: WorkspaceId,
 	object: ObjectRef,
 ) => readonly ObjectPresence[];
 
@@ -131,10 +133,10 @@ export function realtimeOf(
 export type Revocation =
 	| {
 			readonly kind: "membership";
-			readonly workspace: string;
+			readonly workspace: WorkspaceId;
 			readonly actor: Actor;
 	  }
-	| { readonly kind: "workspace"; readonly workspace: string }
+	| { readonly kind: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly kind: "actor"; readonly actor: Actor };
 
 const actorSchema = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
@@ -142,10 +144,10 @@ const actorSchema = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
 export const revocationSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("membership"),
-		workspace: z.string(),
+		workspace: workspaceIdSchema,
 		actor: actorSchema,
 	}),
-	z.object({ kind: z.literal("workspace"), workspace: z.string() }),
+	z.object({ kind: z.literal("workspace"), workspace: workspaceIdSchema }),
 	z.object({ kind: z.literal("actor"), actor: actorSchema }),
 ]) satisfies z.ZodType<Revocation>;
 

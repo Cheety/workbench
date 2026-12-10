@@ -10,6 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { workspaceId } from "@workbench/sdk";
 import { Glob, type Subprocess, type TCPSocketListener } from "bun";
 import { z } from "zod";
 import { type ArtifactDescription, SOURCE_FILE } from "./artifact-format.ts";
@@ -211,7 +212,7 @@ function readLog(stream: ReadableStream<Uint8Array>) {
 }
 
 const WORKSPACE = {
-	id: "00000000-0000-4000-8000-00000000aaaa",
+	id: workspaceId("00000000-0000-4000-8000-00000000aaaa"),
 	name: "Alpha",
 	createdAt: new Date("2026-11-26T08:00:00.000Z"),
 };

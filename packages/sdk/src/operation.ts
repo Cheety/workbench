@@ -11,6 +11,7 @@ import type { Realtime } from "./realtime.ts";
 import type { SecretScope, SecretValue } from "./secret.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
+import type { WorkspaceId } from "./workspace-id.ts";
 
 export const OPERATION_KINDS = ["query", "mutation"] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
@@ -60,7 +61,7 @@ export function defineRight(definition: RightDefinition): RightDefinition {
 }
 
 export type AccessedObject = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly holder: Actor | null;
 };
 
@@ -85,7 +86,7 @@ export type Sql = (
 
 export type OperationContext = {
 	readonly actor: Actor;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly auth: OperationAuth;
 	readonly sql: Sql;
 	now(): Date;
@@ -188,7 +189,7 @@ export function defineOperation<Input, Output>(
 }
 
 export type OperationInvocation = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly input: unknown;
 };
 

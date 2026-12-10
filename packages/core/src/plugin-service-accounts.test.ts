@@ -9,7 +9,10 @@ import {
 	defineOperation,
 	definePlugin,
 	eventSubscriptionCapability,
+	isWorkspaceId,
 	OperationError,
+	type WorkspaceId,
+	workspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -136,7 +139,7 @@ const invokeAsked = defineJob({
 	name: "invokeAsked",
 	payload: z.object({
 		operation: z.string(),
-		workspace: z.string(),
+		workspace: z.string().refine(isWorkspaceId),
 		input: z.record(z.string(), z.unknown()),
 	}),
 	maxAttempts: 3,
@@ -161,7 +164,7 @@ const askInvocation = defineOperation({
 	},
 });
 
-type DigestTargets = { workspaces: string[] };
+type DigestTargets = { workspaces: WorkspaceId[] };
 
 function digests(targets: DigestTargets): PluginPackage {
 	return {
@@ -1421,7 +1424,7 @@ describe("a job queued before migration 0044", () => {
 			database,
 			"0044_name_triggering_actor_of_jobs.sql",
 		);
-		const workspace = "00000000-0000-4000-8000-00000000aaaa";
+		const workspace = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 		await createWorkspace(database.sql, {
 			id: workspace,
 			name: "Team",
@@ -1499,7 +1502,7 @@ describe("a job whose triggering user id is no user id at all", () => {
 		cleanups.push(async () => {
 			await plugins.deactivate();
 		});
-		const workspace = "00000000-0000-4000-8000-00000000aaaa";
+		const workspace = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 		await createWorkspace(database.sql, {
 			id: workspace,
 			name: "Team",

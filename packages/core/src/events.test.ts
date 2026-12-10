@@ -10,6 +10,7 @@ import {
 	eventSubscriptionCapability,
 	type OperationContext,
 	type PublishedEvent,
+	workspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { collabReaderOf } from "./collab-documents.ts";
@@ -287,7 +288,7 @@ afterEach(async () => {
 
 const NOT_STOPPED = new AbortController().signal;
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NEVER_FIRING_TIMER: SetTimer = () => () => {};
 

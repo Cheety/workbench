@@ -10,6 +10,7 @@ import {
 	type Sql,
 	UndeclaredCapabilityError,
 	UnopenableSecretError,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
@@ -34,12 +35,12 @@ export const personalSecretManage = defineRight({
 
 export type SecretHolder =
 	| { readonly scope: "instance" }
-	| { readonly scope: "workspace"; readonly workspace: string }
+	| { readonly scope: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly scope: "user"; readonly user: string }
 	| { readonly scope: "service_account"; readonly serviceAccount: string };
 
 type HolderColumns = {
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly user: string | null;
 	readonly serviceAccount: string | null;
 };
@@ -78,7 +79,10 @@ function personalHolderOf(actor: Actor): SecretHolder {
 
 function holderOf(
 	scope: SecretScope,
-	{ actor, workspace }: { readonly actor: Actor; readonly workspace: string },
+	{
+		actor,
+		workspace,
+	}: { readonly actor: Actor; readonly workspace: WorkspaceId },
 ): SecretHolder | undefined {
 	switch (scope) {
 		case "instance":
@@ -97,7 +101,7 @@ type SecretReading = {
 	readonly plugin: string;
 	readonly capabilities: readonly string[];
 	readonly actor: Actor;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export function secretFinderOf(

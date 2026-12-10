@@ -1,9 +1,10 @@
-import type {
-	Actor,
-	ActorKind,
-	ObjectPresence,
-	ObjectRef,
-	PresenceState,
+import {
+	type Actor,
+	type ActorKind,
+	isWorkspaceId,
+	type ObjectPresence,
+	type ObjectRef,
+	type PresenceState,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import type { ScopeList } from "./api-tokens.ts";
@@ -241,6 +242,7 @@ async function mayAccess(
 	workspace: string,
 ): Promise<boolean> {
 	if (await IS_DEACTIVATED_OR_MISSING[actor.kind](sql, actor.id)) return false;
+	if (!isWorkspaceId(workspace)) return false;
 	const membership = await findMembership(sql, workspace, actor, "none");
 	return membership.kind === "member";
 }

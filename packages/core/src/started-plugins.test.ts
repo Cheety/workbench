@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { defineJob } from "@workbench/sdk";
+import { defineJob, workspaceId } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -24,7 +24,7 @@ import { recordingLogger } from "./testing/recording-logger.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const NOW = new Date("2026-12-01T08:00:00.000Z");
-const WORKSPACE = "00000000-0000-4000-a000-000000000001";
+const WORKSPACE = workspaceId("00000000-0000-4000-a000-000000000001");
 const JOB = "00000000-0000-4000-b000-000000000001";
 const NOT_STOPPED = new AbortController().signal;
 

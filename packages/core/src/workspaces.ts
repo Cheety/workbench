@@ -1,4 +1,10 @@
-import { defineRight, OperationError, type Sql } from "@workbench/sdk";
+import {
+	defineRight,
+	OperationError,
+	type Sql,
+	type WorkspaceId,
+	workspaceId,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { DAY_MS } from "./day.ts";
@@ -6,6 +12,7 @@ import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { revokeChannelAccess } from "./realtime.ts";
 import { roleNameSchema } from "./role-name.ts";
+import { workspaceIdInputSchema, workspaceIdSchema } from "./workspace-id.ts";
 
 export type NewWorkspace = {
 	readonly id: string;
@@ -15,13 +22,7 @@ export type NewWorkspace = {
 
 const MAX_CURSOR_LENGTH = 2000;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 const MAX_WORKSPACE_NAME_LENGTH = 200;
-
-export function isWorkspaceId(value: string): boolean {
-	return UUID.test(value);
-}
 
 export async function createWorkspace(
 	sql: Sql,
@@ -50,7 +51,7 @@ export const workspaceList = defineRight({
 	defaultRoles: [],
 });
 
-const workspace = z.object({ id: z.string(), name: z.string() });
+const workspace = z.object({ id: workspaceIdSchema, name: z.string() });
 
 export const createWorkspaceOperation = defineInstanceOperation({
 	name: "createWorkspace",
@@ -61,7 +62,7 @@ export const createWorkspaceOperation = defineInstanceOperation({
 	}),
 	output: workspace,
 	execute: async ({ name }, ctx) => {
-		const id = ctx.newId();
+		const id = workspaceId(ctx.newId());
 		await createWorkspace(ctx.sql, { id, name, createdAt: ctx.now() });
 		return { id, name };
 	},
@@ -78,7 +79,7 @@ export function lastElapsedDeletionAt(now: Date): Date {
 }
 
 const workspaceDeletionRow = z.object({
-	id: z.string(),
+	id: workspaceIdSchema,
 	name: z.string(),
 	deleted_at: z.date().nullable(),
 });
@@ -106,7 +107,7 @@ const deletedWorkspace = workspace.extend({
 });
 
 function describeDeleted(
-	id: string,
+	id: WorkspaceId,
 	name: string,
 	deletedAt: Date,
 ): z.infer<typeof deletedWorkspace> {
@@ -124,7 +125,7 @@ export const deleteWorkspaceOperation = defineInstanceOperation({
 	name: "deleteWorkspace",
 	kind: "mutation",
 	right: workspaceDelete.name,
-	input: z.object({ workspace: z.uuid() }),
+	input: z.object({ workspace: workspaceIdInputSchema }),
 	output: deletedWorkspace,
 	execute: async ({ workspace }, ctx) => {
 		const deleted = onlyWorkspaceDeletionOf(
@@ -152,7 +153,7 @@ export const restoreWorkspaceOperation = defineInstanceOperation({
 	name: "restoreWorkspace",
 	kind: "mutation",
 	right: workspaceRestore.name,
-	input: z.object({ workspace: z.uuid() }),
+	input: z.object({ workspace: workspaceIdInputSchema }),
 	output: workspace,
 	execute: async ({ workspace }, ctx) => {
 		const restored = onlyWorkspaceDeletionOf(

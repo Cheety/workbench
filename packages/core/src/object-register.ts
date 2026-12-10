@@ -8,6 +8,7 @@ import {
 	type ObjectRegistration,
 	type OperationKind,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -55,7 +56,7 @@ export class ObjectRegisterChangedByQueryError extends Error {
 export type ObjectRegisterCall = {
 	readonly transaction: SQL;
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly operation: string;
 	readonly kind: OperationKind;
 };
@@ -175,7 +176,7 @@ const foundObjects: Keyset<FoundObject, FoundObject> = {
 };
 
 export type ObjectSearch = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly query: string;
 };
 

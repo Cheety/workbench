@@ -6,6 +6,7 @@ import {
 	defineRight,
 	OVERRIDE_KINDS,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -103,7 +104,7 @@ export type NewAuditEntry = {
 	readonly actor: Actor;
 	readonly apiTokenId: string | null;
 	readonly operation: string;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly outcome: AuditOutcome;
 };
 

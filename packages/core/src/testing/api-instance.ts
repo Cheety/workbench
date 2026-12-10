@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Actor } from "@workbench/sdk";
+import { type Actor, workspaceId } from "@workbench/sdk";
 import { SQL } from "bun";
 import { authenticateToken } from "../api-tokens.ts";
 import type { PluginClient } from "../client/client-catalog.ts";
@@ -50,7 +50,9 @@ import {
 	testSecretsKey,
 } from "./secrets-key.ts";
 
-export const API_INSTANCE_WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+export const API_INSTANCE_WORKSPACE = workspaceId(
+	"00000000-0000-4000-8000-00000000aaaa",
+);
 
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 

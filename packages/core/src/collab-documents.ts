@@ -4,10 +4,12 @@ import {
 	type CollabReader,
 	type CollabRights,
 	collabDocumentChanged,
+	isWorkspaceId,
 	type ObjectKey,
 	type OperationKind,
 	type Sql,
 	type StartRole,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import * as Y from "yjs";
@@ -65,7 +67,7 @@ export class UnknownCollabRightError extends Error {
 export type CollabCall = {
 	readonly transaction: Sql;
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly operation: string;
 	readonly kind: OperationKind;
 	readonly grantableRights: ReadonlySet<string>;
@@ -290,7 +292,10 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 
 	const roleGrants = async (
 		transaction: SQL,
-		{ actor, workspace }: { readonly actor: Actor; readonly workspace: string },
+		{
+			actor,
+			workspace,
+		}: { readonly actor: Actor; readonly workspace: WorkspaceId },
 		right: string,
 	): Promise<boolean> => {
 		const membership = await findMembership(
@@ -365,8 +370,15 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 					addressed,
 				);
 				if (document === null) return { kind: "document_not_found" };
-				const reader = { actor, workspace: addressed.workspace };
-				if (!(await roleGrants(transaction, reader, document.rights.read)))
+				const { workspace } = addressed;
+				if (
+					!isWorkspaceId(workspace) ||
+					!(await roleGrants(
+						transaction,
+						{ actor, workspace },
+						document.rights.read,
+					))
+				)
 					return { kind: "missing_right" };
 				const merged = Y.mergeUpdates(
 					await storedUpdatesOf(statementsIn(transaction), document.id),
@@ -377,7 +389,7 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 					stateVector: Y.encodeStateVectorFromUpdate(merged),
 					isEditable: await roleGrants(
 						transaction,
-						reader,
+						{ actor, workspace },
 						document.rights.edit,
 					),
 				};
@@ -389,6 +401,7 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 					const document = await lockDocument(transaction, addressed);
 					if (document === null) return "document_not_found";
 					if (
+						!isWorkspaceId(workspace) ||
 						!(await roleGrants(
 							transaction,
 							{ actor, workspace },

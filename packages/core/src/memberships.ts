@@ -4,6 +4,7 @@ import {
 	defineRight,
 	OperationError,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -14,10 +15,9 @@ import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
 import { holdActiveServiceAccount } from "./service-accounts.ts";
 import { holdActiveUser } from "./users.ts";
-import { isWorkspaceId } from "./workspaces.ts";
 
 export type NewMembership = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly actor: Actor;
 	readonly role: RoleName;
 	readonly createdAt: Date;
@@ -47,11 +47,10 @@ export async function grantMembership(
 
 export async function findMembership(
 	sql: SQL,
-	workspace: string,
+	workspace: WorkspaceId,
 	actor: Actor,
 	lock: MembershipLock,
 ): Promise<FoundMembership> {
-	if (!isWorkspaceId(workspace)) return { kind: "no_workspace" };
 	if (!(await isWorkspaceVisible(sql, workspace, lock)))
 		return { kind: "no_workspace" };
 	const membership = await membershipOf(sql, workspace, actor, lock);
@@ -62,7 +61,7 @@ export async function findMembership(
 
 async function isWorkspaceVisible(
 	sql: SQL,
-	workspace: string,
+	workspace: WorkspaceId,
 	lock: MembershipLock,
 ): Promise<boolean> {
 	const rows = z
@@ -86,7 +85,7 @@ function onlyMembershipOf(rows: readonly unknown[]): MembershipRow | undefined {
 
 async function membershipOf(
 	sql: SQL,
-	workspace: string,
+	workspace: WorkspaceId,
 	actor: Actor,
 	lock: MembershipLock,
 ): Promise<MembershipRow | undefined> {

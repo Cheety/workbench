@@ -3,6 +3,7 @@ import {
 	defineRight,
 	OperationError,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
@@ -20,6 +21,7 @@ import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
 import { expiryAfter } from "./valid-days.ts";
+import { workspaceIdInputSchema, workspaceIdSchema } from "./workspace-id.ts";
 
 export const INVITATION_TOKEN_PREFIX = "wbi_";
 
@@ -48,7 +50,7 @@ export type InvitationRefusal =
 
 export type RedeemableInvitation = {
 	readonly id: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly role: RoleName;
 };
 
@@ -66,7 +68,7 @@ export type InvitationRedemption = {
 
 const storedInvitationRow = z.object({
 	id: z.string(),
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	role: roleNameSchema,
 	expires_at: z.date(),
 	revoked_at: z.date().nullable(),
@@ -96,14 +98,14 @@ export const createInvitationOperation = defineInstanceOperation({
 	kind: "mutation",
 	right: invitationManage.name,
 	input: z.object({
-		workspace: z.uuid(),
+		workspace: workspaceIdInputSchema,
 		role: roleNameSchema,
 		validDays: z.number().int().min(1).max(MAX_INVITATION_VALID_DAYS),
 	}),
 	output: z.object({
 		id: z.string(),
 		token: z.string(),
-		workspace: z.string(),
+		workspace: workspaceIdSchema,
 		role: roleNameSchema,
 		expiresAt: z.iso.datetime(),
 	}),
@@ -147,7 +149,7 @@ export const createInvitationOperation = defineInstanceOperation({
 });
 
 const revokedRow = z.object({
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	role: roleNameSchema,
 	revoked_at: z.date(),
 });
@@ -167,7 +169,7 @@ export const revokeInvitationOperation = defineInstanceOperation({
 	input: z.object({ id: z.uuid() }),
 	output: z.object({
 		id: z.string(),
-		workspace: z.string(),
+		workspace: workspaceIdSchema,
 		role: roleNameSchema,
 		revokedAt: z.iso.datetime(),
 	}),

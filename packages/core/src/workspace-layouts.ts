@@ -11,6 +11,7 @@ import {
 	pageOf,
 } from "./keyset-pages.ts";
 import { layoutArrange, layoutSchema, saveActorLayout } from "./layouts.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 const MAX_WORKSPACE_LAYOUT_NAME_LENGTH = 100;
 
@@ -108,7 +109,7 @@ export const listWorkspaceLayoutsOperation = defineOperation({
 });
 
 const workspaceLayoutRow = describedWorkspaceLayoutRow.extend({
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	regions: z.record(z.string(), z.json()),
 });
 

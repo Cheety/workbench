@@ -17,6 +17,7 @@ import {
 } from "./object-register.ts";
 import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 const MAX_JSON_BYTES_PER_UNIT = 6;
 
@@ -119,7 +120,7 @@ function isForeignKeyViolation(error: unknown): boolean {
 	);
 }
 
-const registeredObjectRow = z.object({ workspace_id: z.string() });
+const registeredObjectRow = z.object({ workspace_id: workspaceIdSchema });
 
 async function requireRegistered(
 	ctx: OperationContext,

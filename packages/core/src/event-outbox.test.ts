@@ -6,6 +6,7 @@ import {
 	type EventSubscription,
 	eventSubscriptionCapability,
 	type SchemaResult,
+	workspaceId,
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
@@ -43,7 +44,7 @@ const NOW = new Date("2026-11-27T09:00:00.000Z");
 
 const LATER = new Date("2026-11-27T10:00:00.000Z");
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NOT_STOPPED = new AbortController().signal;
 

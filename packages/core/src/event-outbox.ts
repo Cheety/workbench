@@ -5,6 +5,7 @@ import {
 	eventName,
 	type PublishedEvent,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
@@ -31,6 +32,7 @@ import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 export class UndeclaredEventError extends Error {
 	constructor(publisher: string, event: string) {
@@ -59,12 +61,12 @@ export type EventPublication = {
 	readonly definition: EventDefinition<unknown>;
 	readonly payload: unknown;
 	readonly occurredAt: Date;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type EventOccurrence = {
 	readonly id: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type EventPublicationInWorkspaces = Omit<
@@ -173,7 +175,7 @@ export type EventDeliveryOptions = {
 export type CollabReading = {
 	readonly sql: Sql;
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type EventDelivery = {
@@ -205,7 +207,7 @@ type DueDelivery = z.infer<typeof dueDelivery>;
 const eventDetails = z.object({
 	version: z.number(),
 	occurred_at: z.date(),
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	payload: z.unknown(),
 });
 

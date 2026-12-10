@@ -6,6 +6,7 @@ import {
 	definePlugin,
 	type OperationContext,
 	OperationError,
+	workspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
@@ -131,7 +132,7 @@ const purgeEntries = defineOperation({
 	}),
 });
 
-const OTHER_WORKSPACE = "00000000-0000-4000-8000-00000000eeee";
+const OTHER_WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000eeee");
 
 const addForeignEntry = defineOperation({
 	...addEntry,

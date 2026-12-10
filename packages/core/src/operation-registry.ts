@@ -14,6 +14,7 @@ import {
 	type Schema,
 	type Sql,
 	type StartRole,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { CallingToken } from "./api-tokens.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
@@ -60,7 +61,7 @@ export type InstanceContext = {
 	publish<Payload>(
 		event: EventDefinition<Payload>,
 		payload: Payload,
-		workspaces: readonly string[],
+		workspaces: readonly WorkspaceId[],
 	): Promise<void>;
 	requestRestart(): void;
 };

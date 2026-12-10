@@ -1,5 +1,6 @@
 import type { CollabReader } from "./collab.ts";
 import type { OperationInvoker, Schema, Sql } from "./operation.ts";
+import type { WorkspaceId } from "./workspace-id.ts";
 
 export type EventDefinition<Payload> = {
 	readonly plugin: string;
@@ -19,7 +20,7 @@ export type PublishedEvent<Payload> = {
 	readonly name: string;
 	readonly version: number;
 	readonly occurredAt: Date;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly payload: Payload;
 };
 

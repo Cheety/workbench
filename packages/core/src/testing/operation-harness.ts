@@ -1,8 +1,10 @@
-import type {
-	Actor,
-	CollabDoc,
-	ObjectRef,
-	PresenceState,
+import {
+	type Actor,
+	type CollabDoc,
+	type ObjectRef,
+	type PresenceState,
+	type WorkspaceId,
+	workspaceId,
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { ScopeList } from "../api-tokens.ts";
@@ -138,7 +140,7 @@ export type OperationHarness = {
 	createWorkspace(
 		name: string,
 		members: readonly HarnessMember[],
-	): Promise<string>;
+	): Promise<WorkspaceId>;
 	createUser(user: HarnessUser): Promise<Actor>;
 	call(call: HarnessCall): Promise<OperationResult>;
 	connectClient(actor: Actor): HarnessClient;
@@ -348,7 +350,7 @@ function harnessOf(
 		sql: database.sql,
 		databaseUrl: database.url,
 		createWorkspace: async (name, members) => {
-			const id = newId();
+			const id = workspaceId(newId());
 			const createdAt = now();
 			await database.sql.begin(async (transaction) => {
 				await createWorkspace(transaction, { id, name, createdAt });
