@@ -68,22 +68,20 @@ const offeredRow = z.object({
 
 const sourceRow = z.object({ id: z.string(), url: z.string() });
 
-const DOWNLOAD_FAILURE_CODES: Readonly<Record<ArtifactFailureReason, string>> =
-	{
-		timed_out: "artifact_timed_out",
-		server_error: "artifact_server_error",
-		not_served: "artifact_not_served",
-		too_large: "artifact_too_large",
-		unreachable: "artifact_unreachable",
-	};
+const DOWNLOAD_FAILURE_CODES = {
+	timed_out: "artifact_timed_out",
+	server_error: "artifact_server_error",
+	not_served: "artifact_not_served",
+	too_large: "artifact_too_large",
+	unreachable: "artifact_unreachable",
+} as const satisfies Record<ArtifactFailureReason, string>;
 
-const INVALID_ARTIFACT_CODES: Readonly<Record<InvalidArtifactProblem, string>> =
-	{
-		malformed: "artifact_invalid",
-		name_mismatch: "artifact_name_mismatch",
-		version_mismatch: "artifact_version_mismatch",
-		catalog_invalid: "artifact_catalog_invalid",
-	};
+const INVALID_ARTIFACT_CODES = {
+	malformed: "artifact_invalid",
+	name_mismatch: "artifact_name_mismatch",
+	version_mismatch: "artifact_version_mismatch",
+	catalog_invalid: "artifact_catalog_invalid",
+} as const satisfies Record<InvalidArtifactProblem, string>;
 
 type CheckedArtifact = {
 	readonly sourceUrl: string;

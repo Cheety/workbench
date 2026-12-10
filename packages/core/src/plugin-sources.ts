@@ -111,16 +111,14 @@ const listedSources = z.object({
 	),
 });
 
-export const SOURCE_FAILURE_CODES: Readonly<
-	Record<SourceFailureReason, string>
-> = {
+export const SOURCE_FAILURE_CODES = {
 	timed_out: "source_timed_out",
 	server_error: "source_server_error",
 	not_served: "source_not_served",
 	too_large: "source_too_large",
 	invalid: "source_invalid",
 	unreachable: "source_unreachable",
-};
+} as const satisfies Record<SourceFailureReason, string>;
 
 const sourceAudit = (
 	_input: unknown,
