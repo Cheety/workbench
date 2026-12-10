@@ -61,19 +61,39 @@ export class UnexpectedResponseError extends Error {
 	}
 }
 
+/**
+ * A request got no answer: the instance could not be reached, or the connection
+ * broke before its answer began. It says nothing about the code that asked.
+ */
+export class UnreachableInstanceError extends Error {
+	constructor(path: string, cause: unknown) {
+		super(`${path} gave no answer`, { cause });
+		this.name = "UnreachableInstanceError";
+	}
+}
+
 export function reportDefect(
 	error: unknown,
 	reportError: (error: unknown) => void,
 ): void {
 	if (
 		!(error instanceof UnexpectedResponseError) &&
+		!(error instanceof UnreachableInstanceError) &&
 		!(error instanceof MissingChunkError)
 	)
 		reportError(error);
 }
 
+async function request(path: string, init?: RequestInit): Promise<Response> {
+	try {
+		return await fetch(path, init);
+	} catch (error) {
+		throw new UnreachableInstanceError(path, error);
+	}
+}
+
 export async function findSession(): Promise<Session | null> {
-	const response = await fetch(SESSION_PATH);
+	const response = await request(SESSION_PATH);
 	if (response.status === UNAUTHENTICATED_STATUS) return null;
 	if (!response.ok)
 		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
@@ -84,7 +104,7 @@ export async function logIn(
 	name: string,
 	password: string,
 ): Promise<LoginResult> {
-	const response = await fetch(SESSION_PATH, {
+	const response = await request(SESSION_PATH, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ name, password }),
@@ -119,7 +139,7 @@ async function jsonOrUndefined(response: Response): Promise<unknown> {
 }
 
 export async function logOut(session: Session): Promise<void> {
-	const response = await fetch(SESSION_PATH, {
+	const response = await request(SESSION_PATH, {
 		method: "DELETE",
 		headers: { [CSRF_TOKEN_HEADER]: session.csrfToken },
 	});
@@ -148,7 +168,7 @@ export async function callOperation(
 	path: string,
 	input: unknown,
 ): Promise<unknown> {
-	const response = await fetch(path, {
+	const response = await request(path, {
 		method: "POST",
 		headers: {
 			"Content-Type": "application/json",
@@ -166,7 +186,7 @@ export async function callOperation(
 }
 
 export async function listActivePlugins(): Promise<readonly ActivePlugin[]> {
-	const response = await fetch(PLUGIN_LIST_PATH);
+	const response = await request(PLUGIN_LIST_PATH);
 	if (!response.ok)
 		throw new UnexpectedResponseError(PLUGIN_LIST_PATH, response.status, null);
 	return pluginListSchema
