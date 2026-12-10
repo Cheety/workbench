@@ -105,7 +105,8 @@
 				"useExhaustiveSwitchCases": "error",
 				"noUselessTypeAssertion": "error",
 				"useReactCompiler": "error",
-				"useStrictBooleanExpressions": "error"
+				"useStrictBooleanExpressions": "error",
+				"noUnsafeReturn": "error"
 			}
 		}
 	},
