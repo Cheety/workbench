@@ -3,6 +3,7 @@ import {
 	type ObjectPresence,
 	type PresenceSession,
 	type ShellWorkspace,
+	type WorkspaceId,
 } from "@workbench/sdk/client";
 import {
 	Button,
@@ -273,7 +274,7 @@ function NoteList() {
 	const workspace = useShownWorkspace();
 	const notes = useLiveNotes(workspace);
 	const [opened, setOpened] = useState<{
-		readonly workspace: string;
+		readonly workspace: WorkspaceId;
 		readonly noteId: string;
 	} | null>(null);
 
