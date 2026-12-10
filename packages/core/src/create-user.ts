@@ -17,7 +17,6 @@ import {
 	createUser,
 	InvalidPasswordError,
 	PASSWORD_RULE,
-	UserNameTakenError,
 	userNameSchema,
 } from "./users.ts";
 
@@ -117,18 +116,18 @@ const sql = new SQL(config.databaseUrl.reveal(), {
 	connectionTimeout: CONNECTION_TIMEOUT_MS / 1000,
 	connection: { statement_timeout: STATEMENT_TIMEOUT_MS },
 });
-const user = await createUser(
+const creation = await createUser(
 	sql,
 	{ name, password },
 	{ now, newId: () => crypto.randomUUID() },
 )
 	.finally(() => sql.close())
-	.catch((error: unknown) => {
-		if (error instanceof UserNameTakenError)
-			abort(logger, "user not created", { reason: "name_taken" });
-		return abort(logger, "user not created", {
+	.catch((error: unknown) =>
+		abort(logger, "user not created", {
 			reason: "database_failed",
 			error: describeThrown(error),
-		});
-	});
-process.stdout.write(`${JSON.stringify({ user })}\n`);
+		}),
+	);
+if (!creation.created)
+	abort(logger, "user not created", { reason: "name_taken" });
+process.stdout.write(`${JSON.stringify({ user: creation.id })}\n`);

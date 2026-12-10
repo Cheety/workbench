@@ -53,13 +53,6 @@ export class InvalidPasswordError extends Error {
 	}
 }
 
-export class UserNameTakenError extends Error {
-	constructor() {
-		super("another user has the name already");
-		this.name = "UserNameTakenError";
-	}
-}
-
 export type NewUser = {
 	readonly name: string;
 	readonly password: Secret;
@@ -100,11 +93,15 @@ export async function insertHashedUser(
 	return created.length === 0 ? "user_name_taken" : "created";
 }
 
+export type UserCreation =
+	| { readonly created: true; readonly id: string }
+	| { readonly created: false; readonly reason: "user_name_taken" };
+
 export async function createUser(
 	sql: SQL,
 	user: NewUser,
 	sources: UserSources,
-): Promise<string> {
+): Promise<UserCreation> {
 	checkPassword(user.password);
 	const id = sources.newId();
 	const creation = await insertHashedUser(sql, {
@@ -113,8 +110,9 @@ export async function createUser(
 		passwordHash: await hashPassword(user.password.reveal()),
 		createdAt: sources.now(),
 	});
-	if (creation === "user_name_taken") throw new UserNameTakenError();
-	return id;
+	if (creation === "user_name_taken")
+		return { created: false, reason: creation };
+	return { created: true, id };
 }
 
 export type StoredUser = {

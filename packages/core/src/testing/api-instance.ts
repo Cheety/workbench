@@ -17,6 +17,7 @@ import {
 	createOperationPipeline,
 	type OperationPipeline,
 } from "../operation-pipeline.ts";
+import { quote } from "../quote.ts";
 import { createRealtimeHub } from "../realtime-hub.ts";
 import { roleName } from "../role-name.ts";
 import {
@@ -324,12 +325,19 @@ async function startedApiInstance(
 		});
 		return issued;
 	};
-	const createTestUser = (name: string, password: string): Promise<string> =>
-		createUser(
+	const createTestUser = async (
+		name: string,
+		password: string,
+	): Promise<string> => {
+		const creation = await createUser(
 			database.sql,
 			{ name, password: new Secret(password) },
 			{ now: () => clock, newId },
 		);
+		if (!creation.created)
+			throw new Error(`another user has the name ${quote(name)} already`);
+		return creation.id;
+	};
 	return {
 		url,
 		database,
