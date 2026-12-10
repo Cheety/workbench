@@ -56,7 +56,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 ## Tests
 
 - Zuerst der Test, der aus dem erwarteten Grund rot wird, dann der Code.
-- Ein Test prüft, was ein Aufrufer sieht: Rückgabe, HTTP-Antwort, Log-Eintrag, Zustand in Postgres. Er bleibt grün, wenn sich nur die Implementierung ändert.
+- Ein Test prüft, was ein Aufrufer sieht: Rückgabe, HTTP-Antwort, Log-Eintrag, Zustand in Postgres. Er bleibt grün, wenn sich nur die Implementierung ändert. Eigener Code läuft im Test echt, ersetzt wird nur ein fremdes System, durch einen Fake seines Contracts; `mock` und `spyOn` aus `bun:test` lehnt Biome ab.
 - Postgres läuft echt, in der Hauptversion der Produktion: `createFreshDatabase()` lehnt einen Server anderer Hauptversion mit `UnsupportedPostgresVersionError` ab. Jeder Test, der eine Datenbank braucht, holt sich mit `createFreshDatabase()` aus `packages/core/src/testing/postgres.ts` eine eigene und räumt sie mit `drop()` ab. Brauchen mehrere Tests einer Datei dieselben teuren Daten, füllt `createDatabaseTemplate()` sie einmal, und jeder Test holt sich mit `createDatabase()` eine eigene Kopie davon. Ausfälle der Datenbank (verweigert, stumm, wieder da) stellt `PostgresGate` aus derselben Datei her, nicht ein Mock.
 - Log-Einträge prüft `recordingLogger()` aus `packages/core/src/testing/recording-logger.ts`, mit fester Uhr.
 - Jeder Test kann an einem plausiblen Fehler scheitern, den ein Aufrufer oder Betreiber bemerken würde. Lässt sich dieser Fehler nicht benennen, entfällt der Test.

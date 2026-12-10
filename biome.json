@@ -31,6 +31,10 @@
 									"useInsertionEffect"
 								],
 								"message": "An effect is only for synchronizing with an external system. Compute derived values during render, run event logic in the event handler, reset state with a key, and subscribe to an external store with useSyncExternalStore. A genuine synchronization goes into a hook named after the system it syncs with; extending the list of files that may use effects in biome.json needs a reviewer's approval."
+							},
+							"bun:test": {
+								"importNames": ["mock", "spyOn", "jest", "vi"],
+								"message": "A test runs the real code of this repository and replaces only a system outside of it, by a fake that implements its contract. A mock or a spy binds the test to how the code calls instead of to what a caller sees."
 							}
 						}
 					}
@@ -102,7 +106,17 @@
 			"linter": {
 				"rules": {
 					"style": {
-						"noRestrictedImports": "off"
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"bun:test": {
+										"importNames": ["mock", "spyOn", "jest", "vi"],
+										"message": "A test runs the real code of this repository and replaces only a system outside of it, by a fake that implements its contract. A mock or a spy binds the test to how the code calls instead of to what a caller sees."
+									}
+								}
+							}
+						}
 					}
 				}
 			}
