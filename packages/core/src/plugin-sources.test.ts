@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type FakeSource,
 	type ManualTimer,
@@ -94,6 +95,15 @@ type Instance = {
 	readonly advanceTo: (at: Date) => void;
 };
 
+const CHECKED_OPERATIONS = [
+	"core.listSources",
+	"core.addSource",
+	"core.addPrivateSource",
+	"core.changeSourceUrl",
+	"core.changeSourceToken",
+	"core.removeSource",
+];
+
 const stops: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -119,7 +129,7 @@ async function startInstance(): Promise<Instance> {
 	stops.push(harness.stop);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	return {
-		harness,
+		harness: expectingDeclaredErrors(harness, CHECKED_OPERATIONS),
 		source,
 		timer,
 		advanceTo: (at) => {

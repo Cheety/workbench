@@ -23,6 +23,11 @@ import {
 	pluginIdParts,
 } from "./plugin-id.ts";
 import {
+	type artifactDownloadErrors,
+	installPluginErrors,
+	type invalidArtifactErrors,
+} from "./plugin-problems.ts";
+import {
 	fetchedSource,
 	findSourceTokens,
 	findStoredSource,
@@ -74,14 +79,20 @@ const DOWNLOAD_FAILURE_CODES = {
 	not_served: "artifact_not_served",
 	too_large: "artifact_too_large",
 	unreachable: "artifact_unreachable",
-} as const satisfies Record<ArtifactFailureReason, string>;
+} as const satisfies Record<
+	ArtifactFailureReason,
+	keyof typeof artifactDownloadErrors
+>;
 
 const INVALID_ARTIFACT_CODES = {
 	malformed: "artifact_invalid",
 	name_mismatch: "artifact_name_mismatch",
 	version_mismatch: "artifact_version_mismatch",
 	catalog_invalid: "artifact_catalog_invalid",
-} as const satisfies Record<InvalidArtifactProblem, string>;
+} as const satisfies Record<
+	InvalidArtifactProblem,
+	keyof typeof invalidArtifactErrors
+>;
 
 type CheckedArtifact = {
 	readonly sourceUrl: string;
@@ -285,6 +296,7 @@ export function installPluginOperationOf(workbenchVersion: string) {
 		right: pluginManage.name,
 		input: confirmedInstallation,
 		output: installedPlugin,
+		errors: installPluginErrors,
 		auditSubject: installationAudit,
 		prepare: async (input, ctx) => {
 			const { publisher } = pluginIdParts(input.plugin);

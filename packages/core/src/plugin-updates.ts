@@ -31,6 +31,10 @@ import {
 	sourceMoved,
 } from "./plugin-installation.ts";
 import {
+	checkForUpdatesErrors,
+	updatePluginErrors,
+} from "./plugin-problems.ts";
+import {
 	findSourceTokens,
 	offeredOf,
 	SOURCE_FAILURE_CODES,
@@ -334,6 +338,7 @@ export const checkForUpdatesOperation = defineInstanceOperation<
 	right: pluginManage.name,
 	input: z.object({}).strict(),
 	output: checkedSources,
+	errors: checkForUpdatesErrors,
 	auditSubject: () => NO_AUDIT_SUBJECT,
 	prepare: (_input, ctx) => fetchSources(ctx.sql, ctx),
 	execute: (_input, ctx, checks) => storeChecks(ctx.sql, checks, ctx.now()),
@@ -454,6 +459,7 @@ export function updatePluginOperationOf(
 		right: pluginManage.name,
 		input: confirmedInstallation,
 		output: updatedPlugin,
+		errors: updatePluginErrors,
 		auditSubject: updateAudit,
 		prepare: async (input, ctx) => {
 			const installed = await installedFromSource(ctx, input.plugin);

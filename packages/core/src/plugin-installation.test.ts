@@ -3,6 +3,7 @@ import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type FakeSource,
 	manualTimer,
@@ -107,6 +108,8 @@ type Instance = {
 	readonly source: FakeSource;
 };
 
+const CHECKED_OPERATIONS = ["core.installPlugin"];
+
 const stops: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -130,7 +133,10 @@ async function startInstance(): Promise<Instance> {
 	});
 	stops.push(harness.stop);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return { harness, source };
+	return {
+		harness: expectingDeclaredErrors(harness, CHECKED_OPERATIONS),
+		source,
+	};
 }
 
 function call(

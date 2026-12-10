@@ -7,6 +7,7 @@ import { sha256Of } from "./plugin-artifacts.ts";
 import { checkForUpdatesJob } from "./plugin-updates.ts";
 import { withMigrationLock } from "./schema-migrations.ts";
 import type { SourceFetch, SourcesClient } from "./sources-client.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type FakeSource,
@@ -58,6 +59,8 @@ type Instance = {
 	readonly advanceTo: (at: Date) => void;
 };
 
+const CHECKED_OPERATIONS = ["core.checkForUpdates", "core.updatePlugin"];
+
 const stops: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -108,7 +111,7 @@ async function startInstance(): Promise<Instance> {
 	stops.push(harness.stop);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	return {
-		harness,
+		harness: expectingDeclaredErrors(harness, CHECKED_OPERATIONS),
 		source,
 		advanceTo: (at) => {
 			now = at;
@@ -771,6 +774,40 @@ describe("the confirmation of an update", () => {
 			ok: false,
 			failure: { code: "core.plugin_not_installed" },
 		});
+	});
+
+	test("is refused when the source answers with a server error", async () => {
+		const instance = await startWithGalleryUpdateFound();
+		instance.source.answerWithServerError(SOURCE_FILE);
+
+		const result = await update(instance, confirmed("2.0.0", GALLERY_2));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "rejected", code: "core.source_server_error" },
+		});
+		expect(await storedGallery(instance)).toMatchObject([{ version: "1.0.0" }]);
+	});
+
+	test("is refused when the source now names another publisher", async () => {
+		const instance = await startWithGalleryUpdateFound();
+		instance.source.serve(
+			SOURCE_FILE,
+			JSON.stringify({
+				format: 1,
+				publisher: "globex",
+				plugins: [],
+				signature: null,
+			}),
+		);
+
+		const result = await update(instance, confirmed("2.0.0", GALLERY_2));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "rejected", code: "core.source_publisher_changed" },
+		});
+		expect(await storedGallery(instance)).toMatchObject([{ version: "1.0.0" }]);
 	});
 
 	test("is refused for a plugin whose source the instance admin removed", async () => {

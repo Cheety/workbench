@@ -1370,6 +1370,61 @@
 							}
 						}
 					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_taken (the instance already has a source or a built-in plugin of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_publisher_taken"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.source_publisher_reserved (the source names a publisher the instance reserves for its built-in plugins), core.too_many_secrets (the instance keeps as many secrets as it may, the tokens of its private sources among them)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.source_publisher_reserved",
+														"core.too_many_secrets"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -1474,6 +1529,60 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_taken (the instance already has a source or a built-in plugin of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_publisher_taken"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.source_publisher_reserved (the source names a publisher the instance reserves for its built-in plugins)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.source_publisher_reserved"
 													]
 												}
 											}
@@ -1905,6 +2014,87 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_changed (the source names another publisher than the instance knows), core.source_url_changed (the source moved to another URL while it was fetched)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_publisher_changed",
+														"core.source_url_changed"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.too_many_secrets (the instance keeps as many secrets as it may, the tokens of its private sources among them)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.too_many_secrets"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -2013,6 +2203,81 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_changed (the source names another publisher than the instance knows)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_publisher_changed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable"
 													]
 												}
 											}
@@ -5166,6 +5431,104 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher), core.plugin_not_offered (the source of the publisher does not offer the plugin)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_not_found",
+														"core.plugin_not_offered"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_offer_changed (the source no longer offers the confirmed version and digest, or moved while the artifact was fetched), core.plugin_already_installed (the plugin is already installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_offer_changed",
+														"core.plugin_already_installed"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.artifact_timed_out (the artifact did not arrive in time), core.artifact_server_error (the download of the artifact met a server error), core.artifact_not_served (the artifact is not served at the URL the source names), core.artifact_too_large (the artifact is larger than the instance accepts), core.artifact_unreachable (the artifact cannot be reached), core.artifact_invalid (the artifact is no archive of a plugin), core.artifact_name_mismatch (the artifact names another plugin than the source), core.artifact_version_mismatch (the artifact names another version than the source), core.artifact_catalog_invalid (the catalog of the artifact is invalid), core.artifact_digest_mismatch (the artifact has another digest than the source names), core.artifact_unsafe_path (the artifact holds a path outside its directory), core.plugin_incompatible_workbench (the version of the instance is outside the workbench range of the plugin), core.plugin_requirements_unavailable (a plugin the plugin requires is neither installed nor offered by a source in a matching version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.artifact_timed_out",
+														"core.artifact_server_error",
+														"core.artifact_not_served",
+														"core.artifact_too_large",
+														"core.artifact_unreachable",
+														"core.artifact_invalid",
+														"core.artifact_name_mismatch",
+														"core.artifact_version_mismatch",
+														"core.artifact_catalog_invalid",
+														"core.artifact_digest_mismatch",
+														"core.artifact_unsafe_path",
+														"core.plugin_incompatible_workbench",
+														"core.plugin_requirements_unavailable"
 													]
 												}
 											}
@@ -10012,6 +10375,28 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -12581,6 +12966,108 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher), core.plugin_not_offered (the source of the publisher does not offer the plugin), core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_not_found",
+														"core.plugin_not_offered",
+														"core.plugin_not_installed"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_offer_changed (the source no longer offers the confirmed version and digest, or moved while the artifact was fetched), core.plugin_update_not_newer (the version is not newer than the installed one), core.plugin_installation_changed (the plugin was updated or reinstalled while the artifact was fetched), core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_offer_changed",
+														"core.plugin_update_not_newer",
+														"core.plugin_installation_changed",
+														"core.plugin_required"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.artifact_timed_out (the artifact did not arrive in time), core.artifact_server_error (the download of the artifact met a server error), core.artifact_not_served (the artifact is not served at the URL the source names), core.artifact_too_large (the artifact is larger than the instance accepts), core.artifact_unreachable (the artifact cannot be reached), core.artifact_invalid (the artifact is no archive of a plugin), core.artifact_name_mismatch (the artifact names another plugin than the source), core.artifact_version_mismatch (the artifact names another version than the source), core.artifact_catalog_invalid (the catalog of the artifact is invalid), core.artifact_digest_mismatch (the artifact has another digest than the source names), core.artifact_unsafe_path (the artifact holds a path outside its directory), core.plugin_incompatible_workbench (the version of the instance is outside the workbench range of the plugin), core.plugin_requirements_unavailable (a plugin the plugin requires is neither installed nor offered by a source in a matching version), core.source_publisher_changed (the source names another publisher than the instance knows)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.artifact_timed_out",
+														"core.artifact_server_error",
+														"core.artifact_not_served",
+														"core.artifact_too_large",
+														"core.artifact_unreachable",
+														"core.artifact_invalid",
+														"core.artifact_name_mismatch",
+														"core.artifact_version_mismatch",
+														"core.artifact_catalog_invalid",
+														"core.artifact_digest_mismatch",
+														"core.artifact_unsafe_path",
+														"core.plugin_incompatible_workbench",
+														"core.plugin_requirements_unavailable",
+														"core.source_publisher_changed"
 													]
 												}
 											}

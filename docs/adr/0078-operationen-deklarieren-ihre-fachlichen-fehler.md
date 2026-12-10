@@ -27,5 +27,5 @@ Eine Operation meldet einen fachlichen Fehler, indem `execute` einen `OperationE
 - Die Deklaration und der Wurf sind zwei Stellen. Dass sie zusammenpassen, prüft kein Compiler, nur die Warnung im Log zur Laufzeit. Ein deklarierter Code, den die Operation nie wirft, fällt nicht auf.
 - Die Art steht in der Deklaration und im Wurf. Ein Helfer, der einen `OperationError` aus der Deklaration erzeugt, höbe das auf und kann additiv folgen.
 - `listOperations` und die MCP-Tools nennen die deklarierten Codes noch nicht; nur das OpenAPI-Dokument tut es.
-- Operationen des Cores, die ihre Codes berechnen oder aus einem fremden Ergebnis übernehmen (installieren, aktualisieren, Quellen), deklarieren noch nichts. Für sie zeigt das OpenAPI-Dokument weiter nur die Codes der Pipeline.
+- Operationen des Cores, die ihre Codes aus einer Tabelle berechnen (installieren, aktualisieren, Quellen), deklarieren die Codes der Tabelle als eigenen Record in `plugin-problems.ts`. Die Tabelle vom Grund auf den Code ist auf dessen Schlüssel typisiert: Ein Grund ohne deklarierten Code übersetzt nicht.
 - Die Warnung ist ein neuer Log-Eintrag, den ein Betreiber sehen kann, wenn ein Plugin seine Deklaration nicht pflegt.
