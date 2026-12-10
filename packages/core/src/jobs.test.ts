@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	type CronJobDefinition,
 	DATABASE_CAPABILITY,
 	type DueCronJob,
@@ -40,7 +41,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 type DeliverInvoice = JobDefinition<{ invoiceId: string }>;

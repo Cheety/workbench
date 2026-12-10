@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type Actor,
+	actorId,
 	BinaryNotFoundError,
 	defineOperation,
 	definePlugin,
@@ -29,7 +30,7 @@ import {
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const TIMEOUT_MS = 5_000;

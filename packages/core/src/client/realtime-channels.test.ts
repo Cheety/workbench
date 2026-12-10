@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ObjectPresence, ObjectRef } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import type { ChannelSubscriber, PresenceSession } from "@workbench/sdk/client";
 import * as Y from "yjs";
 import { z } from "zod";
@@ -50,7 +51,7 @@ const TOO_LARGE_PRESENCE = {
 };
 
 const ALICE_PRESENCE: ObjectPresence = {
-	actor: { kind: "user", id: "alice" },
+	actor: { kind: "user", id: actorId("00000000-0000-4000-9000-00000000a11c") },
 	...INITIAL_PRESENCE,
 };
 
@@ -447,7 +448,10 @@ describe("the object presence of the shell", () => {
 		server.answer(presenceFrame([ALICE_PRESENCE]));
 		session.update(UPDATED_PRESENCE);
 		const updatedPresent: ObjectPresence = {
-			actor: { kind: "user", id: "alice" },
+			actor: {
+				kind: "user",
+				id: actorId("00000000-0000-4000-9000-00000000a11c"),
+			},
 			...UPDATED_PRESENCE,
 		};
 		server.answer(presenceFrame([updatedPresent]));

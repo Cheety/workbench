@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, defineOverride, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	actorId,
+	defineOverride,
+	definePlugin,
+} from "@workbench/sdk";
 import { z } from "zod";
 import {
 	type OperationHarness,
@@ -8,14 +13,20 @@ import {
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
-const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
+const BOB: Actor = {
+	kind: "user",
+	id: actorId("00000000-0000-4000-9000-000000000b0b"),
+};
 
 const NOTES: PluginPackage = {
 	packageName: "@acme/plugin-notes",

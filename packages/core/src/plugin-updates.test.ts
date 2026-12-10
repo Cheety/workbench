@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
@@ -24,11 +25,14 @@ import { tarball } from "./testing/tarballs.ts";
 
 const WORKBENCH_VERSION = "2.4.0";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
 const MAX_ARTIFACT_BYTES = 64 * 1024;

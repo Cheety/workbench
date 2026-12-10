@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	defineEvent,
 	defineEventSubscription,
 	defineJob,
@@ -21,10 +22,13 @@ import { TEST_DATABASE_URL } from "./postgres.ts";
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
-const AGENT: Actor = { kind: "service_account", id: "agent" };
+const AGENT: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000a6e17"),
+};
 
 const describeCall = defineOperation({
 	name: "describeCall",
@@ -289,7 +293,7 @@ describe("the operation harness", () => {
 		expect(described).toEqual({
 			ok: true,
 			output: {
-				actor: { kind: "service_account", id: "agent" },
+				actor: AGENT,
 				workspace: "11111111-1111-4111-8111-111111111111",
 				now: "2030-01-02T03:04:05.000Z",
 				ids: [
@@ -440,7 +444,7 @@ describe("the operation harness", () => {
 
 const BOB: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-000000000b0b",
+	id: actorId("00000000-0000-4000-f000-000000000b0b"),
 };
 
 const postEntry = defineOperation({

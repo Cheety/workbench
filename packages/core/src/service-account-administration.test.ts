@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	API_INSTANCE_WORKSPACE,
@@ -1145,7 +1146,7 @@ describe("deactivating a service account", () => {
 
 		const result = await api.invoke({
 			operation: "core.createApiToken",
-			actor: { kind: "service_account", id: agent },
+			actor: { kind: "service_account", id: actorId(agent) },
 			apiToken: null,
 			idempotencyKey: null,
 			workspace: null,

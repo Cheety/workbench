@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	defineOperation,
 	definePlugin,
 	workspaceId,
@@ -33,10 +34,13 @@ import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 

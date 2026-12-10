@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { actorId } from "@workbench/sdk";
 import {
 	type CliConfig,
 	type CliConfigIssue,
@@ -560,8 +561,14 @@ describe("loadConfig", () => {
 		});
 
 		expect(config.instanceAdmins).toEqual([
-			{ kind: "service_account", id: "7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e" },
-			{ kind: "service_account", id: "51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b" },
+			{
+				kind: "service_account",
+				id: actorId("7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e"),
+			},
+			{
+				kind: "service_account",
+				id: actorId("51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b"),
+			},
 		]);
 	});
 
@@ -597,8 +604,11 @@ describe("loadConfig", () => {
 		});
 
 		expect(config.instanceAdmins).toEqual([
-			{ kind: "service_account", id: "7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e" },
-			{ kind: "user", id: "51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b" },
+			{
+				kind: "service_account",
+				id: actorId("7d4b8c1e-2f3a-4b5c-8d6e-9f0a1b2c3d4e"),
+			},
+			{ kind: "user", id: actorId("51c2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b") },
 		]);
 	});
 

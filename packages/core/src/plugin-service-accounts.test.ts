@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	DATABASE_CAPABILITY,
 	defineCronJob,
 	defineEvent,
@@ -49,7 +50,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const ADMIN: Actor = {
 	kind: "service_account",
-	id: "00000000-0000-4000-9000-00000000a001",
+	id: actorId("00000000-0000-4000-9000-00000000a001"),
 };
 
 const createDigest = defineOperation({
@@ -343,7 +344,7 @@ const NOT_STOPPED = new AbortController().signal;
 
 const OWNER: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000000e1",
+	id: actorId("00000000-0000-4000-f000-0000000000e1"),
 };
 
 const ONE_MINUTE_MS = 60_000;
@@ -405,7 +406,7 @@ async function pluginServiceAccountOf(
 		(account) => account.plugin === plugin,
 	);
 	if (found === undefined) throw new Error(`no service account of ${plugin}`);
-	return { kind: "service_account", id: found.id };
+	return { kind: "service_account", id: actorId(found.id) };
 }
 
 async function runCronJobsOnce(harness: OperationHarness): Promise<void> {
@@ -829,7 +830,7 @@ describe("an attempt whose denials cannot be audited", () => {
 
 const EDITOR_ID = "00000000-0000-4000-9000-00000000e001";
 
-const EDITOR: Actor = { kind: "user", id: EDITOR_ID };
+const EDITOR: Actor = { kind: "user", id: actorId(EDITOR_ID) };
 
 describe("jobs from an operation", () => {
 	test("run as the actor who triggered them, whom the audit names", async () => {
@@ -929,7 +930,10 @@ describe("jobs from an operation", () => {
 					input: { name: "agent" },
 				}),
 			);
-		const agent: Actor = { kind: "service_account", id: created.output.id };
+		const agent: Actor = {
+			kind: "service_account",
+			id: actorId(created.output.id),
+		};
 		const workspace = await harness.createWorkspace("Team", [
 			{ actor: OWNER, role: "owner" },
 			{ actor: agent, role: "editor" },
@@ -1191,7 +1195,10 @@ describe("the check before an attempt of a job from an operation", () => {
 					input: { name: "agent" },
 				}),
 			);
-		const agent: Actor = { kind: "service_account", id: created.output.id };
+		const agent: Actor = {
+			kind: "service_account",
+			id: actorId(created.output.id),
+		};
 		const workspace = await harness.createWorkspace("Team", [
 			{ actor: OWNER, role: "owner" },
 			{ actor: agent, role: "editor" },
@@ -1570,7 +1577,7 @@ describe("a job queued before migration 0044", () => {
 		});
 		const pluginServiceAccount: Actor = {
 			kind: "service_account",
-			id: "00000000-0000-4000-9000-000000000001",
+			id: actorId("00000000-0000-4000-9000-000000000001"),
 		};
 		await grantMembership(database.sql, {
 			workspace,
@@ -1627,12 +1634,9 @@ describe("a job whose triggering user id is no user id at all", () => {
 			name: "Team",
 			createdAt: QUEUED_AT,
 		});
-		await grantMembership(database.sql, {
-			workspace,
-			actor: { kind: "user", id: "nobody" },
-			role: roleName("editor"),
-			createdAt: QUEUED_AT,
-		});
+		await database.sql`
+			INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at)
+			VALUES (${workspace}, 'user', 'nobody', 'editor', ${QUEUED_AT})`;
 		await database.sql`
 			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
 			VALUES ('00000000-0000-4000-b000-000000000001', 'acme/digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, 'user', 'nobody', 'acme/digests.scheduleDigest')`;

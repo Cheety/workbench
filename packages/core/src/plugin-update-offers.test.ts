@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
@@ -14,7 +15,10 @@ import {
 } from "./testing/operation-harness.ts";
 import { tarball } from "./testing/tarballs.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const SOURCE_FILE = "workbench-source.json";
 

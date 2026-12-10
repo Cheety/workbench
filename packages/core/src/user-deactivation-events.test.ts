@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	defineEventSubscription,
 	definePlugin,
 	eventSubscriptionCapability,
@@ -15,12 +16,12 @@ import {
 
 const ADMIN: Actor = {
 	kind: "service_account",
-	id: "00000000-0000-4000-9000-00000000a001",
+	id: actorId("00000000-0000-4000-9000-00000000a001"),
 };
 
 const ALICE_ID = "00000000-0000-4000-9000-00000000a11c";
 
-const ALICE: Actor = { kind: "user", id: ALICE_ID };
+const ALICE: Actor = { kind: "user", id: actorId(ALICE_ID) };
 
 const CAROL_ID = "00000000-0000-4000-9000-00000000ca01";
 
@@ -126,7 +127,7 @@ describe("the event UserDeactivated", () => {
 
 	test("is not published by a refused deactivation", async () => {
 		const received: Received[] = [];
-		const carol: Actor = { kind: "user", id: CAROL_ID };
+		const carol: Actor = { kind: "user", id: actorId(CAROL_ID) };
 		const harness = await start(received, [ADMIN, carol]);
 		await harness.createUser({ id: CAROL_ID, name: "carol" });
 		await harness.createWorkspace("Team", [{ actor: carol, role: "owner" }]);

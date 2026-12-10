@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { defineOperation, definePlugin, workspaceId } from "@workbench/sdk";
+import {
+	actorId,
+	defineOperation,
+	definePlugin,
+	workspaceId,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { UNLIMITED_TOKEN_SCOPE } from "./api-tokens.ts";
 import type { PluginPackage } from "./kernel.ts";
@@ -113,7 +118,7 @@ async function joinOtherWorkspace(
 	});
 	await grantMembership(api.database.sql, {
 		workspace: OTHER_WORKSPACE,
-		actor: { kind: "service_account", id: serviceAccountId },
+		actor: { kind: "service_account", id: actorId(serviceAccountId) },
 		role: roleName("owner"),
 		createdAt: NOW,
 	});
@@ -1037,7 +1042,10 @@ describe("the API tokens of an actor", () => {
 		harnesses.push(harness);
 
 		const created = await harness.call({
-			actor: { kind: "user", id: "alice" },
+			actor: {
+				kind: "user",
+				id: actorId("00000000-0000-4000-9000-00000000a11c"),
+			},
 			workspace: null,
 			operation: "core.createApiToken",
 			input: { operations: null, workspaces: null, validDays: 7 },

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	actorId,
 	type OperationContext,
 	type Sql,
 	type WorkspaceId,
@@ -126,7 +127,10 @@ function searchContext(sql: Sql, workspace: WorkspaceId): OperationContext {
 		throw new Error("the search of the object register does not use this");
 	};
 	return {
-		actor: { kind: "user", id: "00000000-0000-4000-9000-00000000a11c" },
+		actor: {
+			kind: "user",
+			id: actorId("00000000-0000-4000-9000-00000000a11c"),
+		},
 		workspace,
 		auth: { requireAccess: unused },
 		sql,

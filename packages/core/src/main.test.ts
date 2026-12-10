@@ -10,7 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workspaceId } from "@workbench/sdk";
+import { actorId, workspaceId } from "@workbench/sdk";
 import { Glob, type Subprocess, type TCPSocketListener } from "bun";
 import { z } from "zod";
 import { type ArtifactDescription, SOURCE_FILE } from "./artifact-format.ts";
@@ -243,7 +243,7 @@ async function operatorTokenOfOwner(database: FreshDatabase): Promise<string> {
 	await createWorkspace(database.sql, WORKSPACE);
 	await grantMembership(database.sql, {
 		workspace: WORKSPACE.id,
-		actor: { kind: "service_account", id: serviceAccount },
+		actor: { kind: "service_account", id: actorId(serviceAccount) },
 		role: roleName("owner"),
 		createdAt: WORKSPACE.createdAt,
 	});
@@ -1111,7 +1111,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});
@@ -1283,7 +1283,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});
@@ -1367,7 +1367,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});
@@ -1466,7 +1466,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});

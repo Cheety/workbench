@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	DATABASE_CAPABILITY,
 	defineOperation,
 	definePlugin,
@@ -19,24 +20,27 @@ import {
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const AUDITOR: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000a0d17",
+	id: actorId("00000000-0000-4000-f000-0000000a0d17"),
 };
 
-const AGENT: Actor = { kind: "service_account", id: "agent" };
+const AGENT: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000a6e17"),
+};
 
 const VIEWER: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000071e",
+	id: actorId("00000000-0000-4000-f000-00000000071e"),
 };
 
 const STRANGER: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000057a6",
+	id: actorId("00000000-0000-4000-f000-0000000057a6"),
 };
 
 const MEMBERS = [
@@ -324,7 +328,7 @@ describe("the audit of a workspace", () => {
 				entries: [
 					expect.objectContaining({
 						occurredAt: "2026-11-27T08:02:00.000Z",
-						actor: { kind: "service_account", id: "agent" },
+						actor: AGENT,
 						operation: "acme/bell.ringBell",
 					}),
 					expect.objectContaining({
@@ -682,7 +686,7 @@ describe("a page of the audit", () => {
 
 const INSTANCE_ADMIN: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000ad31",
+	id: actorId("00000000-0000-4000-f000-00000000ad31"),
 };
 
 function listInstanceAuditEntries(

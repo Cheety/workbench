@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	actorId,
 	defineOperation,
 	definePlugin,
 	OperationError,
@@ -255,7 +256,7 @@ async function logInMember(
 	const { user } = loggedIn.parse(await response.json());
 	await grantMembership(api.database.sql, {
 		workspace: WORKSPACE,
-		actor: { kind: "user", id: user.id },
+		actor: { kind: "user", id: actorId(user.id) },
 		role: roleName("viewer"),
 		createdAt: NOW,
 	});
