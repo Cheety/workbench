@@ -24,6 +24,8 @@ Dass das Gate die Biome-Version nutzt, für die `biome.json` geschrieben ist, pr
 
 Dass kein Sammelbecken entsteht, prüft eine Suche über die Pfade aller Dateien der Pakete, Tests eingeschlossen: Kein Verzeichnis und keine Datei (Name bis zum ersten Punkt) heißt `util`, `utils`, `helper`, `helpers`, `common`, `shared` oder `misc`; ein zusammengesetzter Name wie `shared-modules.ts` benennt, was er enthält, und zählt nicht.
 
+Dass die Typprüfung nirgends abgeschaltet wird, prüft eine Suche in allen Quelltextdateien der Pakete, Tests eingeschlossen: Ein Kommentar, der mit `@ts-ignore` oder `@ts-nocheck` beginnt, ist überall ein Verstoß, einer mit `@ts-expect-error` außerhalb der Typtests, die `type-check-directives.ts` als Liste mit Grund nennt, und dort, wenn er den erwarteten Fehler nicht nennt.
+
 ## Consequences
 
 - Die Liste der Fachbegriffe ist nie vollständig. Wer ein fachliches Plugin anlegt, trägt dessen Kernbegriffe in `packages/architecture/src/domain-language.ts` ein.
