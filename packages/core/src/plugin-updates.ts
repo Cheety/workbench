@@ -85,7 +85,7 @@ const sourceFailure = z.object({ code: z.string(), detail: z.string() });
 
 type SourceFailure = z.infer<typeof sourceFailure>;
 
-const checkedSources = z.object({
+export const checkedSources = z.object({
 	sources: z.array(
 		z.object({
 			publisher: z.string(),
@@ -112,7 +112,7 @@ type SourceCheck = {
 		| { readonly kind: "failed"; readonly failure: SourceFailure };
 };
 
-const updatedPlugin = z.object({
+export const updatedPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),

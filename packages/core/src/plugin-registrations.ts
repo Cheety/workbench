@@ -52,7 +52,7 @@ export const registrationRead = defineRight({
 	defaultRoles: [],
 });
 
-const listedRegistrations = z.object({
+export const listedRegistrations = z.object({
 	plugins: z.array(pluginRegistrations),
 });
 

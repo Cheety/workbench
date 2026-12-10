@@ -167,7 +167,7 @@ type NamedOverride = z.infer<typeof namedOverride>;
 
 const approvalState = namedOverride.extend({ isApproved: z.boolean() });
 
-const listedOverrides = z.object({
+export const listedOverrides = z.object({
 	overrides: z.array(
 		z.object({
 			plugin: z.string(),

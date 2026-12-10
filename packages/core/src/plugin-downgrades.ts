@@ -23,7 +23,7 @@ const confirmedDowngrade = z.object({
 
 type ConfirmedDowngrade = z.infer<typeof confirmedDowngrade>;
 
-const downgradedPlugin = z.object({
+export const downgradedPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),

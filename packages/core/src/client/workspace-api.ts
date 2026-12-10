@@ -18,7 +18,7 @@ const FORBIDDEN_STATUS = 403;
 
 const workspaceSchema = z.object({ id: z.string(), name: z.string() });
 
-const workspaceListSchema = z.object({
+export const workspaceListSchema = z.object({
 	workspaces: z.array(workspaceSchema),
 });
 
@@ -27,20 +27,22 @@ const savedLayoutSchema = z.object({
 	regions: z.record(z.string(), z.unknown()),
 });
 
-const foundLayoutSchema = z.object({ layout: savedLayoutSchema.nullable() });
+export const foundLayoutSchema = z.object({
+	layout: savedLayoutSchema.nullable(),
+});
 
-const workspaceLayoutSummarySchema = z.object({
+export const workspaceLayoutSummarySchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	layoutPlugin: z.string(),
 	publishedAt: z.string(),
 });
 
-const workspaceLayoutListSchema = z.object({
+export const workspaceLayoutListSchema = z.object({
 	workspaceLayouts: z.array(workspaceLayoutSummarySchema),
 });
 
-const openedWorkspaceLayoutSchema = workspaceLayoutSummarySchema.extend(
+export const openedWorkspaceLayoutSchema = workspaceLayoutSummarySchema.extend(
 	savedLayoutSchema.shape,
 );
 

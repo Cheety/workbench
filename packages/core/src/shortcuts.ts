@@ -44,12 +44,16 @@ const storedShortcut = z.object({
 
 const takenBy = z.object({ command: z.string() });
 
+export const listedShortcuts = z.object({
+	shortcuts: z.array(personalShortcut),
+});
+
 export const listShortcutsOperation = defineInstanceOperation({
 	name: "listShortcuts",
 	kind: "query",
 	right: shortcutChoose.name,
 	input: z.object({}),
-	output: z.object({ shortcuts: z.array(personalShortcut) }),
+	output: listedShortcuts,
 	execute: async (_input, ctx) => {
 		const rows = await ctx.sql`
 			SELECT command, shortcut FROM core.shortcuts

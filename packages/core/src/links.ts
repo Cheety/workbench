@@ -94,7 +94,7 @@ const linkOutput = z.object({
 	object: objectRef.extend({ title: z.string() }),
 });
 
-const linkPage = z.object({
+export const linkPage = z.object({
 	links: z.array(linkOutput),
 	nextCursor: z.string().nullable(),
 });

@@ -100,7 +100,7 @@ const availablePlugin = z.object({
 	digest: z.string().nullable(),
 });
 
-const listedSources = z.object({
+export const listedSources = z.object({
 	sources: z.array(
 		z.object({
 			publisher: z.string(),

@@ -214,6 +214,11 @@ export function objectsAfter(
 			LIMIT ${upTo}`;
 }
 
+export const objectPage = z.object({
+	objects: z.array(foundObject),
+	nextCursor: z.string().nullable(),
+});
+
 export const searchObjectsOperation = defineOperation({
 	name: "searchObjects",
 	kind: "query",
@@ -223,10 +228,7 @@ export const searchObjectsOperation = defineOperation({
 		query: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
 		...pageRequestFields(MAX_CURSOR_LENGTH),
 	}),
-	output: z.object({
-		objects: z.array(foundObject),
-		nextCursor: z.string().nullable(),
-	}),
+	output: objectPage,
 	execute: async ({ query, limit, cursor }, ctx) => {
 		await ctx.sql`SET LOCAL plan_cache_mode = force_custom_plan`;
 		const page = await pageOf(foundObjects, { limit, cursor }, (after, upTo) =>

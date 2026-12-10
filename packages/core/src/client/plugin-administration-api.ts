@@ -6,7 +6,7 @@ import {
 	type Session,
 } from "./session.ts";
 
-const installedPluginsSchema = z.object({
+export const installedPluginsSchema = z.object({
 	isRestartPending: z.boolean(),
 	plugins: z.array(
 		z.object({
@@ -33,7 +33,7 @@ export type InstalledPlugins = z.infer<typeof installedPluginsSchema>;
 
 export type InstalledPlugin = InstalledPlugins["plugins"][number];
 
-const sourcesSchema = z.object({
+export const sourcesSchema = z.object({
 	sources: z.array(
 		z.object({
 			publisher: z.string(),
@@ -58,7 +58,7 @@ export type Source = z.infer<typeof sourcesSchema>["sources"][number];
 
 export type AvailablePlugin = Source["plugins"][number];
 
-const installedFromSourceSchema = z.object({
+export const installedFromSourceSchema = z.object({
 	plugin: z.string(),
 	missingRequirements: z.array(
 		z.object({ plugin: z.string(), range: z.string() }),
@@ -67,7 +67,7 @@ const installedFromSourceSchema = z.object({
 
 export type InstalledFromSource = z.infer<typeof installedFromSourceSchema>;
 
-const uninstallationPreviewSchema = z.object({
+export const uninstallationPreviewSchema = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
@@ -79,14 +79,14 @@ export type UninstallationPreview = z.infer<typeof uninstallationPreviewSchema>;
 
 export type DataChoice = "keep" | "delete";
 
-const uninstalledSchema = z.object({
+export const uninstalledSchema = z.object({
 	plugin: z.string(),
 	data: z.enum(AUDITED_PLUGIN_DATA),
 });
 
 export type Uninstalled = z.infer<typeof uninstalledSchema>;
 
-const updatesCheckSchema = z.object({
+export const updatesCheckSchema = z.object({
 	sources: z.array(
 		z.object({
 			publisher: z.string(),
@@ -106,7 +106,7 @@ const updatesCheckSchema = z.object({
 
 export type UpdatesCheck = z.infer<typeof updatesCheckSchema>;
 
-const updatedPluginSchema = z.object({
+export const updatedPluginSchema = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	replacedVersion: z.string(),
@@ -121,7 +121,7 @@ export type OfferedUpdate = InstalledPlugin & {
 	readonly availableUpdate: NonNullable<InstalledPlugin["availableUpdate"]>;
 };
 
-const downgradedPluginSchema = z.object({
+export const downgradedPluginSchema = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	replacedVersion: z.string(),

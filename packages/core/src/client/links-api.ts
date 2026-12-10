@@ -19,14 +19,16 @@ const foundObjectSchema = z.object({
 	title: z.string(),
 });
 
-const foundObjectsSchema = z.object({ objects: z.array(foundObjectSchema) });
+export const foundObjectsSchema = z.object({
+	objects: z.array(foundObjectSchema),
+});
 
 const linkedObjectSchema = z.object({
 	type: z.string(),
 	object: foundObjectSchema,
 });
 
-const linkPageSchema = z.object({
+export const linkPageSchema = z.object({
 	links: z.array(linkedObjectSchema),
 	nextCursor: z.string().nullable(),
 });

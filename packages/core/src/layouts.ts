@@ -36,13 +36,15 @@ const storedLayout = z.object({
 	regions: z.record(z.string(), z.json()),
 });
 
+export const foundLayout = z.object({ layout: layoutSchema.nullable() });
+
 export const findLayoutOperation = defineOperation({
 	name: "findLayout",
 	kind: "query",
 	target: "workspace",
 	right: layoutArrange.name,
 	input: z.object({}),
-	output: z.object({ layout: layoutSchema.nullable() }),
+	output: foundLayout,
 	execute: async (_input, ctx) => {
 		const [row] = z
 			.array(storedLayout)

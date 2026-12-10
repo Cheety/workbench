@@ -45,7 +45,7 @@ const requestedUninstallation = z.object({
 
 type RequestedUninstallation = z.infer<typeof requestedUninstallation>;
 
-const uninstalledPlugin = z.object({
+export const uninstalledPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
@@ -54,7 +54,7 @@ const uninstalledPlugin = z.object({
 	isRestartPending: z.boolean(),
 });
 
-const uninstallationPreview = z.object({
+export const uninstallationPreview = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),

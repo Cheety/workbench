@@ -16,7 +16,7 @@ const executableOperationsSchema = z.object({
 	operations: z.array(z.object({ name: z.string() })),
 });
 
-const personalShortcutsSchema = z.object({
+export const personalShortcutsSchema = z.object({
 	shortcuts: z.array(
 		z.object({
 			command: z.string().refine(isCommandName).transform(commandName),

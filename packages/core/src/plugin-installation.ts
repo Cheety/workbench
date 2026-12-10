@@ -50,7 +50,7 @@ export const requirement = z.object({ plugin: z.string(), range: z.string() });
 
 type Requirement = z.infer<typeof requirement>;
 
-const installedPlugin = z.object({
+export const installedPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),

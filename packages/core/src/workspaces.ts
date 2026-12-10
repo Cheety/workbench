@@ -199,15 +199,17 @@ const listedWorkspaces: Keyset<
 	encode: ({ name, id }) => [name, id],
 };
 
+export const workspacePage = z.object({
+	workspaces: z.array(workspace.extend({ role: roleNameSchema })),
+	nextCursor: z.string().nullable(),
+});
+
 export const listWorkspacesOperation = defineInstanceOperation({
 	name: "listWorkspaces",
 	kind: "query",
 	right: workspaceList.name,
 	input: pageRequestSchema(MAX_CURSOR_LENGTH),
-	output: z.object({
-		workspaces: z.array(workspace.extend({ role: roleNameSchema })),
-		nextCursor: z.string().nullable(),
-	}),
+	output: workspacePage,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedWorkspaces, request, (after, upTo) =>
 			after === null

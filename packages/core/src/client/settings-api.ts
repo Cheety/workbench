@@ -25,7 +25,7 @@ const listedSettingSchema = z.object({
 	}),
 });
 
-const listedSettingsSchema = z.object({
+export const listedSettingsSchema = z.object({
 	settings: z.array(listedSettingSchema),
 	nextCursor: z.string().nullable(),
 });

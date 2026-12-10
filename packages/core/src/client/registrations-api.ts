@@ -17,6 +17,10 @@ const listedRegistrationsSchema = z.object({
 	subscriptions: z.array(z.object({ event: z.string() })),
 });
 
+export const registrationListSchema = z.object({
+	plugins: z.array(listedRegistrationsSchema),
+});
+
 export type ListedRegistrations = z.infer<typeof listedRegistrationsSchema>;
 
 export async function listPluginRegistrations(
@@ -34,6 +38,5 @@ export async function listPluginRegistrations(
 export function listedRegistrationsOf(
 	output: unknown,
 ): readonly ListedRegistrations[] {
-	return z.object({ plugins: z.array(listedRegistrationsSchema) }).parse(output)
-		.plugins;
+	return registrationListSchema.parse(output).plugins;
 }

@@ -144,7 +144,7 @@ const downgradeRow = z.object({
 
 type Downgrade = { readonly version: string; readonly takenAt: string };
 
-const installedPlugins = z.object({
+export const installedPlugins = z.object({
 	isRestartPending: z.boolean(),
 	plugins: z.array(installedPlugin),
 });

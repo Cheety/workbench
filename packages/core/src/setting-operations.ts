@@ -66,7 +66,7 @@ const listedSetting = z.object({
 	}),
 });
 
-const listedSettings = z.object({
+export const listedSettings = z.object({
 	settings: z.array(listedSetting),
 	nextCursor: z.string().nullable(),
 });
