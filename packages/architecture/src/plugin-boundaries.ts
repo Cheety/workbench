@@ -388,7 +388,7 @@ export function installedPackageOf(path: string): string | undefined {
 		: packageNameOf(segments.slice(start).join("/"));
 }
 
-function isWithin(path: string, directory: string): boolean {
+export function isWithin(path: string, directory: string): boolean {
 	const fromDirectory = relative(directory, path);
 	return (
 		fromDirectory !== ".." &&

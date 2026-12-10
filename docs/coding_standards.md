@@ -19,6 +19,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 ## Grenzen
 
 - Core und SDK kennen keine Fachsprache der Plugins und importieren kein Plugin-Paket (ADR-0004, ADR-0007). Fachliche Funktion kommt als Plugin; der Workspace ist die einzige Ausnahme (ADR-0002).
+- Ein Plugin importiert `@workbench/core` nur in seinen Tests (`@workbench/core/testing`); produktiv erreicht es die Instanz über `@workbench/sdk`. Ein Architekturtest prüft es (ADR-0009).
 - Ein Plugin importiert aus einem anderen nur `<Paket>/contract`. Der Contract enthält Typen, Schemas, Event-Definitionen und Werte-Typen, kein Verhalten.
 - Ein Plugin nennt `defineEvent` nur in Dateien seines Contracts, Tests ausgenommen; der Architekturtest sucht den Namen im Quelltext, auch in Kommentaren und Strings (ADR-0009).
 - Ein Plugin liest und schreibt nur sein eigenes Schema `plugin_<herausgeber>__<name>` (ADR-0003, ADR-0043). Fremde Daten kommen über den Contract oder ein eigenes, per Event gepflegtes Read Model.
