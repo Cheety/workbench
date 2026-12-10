@@ -212,16 +212,18 @@ function verifiedDescriptionOf(
 		return verifyArtifact(bytes, { pluginId: id, version }).description;
 	} catch (error) {
 		if (error instanceof UnsafeArtifactError)
-			throw new OperationError(
+			throw OperationError.causedBy(
 				"rejected",
 				"artifact_unsafe_path",
 				error.message,
+				error,
 			);
 		if (error instanceof InvalidArtifactError)
-			throw new OperationError(
+			throw OperationError.causedBy(
 				"rejected",
 				INVALID_ARTIFACT_CODES[error.kind],
 				error.message,
+				error,
 			);
 		throw error;
 	}

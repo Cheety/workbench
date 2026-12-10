@@ -228,6 +228,12 @@ class JobFailedError extends Error {
 		this.name = "JobFailedError";
 		this.failure = failure;
 	}
+
+	static causedBy(failure: JobFailure, cause: unknown): JobFailedError {
+		const error = new JobFailedError(failure);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
 type AttemptOptions = JobQueueOptions & {
@@ -607,7 +613,7 @@ async function callRun(call: RunCall, ctx: JobContext): Promise<void> {
 	try {
 		await call(ctx);
 	} catch (error) {
-		throw new JobFailedError(
+		throw JobFailedError.causedBy(
 			error instanceof InvokedOperationFailedError
 				? {
 						reason: "invoked_operation_failed",
@@ -616,6 +622,7 @@ async function callRun(call: RunCall, ctx: JobContext): Promise<void> {
 						kind: error.kind,
 					}
 				: { reason: "run_threw", error: describeThrown(error) },
+			error,
 		);
 	}
 }

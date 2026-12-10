@@ -470,8 +470,8 @@ class ObjectAccessUncheckedError extends Error {
 }
 
 class ExecuteThrewError extends Error {
-	constructor(cause: unknown) {
-		super("the execute function of the operation threw", { cause });
+	constructor(message: string, options: { readonly cause: unknown }) {
+		super(message, options);
 		this.name = "ExecuteThrewError";
 	}
 }
@@ -1468,7 +1468,9 @@ async function executedBy(run: () => Promise<unknown>): Promise<unknown> {
 	} catch (error) {
 		if (error instanceof OperationError || error instanceof CallFailedError)
 			throw error;
-		throw new ExecuteThrewError(error);
+		throw new ExecuteThrewError("the execute function of the operation threw", {
+			cause: error,
+		});
 	}
 }
 

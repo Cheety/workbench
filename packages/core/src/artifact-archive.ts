@@ -51,6 +51,13 @@ export class InvalidArtifactError extends Error {
 		super(`the artifact is invalid: ${problem}`);
 		this.name = "InvalidArtifactError";
 	}
+
+	/** The error for a malformed artifact that `cause` gave away. */
+	static causedBy(problem: string, cause: unknown): InvalidArtifactError {
+		const error = new InvalidArtifactError(problem, "malformed");
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
 const UNSAFE_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
@@ -144,13 +151,13 @@ function gunzip(bytes: Uint8Array<ArrayBuffer>): Uint8Array {
 		return gunzipSync(bytes, { maxOutputLength: MAX_ARTIFACT_ARCHIVE_BYTES });
 	} catch (error) {
 		if (error instanceof RangeError)
-			throw new InvalidArtifactError(
+			throw InvalidArtifactError.causedBy(
 				`the archive decompresses to more than ${MAX_ARTIFACT_ARCHIVE_BYTES} bytes`,
-				"malformed",
+				error,
 			);
-		throw new InvalidArtifactError(
+		throw InvalidArtifactError.causedBy(
 			"the archive is not gzip-compressed",
-			"malformed",
+			error,
 		);
 	}
 }

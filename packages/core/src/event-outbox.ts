@@ -234,6 +234,15 @@ class HandlerFailedError extends Error {
 		this.name = "HandlerFailedError";
 		this.failure = failure;
 	}
+
+	static causedBy(
+		failure: DeliveryFailure,
+		cause: unknown,
+	): HandlerFailedError {
+		const error = new HandlerFailedError(failure);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
 export function createEventDelivery(
@@ -735,10 +744,10 @@ async function callHandler(
 	try {
 		await subscription.handle(event, ctx);
 	} catch (error) {
-		throw new HandlerFailedError({
-			reason: "handler_threw",
-			error: describeThrown(error),
-		});
+		throw HandlerFailedError.causedBy(
+			{ reason: "handler_threw", error: describeThrown(error) },
+			error,
+		);
 	}
 }
 

@@ -283,11 +283,11 @@ async function artifactBytes(file: string): Promise<Uint8Array<ArrayBuffer>> {
 	try {
 		return await Bun.file(file).bytes();
 	} catch (error) {
-		throw new InvalidArtifactError(
+		throw InvalidArtifactError.causedBy(
 			systemFailureReason(error) === "ENOENT"
 				? "the file is missing in the source directory"
 				: `the file cannot be read (${systemFailureReason(error)})`,
-			"malformed",
+			error,
 		);
 	}
 }

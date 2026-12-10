@@ -66,8 +66,8 @@ export class UnexpectedResponseError extends Error {
  * broke before its answer began. It says nothing about the code that asked.
  */
 export class UnreachableInstanceError extends Error {
-	constructor(path: string, cause: unknown) {
-		super(`${path} gave no answer`, { cause });
+	constructor(path: string, options: { readonly cause: unknown }) {
+		super(`${path} gave no answer`, options);
 		this.name = "UnreachableInstanceError";
 	}
 }
@@ -95,7 +95,7 @@ export async function requestInstance(
 	try {
 		return await fetch(path, init);
 	} catch (error) {
-		throw new UnreachableInstanceError(path, error);
+		throw new UnreachableInstanceError(path, { cause: error });
 	}
 }
 
