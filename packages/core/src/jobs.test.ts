@@ -6,26 +6,43 @@ import {
 	DATABASE_CAPABILITY,
 	type DueCronJob,
 	defineCronJob,
+	defineEvent,
+	defineEventSubscription,
 	defineJob,
 	defineOperation,
+	defineOperationContract,
 	definePlugin,
 	type EnqueuedJob,
+	eventSubscriptionCapability,
+	InvokedOperationFailedError,
 	type JobDefinition,
+	type OperationInvoker,
+	type WorkspaceId,
 	workspaceId,
 } from "@workbench/sdk";
+import { SQL } from "bun";
 import { z } from "zod";
+import { collabReaderOf } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
-import type { SetTimer } from "./hook-timeout.ts";
+import { createEventDelivery } from "./event-outbox.ts";
+import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
+import { createJobQueue } from "./job-queue.ts";
 import { grantMembership } from "./memberships.ts";
 import type { OperationResult } from "./operation-call.ts";
+import { createOperationPipeline } from "./operation-pipeline.ts";
+import { pluginOwner } from "./owner.ts";
+import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
-import { OFFLINE_SOURCE_FETCH } from "./testing/fake-source.ts";
+import {
+	OFFLINE_SOURCE_FETCH,
+	OFFLINE_SOURCES,
+} from "./testing/fake-source.ts";
 import { startInstancePlugins } from "./testing/instance-plugins.ts";
 import {
 	type OperationHarness,
@@ -295,7 +312,44 @@ const NOT_STOPPED = new AbortController().signal;
 
 const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
-const NEVER_FIRING_TIMER: SetTimer = () => () => {};
+function nonFiringPollTimer() {
+	let pendingPolls = 0;
+	let pollRearmed: (() => void) | undefined;
+	let bothIdle: (() => void) | undefined;
+	const setTimer: SetTimer = (_expire, delayMs) => {
+		if (delayMs !== 1_000) return () => {};
+		pendingPolls += 1;
+		const notifyRearmed = pollRearmed;
+		pollRearmed = undefined;
+		notifyRearmed?.();
+		if (pendingPolls === 2) {
+			const notifyIdle = bothIdle;
+			bothIdle = undefined;
+			notifyIdle?.();
+		}
+		let isPending = true;
+		return () => {
+			if (!isPending) return;
+			isPending = false;
+			pendingPolls -= 1;
+		};
+	};
+	return {
+		setTimer,
+		waitUntilIdleIfWoken: async () => {
+			if (pendingPolls > 0) return;
+			const rearmed = Promise.withResolvers<void>();
+			pollRearmed = rearmed.resolve;
+			await rearmed.promise;
+		},
+		settled: async () => {
+			if (pendingPolls === 2) return;
+			const idle = Promise.withResolvers<void>();
+			bothIdle = idle.resolve;
+			await idle.promise;
+		},
+	};
+}
 
 function ascendingIds(): () => string {
 	let issued = 0;
@@ -325,8 +379,68 @@ function recordingAwaitableDeliveries() {
 	return { plugin, run, ranFor };
 }
 
+const orderPlaced = defineEvent({
+	plugin: "acme/orders",
+	name: "OrderPlaced",
+	version: 1,
+	payload: z.object({ amount: z.number().int() }),
+});
+
+const sendInvoiceContract = defineOperationContract("acme/billing", {
+	name: "sendInvoice",
+	input: z.object({ amount: z.number().int() }),
+	output: z.object({ id: z.string() }),
+});
+
+function recordingOrders(afterInvoking: () => Promise<void>) {
+	const sentInvoiceIds: string[] = [];
+	const placeOrder = defineOperation({
+		name: "placeOrder",
+		kind: "mutation",
+		target: "workspace",
+		right: "acme/orders.order.place",
+		input: z.object({ amount: z.number().int() }),
+		output: z.object({}),
+		execute: async ({ amount }, ctx) => {
+			await ctx.publish(orderPlaced, { amount });
+			return {};
+		},
+	});
+	const plugin: PluginPackage = {
+		packageName: "@workbench/plugin-orders",
+		pluginId: "acme/orders",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: {
+					name: "acme/orders",
+					capabilities: [eventSubscriptionCapability(orderPlaced)],
+				},
+				rights: [{ name: "acme/orders.order.place", defaultRoles: ["owner"] }],
+				operations: [placeOrder],
+				events: [orderPlaced],
+				subscriptions: [
+					defineEventSubscription({
+						event: orderPlaced,
+						handle: async (event, ctx) => {
+							const sent = await ctx.invoke(sendInvoiceContract, {
+								workspace: event.workspace,
+								input: { amount: event.payload.amount },
+							});
+							sentInvoiceIds.push(sent.id);
+							await afterInvoking();
+						},
+					}),
+				],
+			}),
+	};
+	return { plugin, sentInvoiceIds };
+}
+
 async function startBillingComposedAsInstance() {
-	const { logger } = recordingLogger();
+	const clock = adjustableClock("2026-11-27T09:00:00.000Z");
+	const newId = ascendingIds();
+	const { logger } = recordingLogger(clock.now);
 	const database = await createFreshDatabase();
 	cleanups.push(() => database.drop());
 	const runner: MigrationRunner = {
@@ -337,18 +451,20 @@ async function startBillingComposedAsInstance() {
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
 	const deliveries = recordingAwaitableDeliveries();
+	const pollTimer = nonFiringPollTimer();
+	const orders = recordingOrders(pollTimer.waitUntilIdleIfWoken);
 	const plugins = await startInstancePlugins({
 		sql: database.sql,
 		runner,
-		packages: [deliveries.plugin],
-		now: () => new Date("2026-11-27T09:00:00.000Z"),
-		newId: () => crypto.randomUUID(),
+		packages: [deliveries.plugin, orders.plugin],
+		now: clock.now,
+		newId,
 		logger,
 	});
 	cleanups.push(async () => {
 		await plugins.deactivate();
 	});
-	const now = new Date("2026-11-27T09:00:00.000Z");
+	const now = clock.now();
 	await createWorkspace(database.sql, {
 		id: WORKSPACE,
 		name: "Alpha",
@@ -363,8 +479,20 @@ async function startBillingComposedAsInstance() {
 		role: roleName("owner"),
 		createdAt: now,
 	});
+	const ordersServiceAccount = await getPluginServiceAccount(
+		database.sql,
+		pluginOwner("acme/orders"),
+	);
+	await grantMembership(database.sql, {
+		workspace: WORKSPACE,
+		actor: ordersServiceAccount,
+		role: roleName("owner"),
+		createdAt: now,
+	});
+	const pool = new SQL(database.url, { max: 2 });
+	cleanups.push(() => pool.close());
 	const composed = await composeInstance({
-		sql: database.sql,
+		sql: pool,
 		cancellation: database.cancellation,
 		instance: {
 			operations: plugins.operations,
@@ -384,14 +512,14 @@ async function startBillingComposedAsInstance() {
 			secretsKey: testSecretsKey(),
 			jobShare: EVERY_JOB,
 		},
-		now: () => now,
-		newId: ascendingIds(),
+		now: clock.now,
+		newId,
 		random: () => 0.5,
 		randomBytes: (length) => new Uint8Array(length),
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		sourceFetch: OFFLINE_SOURCE_FETCH,
 		pluginClients: new Map(),
-		setTimer: NEVER_FIRING_TIMER,
+		setTimer: pollTimer.setTimer,
 		restartRequested: () => {},
 		logger,
 	});
@@ -412,6 +540,238 @@ async function startBillingComposedAsInstance() {
 			}),
 		run: deliveries.run,
 		ranFor: deliveries.ranFor,
+		sentInvoiceIds: orders.sentInvoiceIds,
+		settled: pollTimer.settled,
+	};
+}
+
+const INVOICE_REQUESTED = defineEvent({
+	plugin: "acme/upkeep",
+	name: "InvoiceRequested",
+	version: 1,
+	payload: z.object({}),
+});
+
+function upkeep(afterEnqueuing: () => Promise<void>): PluginPackage {
+	const requestInvoice = async (
+		workspace: WorkspaceId,
+		ctx: { readonly invoke: OperationInvoker["invoke"] },
+	) => {
+		await ctx.invoke(sendInvoiceContract, {
+			workspace,
+			input: { amount: 5 },
+		});
+		await afterEnqueuing();
+	};
+	const requestInvoiceLater = defineJob({
+		name: "requestInvoiceLater",
+		payload: z.object({}),
+		maxAttempts: 3,
+		run: (job, ctx) => requestInvoice(job.workspace, ctx),
+	});
+	const catchFailedInvoice = defineJob({
+		name: "catchFailedInvoice",
+		payload: z.object({}),
+		maxAttempts: 3,
+		run: async (job, ctx) => {
+			try {
+				await ctx.invoke(sendInvoiceContract, {
+					workspace: job.workspace,
+					input: { amount: -5 },
+				});
+			} catch (error) {
+				if (!(error instanceof InvokedOperationFailedError)) throw error;
+			}
+		},
+	});
+	const scheduleInvoice = defineOperation({
+		name: "scheduleInvoice",
+		kind: "mutation",
+		target: "workspace",
+		right: "acme/upkeep.invoice.schedule",
+		input: z.object({}),
+		output: z.object({}),
+		execute: async (_input, ctx) => {
+			await ctx.enqueue(requestInvoiceLater, {});
+			return {};
+		},
+	});
+	const scheduleFailedInvoice = defineOperation({
+		...scheduleInvoice,
+		name: "scheduleFailedInvoice",
+		execute: async (_input, ctx) => {
+			await ctx.enqueue(catchFailedInvoice, {});
+			return {};
+		},
+	});
+	const announceInvoice = defineOperation({
+		...scheduleInvoice,
+		name: "announceInvoice",
+		execute: async (_input, ctx) => {
+			await ctx.publish(INVOICE_REQUESTED, {});
+			return {};
+		},
+	});
+	return {
+		packageName: "@acme/plugin-upkeep",
+		pluginId: "acme/upkeep",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: {
+					name: "acme/upkeep",
+					capabilities: [eventSubscriptionCapability(INVOICE_REQUESTED)],
+				},
+				rights: [
+					{ name: "acme/upkeep.invoice.schedule", defaultRoles: ["owner"] },
+				],
+				operations: [scheduleInvoice, scheduleFailedInvoice, announceInvoice],
+				events: [INVOICE_REQUESTED],
+				jobs: [requestInvoiceLater, catchFailedInvoice],
+				subscriptions: [
+					defineEventSubscription({
+						event: INVOICE_REQUESTED,
+						handle: (event, ctx) => requestInvoice(event.workspace, ctx),
+					}),
+				],
+			}),
+	};
+}
+
+async function startNestedJobCommitChecks(afterEnqueuing: () => Promise<void>) {
+	const clock = adjustableClock("2026-11-27T09:00:00.000Z");
+	const newId = ascendingIds();
+	const { logger } = recordingLogger(clock.now);
+	const database = await createFreshDatabase();
+	cleanups.push(() => database.drop());
+	const runner: MigrationRunner = {
+		databaseUrl: new Secret(database.url),
+		connectionTimeoutMs: 10_000,
+		statementTimeoutMs: 60_000,
+		logger,
+	};
+	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
+	const deliveries = recordingDeliveries();
+	const plugins = await startInstancePlugins({
+		sql: database.sql,
+		runner,
+		packages: [deliveries.plugin, upkeep(afterEnqueuing)],
+		now: clock.now,
+		newId,
+		logger,
+	});
+	cleanups.push(async () => {
+		await plugins.deactivate();
+	});
+	const now = clock.now();
+	await createWorkspace(database.sql, {
+		id: WORKSPACE,
+		name: "Alpha",
+		createdAt: now,
+	});
+	await database.sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${ALICE.id}, 'alice', NULL, ${now})`;
+	await grantMembership(database.sql, {
+		workspace: WORKSPACE,
+		actor: ALICE,
+		role: roleName("owner"),
+		createdAt: now,
+	});
+	const upkeepServiceAccount = await getPluginServiceAccount(
+		database.sql,
+		pluginOwner("acme/upkeep"),
+	);
+	await grantMembership(database.sql, {
+		workspace: WORKSPACE,
+		actor: upkeepServiceAccount,
+		role: roleName("owner"),
+		createdAt: now,
+	});
+	let jobsCommittedCount = 0;
+	const pipeline = createOperationPipeline({
+		sql: database.sql,
+		registry: plugins.operations,
+		settings: plugins.settings,
+		services: plugins.services,
+		contributions: plugins.contributions,
+		events: plugins.events,
+		now: clock.now,
+		newId,
+		newAuditEntryId: newId,
+		newEventId: newId,
+		eventsCommitted: () => {},
+		jobs: plugins.jobs,
+		newJobId: newId,
+		jobsCommitted: () => {
+			jobsCommittedCount += 1;
+		},
+		restartRequested: () => {},
+		random: () => 0.5,
+		newApiToken: () => new Secret("wbt_unused-token"),
+		newInvitationToken: () => new Secret("wbi_unused-token"),
+		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
+		execTimer: setSystemTimer,
+		isInstanceAdmin: () => false,
+		presenceIn: () => [],
+		logger,
+	});
+	const delivery = createEventDelivery({
+		sql: database.sql,
+		cancellation: database.cancellation,
+		events: plugins.events,
+		hasCoreSchema: () => true,
+		now: clock.now,
+		newId,
+		random: () => 0.5,
+		handlerTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline,
+		collabReader: collabReaderOf,
+		logger,
+	});
+	const jobQueue = createJobQueue({
+		sql: database.sql,
+		cancellation: database.cancellation,
+		jobs: plugins.jobs,
+		share: EVERY_JOB,
+		hasCoreSchema: () => true,
+		now: clock.now,
+		newId,
+		newJobId: newId,
+		random: () => 0.5,
+		runTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline,
+		logger,
+	});
+	return {
+		call: async (
+			operation:
+				| "acme/upkeep.scheduleInvoice"
+				| "acme/upkeep.scheduleFailedInvoice"
+				| "acme/upkeep.announceInvoice",
+		) => {
+			const result = await pipeline.invoke({
+				operation,
+				actor: ALICE,
+				apiToken: null,
+				idempotencyKey: null,
+				workspace: WORKSPACE,
+				input: {},
+				correlationId: "request-1",
+			});
+			if (!result.ok)
+				throw new Error(`call ${operation} failed: ${result.failure.code}`);
+		},
+		runJobs: () => {
+			jobsCommittedCount = 0;
+			return jobQueue.runDue(NOT_STOPPED);
+		},
+		deliverEvents: () => {
+			jobsCommittedCount = 0;
+			return delivery.deliverDue(NOT_STOPPED);
+		},
+		jobsCommitted: () => jobsCommittedCount,
 	};
 }
 
@@ -843,6 +1203,19 @@ describe("an instance", () => {
 		]);
 	});
 
+	test("runs a job a nested call enqueued without its poll interval elapsing", async () => {
+		const billingInstance = await startBillingComposedAsInstance();
+
+		const placed = await billingInstance.call("acme/orders.placeOrder", 5);
+		await billingInstance.settled();
+
+		expect(placed).toEqual({ ok: true, output: {} });
+		expect(billingInstance.sentInvoiceIds).toHaveLength(1);
+		expect(billingInstance.run.map((job) => job.payload)).toEqual(
+			billingInstance.sentInvoiceIds.map((invoiceId) => ({ invoiceId })),
+		);
+	});
+
 	test.each([
 		["a mutation that was rolled back", "acme/billing.sendInvoice", -5],
 		["a query that enqueued a job", "acme/billing.countInvoicesAndRemind", 5],
@@ -861,5 +1234,71 @@ describe("an instance", () => {
 		expect(billingInstance.run.map((job) => job.payload)).toEqual([
 			{ invoiceId },
 		]);
+	});
+});
+
+describe("notifying that jobs committed from a nested call", () => {
+	test("notifies once the outer job has completed, not while it runs", async () => {
+		const enqueued = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const checks = await startNestedJobCommitChecks(async () => {
+			enqueued.resolve();
+			await finish.promise;
+		});
+		await checks.call("acme/upkeep.scheduleInvoice");
+
+		const running = checks.runJobs();
+		await enqueued.promise;
+		const notifiedWhileRunning = checks.jobsCommitted();
+		finish.resolve();
+		await running;
+
+		expect(notifiedWhileRunning).toBe(0);
+		expect(checks.jobsCommitted()).toBe(1);
+	});
+
+	test("notifies nothing when the outer job fails after enqueuing, or catches a failed nested call", async () => {
+		const checks = await startNestedJobCommitChecks(async () => {
+			throw new Error("the hook broke after enqueuing");
+		});
+		await checks.call("acme/upkeep.scheduleInvoice");
+		await checks.runJobs();
+		const notifiedAfterOuterFailure = checks.jobsCommitted();
+
+		await checks.call("acme/upkeep.scheduleFailedInvoice");
+		await checks.runJobs();
+
+		expect(notifiedAfterOuterFailure).toBe(0);
+		expect(checks.jobsCommitted()).toBe(0);
+	});
+
+	test("notifies once the outer event is delivered, not while the handler runs", async () => {
+		const enqueued = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const checks = await startNestedJobCommitChecks(async () => {
+			enqueued.resolve();
+			await finish.promise;
+		});
+		await checks.call("acme/upkeep.announceInvoice");
+
+		const delivering = checks.deliverEvents();
+		await enqueued.promise;
+		const notifiedWhileHandling = checks.jobsCommitted();
+		finish.resolve();
+		await delivering;
+
+		expect(notifiedWhileHandling).toBe(0);
+		expect(checks.jobsCommitted()).toBe(1);
+	});
+
+	test("notifies nothing when the outer handler fails after enqueuing", async () => {
+		const checks = await startNestedJobCommitChecks(async () => {
+			throw new Error("the hook broke after enqueuing");
+		});
+		await checks.call("acme/upkeep.announceInvoice");
+
+		await checks.deliverEvents();
+
+		expect(checks.jobsCommitted()).toBe(0);
 	});
 });

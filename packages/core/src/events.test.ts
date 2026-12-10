@@ -5,23 +5,32 @@ import {
 	DATABASE_CAPABILITY,
 	defineEvent,
 	defineEventSubscription,
+	defineJob,
 	defineOperation,
+	defineOperationContract,
 	definePlugin,
 	type EventSubscription,
 	eventSubscriptionCapability,
+	InvokedOperationFailedError,
 	type OperationContext,
+	type OperationInvoker,
 	type PublishedEvent,
+	type WorkspaceId,
 	workspaceId,
 } from "@workbench/sdk";
+import { SQL } from "bun";
 import { z } from "zod";
 import { collabReaderOf } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
 import { createEventDelivery } from "./event-outbox.ts";
 import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
+import { createJobQueue } from "./job-queue.ts";
 import type { PluginPackage } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
+import { pluginOwner } from "./owner.ts";
+import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -291,7 +300,102 @@ const NOT_STOPPED = new AbortController().signal;
 
 const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
-const NEVER_FIRING_TIMER: SetTimer = () => () => {};
+function nonFiringPollTimer() {
+	let pendingPolls = 0;
+	let pollRearmed: (() => void) | undefined;
+	let bothIdle: (() => void) | undefined;
+	const setTimer: SetTimer = (_expire, delayMs) => {
+		if (delayMs !== 1_000) return () => {};
+		pendingPolls += 1;
+		const notifyRearmed = pollRearmed;
+		pollRearmed = undefined;
+		notifyRearmed?.();
+		if (pendingPolls === 2) {
+			const notifyIdle = bothIdle;
+			bothIdle = undefined;
+			notifyIdle?.();
+		}
+		let isPending = true;
+		return () => {
+			if (!isPending) return;
+			isPending = false;
+			pendingPolls -= 1;
+		};
+	};
+	return {
+		setTimer,
+		waitUntilIdleIfWoken: async () => {
+			if (pendingPolls > 0) return;
+			const rearmed = Promise.withResolvers<void>();
+			pollRearmed = rearmed.resolve;
+			await rearmed.promise;
+		},
+		settled: async () => {
+			if (pendingPolls === 2) return;
+			const idle = Promise.withResolvers<void>();
+			bothIdle = idle.resolve;
+			await idle.promise;
+		},
+	};
+}
+
+function ascendingIds(): () => string {
+	let issued = 0;
+	return () => {
+		issued += 1;
+		return `00000000-0000-4000-8000-${issued.toString(16).padStart(12, "0")}`;
+	};
+}
+
+const addEntryContract = defineOperationContract("acme/ledger", {
+	name: "addEntry",
+	input: z.object({ amount: z.number().int() }),
+	output: z.object({ id: z.string() }),
+});
+
+function recordingScheduler(afterInvoking: () => Promise<void>) {
+	const postedEntryIds: string[] = [];
+	const postEntry = defineJob({
+		name: "postEntry",
+		payload: z.object({ amount: z.number().int() }),
+		maxAttempts: 3,
+		run: async (job, ctx) => {
+			const added = await ctx.invoke(addEntryContract, {
+				workspace: job.workspace,
+				input: { amount: job.payload.amount },
+			});
+			postedEntryIds.push(added.id);
+			await afterInvoking();
+		},
+	});
+	const scheduleEntry = defineOperation({
+		name: "scheduleEntry",
+		kind: "mutation",
+		target: "workspace",
+		right: "acme/scheduler.entry.schedule",
+		input: z.object({ amount: z.number().int() }),
+		output: z.object({}),
+		execute: async ({ amount }, ctx) => {
+			await ctx.enqueue(postEntry, { amount });
+			return {};
+		},
+	});
+	const plugin: PluginPackage = {
+		packageName: "@workbench/plugin-scheduler",
+		pluginId: "acme/scheduler",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: { name: "acme/scheduler" },
+				rights: [
+					{ name: "acme/scheduler.entry.schedule", defaultRoles: ["owner"] },
+				],
+				operations: [scheduleEntry],
+				jobs: [postEntry],
+			}),
+	};
+	return { plugin, postedEntryIds };
+}
 
 function recordingAwaitable(name: string) {
 	const received: EntryAdded[] = [];
@@ -312,22 +416,28 @@ function recordingAwaitable(name: string) {
 }
 
 async function startLedgerComposedAsInstance() {
+	const clock = adjustableClock("2026-11-27T09:00:00.000Z");
+	const newId = ascendingIds();
 	const database = await migratedDatabase();
-	const { logger } = recordingLogger();
+	const { logger } = recordingLogger(clock.now);
 	const statistics = recordingAwaitable("acme/statistics");
+	const pollTimer = nonFiringPollTimer();
+	const scheduler = recordingScheduler(pollTimer.waitUntilIdleIfWoken);
 	const plugins = await startInstancePlugins({
 		sql: database.sql,
 		runner: migrationRunner(database),
-		packages: [ledger, statistics.plugin],
-		now: () => new Date("2026-11-27T09:00:00.000Z"),
-		newId: () => crypto.randomUUID(),
+		packages: [ledger, scheduler.plugin, statistics.plugin],
+		now: clock.now,
+		newId,
 		logger,
 	});
 	cleanups.push(async () => {
 		await plugins.deactivate();
 	});
+	const pool = new SQL(database.url, { max: 2 });
+	cleanups.push(() => pool.close());
 	const composed = await composeInstance({
-		sql: database.sql,
+		sql: pool,
 		cancellation: database.cancellation,
 		instance: {
 			operations: plugins.operations,
@@ -347,14 +457,14 @@ async function startLedgerComposedAsInstance() {
 			secretsKey: testSecretsKey(),
 			jobShare: EVERY_JOB,
 		},
-		now: () => new Date("2026-11-27T09:00:00.000Z"),
-		newId: () => crypto.randomUUID(),
+		now: clock.now,
+		newId,
 		random: () => 0.5,
 		randomBytes: (length) => new Uint8Array(length),
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		sourceFetch: OFFLINE_SOURCE_FETCH,
 		pluginClients: new Map(),
-		setTimer: NEVER_FIRING_TIMER,
+		setTimer: pollTimer.setTimer,
 		restartRequested: () => {},
 		logger,
 	});
@@ -375,6 +485,216 @@ async function startLedgerComposedAsInstance() {
 			}),
 		received: statistics.received,
 		receivedEntry: statistics.receivedEntry,
+		postedEntryIds: scheduler.postedEntryIds,
+		settled: pollTimer.settled,
+	};
+}
+
+const ENTRY_REQUESTED = defineEvent({
+	plugin: "acme/upkeep",
+	name: "EntryRequested",
+	version: 1,
+	payload: z.object({}),
+});
+
+function upkeep(afterPublishing: () => Promise<void>): PluginPackage {
+	const postEntry = async (
+		workspace: WorkspaceId,
+		ctx: { readonly invoke: OperationInvoker["invoke"] },
+	) => {
+		await ctx.invoke(addEntryContract, {
+			workspace,
+			input: { amount: 5 },
+		});
+		await afterPublishing();
+	};
+	const postEntryLater = defineJob({
+		name: "postEntryLater",
+		payload: z.object({}),
+		maxAttempts: 3,
+		run: (job, ctx) => postEntry(job.workspace, ctx),
+	});
+	const catchFailedEntry = defineJob({
+		name: "catchFailedEntry",
+		payload: z.object({}),
+		maxAttempts: 3,
+		run: async (job, ctx) => {
+			try {
+				await ctx.invoke(addEntryContract, {
+					workspace: job.workspace,
+					input: { amount: -5 },
+				});
+			} catch (error) {
+				if (!(error instanceof InvokedOperationFailedError)) throw error;
+			}
+		},
+	});
+	const scheduleEntry = defineOperation({
+		name: "scheduleEntry",
+		kind: "mutation",
+		target: "workspace",
+		right: "acme/upkeep.entry.schedule",
+		input: z.object({}),
+		output: z.object({}),
+		execute: async (_input, ctx) => {
+			await ctx.enqueue(postEntryLater, {});
+			return {};
+		},
+	});
+	const scheduleFailedEntry = defineOperation({
+		...scheduleEntry,
+		name: "scheduleFailedEntry",
+		execute: async (_input, ctx) => {
+			await ctx.enqueue(catchFailedEntry, {});
+			return {};
+		},
+	});
+	const announceEntry = defineOperation({
+		...scheduleEntry,
+		name: "announceEntry",
+		execute: async (_input, ctx) => {
+			await ctx.publish(ENTRY_REQUESTED, {});
+			return {};
+		},
+	});
+	return {
+		packageName: "@acme/plugin-upkeep",
+		pluginId: "acme/upkeep",
+		version: "1.0.0",
+		loadDefinition: async () =>
+			definePlugin({
+				manifest: {
+					name: "acme/upkeep",
+					capabilities: [eventSubscriptionCapability(ENTRY_REQUESTED)],
+				},
+				rights: [
+					{ name: "acme/upkeep.entry.schedule", defaultRoles: ["owner"] },
+				],
+				operations: [scheduleEntry, scheduleFailedEntry, announceEntry],
+				events: [ENTRY_REQUESTED],
+				jobs: [postEntryLater, catchFailedEntry],
+				subscriptions: [
+					defineEventSubscription({
+						event: ENTRY_REQUESTED,
+						handle: (event, ctx) => postEntry(event.workspace, ctx),
+					}),
+				],
+			}),
+	};
+}
+
+async function startNestedEventCommitChecks(
+	afterPublishing: () => Promise<void>,
+) {
+	const clock = adjustableClock("2026-11-27T09:00:00.000Z");
+	const newId = ascendingIds();
+	const database = await migratedDatabase();
+	const { logger } = recordingLogger(clock.now);
+	const plugins = await startInstancePlugins({
+		sql: database.sql,
+		runner: migrationRunner(database),
+		packages: [ledger, upkeep(afterPublishing)],
+		now: clock.now,
+		newId,
+		logger,
+	});
+	cleanups.push(async () => {
+		await plugins.deactivate();
+	});
+	const upkeepServiceAccount = await getPluginServiceAccount(
+		database.sql,
+		pluginOwner("acme/upkeep"),
+	);
+	await grantMembership(database.sql, {
+		workspace: WORKSPACE,
+		actor: upkeepServiceAccount,
+		role: roleName("owner"),
+		createdAt: clock.now(),
+	});
+	let eventsCommittedCount = 0;
+	const pipeline = createOperationPipeline({
+		sql: database.sql,
+		registry: plugins.operations,
+		settings: plugins.settings,
+		services: plugins.services,
+		contributions: plugins.contributions,
+		events: plugins.events,
+		now: clock.now,
+		newId,
+		newAuditEntryId: newId,
+		newEventId: newId,
+		eventsCommitted: () => {
+			eventsCommittedCount += 1;
+		},
+		jobs: plugins.jobs,
+		newJobId: newId,
+		jobsCommitted: () => {},
+		restartRequested: () => {},
+		random: () => 0.5,
+		newApiToken: () => new Secret("wbt_unused-token"),
+		newInvitationToken: () => new Secret("wbi_unused-token"),
+		secretsKey: testSecretsKey(),
+		sources: OFFLINE_SOURCES,
+		execTimer: setSystemTimer,
+		isInstanceAdmin: () => false,
+		presenceIn: () => [],
+		logger,
+	});
+	const delivery = createEventDelivery({
+		sql: database.sql,
+		cancellation: database.cancellation,
+		events: plugins.events,
+		hasCoreSchema: () => true,
+		now: clock.now,
+		newId,
+		random: () => 0.5,
+		handlerTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline,
+		collabReader: collabReaderOf,
+		logger,
+	});
+	const jobQueue = createJobQueue({
+		sql: database.sql,
+		cancellation: database.cancellation,
+		jobs: plugins.jobs,
+		share: EVERY_JOB,
+		hasCoreSchema: () => true,
+		now: clock.now,
+		newId,
+		newJobId: newId,
+		random: () => 0.5,
+		runTimeout: { ms: 10_000, setTimer: setSystemTimer },
+		pipeline,
+		logger,
+	});
+	return {
+		call: async (
+			operation:
+				| "acme/upkeep.scheduleEntry"
+				| "acme/upkeep.scheduleFailedEntry"
+				| "acme/upkeep.announceEntry",
+		) => {
+			const result = await pipeline.invoke({
+				operation,
+				actor: ALICE,
+				apiToken: null,
+				idempotencyKey: null,
+				workspace: WORKSPACE,
+				input: {},
+				correlationId: "request-1",
+			});
+			if (!result.ok)
+				throw new Error(`call ${operation} failed: ${result.failure.code}`);
+		},
+		runJobs: () => {
+			eventsCommittedCount = 0;
+			return jobQueue.runDue(NOT_STOPPED);
+		},
+		deliverEvents: () => {
+			eventsCommittedCount = 0;
+			return delivery.deliverDue(NOT_STOPPED);
+		},
+		eventsCommitted: () => eventsCommittedCount,
 	};
 }
 
@@ -386,16 +706,20 @@ async function migratedDatabase(): Promise<FreshDatabase> {
 		CORE_MIGRATIONS_DIRECTORY,
 		NOT_STOPPED,
 	);
+	const now = new Date("2026-11-27T09:00:00.000Z");
 	await createWorkspace(database.sql, {
 		id: WORKSPACE,
 		name: "Alpha",
-		createdAt: new Date("2026-11-27T09:00:00.000Z"),
+		createdAt: now,
 	});
+	await database.sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${ALICE.id}, 'alice', NULL, ${now})`;
 	await grantMembership(database.sql, {
 		workspace: WORKSPACE,
 		actor: ALICE,
 		role: roleName("owner"),
-		createdAt: new Date("2026-11-27T09:00:00.000Z"),
+		createdAt: now,
 	});
 	return database;
 }
@@ -983,6 +1307,22 @@ describe("an instance", () => {
 		]);
 	});
 
+	test("delivers an event a nested call published without its poll interval elapsing", async () => {
+		const ledgerAndStatistics = await startLedgerComposedAsInstance();
+
+		const scheduled = await ledgerAndStatistics.call(
+			"acme/scheduler.scheduleEntry",
+			5,
+		);
+		await ledgerAndStatistics.settled();
+
+		expect(scheduled).toEqual({ ok: true, output: {} });
+		expect(ledgerAndStatistics.postedEntryIds).toHaveLength(1);
+		expect(ledgerAndStatistics.received.map((event) => event.payload)).toEqual(
+			ledgerAndStatistics.postedEntryIds.map((entryId) => ({ entryId })),
+		);
+	});
+
 	test.each([
 		["a mutation that was rolled back", "acme/ledger.addEntry", -5],
 		["a query that published an event", "acme/ledger.announceCount", 5],
@@ -1001,5 +1341,71 @@ describe("an instance", () => {
 		expect(ledgerAndStatistics.received.map((event) => event.payload)).toEqual([
 			{ entryId: id },
 		]);
+	});
+});
+
+describe("notifying that events committed from a nested call", () => {
+	test("notifies once the outer job has completed, not while it runs", async () => {
+		const published = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const checks = await startNestedEventCommitChecks(async () => {
+			published.resolve();
+			await finish.promise;
+		});
+		await checks.call("acme/upkeep.scheduleEntry");
+
+		const running = checks.runJobs();
+		await published.promise;
+		const notifiedWhileRunning = checks.eventsCommitted();
+		finish.resolve();
+		await running;
+
+		expect(notifiedWhileRunning).toBe(0);
+		expect(checks.eventsCommitted()).toBe(1);
+	});
+
+	test("notifies nothing when the outer job fails after publishing, or catches a failed nested call", async () => {
+		const checks = await startNestedEventCommitChecks(async () => {
+			throw new Error("the hook broke after publishing");
+		});
+		await checks.call("acme/upkeep.scheduleEntry");
+		await checks.runJobs();
+		const notifiedAfterOuterFailure = checks.eventsCommitted();
+
+		await checks.call("acme/upkeep.scheduleFailedEntry");
+		await checks.runJobs();
+
+		expect(notifiedAfterOuterFailure).toBe(0);
+		expect(checks.eventsCommitted()).toBe(0);
+	});
+
+	test("notifies once the outer event is delivered, not while the handler runs", async () => {
+		const published = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const checks = await startNestedEventCommitChecks(async () => {
+			published.resolve();
+			await finish.promise;
+		});
+		await checks.call("acme/upkeep.announceEntry");
+
+		const delivering = checks.deliverEvents();
+		await published.promise;
+		const notifiedWhileHandling = checks.eventsCommitted();
+		finish.resolve();
+		await delivering;
+
+		expect(notifiedWhileHandling).toBe(0);
+		expect(checks.eventsCommitted()).toBe(1);
+	});
+
+	test("notifies nothing when the outer handler fails after publishing", async () => {
+		const checks = await startNestedEventCommitChecks(async () => {
+			throw new Error("the hook broke after publishing");
+		});
+		await checks.call("acme/upkeep.announceEntry");
+
+		await checks.deliverEvents();
+
+		expect(checks.eventsCommitted()).toBe(0);
 	});
 });

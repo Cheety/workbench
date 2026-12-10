@@ -456,13 +456,15 @@ export function createOperationPipeline(
 			invoke(call, options, {
 				begin: inOwnTransaction(options.sql),
 				recordDenial: recordNow,
+				eventsCommitted: options.eventsCommitted,
+				jobsCommitted: options.jobsCommitted,
 				restartRequested: options.restartRequested,
 			}),
 		listExecutableOperations: (request) =>
 			listExecutableOperations(request, options),
 		nestedCalls: () => {
 			const denials: NewAuditEntry[] = [];
-			let isRestartRequested = false;
+			const notifications = deferredNotifications(options);
 			return {
 				invokeWithin: (transaction, call) =>
 					invoke(call, options, {
@@ -470,9 +472,7 @@ export function createOperationPipeline(
 						recordDenial: async (entry) => {
 							denials.push(entry);
 						},
-						restartRequested: () => {
-							isRestartRequested = true;
-						},
+						...notifications,
 					}),
 				authorizeWithin: (transaction, reauthorization) =>
 					authorizeAgain(transaction, reauthorization, {
@@ -487,12 +487,46 @@ export function createOperationPipeline(
 							await recordAuditEntry(transaction, entry);
 					});
 				},
-				committed: () => {
-					if (!isRestartRequested) return;
-					isRestartRequested = false;
-					options.restartRequested();
-				},
+				committed: notifications.notifyCommitted,
 			};
+		},
+	};
+}
+
+type CommitNotifications = Pick<
+	OperationPipelineOptions,
+	"eventsCommitted" | "jobsCommitted" | "restartRequested"
+>;
+
+function deferredNotifications(
+	target: CommitNotifications,
+): CommitNotifications & { notifyCommitted(): void } {
+	let hasPublishedEvents = false;
+	let hasEnqueuedJobs = false;
+	let isRestartRequested = false;
+	return {
+		eventsCommitted: () => {
+			hasPublishedEvents = true;
+		},
+		jobsCommitted: () => {
+			hasEnqueuedJobs = true;
+		},
+		restartRequested: () => {
+			isRestartRequested = true;
+		},
+		notifyCommitted: () => {
+			if (hasPublishedEvents) {
+				hasPublishedEvents = false;
+				target.eventsCommitted();
+			}
+			if (hasEnqueuedJobs) {
+				hasEnqueuedJobs = false;
+				target.jobsCommitted();
+			}
+			if (isRestartRequested) {
+				isRestartRequested = false;
+				target.restartRequested();
+			}
 		},
 	};
 }
@@ -558,10 +592,9 @@ async function requireActiveActor(
 	if (await isDeactivated(transaction, actor.id)) throw deniedCall(reason);
 }
 
-type CallSetting = {
+type CallSetting = CommitNotifications & {
 	readonly begin: BeginCall;
 	recordDenial(entry: NewAuditEntry): Promise<void>;
-	restartRequested(): void;
 };
 
 type ScopedCall =
@@ -652,8 +685,8 @@ async function invoke(
 			if (idempotent === null) return run();
 			return runIdempotently(transaction, idempotent, run);
 		});
-		if (publisher.hasPublished()) options.eventsCommitted();
-		if (enqueuer.hasEnqueued()) options.jobsCommitted();
+		if (publisher.hasPublished()) setting.eventsCommitted();
+		if (enqueuer.hasEnqueued()) setting.jobsCommitted();
 		if (restart.isRequested()) setting.restartRequested();
 		return { ok: true, output };
 	} catch (error) {
