@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { LayoutPlugin } from "./client-plugins.ts";
 import type { Session } from "./session.ts";
 import {
@@ -42,40 +42,46 @@ export function useWorkspaceLayout(
 	readonly state: WorkspaceLayoutState;
 	readonly workspaceLayout: WorkspaceLayout;
 } {
-	const [state, setState] = useState<WorkspaceLayoutState>({
-		kind: "loading",
+	const [{ workspaceLayout, followChange }] = useState(() => {
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: () => listWorkspaces(session),
+				findLayout: (workspace) => findLayout(session, workspace),
+				saveLayout: (workspace, layout) =>
+					saveLayout(session, workspace, layout),
+				listWorkspaceLayouts: (workspace) =>
+					listWorkspaceLayouts(session, workspace),
+				findWorkspaceLayout: (key) => findWorkspaceLayout(session, key),
+				adoptWorkspaceLayout: (key) => adoptWorkspaceLayout(session, key),
+				publishLayout: (workspace, name, layout) =>
+					publishLayout(session, workspace, name, layout),
+			},
+			layouts,
+			reportError,
+		});
+		const followChange = () => {
+			const changed = workspaceLayout.getSnapshot();
+			if (changed.kind === "shown" && changed.workspace !== null)
+				showInAddress({
+					workspace: changed.workspace,
+					workspaceLayout: changed.opened?.id ?? null,
+				});
+			if (changed.kind === "failed") onFailed(session);
+		};
+		return { workspaceLayout, followChange };
 	});
-	const [workspaceLayout] = useState(
-		() =>
-			new WorkspaceLayout({
-				api: {
-					listWorkspaces: () => listWorkspaces(session),
-					findLayout: (workspace) => findLayout(session, workspace),
-					saveLayout: (workspace, layout) =>
-						saveLayout(session, workspace, layout),
-					listWorkspaceLayouts: (workspace) =>
-						listWorkspaceLayouts(session, workspace),
-					findWorkspaceLayout: (key) => findWorkspaceLayout(session, key),
-					adoptWorkspaceLayout: (key) => adoptWorkspaceLayout(session, key),
-					publishLayout: (workspace, name, layout) =>
-						publishLayout(session, workspace, name, layout),
-				},
-				layouts,
-				onChange: (changed) => {
-					setState(changed);
-					if (changed.kind === "shown" && changed.workspace !== null)
-						showInAddress({
-							workspace: changed.workspace,
-							workspaceLayout: changed.opened?.id ?? null,
-						});
-					if (changed.kind === "failed") onFailed(session);
-				},
-				reportError,
-			}),
+	const state = useSyncExternalStore(
+		workspaceLayout.subscribe,
+		workspaceLayout.getSnapshot,
+		workspaceLayout.getSnapshot,
 	);
-	useEffect(
-		() => workspaceLayout.start(readAddress(window.location.search)),
-		[workspaceLayout],
-	);
+	useEffect(() => {
+		const unsubscribe = workspaceLayout.subscribe(followChange);
+		const stop = workspaceLayout.start(readAddress(window.location.search));
+		return () => {
+			stop();
+			unsubscribe();
+		};
+	}, [workspaceLayout, followChange]);
 	return { state, workspaceLayout };
 }

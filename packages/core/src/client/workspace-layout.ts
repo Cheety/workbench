@@ -79,7 +79,6 @@ export type WorkspaceLayoutState =
 export type WorkspaceLayoutOptions = {
 	readonly api: WorkspaceLayoutApi;
 	readonly layouts: readonly LayoutPlugin[];
-	readonly onChange: (state: WorkspaceLayoutState) => void;
 	/** Receives each failure that is a defect, not a refusal of the instance. */
 	readonly reportError: (error: unknown) => void;
 };
@@ -372,23 +371,25 @@ function summaryOf({
  * or opens the workspace layout the address names, saves each arrangement the
  * user makes there, resets it to the default layout, adopts an opened
  * workspace layout and publishes the arrangement shown. It reports each
- * change of its state.
+ * change of its state to those who subscribed, and is read by React through
+ * `useSyncExternalStore(subscribe, getSnapshot)`.
  */
 export class WorkspaceLayout {
 	readonly #api: WorkspaceLayoutApi;
 	readonly #layouts: readonly LayoutPlugin[];
-	readonly #onChange: (state: WorkspaceLayoutState) => void;
 	readonly #reportError: (error: unknown) => void;
 	readonly #saving: LayoutSaving<WorkspaceArrangement>;
 	readonly #starts = latestRequest();
+	readonly #subscribers = new Set<{ readonly onChange: () => void }>();
 	#state = INITIAL_STATE;
+	#snapshot: WorkspaceLayoutState;
 	#isStopped = false;
 
-	constructor({ api, layouts, onChange, reportError }: WorkspaceLayoutOptions) {
+	constructor({ api, layouts, reportError }: WorkspaceLayoutOptions) {
 		this.#api = api;
 		this.#layouts = layouts;
-		this.#onChange = onChange;
 		this.#reportError = reportError;
+		this.#snapshot = shownStateOf(INITIAL_STATE, layouts);
 		this.#saving = new LayoutSaving<WorkspaceArrangement>(
 			async ({ workspace, layout }) => {
 				try {
@@ -403,9 +404,17 @@ export class WorkspaceLayout {
 		);
 	}
 
-	get state(): WorkspaceLayoutState {
-		return shownStateOf(this.#state, this.#layouts);
-	}
+	/** Calls `onChange` after each change of the state, until the returned function is called. */
+	readonly subscribe = (onChange: () => void): (() => void) => {
+		const subscriber = { onChange };
+		this.#subscribers.add(subscriber);
+		return () => {
+			this.#subscribers.delete(subscriber);
+		};
+	};
+
+	/** The state shown: the same object until it changes. */
+	readonly getSnapshot = (): WorkspaceLayoutState => this.#snapshot;
 
 	/**
 	 * Opens the workspace layout the address names. Without one, or when the
@@ -463,7 +472,7 @@ export class WorkspaceLayout {
 	 * or has not adopted the opened workspace layout yet.
 	 */
 	save(regions: SavedRegions): void {
-		const shown = this.state;
+		const shown = this.#snapshot;
 		if (shown.kind !== "shown" || shown.workspace === null) return;
 		this.#dispatch({ kind: "regionsArranged", regions });
 		if (shown.opened !== null) return;
@@ -512,7 +521,7 @@ export class WorkspaceLayout {
 	 * publication is in flight.
 	 */
 	publish(name: string): void {
-		const shown = this.state;
+		const shown = this.#snapshot;
 		const state = this.#state;
 		if (
 			shown.kind !== "shown" ||
@@ -592,7 +601,10 @@ export class WorkspaceLayout {
 	#dispatch(event: LayoutEvent): LayoutState {
 		const before = this.#state;
 		this.#state = reduce(before, event);
-		if (this.#state !== before && !this.#isStopped) this.#onChange(this.state);
+		if (this.#state === before) return before;
+		this.#snapshot = shownStateOf(this.#state, this.#layouts);
+		if (!this.#isStopped)
+			for (const { onChange } of [...this.#subscribers]) onChange();
 		return this.#state;
 	}
 }
