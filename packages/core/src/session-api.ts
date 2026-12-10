@@ -5,6 +5,10 @@ import { Secret } from "./config.ts";
 import type { ApiRequest, HttpApi } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import {
+	REFUSED_LOGIN_PROBLEMS,
+	UNREADABLE_CREDENTIALS,
+} from "./login-problems.ts";
+import {
 	type Problem,
 	problemResponse,
 	REQUEST_PROBLEMS,
@@ -42,11 +46,8 @@ const NO_VALID_SESSION: Problem = {
 
 type RefusedLogin = Extract<LogInResult, { readonly loggedIn: false }>;
 
-const REFUSED_LOGINS: Record<RefusedLogin["reason"], Problem> = {
-	invalid_credentials: REQUEST_PROBLEMS.invalid_credentials,
-	throttled: REQUEST_PROBLEMS.login_throttled,
-	too_many_password_checks: REQUEST_PROBLEMS.too_many_password_checks,
-};
+const REFUSED_LOGINS: Record<RefusedLogin["reason"], Problem> =
+	REFUSED_LOGIN_PROBLEMS;
 
 export const credentialsSchema = z.object({
 	name: userNameSchema,
@@ -227,7 +228,7 @@ async function logIn(
 		json.parsed ? json.value : undefined,
 	);
 	if (!given.success)
-		return problemResponse(REQUEST_PROBLEMS.invalid_input, correlationId);
+		return problemResponse(UNREADABLE_CREDENTIALS, correlationId);
 	const result = await sessions.logIn(
 		{ name: given.data.name, password: new Secret(given.data.password) },
 		logger,

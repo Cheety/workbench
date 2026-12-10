@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LoginProblemCode } from "../login-problems.ts";
 import { pluginClientSchema } from "./client-catalog.ts";
 import type { ActivePlugin } from "./client-plugins.ts";
 import { MissingChunkError } from "./plugin-chunks.ts";
@@ -37,11 +38,16 @@ export type RefusedLogin =
 	| "throttled"
 	| "failed";
 
-const REFUSALS_BY_PROBLEM_CODE: ReadonlyMap<string, RefusedLogin> = new Map([
-	["invalid_input", "invalid_input"],
-	["invalid_credentials", "invalid_credentials"],
-	["login_throttled", "throttled"],
-]);
+const REFUSALS: Readonly<Record<LoginProblemCode, RefusedLogin>> = {
+	invalid_input: "invalid_input",
+	invalid_credentials: "invalid_credentials",
+	login_throttled: "throttled",
+	too_many_password_checks: "failed",
+};
+
+const REFUSALS_BY_PROBLEM_CODE: ReadonlyMap<string, RefusedLogin> = new Map(
+	Object.entries(REFUSALS),
+);
 
 export type LoginResult =
 	| { readonly loggedIn: true; readonly session: Session }
