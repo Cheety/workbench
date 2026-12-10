@@ -1,4 +1,4 @@
-import { removeRevokedAndExpiredApiTokens } from "./api-token-removal.ts";
+import { removeRevokedAndExpiredApiTokens } from "./api-tokens.ts";
 import { removeElapsedLoginFailureAudits } from "./audit.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import type { HookTimeout } from "./hook-timeout.ts";

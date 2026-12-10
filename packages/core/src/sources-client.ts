@@ -1,11 +1,10 @@
 import { z } from "zod";
-import { SOURCE_FORMAT } from "./artifact-format.ts";
+import { SOURCE_FORMAT, sha256Digest } from "./artifact-format.ts";
 import type { Secret } from "./config.ts";
 import { systemFailureReason } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import { type JsonText, parseJsonText } from "./json-text.ts";
 import { isPluginId, PUBLISHER_PATTERN, pluginIdParts } from "./plugin-id.ts";
-import { sha256Digest } from "./sha256-digest.ts";
 
 export const SOURCE_LIMITS = {
 	connectTimeoutMs: 5_000,
