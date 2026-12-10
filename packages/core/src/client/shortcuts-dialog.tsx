@@ -93,7 +93,7 @@ export function ShortcutsDialog({
 		onChange(shortcutChange).then(
 			(answer) =>
 				setNotice({ kind: answer === "changed" ? "saved" : "not_saved" }),
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				setNotice({ kind: "not_saved" });
 			},

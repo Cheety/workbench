@@ -288,7 +288,7 @@ function useExecutableOperations(workspace: string | null): {
 			(operations) => {
 				if (isLatest()) setExecutable({ workspace, operations });
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isLatest()) setExecutable({ workspace, operations: NO_OPERATIONS });
 			},
@@ -330,7 +330,7 @@ function usePersonalShortcuts(
 			(shortcuts) => {
 				if (isLatest()) setPersonal({ kind: "loaded", shortcuts });
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (!isLatest()) return;
 				setPersonal({ kind: "failed" });

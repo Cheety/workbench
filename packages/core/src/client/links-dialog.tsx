@@ -231,7 +231,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 			(objects) => {
 				if (isLatest()) setSearch({ kind: "found", objects });
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isLatest()) setSearch({ kind: "failed" });
 			},
@@ -246,7 +246,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 			(links) => {
 				if (isLatest()) setShown(stateOf(links));
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isLatest()) setShown({ kind: "failed" });
 			},
@@ -271,7 +271,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 				if (isSameOpening())
 					setShown((current) => withMore(current, direction, more));
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isSameOpening())
 					setShown((current) =>

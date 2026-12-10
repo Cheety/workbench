@@ -40,7 +40,7 @@ export function DevPanelDialog({ session, plugins }: DevPanelDialogProps) {
 						plugins: devPanelOf(registrations, plugins, overrides),
 					});
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isLatest()) setState({ kind: "failed" });
 			},
