@@ -1367,7 +1367,17 @@ describe("plugin kernel", () => {
 
 		await start({
 			packages: [
-				packageOf(capturing({ name: "acme/notes", capabilities: ["clock"] })),
+				{
+					packageName: "@workbench/plugin-notes",
+					pluginId: "acme/notes",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/notes", capabilities: ["clock"] },
+						activate: (ctx: PluginContext) => {
+							contexts.set("acme/notes", ctx);
+						},
+					}),
+				},
 				packageOf(capturing({ name: "acme/board" })),
 			],
 			enabledPlugins: ["acme/notes", "acme/board"],
@@ -1746,12 +1756,20 @@ describe("plugin kernel", () => {
 
 		const { plugins, entries } = await start({
 			packages: [
-				packageOf(
-					recordingPlugin(journal, {
-						name: "acme/notes",
-						capabilities: ["clock"],
+				{
+					packageName: "@workbench/plugin-notes",
+					pluginId: "acme/notes",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/notes", capabilities: ["clock"] },
+						activate: () => {
+							journal.push("activate acme/notes");
+						},
+						deactivate: () => {
+							journal.push("deactivate acme/notes");
+						},
 					}),
-				),
+				},
 				packageOf(
 					recordingPlugin(journal, {
 						name: "acme/board",
