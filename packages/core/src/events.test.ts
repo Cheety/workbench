@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import { collabReaderOf } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
-import { createEventDelivery } from "./event-outbox.ts";
+import { createEventDelivery } from "./event-delivery.ts";
 import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
 import type { PluginPackage } from "./kernel.ts";

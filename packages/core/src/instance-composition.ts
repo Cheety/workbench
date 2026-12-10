@@ -3,7 +3,7 @@ import { authenticateToken, newApiToken } from "./api-tokens.ts";
 import type { PluginClient } from "./client/client-catalog.ts";
 import { collabReaderOf, createCollabStore } from "./collab-documents.ts";
 import type { Config } from "./config.ts";
-import { createEventDelivery } from "./event-outbox.ts";
+import { createEventDelivery } from "./event-delivery.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import type { HttpApi } from "./http-api.ts";
 import { isInstanceAdminOf } from "./instance-admins.ts";
