@@ -51,7 +51,9 @@ let sourcesDirectory = "";
 
 beforeAll(async () => {
 	sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-sources-"));
-	await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+	expect(
+		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory }),
+	).toEqual({ built: true });
 });
 
 afterAll(async () => {

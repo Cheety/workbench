@@ -57,14 +57,17 @@ const ASSET_NAME = "[name]-[hash].[ext]";
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
-export class ClientBuildError extends Error {
+type ClientBuildFailure = {
+	readonly built: false;
 	readonly problems: readonly string[];
+};
 
-	constructor(problems: readonly string[]) {
-		super(`the client could not be built: ${problems.join("; ")}`);
-		this.name = "ClientBuildError";
-		this.problems = problems;
-	}
+export type ClientBuild =
+	| { readonly built: true; readonly release: ShellRelease }
+	| ClientBuildFailure;
+
+function failed(problems: readonly string[]): ClientBuildFailure {
+	return { built: false, problems };
 }
 
 export type ClientBuildOptions = {
@@ -73,7 +76,7 @@ export type ClientBuildOptions = {
 
 export async function buildClient(
 	options: ClientBuildOptions,
-): Promise<ShellRelease> {
+): Promise<ClientBuild> {
 	const assetsDirectory = join(
 		options.outputDirectory,
 		CLIENT_ASSETS_DIRECTORY,
@@ -83,13 +86,16 @@ export async function buildClient(
 	const sources = await mkdtemp(join(tmpdir(), "workbench-client-build-"));
 	try {
 		const scripts = await bundleScripts(sources, assetsDirectory);
+		if (!scripts.built) return scripts;
 		const themeHint = await bundleThemeHint(assetsDirectory);
+		if (!themeHint.built) return themeHint;
 		const stylesheet = await bundleStyles(sources, assetsDirectory);
+		if (!stylesheet.built) return stylesheet;
 		const icons = await copyIcons(assetsDirectory);
 		const page = shellPage({
 			script: scripts.shellEntry,
-			themeHint,
-			stylesheet,
+			themeHint: themeHint.asset,
+			stylesheet: stylesheet.asset,
 			importMap: scripts.importMap,
 		});
 		const webAppManifest = webAppManifestOf(icons);
@@ -99,17 +105,31 @@ export async function buildClient(
 			webAppManifest,
 		);
 		const release = await releaseOf({ page, webAppManifest, assetsDirectory });
-		await bundleServiceWorker(release, sources, options.outputDirectory);
-		return release;
+		const serviceWorker = await bundleServiceWorker(
+			release,
+			sources,
+			options.outputDirectory,
+		);
+		if (!serviceWorker.built) return serviceWorker;
+		return { built: true, release };
 	} finally {
 		await rm(sources, { recursive: true, force: true });
 	}
 }
 
-type BundledScripts = {
-	readonly shellEntry: string;
-	readonly importMap: Readonly<Record<string, string>>;
-};
+type BundledScripts =
+	| {
+			readonly built: true;
+			readonly shellEntry: string;
+			readonly importMap: Readonly<Record<string, string>>;
+	  }
+	| ClientBuildFailure;
+
+type BundledAsset =
+	| { readonly built: true; readonly asset: string }
+	| ClientBuildFailure;
+
+type BundledServiceWorker = { readonly built: true } | ClientBuildFailure;
 
 async function bundleScripts(
 	sources: string,
@@ -130,10 +150,9 @@ async function bundleScripts(
 		define: { "process.env.NODE_ENV": JSON.stringify("production") },
 		throw: false,
 	});
-	if (!build.success)
-		throw new ClientBuildError(build.logs.map((log) => String(log)));
+	if (!build.success) return failed(build.logs.map((log) => String(log)));
 	if (build.metafile === undefined)
-		throw new ClientBuildError(["the bundle has no metafile"]);
+		return failed(["the bundle has no metafile"]);
 	const { outputs } = build.metafile;
 	const outputOf = (source: string): string | undefined =>
 		Object.entries(outputs).find(
@@ -142,18 +161,17 @@ async function bundleScripts(
 				resolve(output.entryPoint) === resolve(source),
 		)?.[0];
 	const shell = outputOf(entry);
-	if (shell === undefined)
-		throw new ClientBuildError(["the bundle has no entry point"]);
+	if (shell === undefined) return failed(["the bundle has no entry point"]);
 	const importMap: Record<string, string> = {};
 	for (const module of shared) {
 		const output = outputOf(module.entry);
 		if (output === undefined)
-			throw new ClientBuildError([
+			return failed([
 				`the bundle has no entry point for the shared module ${quote(module.specifier)}`,
 			]);
 		importMap[module.specifier] = `${ASSET_PATH_PREFIX}${assetName(output)}`;
 	}
-	return { shellEntry: assetName(shell), importMap };
+	return { built: true, shellEntry: assetName(shell), importMap };
 }
 
 type SharedEntry = { readonly specifier: string; readonly entry: string };
@@ -199,7 +217,7 @@ function assetName(output: string): string {
 	return output.replace(/^\.\//, "");
 }
 
-async function bundleThemeHint(assetsDirectory: string): Promise<string> {
+async function bundleThemeHint(assetsDirectory: string): Promise<BundledAsset> {
 	const build = await Bun.build({
 		entrypoints: [THEME_HINT],
 		outdir: assetsDirectory,
@@ -209,12 +227,10 @@ async function bundleThemeHint(assetsDirectory: string): Promise<string> {
 		naming: { entry: ASSET_NAME },
 		throw: false,
 	});
-	if (!build.success)
-		throw new ClientBuildError(build.logs.map((log) => String(log)));
+	if (!build.success) return failed(build.logs.map((log) => String(log)));
 	const [hint] = build.outputs;
-	if (hint === undefined)
-		throw new ClientBuildError(["the theme hint has no bundle"]);
-	return hint.path.slice(assetsDirectory.length + 1);
+	if (hint === undefined) return failed(["the theme hint has no bundle"]);
+	return { built: true, asset: hint.path.slice(assetsDirectory.length + 1) };
 }
 
 function shellEntry(): string {
@@ -228,7 +244,7 @@ function shellEntry(): string {
 async function bundleStyles(
 	sources: string,
 	assetsDirectory: string,
-): Promise<string> {
+): Promise<BundledAsset> {
 	const input = join(sources, `${SHELL_ENTRY_NAME}.css`);
 	const output = join(assetsDirectory, `${SHELL_ENTRY_NAME}.css`);
 	await Bun.write(
@@ -258,13 +274,11 @@ async function bundleStyles(
 		new Response(tailwind.stderr).text(),
 	]);
 	if (exitCode !== 0)
-		throw new ClientBuildError([
-			`tailwindcss exited with ${exitCode}: ${stderr}`,
-		]);
+		return failed([`tailwindcss exited with ${exitCode}: ${stderr}`]);
 	const hash = Bun.hash(await Bun.file(output).arrayBuffer()).toString(36);
 	const name = `${SHELL_ENTRY_NAME}-${hash}.css`;
 	await rename(output, join(assetsDirectory, name));
-	return name;
+	return { built: true, asset: name };
 }
 
 type Icon = { readonly size: number; readonly name: string };
@@ -330,7 +344,7 @@ async function bundleServiceWorker(
 	release: ShellRelease,
 	sources: string,
 	outputDirectory: string,
-): Promise<void> {
+): Promise<BundledServiceWorker> {
 	const entry = join(sources, "service-worker-entry.ts");
 	await Bun.write(
 		entry,
@@ -349,8 +363,8 @@ async function bundleServiceWorker(
 		naming: { entry: CLIENT_SERVICE_WORKER_FILE },
 		throw: false,
 	});
-	if (!build.success)
-		throw new ClientBuildError(build.logs.map((log) => String(log)));
+	if (!build.success) return failed(build.logs.map((log) => String(log)));
+	return { built: true };
 }
 
 type ShellAssets = {

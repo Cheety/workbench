@@ -56,9 +56,7 @@ const mode = await startDevelopmentMode({
 		);
 		return () => watcher.close();
 	},
-	buildClient: async () => {
-		await buildClient({ outputDirectory: clientDirectory });
-	},
+	buildClient: () => buildClient({ outputDirectory: clientDirectory }),
 	buildBuiltInSource: () =>
 		buildBuiltInSource({
 			repository: REPOSITORY,

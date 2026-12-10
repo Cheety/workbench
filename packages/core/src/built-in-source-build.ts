@@ -19,15 +19,9 @@ const BUILT_IN_BASE_URL = "https://built-in.workbench.invalid/";
 
 const PROBLEM_LINE = /^- (.*)$/;
 
-export class BuiltInSourceBuildError extends Error {
-	readonly problems: readonly string[];
-
-	constructor(problems: readonly string[]) {
-		super(`the built-in source could not be built: ${problems.join("; ")}`);
-		this.name = "BuiltInSourceBuildError";
-		this.problems = problems;
-	}
-}
+export type BuiltInSourceBuild =
+	| { readonly built: true }
+	| { readonly built: false; readonly problems: readonly string[] };
 
 export type BuiltInSourceBuildOptions = {
 	readonly repository: string;
@@ -37,25 +31,27 @@ export type BuiltInSourceBuildOptions = {
 export async function buildBuiltInSource({
 	repository,
 	sourcesDirectory,
-}: BuiltInSourceBuildOptions): Promise<void> {
+}: BuiltInSourceBuildOptions): Promise<BuiltInSourceBuild> {
 	const publishers = await publishersIn(join(repository, "packages"));
 	if (publishers.length === 0)
-		throw new BuiltInSourceBuildError([
-			`no plugin package found in ${repository}`,
-		]);
+		return {
+			built: false,
+			problems: [`no plugin package found in ${repository}`],
+		};
 	const builder = await thisInstanceProcess();
 	await removeEndedStagingDirectories(sourcesDirectory, builder);
 	const problems: string[] = [];
 	for (const publisher of publishers) {
-		try {
-			await buildSource({ repository, sourcesDirectory }, publisher, builder);
-		} catch (error) {
-			if (!(error instanceof BuiltInSourceBuildError)) throw error;
-			problems.push(...error.problems);
-		}
+		const build = await buildSource(
+			{ repository, sourcesDirectory },
+			publisher,
+			builder,
+		);
+		if (!build.built) problems.push(...build.problems);
 	}
-	if (problems.length > 0) throw new BuiltInSourceBuildError(problems);
+	if (problems.length > 0) return { built: false, problems };
 	await removeSourcesOfOtherPublishers(sourcesDirectory, publishers);
+	return { built: true };
 }
 
 async function publishersIn(
@@ -115,13 +111,15 @@ async function buildSource(
 	{ repository, sourcesDirectory }: BuiltInSourceBuildOptions,
 	publisher: string,
 	builder: InstanceProcess,
-): Promise<void> {
+): Promise<BuiltInSourceBuild> {
 	const source = join(sourcesDirectory, publisher);
 	const staging = stagingDirectoryOf(sourcesDirectory, publisher, builder);
 	try {
-		await runBuild(repository, staging, publisher);
+		const build = await runBuild(repository, staging, publisher);
+		if (!build.built) return build;
 		await rm(source, { recursive: true, force: true });
 		await rename(staging, source);
+		return build;
 	} finally {
 		await rm(staging, { recursive: true, force: true });
 	}
@@ -131,7 +129,7 @@ async function runBuild(
 	repository: string,
 	outputDirectory: string,
 	publisher: string,
-): Promise<void> {
+): Promise<BuiltInSourceBuild> {
 	const build = Bun.spawn(
 		[
 			process.execPath,
@@ -151,13 +149,15 @@ async function runBuild(
 		build.exited,
 		new Response(build.stderr).text(),
 	]);
-	if (exitCode === 0) return;
+	if (exitCode === 0) return { built: true };
 	const problems = stderr
 		.split("\n")
 		.flatMap((line) => PROBLEM_LINE.exec(line)?.slice(1) ?? []);
-	throw new BuiltInSourceBuildError(
-		problems.length > 0
-			? problems
-			: [`the build exited with ${exitCode}: ${stderr.trim()}`],
-	);
+	return {
+		built: false,
+		problems:
+			problems.length > 0
+				? problems
+				: [`the build exited with ${exitCode}: ${stderr.trim()}`],
+	};
 }

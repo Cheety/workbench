@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { BuiltInSourceBuildError } from "./built-in-source-build.ts";
-import { ClientBuildError } from "./client-build.ts";
 import {
 	type DevelopmentMode,
 	startDevelopmentMode,
@@ -11,6 +9,8 @@ import { manualTimer } from "./testing/manual-timer.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
 const SETTLE_MS = 100;
+
+const BUILT = { built: true } as const;
 
 const PACKAGES_DIRECTORY = "/workbench/packages";
 
@@ -75,9 +75,10 @@ async function startWorkbench(): Promise<Workbench> {
 			const crash = buildCrash;
 			buildCrash = undefined;
 			if (crash !== undefined) throw crash;
-			if (failure !== undefined) throw new ClientBuildError(failure);
+			if (failure !== undefined) return { built: false, problems: failure };
+			return BUILT;
 		},
-		buildBuiltInSource: async () => {},
+		buildBuiltInSource: async () => BUILT,
 		startInstance: () => {
 			const crash = instanceStartCrash;
 			instanceStartCrash = undefined;
@@ -144,10 +145,11 @@ describe("starting the development mode", () => {
 			clientDirectory: CLIENT_DIRECTORY,
 			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: () => () => {},
-			buildClient: async () => {
-				throw new ClientBuildError(["index.tsx: unexpected end of file"]);
-			},
-			buildBuiltInSource: async () => {},
+			buildClient: async () => ({
+				built: false,
+				problems: ["index.tsx: unexpected end of file"],
+			}),
+			buildBuiltInSource: async () => BUILT,
 			startInstance: () => {
 				steps.push("instance started");
 				return { stop: async () => {} };
@@ -176,11 +178,12 @@ describe("starting the development mode", () => {
 			clientDirectory: CLIENT_DIRECTORY,
 			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: () => () => {},
-			buildClient: async () => {},
+			buildClient: async () => BUILT,
 			buildBuiltInSource: async () => {
 				builtInSourceBuildStarted.resolve();
 				await builtInSourceBuild.promise;
 				steps.push("built-in source built");
+				return BUILT;
 			},
 			startInstance: () => {
 				steps.push("instance started");
@@ -212,12 +215,11 @@ describe("starting the development mode", () => {
 			clientDirectory: CLIENT_DIRECTORY,
 			builtInSourcesDirectory: BUILT_IN_SOURCES_DIRECTORY,
 			watchPackages: () => () => {},
-			buildClient: async () => {},
-			buildBuiltInSource: async () => {
-				throw new BuiltInSourceBuildError([
-					"plugin-notes: the catalog is invalid",
-				]);
-			},
+			buildClient: async () => BUILT,
+			buildBuiltInSource: async () => ({
+				built: false,
+				problems: ["plugin-notes: the catalog is invalid"],
+			}),
 			startInstance: () => {
 				steps.push("instance started");
 				return { stop: async () => {} };
@@ -255,8 +257,9 @@ describe("starting the development mode", () => {
 				builds++;
 				steps.push("client built");
 				if (builds === 1) await firstBuild.promise;
+				return BUILT;
 			},
-			buildBuiltInSource: async () => {},
+			buildBuiltInSource: async () => BUILT,
 			startInstance: () => {
 				steps.push("instance started");
 				return {
@@ -340,7 +343,7 @@ describe("a change to a source file", () => {
 				onChange = listener;
 				return () => {};
 			},
-			buildClient: async () => {},
+			buildClient: async () => BUILT,
 			buildBuiltInSource: async () => {
 				builtInSourceBuilds++;
 				if (builtInSourceBuilds === 2) {
@@ -348,6 +351,7 @@ describe("a change to a source file", () => {
 					await rebuild.promise;
 				}
 				steps.push("built-in source built");
+				return BUILT;
 			},
 			startInstance: () => {
 				steps.push("instance started");

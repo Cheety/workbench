@@ -234,9 +234,14 @@ async function cachedPaths(page: Page): Promise<string[]> {
 beforeAll(async () => {
 	database = await createFreshDatabase();
 	releaseDirectory = await temporaryDirectory("workbench-client-");
-	release = await buildClient({ outputDirectory: releaseDirectory });
+	const build = await buildClient({ outputDirectory: releaseDirectory });
+	if (!build.built)
+		throw new Error(`the client did not build: ${build.problems.join("; ")}`);
+	release = build.release;
 	sourcesDirectory = await temporaryDirectory("workbench-sources-");
-	await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+	expect(
+		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory }),
+	).toEqual({ built: true });
 	await runToSuccess(
 		[process.execPath, CREATE_USER, "--name", USER.name],
 		{ DATABASE_URL: database.url, SECRETS_KEY: TEST_SECRETS_KEY },

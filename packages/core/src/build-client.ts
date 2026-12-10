@@ -1,9 +1,6 @@
 import { fileURLToPath } from "node:url";
-import {
-	BuiltInSourceBuildError,
-	buildBuiltInSource,
-} from "./built-in-source-build.ts";
-import { buildClient, ClientBuildError } from "./client-build.ts";
+import { buildBuiltInSource } from "./built-in-source-build.ts";
+import { buildClient } from "./client-build.ts";
 import {
 	type ClientBuildConfig,
 	loadClientBuildConfigFromEnvironment,
@@ -29,25 +26,21 @@ function loadConfigOrExit(): ClientBuildConfig {
 
 const { clientDirectory, builtInSourcesDirectory } = loadConfigOrExit();
 
-try {
-	await buildClient({ outputDirectory: clientDirectory });
-	logger.info("client built", { directory: clientDirectory });
-} catch (error) {
-	if (!(error instanceof ClientBuildError)) throw error;
-	logger.error("client build failed", { problems: error.problems });
+const client = await buildClient({ outputDirectory: clientDirectory });
+if (!client.built) {
+	logger.error("client build failed", { problems: client.problems });
 	process.exit(1);
 }
+logger.info("client built", { directory: clientDirectory });
 
-try {
-	await buildBuiltInSource({
-		repository: REPOSITORY,
-		sourcesDirectory: builtInSourcesDirectory,
+const builtInSource = await buildBuiltInSource({
+	repository: REPOSITORY,
+	sourcesDirectory: builtInSourcesDirectory,
+});
+if (!builtInSource.built) {
+	logger.error("built-in source build failed", {
+		problems: builtInSource.problems,
 	});
-	logger.info("built-in source built", {
-		directory: builtInSourcesDirectory,
-	});
-} catch (error) {
-	if (!(error instanceof BuiltInSourceBuildError)) throw error;
-	logger.error("built-in source build failed", { problems: error.problems });
 	process.exit(1);
 }
+logger.info("built-in source built", { directory: builtInSourcesDirectory });

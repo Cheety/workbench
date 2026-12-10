@@ -41,7 +41,10 @@ let release: ShellRelease;
 
 beforeAll(async () => {
 	outputDirectory = await temporaryDirectory("workbench-client-");
-	release = await buildClient({ outputDirectory });
+	const build = await buildClient({ outputDirectory });
+	if (!build.built)
+		throw new Error(`the client did not build: ${build.problems.join("; ")}`);
+	release = build.release;
 }, BUILD_TIMEOUT_MS);
 
 afterAll(async () => {
