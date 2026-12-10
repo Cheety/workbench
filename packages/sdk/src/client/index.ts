@@ -3,11 +3,24 @@ import type { ClientCatalog } from "./catalog.ts";
 import type { AllowedRegions, LayoutApi } from "./layout.ts";
 import type { Messages } from "./locale.ts";
 
+export { ACTOR_KINDS, type Actor, type ActorKind } from "../actor.ts";
+export {
+	type ActorId,
+	actorId,
+	InvalidActorIdError,
+	isActorId,
+} from "../actor-id.ts";
 export {
 	InvalidShortcutError,
 	type Shortcut,
 	shortcut,
 } from "../shortcut.ts";
+export {
+	InvalidWorkspaceIdError,
+	isWorkspaceId,
+	type WorkspaceId,
+	workspaceId,
+} from "../workspace-id.ts";
 export * from "./catalog.ts";
 export * from "./layout.ts";
 export * from "./locale.ts";
