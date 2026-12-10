@@ -16,7 +16,7 @@ import { sha256Of, verifyArtifact } from "./plugin-artifacts.ts";
 import {
 	comparePluginIds,
 	isPluginId,
-	pluginId,
+	type PluginId,
 	pluginIdParts,
 } from "./plugin-id.ts";
 import {
@@ -137,7 +137,7 @@ export function confirmedOffer(
 }
 
 export function sourceMoved(
-	plugin: string,
+	plugin: PluginId,
 	{ fetched, current }: { readonly fetched: string; readonly current: string },
 ): OperationError {
 	return new OperationError(
@@ -147,7 +147,7 @@ export function sourceMoved(
 	);
 }
 
-function alreadyInstalled(plugin: string): OperationError {
+function alreadyInstalled(plugin: PluginId): OperationError {
 	return new OperationError(
 		"conflict",
 		"plugin_already_installed",
@@ -155,8 +155,8 @@ function alreadyInstalled(plugin: string): OperationError {
 	);
 }
 
-async function isInstalled(sql: Sql, plugin: string): Promise<boolean> {
-	const { publisher, name } = pluginIdParts(pluginId(plugin));
+async function isInstalled(sql: Sql, plugin: PluginId): Promise<boolean> {
+	const { publisher, name } = pluginIdParts(plugin);
 	const [installed] = await sql`
 		SELECT 1 FROM core.plugins WHERE publisher = ${publisher} AND name = ${name}`;
 	return installed !== undefined;
@@ -285,7 +285,7 @@ export function installPluginOperationOf(workbenchVersion: string) {
 		output: installedPlugin,
 		auditSubject: installationAudit,
 		prepare: async (input, ctx) => {
-			const { publisher } = pluginIdParts(pluginId(input.plugin));
+			const { publisher } = pluginIdParts(input.plugin);
 			const { url, token } = await sourceOf(ctx, publisher);
 			if (await isInstalled(ctx.sql, input.plugin))
 				throw alreadyInstalled(input.plugin);
@@ -302,7 +302,7 @@ export function installPluginOperationOf(workbenchVersion: string) {
 			};
 		},
 		execute: async (input, ctx, artifact) => {
-			const { publisher, name } = pluginIdParts(pluginId(input.plugin));
+			const { publisher, name } = pluginIdParts(input.plugin);
 			const [source] = z
 				.array(sourceRow)
 				.max(1)
