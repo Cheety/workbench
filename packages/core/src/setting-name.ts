@@ -24,10 +24,22 @@ export function findSettingName(value: string): SettingName | undefined {
 	return parsed.success ? parsed.data : undefined;
 }
 
+/** The name of the setting `key` of `plugin`, or `undefined` if the two form no setting name. */
+export function findSettingNameOf(
+	plugin: string,
+	key: string,
+): SettingName | undefined {
+	return findSettingName(joined(plugin, key));
+}
+
 /** The name of the setting `key` of `plugin`; throws InvalidSettingNameError if either is malformed. */
 export function settingNameOf(plugin: string, key: string): SettingName {
-	const name = `${plugin}.${key}`;
-	const found = findSettingName(name);
-	if (found === undefined) throw new InvalidSettingNameError(name);
+	const found = findSettingNameOf(plugin, key);
+	if (found === undefined)
+		throw new InvalidSettingNameError(joined(plugin, key));
 	return found;
+}
+
+function joined(plugin: string, key: string): string {
+	return `${plugin}.${key}`;
 }

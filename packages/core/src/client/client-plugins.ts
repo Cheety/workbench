@@ -14,6 +14,7 @@ import type {
 } from "@workbench/sdk/client";
 import type { ComponentType } from "react";
 import { type CommandName, commandName } from "../command-name.ts";
+import { findSettingNameOf } from "../setting-name.ts";
 import type { PluginClient, ValidClientCatalog } from "./client-catalog.ts";
 import { MissingChunkError, type PluginChunks } from "./plugin-chunks.ts";
 import {
@@ -149,10 +150,13 @@ export function clientPluginsOf(
 		settingLabels: new Map(
 			cataloged.flatMap(({ plugin, catalog }) => {
 				const translated = translatorOf(catalog, locale);
-				return catalog.settings.map(
-					(setting) =>
+				return catalog.settings.flatMap((setting) => {
+					const name = findSettingNameOf(plugin, setting.key);
+					// The instance lists no setting under a malformed name, so its labels reach nobody.
+					if (name === undefined) return [];
+					return [
 						[
-							`${plugin}.${setting.key}`,
+							name,
 							{
 								label:
 									setting.label === undefined
@@ -164,7 +168,8 @@ export function clientPluginsOf(
 								})),
 							},
 						] as const,
-				);
+					];
+				});
 			}),
 		),
 	};

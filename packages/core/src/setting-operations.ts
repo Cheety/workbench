@@ -13,6 +13,7 @@ import { EFFECTIVE_LEVELS } from "./effective-level.ts";
 import { type Keyset, type PageRequest, pageOf } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
+import { type SettingName, settingNameOf } from "./setting-name.ts";
 import {
 	countingValues,
 	type DeclaredSetting,
@@ -288,7 +289,7 @@ async function setValue(
 }
 
 type ValueToStore = {
-	readonly setting: string;
+	readonly setting: SettingName;
 	readonly json: string;
 	readonly setAt: Date;
 };
@@ -337,7 +338,7 @@ async function userValues(
 }
 
 export class UndeclaredSettingError extends Error {
-	constructor(setting: string) {
+	constructor(setting: SettingName) {
 		super(
 			`the plugin does not declare the setting ${quote(setting)}; a plugin reads only the settings it declares`,
 		);
@@ -346,7 +347,7 @@ export class UndeclaredSettingError extends Error {
 }
 
 export class RejectedEffectiveValueError extends Error {
-	constructor(setting: string) {
+	constructor(setting: SettingName) {
 		super(
 			`the schema of the setting ${quote(setting)} rejects its effective value, although the core accepted it`,
 		);
@@ -373,8 +374,8 @@ export function settingReaderOf(
 	{ sql, plugin, workspace, actor }: SettingReader,
 ): OperationContext["readSetting"] {
 	return async (definition) => {
-		const name = `${plugin}.${definition.key}`;
-		const setting = findSetting(settings, name);
+		const name = settingNameOf(plugin, definition.key);
+		const setting = settings.get(name);
 		if (setting === undefined) throw new UndeclaredSettingError(name);
 		const stored = z.array(leveledValue).parse(
 			await sql`
