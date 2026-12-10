@@ -106,7 +106,9 @@
 				"noUselessTypeAssertion": "error",
 				"useReactCompiler": "error",
 				"useStrictBooleanExpressions": "error",
-				"noUnsafeReturn": "error"
+				"noUnsafeReturn": "error",
+				"noUselessTypeConversion": "error",
+				"useAwaitThenable": "error"
 			}
 		}
 	},
