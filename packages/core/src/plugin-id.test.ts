@@ -48,7 +48,7 @@ describe("the ID of a plugin", () => {
 		const longest = `${"p".repeat(27)}/${"n".repeat(27)}`;
 
 		expect(pluginIdProblem(longest)).toBeUndefined();
-		expect(String(pluginSchemaName(longest))).toHaveLength(63);
+		expect(pluginSchemaName(longest)).toHaveLength(63);
 	});
 
 	test("explains the format when it lacks a publisher", () => {

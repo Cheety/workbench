@@ -50,7 +50,7 @@ describe("a shortcut written as text", () => {
 
 describe("a shortcut made from text", () => {
 	test("is the text in its canonical form", () => {
-		expect(String(shortcut("Alt+Shift+N"))).toBe("Alt+Shift+N");
+		expect<string>(shortcut("Alt+Shift+N")).toBe("Alt+Shift+N");
 	});
 
 	test("cannot be made from a text that is no shortcut", () => {
