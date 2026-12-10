@@ -273,7 +273,11 @@ async function setValue(
 		value: input.value,
 	});
 	const setAt = ctx.now();
-	await upsertValue(ctx.sql, owner, setting.name, JSON.stringify(value), setAt);
+	await upsertValue(ctx.sql, owner, {
+		setting: setting.name,
+		json: JSON.stringify(value),
+		setAt,
+	});
 	return {
 		setting: setting.name,
 		level: owner.level,
@@ -282,12 +286,16 @@ async function setValue(
 	};
 }
 
+type ValueToStore = {
+	readonly setting: string;
+	readonly json: string;
+	readonly setAt: Date;
+};
+
 async function upsertValue(
 	sql: Sql,
 	owner: ValueOwner,
-	setting: string,
-	json: string,
-	setAt: Date,
+	{ setting, json, setAt }: ValueToStore,
 ): Promise<void> {
 	switch (owner.level) {
 		case "instance":
