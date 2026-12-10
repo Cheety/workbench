@@ -6,15 +6,16 @@ import {
 	NOTES_CHANNEL,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
-import { actorId } from "@workbench/sdk";
-import type {
-	ChannelSubscriber,
-	DocumentStatus,
-	ObjectPresence,
-	ObjectRef,
-	PresenceObserver,
-	PresenceState,
-	ShellWorkspace,
+import {
+	actorId,
+	type ChannelSubscriber,
+	type DocumentStatus,
+	type ObjectPresence,
+	type ObjectRef,
+	type PresenceObserver,
+	type PresenceState,
+	type ShellWorkspace,
+	workspaceId,
 } from "@workbench/sdk/client";
 import * as Y from "yjs";
 import {
@@ -26,7 +27,7 @@ import {
 	watchNotes,
 } from "./live-notes.ts";
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NOTES = `${REFERENCE_PLUGIN}.${NOTES_CHANNEL}`;
 
