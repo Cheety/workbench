@@ -464,7 +464,7 @@ describe("instance start", () => {
 
 const renameLabel: RegisteredOperation = {
 	name: "acme/board.renameLabel",
-	owner: { kind: "plugin", name: "acme/board" },
+	owner: pluginOwner("acme/board"),
 	kind: "mutation",
 	scope: "workspace",
 	target: "workspace",
