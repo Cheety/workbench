@@ -102,7 +102,9 @@ type ShellState =
 	| { readonly kind: "failed"; readonly session: Session | null };
 
 export type ShellProps = {
+	/** Read once, when the shell mounts. */
 	readonly loadChunk: LoadChunk;
+	/** Read once, when the shell mounts. */
 	readonly requestChunkStatus: RequestChunkStatus;
 	readonly openChannels: OpenChannels;
 	readonly locale: Locale;
@@ -123,8 +125,8 @@ function ShellContent({
 	locale,
 }: ShellProps) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const stylesheets = useMemo(() => new PluginStylesheets(document), []);
-	const chunks = useMemo(
+	const [stylesheets] = useState(() => new PluginStylesheets(document));
+	const [chunks] = useState(
 		() =>
 			new PluginChunks(
 				async (chunk) => {
@@ -137,7 +139,6 @@ function ShellContent({
 				requestChunkStatus,
 				reloadShell,
 			),
-		[loadChunk, requestChunkStatus, stylesheets],
 	);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
@@ -283,7 +284,8 @@ function showInAddress(shown: ShownAddress): void {
 /**
  * Shows the workspace layout the address names and keeps the address naming
  * the workspace and the workspace layout shown; reports a layout that cannot
- * be loaded through `onFailed`.
+ * be loaded through `onFailed`. Reads its arguments once, on mount: the shell
+ * mounts it anew for each session.
  */
 function useWorkspaceLayout(
 	session: Session,
@@ -296,7 +298,7 @@ function useWorkspaceLayout(
 	const [state, setState] = useState<WorkspaceLayoutState>({
 		kind: "loading",
 	});
-	const workspaceLayout = useMemo(
+	const [workspaceLayout] = useState(
 		() =>
 			new WorkspaceLayout({
 				api: {
@@ -323,7 +325,6 @@ function useWorkspaceLayout(
 				},
 				reportError,
 			}),
-		[session, layouts, onFailed],
 	);
 	useEffect(
 		() => workspaceLayout.start(readAddress(window.location.search)),
