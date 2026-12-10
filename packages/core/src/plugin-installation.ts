@@ -5,14 +5,17 @@ import {
 	type InvalidArtifactProblem,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
-import type { ArtifactDescription } from "./artifact-format.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
 	defineInstanceOperation,
 	type PreparationContext,
 } from "./operation-registry.ts";
 import { pluginManage } from "./plugin-administration.ts";
-import { sha256Of, verifyArtifact } from "./plugin-artifacts.ts";
+import {
+	sha256Of,
+	type VerifiedDescription,
+	verifyArtifact,
+} from "./plugin-artifacts.ts";
 import {
 	comparePluginIds,
 	isPluginId,
@@ -191,7 +194,7 @@ export function installableDescriptionOf(
 	bytes: Uint8Array,
 	offer: SourcePluginOffer,
 	workbenchVersion: string,
-): ArtifactDescription {
+): VerifiedDescription {
 	const description = verifiedDescriptionOf(bytes, offer);
 	if (description.workbench === undefined) return description;
 	const unmet = unmetWorkbenchRange(description.workbench, workbenchVersion);
@@ -207,7 +210,7 @@ export function installableDescriptionOf(
 function verifiedDescriptionOf(
 	bytes: Uint8Array,
 	{ id, version }: SourcePluginOffer,
-): ArtifactDescription {
+): VerifiedDescription {
 	try {
 		return verifyArtifact(bytes, { pluginId: id, version }).description;
 	} catch (error) {

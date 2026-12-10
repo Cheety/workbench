@@ -48,7 +48,7 @@ export type LoadedPlugins = {
 };
 
 export type VerifiedArtifact = {
-	readonly description: ArtifactDescription;
+	readonly description: VerifiedDescription;
 	readonly archive: ReadonlyMap<string, Uint8Array>;
 	readonly catalog: ValidClientCatalog | undefined;
 };
@@ -75,6 +75,9 @@ const descriptionSchema = z.object({
 		.object({ entry: z.string(), stylesheet: z.string(), catalog: z.string() })
 		.nullable(),
 }) satisfies z.ZodType<ArtifactDescription>;
+
+/** An ArtifactDescription whose plugin IDs and ranges verifyArtifact has checked. */
+export type VerifiedDescription = z.infer<typeof descriptionSchema>;
 
 export function sha256Of(bytes: Uint8Array): string {
 	return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -240,7 +243,7 @@ function collisionFailure({
 function describedArtifact(
 	archive: ReadonlyMap<string, Uint8Array>,
 	expected: { readonly pluginId: string; readonly version: string },
-): ArtifactDescription {
+): VerifiedDescription {
 	const parsed = descriptionSchema.safeParse(
 		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE, "malformed"),
 	);
