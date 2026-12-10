@@ -256,6 +256,25 @@ describe("loadConfig", () => {
 		);
 	});
 
+	test.each(["ENOENT", "EACCES"])(
+		"names why a secret file cannot be read: %s",
+		(code) => {
+			const error = captureInvalidConfig(
+				{ DATABASE_URL_FILE: "/run/secrets/database_url", SECRETS_KEY },
+				() => {
+					throw Object.assign(new Error("the file system refused"), { code });
+				},
+			);
+
+			expect(error.issues).toEqual([
+				{
+					variable: "DATABASE_URL_FILE",
+					problem: `names a file that cannot be read (${code})`,
+				},
+			]);
+		},
+	);
+
 	test.each([
 		["an empty secret file", "\n", "names an empty file"],
 		["an invalid secret file", "s3cr3t-pass\n", "must be a postgres"],

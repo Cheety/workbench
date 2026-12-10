@@ -309,10 +309,10 @@ function resolveSecret(
 			value: content === "" ? undefined : content,
 			expectation: EXPECTATIONS[variable],
 		};
-	} catch {
+	} catch (error) {
 		return {
 			variable: fileVariable,
-			problem: "names a file that cannot be read",
+			problem: `names a file that cannot be read (${systemFailureReason(error)})`,
 		};
 	}
 }
