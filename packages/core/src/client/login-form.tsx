@@ -11,7 +11,12 @@ import {
 } from "@workbench/ui";
 import { type FormEvent, useId, useState } from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
-import { logIn, type RefusedLogin, type Session } from "./session.ts";
+import {
+	logIn,
+	type RefusedLogin,
+	reportDefect,
+	type Session,
+} from "./session.ts";
 
 const REFUSAL_MESSAGES = {
 	invalid_input: "invalidLoginInput",
@@ -20,28 +25,42 @@ const REFUSAL_MESSAGES = {
 	failed: "loginFailed",
 } as const satisfies Record<RefusedLogin, keyof typeof SHELL_MESSAGES.en>;
 
+type LoginAttempt =
+	| { readonly kind: "idle" }
+	| { readonly kind: "pending" }
+	| { readonly kind: "refused"; readonly reason: RefusedLogin };
+
+const NO_ATTEMPT: LoginAttempt = { kind: "idle" };
+
+const PENDING_ATTEMPT: LoginAttempt = { kind: "pending" };
+
 export function LoginForm({
 	onLoggedIn,
 }: {
 	readonly onLoggedIn: (session: Session) => void;
 }) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const [refusal, setRefusal] = useState<RefusedLogin | null>(null);
-	const [isPending, setPending] = useState(false);
+	const [attempt, setAttempt] = useState(NO_ATTEMPT);
 	const nameId = useId();
 	const passwordId = useId();
 
 	const submit = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
-		setPending(true);
+		setAttempt(PENDING_ATTEMPT);
 		const result = await logIn(
 			String(form.get("name") ?? ""),
 			String(form.get("password") ?? ""),
-		).catch(() => ({ loggedIn: false, reason: "failed" }) as const);
-		setPending(false);
-		if (result.loggedIn) onLoggedIn(result.session);
-		else setRefusal(result.reason);
+		).catch((error: unknown) => {
+			reportDefect(error, reportError);
+			return { loggedIn: false, reason: "failed" } as const;
+		});
+		if (!result.loggedIn) {
+			setAttempt({ kind: "refused", reason: result.reason });
+			return;
+		}
+		setAttempt(NO_ATTEMPT);
+		onLoggedIn(result.session);
 	};
 
 	return (
@@ -68,10 +87,12 @@ export function LoginForm({
 							/>
 						</div>
 						<p role="alert" className="min-h-5 text-destructive text-sm">
-							{refusal === null ? "" : messages[REFUSAL_MESSAGES[refusal]]}
+							{attempt.kind === "refused"
+								? messages[REFUSAL_MESSAGES[attempt.reason]]
+								: ""}
 						</p>
-						<Button type="submit" disabled={isPending}>
-							{isPending ? messages.loggingIn : messages.logIn}
+						<Button type="submit" disabled={attempt.kind === "pending"}>
+							{attempt.kind === "pending" ? messages.loggingIn : messages.logIn}
 						</Button>
 					</form>
 				</CardContent>

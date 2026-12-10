@@ -565,6 +565,27 @@ describe("the shell in a browser", () => {
 	);
 
 	test(
+		"takes back the refusal of the last attempt while the next one is pending",
+		async () => {
+			const page = await openShell("en-US");
+			await page.getByLabel("Name").fill(USER.name);
+			await page.getByLabel("Password").fill("not the password at all");
+			await page.getByRole("button", { name: "Log in" }).click();
+			await page.getByRole("alert").filter({ hasText: "wrong" }).waitFor();
+			const releaseLogin = await holdRequests(page, "**/api/session", "");
+
+			await page.getByRole("button", { name: "Log in" }).click();
+			await page.getByRole("button", { name: "Logging in…" }).waitFor();
+			const whilePending = await page.getByRole("alert").textContent();
+			await releaseLogin();
+			await page.getByRole("alert").filter({ hasText: "wrong" }).waitFor();
+
+			expect(whilePending).toBe("");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"refuses a name of blanks as invalid input, not as a wrong password",
 		async () => {
 			const page = await openShell("en-US");
