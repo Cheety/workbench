@@ -58,16 +58,9 @@ type Fields = {
 const FIVE_FIELDS =
 	"must be a cron expression of five fields: minute, hour, day of month, month and day of week";
 
-class UnreadableFieldError extends Error {
-	readonly problem: string;
-
-	constructor(text: string, { label, min, max }: FieldRange) {
-		const problem = `has the ${label} ${quote(text)}, which must be "*", a number, a range or a list of them within ${min} to ${max}, each with an optional step`;
-		super(problem);
-		this.name = "UnreadableFieldError";
-		this.problem = problem;
-	}
-}
+type FieldRead =
+	| { readonly valid: true; readonly values: ReadonlySet<number> }
+	| { readonly valid: false; readonly problem: string };
 
 export function readCronSchedule(expression: unknown): CronScheduleRead {
 	if (typeof expression !== "string") return invalid(FIVE_FIELDS);
@@ -83,24 +76,29 @@ export function readCronSchedule(expression: unknown): CronScheduleRead {
 		rest.length > 0
 	)
 		return invalid(FIVE_FIELDS);
-	try {
-		return scheduleOf(expression, {
-			minutes: readField(minute, MINUTE),
-			hours: readField(hour, HOUR),
-			daysOfMonth: readField(dayOfMonth, DAY_OF_MONTH),
-			months: readField(month, MONTH),
-			daysOfWeek: new Set(
-				[...readField(dayOfWeek, DAY_OF_WEEK)].map((day) =>
-					day === SUNDAY_AS_SEVEN ? SUNDAY : day,
-				),
+	const minutes = readField(minute, MINUTE);
+	if (!minutes.valid) return minutes;
+	const hours = readField(hour, HOUR);
+	if (!hours.valid) return hours;
+	const daysOfMonth = readField(dayOfMonth, DAY_OF_MONTH);
+	if (!daysOfMonth.valid) return daysOfMonth;
+	const months = readField(month, MONTH);
+	if (!months.valid) return months;
+	const daysOfWeek = readField(dayOfWeek, DAY_OF_WEEK);
+	if (!daysOfWeek.valid) return daysOfWeek;
+	return scheduleOf(expression, {
+		minutes: minutes.values,
+		hours: hours.values,
+		daysOfMonth: daysOfMonth.values,
+		months: months.values,
+		daysOfWeek: new Set(
+			[...daysOfWeek.values].map((day) =>
+				day === SUNDAY_AS_SEVEN ? SUNDAY : day,
 			),
-			isAnyDayOfMonth: dayOfMonth.startsWith(ANY),
-			isAnyDayOfWeek: dayOfWeek.startsWith(ANY),
-		});
-	} catch (error) {
-		if (error instanceof UnreadableFieldError) return invalid(error.problem);
-		throw error;
-	}
+		),
+		isAnyDayOfMonth: dayOfMonth.startsWith(ANY),
+		isAnyDayOfWeek: dayOfWeek.startsWith(ANY),
+	});
 }
 
 function scheduleOf(expression: string, fields: Fields): CronScheduleRead {
@@ -124,14 +122,18 @@ function invalid(problem: string): CronScheduleRead {
 	return { valid: false, problem };
 }
 
-function readField(text: string, range: FieldRange): ReadonlySet<number> {
+function readField(text: string, range: FieldRange): FieldRead {
 	const values = new Set<number>();
 	for (const item of text.split(",")) {
 		const itemValues = readItem(item, range);
-		if (itemValues === undefined) throw new UnreadableFieldError(text, range);
+		if (itemValues === undefined)
+			return {
+				valid: false,
+				problem: `has the ${range.label} ${quote(text)}, which must be "*", a number, a range or a list of them within ${range.min} to ${range.max}, each with an optional step`,
+			};
 		for (const value of itemValues) values.add(value);
 	}
-	return values;
+	return { valid: true, values };
 }
 
 function readItem(
