@@ -220,11 +220,11 @@ async function readiness(
 ): Promise<Response> {
 	const startup = startupStatus();
 	if (startup === "starting") {
-		logger.debug("not ready: instance starting");
+		logger.debug("not ready: instance starting", {});
 		return notReady();
 	}
 	if (startup === "failed") {
-		logger.warn("not ready: instance failed to start");
+		logger.warn("not ready: instance failed to start", {});
 		return notReady();
 	}
 	const database = await checkDatabase(logger);

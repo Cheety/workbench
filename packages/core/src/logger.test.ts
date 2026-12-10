@@ -37,10 +37,10 @@ describe("createLogger", () => {
 	test("drops entries below the configured level", () => {
 		const { logger, entries } = captureLogger("warn");
 
-		logger.debug("a");
-		logger.info("b");
-		logger.warn("c");
-		logger.error("d");
+		logger.debug("a", {});
+		logger.info("b", {});
+		logger.warn("c", {});
+		logger.error("d", {});
 
 		expect(entries().map((entry) => entry.level)).toEqual(["warn", "error"]);
 	});
@@ -51,7 +51,7 @@ describe("createLogger", () => {
 		logger
 			.with({ correlationId: "req-1" })
 			.info("request completed", { status: 200 });
-		logger.info("unrelated");
+		logger.info("unrelated", {});
 
 		expect(entries()[0]).toMatchObject({ correlationId: "req-1", status: 200 });
 		expect(entries()[1]).not.toHaveProperty("correlationId");

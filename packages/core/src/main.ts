@@ -307,7 +307,7 @@ function workerProcessStart(context: ProcessContext): ProcessRoleStart {
 		},
 		afterStart: async () => {
 			watch?.whenActivePluginsDiffer(loaded, () => {
-				logger.info("active plugins changed, shutting down worker");
+				logger.info("active plugins changed, shutting down worker", {});
 				context.restart();
 			});
 		},

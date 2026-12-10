@@ -138,7 +138,7 @@ export function createInstanceStart(
 
 	const fail = (
 		reason: StartFailure,
-		details: Record<string, unknown> = {},
+		details: Record<string, unknown>,
 	): StartedPlugins => {
 		status = "failed";
 		logger.error("instance failed to start", { reason, ...details });
@@ -155,7 +155,8 @@ export function createInstanceStart(
 			return fail("core_schema_not_migrated", { error: describeThrown(error) });
 		}
 		if (coreSchema === "stopped") return NO_PLUGINS;
-		if (coreSchema === "not_migrated") return fail("core_schema_not_migrated");
+		if (coreSchema === "not_migrated")
+			return fail("core_schema_not_migrated", {});
 		hasCoreSchema = true;
 		let started: PluginStart<StartedPlugins>;
 		try {
@@ -187,7 +188,7 @@ export function createInstanceStart(
 			fail("plugin_schema_not_migrated", { plugins: unmigrated });
 		} else if (!signal.aborted) {
 			status = "started";
-			logger.info("instance started");
+			logger.info("instance started", {});
 		}
 		return plugins;
 	};

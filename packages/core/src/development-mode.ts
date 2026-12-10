@@ -103,10 +103,10 @@ export async function stopInstanceProcess(
 async function build(options: DevelopmentModeOptions): Promise<void> {
 	const { logger } = options;
 	const client = await options.buildClient();
-	if (client.built) logger.info("client built");
+	if (client.built) logger.info("client built", {});
 	else logger.error("client build failed", { problems: client.problems });
 	const builtInSource = await options.buildBuiltInSource();
-	if (builtInSource.built) logger.info("built-in source built");
+	if (builtInSource.built) logger.info("built-in source built", {});
 	else
 		logger.error("built-in source build failed", {
 			problems: builtInSource.problems,

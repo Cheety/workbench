@@ -468,7 +468,7 @@ export function createRealtimeHub({
 	const notificationsConnected = () => {
 		if (hasConnectedBefore) {
 			revocationsReceived += 1;
-			logger.warn("realtime notifications resumed");
+			logger.warn("realtime notifications resumed", {});
 			endAll(() => true, "interrupted");
 		}
 		hasConnectedBefore = true;

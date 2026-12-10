@@ -732,7 +732,7 @@ function report(
 	const jobLogger = loggerOf(claimed, { logger });
 	switch (settled.outcome) {
 		case "completed":
-			jobLogger.debug("job completed");
+			jobLogger.debug("job completed", {});
 			return;
 		case "postponed":
 			jobLogger.error("job failed", {

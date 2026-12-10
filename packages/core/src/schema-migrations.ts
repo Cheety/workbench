@@ -215,7 +215,7 @@ async function acquireLock(
 			await connection`SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS acquired`,
 		);
 	if (attempt.acquired) return "acquired";
-	logger.info("migration lock held by another run, waiting");
+	logger.info("migration lock held by another run, waiting", {});
 	// The statement timeout bounds migrations, not the wait for another run.
 	await connection`SELECT set_config('statement_timeout', '0', false)`;
 	const waiting = connection`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`;

@@ -632,7 +632,7 @@ function report(
 	const deliveryLogger = loggerOf(delivery, options);
 	switch (attempt.outcome) {
 		case "delivered":
-			deliveryLogger.debug("event delivered");
+			deliveryLogger.debug("event delivered", {});
 			return;
 		case "postponed":
 			deliveryLogger.error("event not delivered", {
