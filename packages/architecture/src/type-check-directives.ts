@@ -23,6 +23,9 @@ export const TYPE_TESTS: readonly string[] = [
 	// defineClientPlugin demands the code of every ID the catalog declares, and
 	// a test can show that only with a call that must not compile.
 	"sdk/src/client/catalog.test.ts",
+	// The type of a capability comes from its name alone: that a misspelt name
+	// yields nothing usable shows only in a line that must not compile.
+	"sdk/src/capability.test.ts",
 ];
 
 const EXPECT_ERROR = "@ts-expect-error";

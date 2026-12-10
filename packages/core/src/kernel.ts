@@ -1,4 +1,5 @@
 import {
+	type Capabilities,
 	DATABASE_CAPABILITY,
 	type DatabaseCapability,
 	type EventSubscriptionCapability,
@@ -408,16 +409,20 @@ function provideContext(
 			};
 		}
 	}
+	// The overloads state what `provide` builds under each name; the compiler
+	// takes that pairing on trust here, the kernel tests hold it.
+	function capability<Name extends keyof Capabilities>(
+		name: Name,
+	): Capabilities[Name];
+	function capability(name: string): unknown;
+	function capability(name: string): unknown {
+		if (!granted.has(name))
+			throw new UndeclaredCapabilityError(plugin.name, name);
+		return granted.get(name);
+	}
 	return {
 		provided: true,
-		context: {
-			capability: (name) => {
-				if (!granted.has(name))
-					throw new UndeclaredCapabilityError(plugin.name, name);
-				return granted.get(name);
-			},
-			activeOptionalDependencies,
-		},
+		context: { capability, activeOptionalDependencies },
 	};
 }
 

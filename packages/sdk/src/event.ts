@@ -78,7 +78,13 @@ export function eventNameParts(name: string): EventNameParts | undefined {
 			};
 }
 
-export function eventSubscriptionCapability(event: EventNameParts): string {
+/** The name of the capability under which a plugin declares an event subscription. */
+export type EventSubscriptionCapabilityName =
+	`${typeof EVENT_SUBSCRIPTION_CAPABILITY_PREFIX}${string}`;
+
+export function eventSubscriptionCapability(
+	event: EventNameParts,
+): EventSubscriptionCapabilityName {
 	return `${EVENT_SUBSCRIPTION_CAPABILITY_PREFIX}${eventName(event)}`;
 }
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	contribute,
+	DATABASE_CAPABILITY,
 	defineCronJob,
 	defineEvent,
 	defineEventSubscription,
@@ -10,10 +11,12 @@ import {
 	definePlugin,
 	defineServiceContract,
 	eventSubscriptionCapability,
+	execCapability,
 	implementService,
 	type PluginContext,
 	type PluginDefinition,
 	type RightDefinition,
+	SECRETS_CAPABILITY,
 	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -2122,6 +2125,48 @@ describe("plugin schemas", () => {
 		});
 
 		expect(contexts.get("acme/forge")?.capability("secrets")).toBeUndefined();
+	});
+
+	test("hands out each capability of the core as the type the SDK names for it", async () => {
+		const read: unknown[] = [];
+
+		await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: {
+							name: "acme/forge",
+							capabilities: [
+								DATABASE_CAPABILITY,
+								SECRETS_CAPABILITY,
+								execCapability("git"),
+								eventSubscriptionCapability(cardCreated),
+							],
+						},
+						subscriptions: [countCard],
+						activate: (ctx) => {
+							read.push({
+								schema: ctx.capability(DATABASE_CAPABILITY).schema,
+								secrets: ctx.capability(SECRETS_CAPABILITY),
+								binary: ctx.capability(execCapability("git")),
+								event: ctx.capability(eventSubscriptionCapability(cardCreated))
+									.event,
+							});
+						},
+					}),
+				),
+			],
+			enabledPlugins: ["acme/forge"],
+		});
+
+		expect(read).toEqual([
+			{
+				schema: schemaName("plugin_acme__forge"),
+				secrets: undefined,
+				binary: undefined,
+				event: "acme/board.CardCreated",
+			},
+		]);
 	});
 
 	test("does not load a plugin whose schema migration fails, nor the plugins requiring it", async () => {
