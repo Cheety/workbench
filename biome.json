@@ -61,7 +61,11 @@
 				"noSkippedTests": "error",
 				"noImportCycles": "error",
 				"noExplicitAny": "error",
-				"noNestedPromises": "error"
+				"noNestedPromises": "error",
+				"noConditionalExpect": "error",
+				"noIdenticalTestTitle": "error",
+				"noDuplicateTestHooks": "error",
+				"noExportsInTest": "error"
 			},
 			"complexity": {
 				"noExcessiveNestedCallbacks": {
