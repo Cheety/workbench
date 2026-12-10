@@ -27,6 +27,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { useHeld } from "../held-value.ts";
 import { regionName, SHELL_MESSAGES, type ShellMessages } from "../messages.ts";
 import { RegionContributionBar } from "../region-contributions.tsx";
 import { isCompactSize } from "./compact.ts";
@@ -78,16 +79,19 @@ export function useDockingLayout({
 	readonly layout: LayoutApi;
 } {
 	const locale = useLocale();
-	const arranged = useMemo(() => {
-		const docking = new DockingLayout({ views, locale, saved, onChange });
-		return {
-			docking,
-			layout: {
-				Region: RegionDock,
-				openView: (viewId: string) => docking.open(viewId),
-			},
-		};
-	}, [views, locale, saved, onChange]);
+	const arranged = useHeld(
+		[views, locale, saved, onChange],
+		(views, locale, saved, onChange) => {
+			const docking = new DockingLayout({ views, locale, saved, onChange });
+			return {
+				docking,
+				layout: {
+					Region: RegionDock,
+					openView: (viewId: string) => docking.open(viewId),
+				},
+			};
+		},
+	);
 	useReportingOnceRegionsAttached(arranged.docking);
 	return arranged;
 }

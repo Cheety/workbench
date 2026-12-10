@@ -1,6 +1,7 @@
 import { Button, useMessages } from "@workbench/ui";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { SettingLabelsByName } from "./client-plugins.ts";
+import { useHeld } from "./held-value.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import type { Session } from "./session.ts";
 import {
@@ -42,8 +43,9 @@ export function SettingsDialog({
 	const dialog = useRef<HTMLDialogElement>(null);
 	const headingId = useId();
 	const [state, setState] = useState<SettingsState>(UNOPENED_SETTINGS);
-	const editor = useMemo(
-		() =>
+	const editor = useHeld(
+		[session, onSettingsListed],
+		(session, onSettingsListed) =>
 			new SettingsEditor({
 				api: {
 					listSettings: (shown) => listSettings(session, shown),
@@ -60,7 +62,6 @@ export function SettingsDialog({
 				},
 				reportError,
 			}),
-		[session, onSettingsListed],
 	);
 	return (
 		<>
