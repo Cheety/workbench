@@ -142,12 +142,11 @@ function ShellContent({
 	);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
-	const [wasOnline, setWasOnline] = useState(isOnline);
-	if (isOnline !== wasOnline) {
-		setWasOnline(isOnline);
-		if (isOnline && state.kind === "failed")
-			setState({ kind: "checking_session" });
-	}
+	useWindowOnline(() =>
+		setState((current) =>
+			current.kind === "failed" ? { kind: "checking_session" } : current,
+		),
+	);
 
 	const showLoggedOut = () => {
 		showDefaultTheme(document, themeHintsOf(window));
@@ -269,6 +268,16 @@ function useSessionCheck({ isChecking, ...check }: SessionCheck): void {
 			checks.start();
 		};
 	}, [isChecking, checks]);
+}
+
+/** Runs `onOnline` each time the browser reports that it is back online. */
+function useWindowOnline(onOnline: () => void): void {
+	const cameOnline = useEffectEvent(onOnline);
+	useEffect(() => {
+		const listener = () => cameOnline();
+		window.addEventListener("online", listener);
+		return () => window.removeEventListener("online", listener);
+	}, []);
 }
 
 function reloadShell(): void {
