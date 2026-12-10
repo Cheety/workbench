@@ -3,7 +3,7 @@ import {
 	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
-import { readMigrations } from "./migration-files.ts";
+import { type Migration, readMigrations } from "./migration-files.ts";
 import {
 	importDefault,
 	type PluginDeclaration,
@@ -16,7 +16,6 @@ import {
 	validatePlugin,
 } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
 
 export type CheckedPluginPackage = {
 	readonly root: string;

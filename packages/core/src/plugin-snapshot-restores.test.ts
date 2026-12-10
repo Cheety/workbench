@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
+import type { Migration } from "./migration-files.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
-import { type Migration, migrateSchemas } from "./schema-migrations.ts";
+import { migrateSchemas } from "./schema-migrations.ts";
 import { schemaName } from "./schema-name.ts";
 import {
 	type OperationHarness,

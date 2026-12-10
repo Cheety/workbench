@@ -1,7 +1,11 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
+
+export type Migration = {
+	readonly name: string;
+	readonly sql: string;
+};
 
 const SQL_FILE = ".sql";
 

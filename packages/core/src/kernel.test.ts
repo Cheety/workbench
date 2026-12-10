@@ -27,11 +27,8 @@ import {
 	startPlugins,
 	type UnreadablePackage,
 } from "./kernel.ts";
-import {
-	type Migration,
-	type MigrationRunner,
-	migrateSchemas,
-} from "./schema-migrations.ts";
+import type { Migration } from "./migration-files.ts";
+import { type MigrationRunner, migrateSchemas } from "./schema-migrations.ts";
 import { schemaName } from "./schema-name.ts";
 import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";

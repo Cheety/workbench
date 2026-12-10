@@ -23,13 +23,12 @@ import {
 import type { PluginDiscovery, PluginPackage } from "./discovered-plugins.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { LoadFailure } from "./load-failures.ts";
-import { migrationsInOrder } from "./migration-files.ts";
+import { type Migration, migrationsInOrder } from "./migration-files.ts";
 import type { ArtifactCache } from "./plugin-cache.ts";
 import { importDefault } from "./plugin-discovery.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { isSemVerRange } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
 import { servedDirectoryClaims, servedPathOf } from "./served-plugin-files.ts";
 
 const CLIENT_DIRECTORY = `${ARTIFACT_CLIENT_DIRECTORY}/`;

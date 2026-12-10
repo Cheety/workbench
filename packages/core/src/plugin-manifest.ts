@@ -21,6 +21,7 @@ import { isRecord } from "./is-record.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
 import { readLinkTypes } from "./link-types.ts";
 import type { LoadFailureReason } from "./load-failures.ts";
+import type { Migration } from "./migration-files.ts";
 import {
 	type RegisteredOperation,
 	readOperations,
@@ -30,7 +31,6 @@ import { pluginOwner } from "./owner.ts";
 import { isPluginId, pluginIdProblem } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { readRights } from "./rights.ts";
-import type { Migration } from "./schema-migrations.ts";
 import { type RegisteredService, readServices } from "./service-registry.ts";
 import { type DeclaredSetting, readSettings } from "./settings.ts";
 import { isJobClass, JOB_CLASS_EXPECTATION } from "./worker-jobs.ts";

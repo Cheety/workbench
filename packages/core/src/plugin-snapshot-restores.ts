@@ -2,6 +2,7 @@ import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { Logger } from "./logger.ts";
+import type { Migration } from "./migration-files.ts";
 import { migrationsInArtifact } from "./plugin-artifacts.ts";
 import { findDependentsOutside } from "./plugin-data-deletions.ts";
 import {
@@ -12,7 +13,6 @@ import {
 	pluginSchemaName,
 } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
 import type { SchemaName } from "./schema-name.ts";
 
 class PluginSnapshotNotRestorableError extends Error {

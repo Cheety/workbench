@@ -11,6 +11,7 @@ import {
 import type { Logger } from "./logger.ts";
 import {
 	MIGRATION_FILE_NAME_PATTERN,
+	type Migration,
 	readMigrations,
 } from "./migration-files.ts";
 import { quote } from "./quote.ts";
@@ -19,11 +20,6 @@ import {
 	SCHEMA_NAME_PATTERN,
 	type SchemaName,
 } from "./schema-name.ts";
-
-export type Migration = {
-	readonly name: string;
-	readonly sql: string;
-};
 
 export type SchemaMigrations = {
 	readonly schema: SchemaName;
