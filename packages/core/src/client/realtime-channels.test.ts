@@ -104,7 +104,8 @@ class FakeServer {
 	}[] = [];
 
 	open = (events: SocketEvents): ChannelSocket => {
-		const socket = { events, sent: [] as unknown[], isClosed: false };
+		const sent: unknown[] = [];
+		const socket = { events, sent, isClosed: false };
 		this.sockets.push(socket);
 		return {
 			send: (text) => socket.sent.push(JSON.parse(text)),

@@ -3269,20 +3269,21 @@ describe("live updates in a browser", () => {
 	);
 });
 
-type PageWithTextAreas = {
-	readonly document: {
-		querySelectorAll(selector: string): Iterable<{ readonly value: string }>;
-	};
+/**
+ * The document of the page, as far as `untilBodyIs` reads it: Playwright
+ * runs the function of `waitForFunction` in the browser, and the Content
+ * Security Policy of the shell refuses the same code passed as a string.
+ */
+declare const document: {
+	querySelectorAll(selector: string): Iterable<{ readonly value: string }>;
 };
 
 async function untilBodyIs(page: Page, text: string): Promise<void> {
 	await page.waitForFunction(
 		(expected) =>
-			Array.from(
-				(globalThis as unknown as PageWithTextAreas).document.querySelectorAll(
-					"main textarea",
-				),
-			).some((area) => area.value === expected),
+			Array.from(document.querySelectorAll("main textarea")).some(
+				(area) => area.value === expected,
+			),
 		text,
 	);
 }
