@@ -159,9 +159,21 @@
 			"includes": [
 				"packages/core/src/client/command-center.tsx",
 				"packages/core/src/client/docking/region-dock.tsx",
+				"packages/core/src/client/docking/use-docking-reporting.ts",
+				"packages/core/src/client/docking/use-region-attachment.ts",
 				"packages/core/src/client/plugin-listing.ts",
 				"packages/core/src/client/plugin-parts.tsx",
-				"packages/core/src/client/shell.tsx"
+				"packages/core/src/client/shell.tsx",
+				"packages/core/src/client/use-channel-reconnects.ts",
+				"packages/core/src/client/use-executable-operations.ts",
+				"packages/core/src/client/use-layout-chunk-loading.ts",
+				"packages/core/src/client/use-personal-shortcuts.ts",
+				"packages/core/src/client/use-reported-error.ts",
+				"packages/core/src/client/use-session-check.ts",
+				"packages/core/src/client/use-theme.ts",
+				"packages/core/src/client/use-window-key-down.ts",
+				"packages/core/src/client/use-window-online.ts",
+				"packages/core/src/client/use-workspace-layout.ts"
 			],
 			"linter": {
 				"rules": {
