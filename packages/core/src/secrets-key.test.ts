@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { UnopenableSecretError } from "@workbench/sdk";
+import { describeThrown } from "./failure-reason.ts";
 import {
 	InvalidSecretsKeyError,
 	SECRET_NONCE_BYTES,
@@ -17,6 +18,29 @@ const OTHER_KEY = SecretsKey.fromBase64(
 );
 
 const VALUE = "ghp_forge-token";
+
+const KEY_BYTES = Buffer.from(KEY_TEXT, "base64");
+
+/**
+ * Everything a log, a console or a serializer shows of what `open` throws,
+ * its chain of causes included.
+ */
+function shownOf(open: () => string): string {
+	try {
+		open();
+	} catch (error) {
+		return [
+			String(error),
+			Bun.inspect(error),
+			JSON.stringify(error),
+			JSON.stringify(describeThrown(error)),
+			JSON.stringify(
+				describeThrown(error instanceof Error ? error.cause : undefined),
+			),
+		].join("\n");
+	}
+	return "";
+}
 
 describe("a secrets key", () => {
 	test("opens what it sealed under the same binding", () => {
@@ -71,6 +95,28 @@ describe("a secrets key", () => {
 		expect(() =>
 			KEY.open({ nonce: sealed.nonce, ciphertext: changed }, "user:1:forge"),
 		).toThrow(UnopenableSecretError);
+	});
+
+	test("names what the decryption reported as the cause of the refusal", () => {
+		const sealed = KEY.seal(VALUE, "user:1:forge");
+
+		expect(() => OTHER_KEY.open(sealed, "user:1:forge")).toThrow(
+			expect.objectContaining({
+				name: "UnopenableSecretError",
+				cause: expect.any(Error),
+			}),
+		);
+	});
+
+	test("keeps the key and the value out of everything the refusal shows", () => {
+		const sealed = KEY.seal(VALUE, "user:1:forge");
+
+		const shown = shownOf(() => KEY.open(sealed, "user:2:forge"));
+
+		expect(shown).toContain("UnopenableSecretError");
+		expect(shown).not.toContain(KEY_TEXT);
+		expect(shown).not.toContain(KEY_BYTES.toString("hex"));
+		expect(shown).not.toContain(VALUE);
 	});
 
 	test.each([
