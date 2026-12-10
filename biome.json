@@ -13,6 +13,10 @@
 		"./lint/no-type-assertion.grit",
 		"./lint/no-boolean-parameter.grit",
 		{
+			"path": "./lint/no-optional-parameter.grit",
+			"includes": ["**", "!**/*.test.ts", "!**/*.test.tsx", "!**/testing/**"]
+		},
+		{
 			"path": "./lint/no-swallowed-rejection.grit",
 			"includes": [
 				"**",
