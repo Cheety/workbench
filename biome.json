@@ -157,13 +157,9 @@
 		},
 		{
 			"includes": [
-				"packages/core/src/client/command-center.tsx",
-				"packages/core/src/client/docking/region-dock.tsx",
 				"packages/core/src/client/docking/use-docking-reporting.ts",
 				"packages/core/src/client/docking/use-region-attachment.ts",
 				"packages/core/src/client/plugin-listing.ts",
-				"packages/core/src/client/plugin-parts.tsx",
-				"packages/core/src/client/shell.tsx",
 				"packages/core/src/client/use-channel-reconnects.ts",
 				"packages/core/src/client/use-executable-operations.ts",
 				"packages/core/src/client/use-layout-chunk-loading.ts",
