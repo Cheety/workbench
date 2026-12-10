@@ -239,7 +239,7 @@ function shortestCycleThrough(
 	const paths = new Map<string, readonly string[]>([[start, [start]]]);
 	for (const [name, path] of paths) {
 		const load = loads.get(name);
-		if (!load?.loaded) continue;
+		if (load?.loaded !== true) continue;
 		for (const required of dependenciesOf(load.plugin, optionalTargets)) {
 			if (required === start) return path;
 			if (!paths.has(required)) paths.set(required, [...path, required]);

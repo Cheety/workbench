@@ -397,7 +397,7 @@ export async function createSessionsWithPasswordChecks(
 		},
 		logInWithOidcIdentity: async (identity, profile, logger) => {
 			const user = await findUserByOidcIdentity(options.sql, identity);
-			if (user?.isDeactivated) {
+			if (user?.isDeactivated === true) {
 				await recordFailedLogin(user.id, "deactivated_user", logger);
 				return { loggedIn: false, reason: "deactivated_user" };
 			}
