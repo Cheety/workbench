@@ -578,6 +578,18 @@ describe("the realtime path", () => {
 		);
 	});
 
+	test("closes an open WebSocket with code 1001 when the instance stops", async () => {
+		const api = await startLedgerInstance();
+		const owner = await api.issueToken("owner");
+		const client = await connect(api, bearer(owner));
+
+		await api.stop();
+
+		await expect(client.next()).rejects.toThrow(
+			"the realtime connection closed with code 1001",
+		);
+	});
+
 	test("refuses a request without credentials with 401", async () => {
 		const api = await startLedgerInstance();
 

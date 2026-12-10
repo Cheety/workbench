@@ -214,8 +214,6 @@ export async function startOperationHarness(
 			databaseUrl: new Secret(database.url),
 			connectionTimeoutMs: CONNECTION_TIMEOUT_MS,
 			statementTimeoutMs: STATEMENT_TIMEOUT_MS,
-			lockRetryDelayMs: () => 0,
-			setTimer: setSystemTimer,
 			logger,
 		};
 		const core = await migrateCoreSchema(

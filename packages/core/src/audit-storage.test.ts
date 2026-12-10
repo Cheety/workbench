@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SQL } from "bun";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
@@ -26,8 +25,6 @@ async function migratedDatabase(): Promise<SQL> {
 			databaseUrl: new Secret(database.url),
 			connectionTimeoutMs: 10_000,
 			statementTimeoutMs: 60_000,
-			lockRetryDelayMs: () => 0,
-			setTimer: setSystemTimer,
 			logger,
 		},
 		CORE_MIGRATIONS_DIRECTORY,

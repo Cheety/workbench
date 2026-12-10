@@ -172,8 +172,6 @@ async function startedApiInstance(
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
 		statementTimeoutMs: 60_000,
-		lockRetryDelayMs: () => 0,
-		setTimer: setSystemTimer,
 		logger,
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
@@ -288,6 +286,7 @@ async function startedApiInstance(
 		api,
 		client: null,
 		pluginFiles: new Map(),
+		stopDeadline: { ms: 5_000, setTimer: setSystemTimer },
 	});
 	cleanups.push(() => server.stop());
 	const url = `http://127.0.0.1:${server.port}`;

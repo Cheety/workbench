@@ -1,15 +1,26 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+} from "bun:test";
 import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import { backlinksAfter, linksAfter } from "./links.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
-import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
+import {
+	createDatabaseTemplate,
+	createFreshDatabase,
+	type DatabaseTemplate,
+	type FreshDatabase,
+} from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
 const NOT_STOPPED = new AbortController().signal;
@@ -28,22 +39,24 @@ afterEach(async () => {
 	for (const database of databases.splice(0)) await database.drop();
 });
 
-async function migratedDatabase(): Promise<SQL> {
-	const database = await createFreshDatabase();
-	databases.push(database);
+async function migrate(database: FreshDatabase): Promise<void> {
 	const { logger } = recordingLogger();
 	await migrateCoreSchema(
 		{
 			databaseUrl: new Secret(database.url),
 			connectionTimeoutMs: 10_000,
 			statementTimeoutMs: 60_000,
-			lockRetryDelayMs: () => 0,
-			setTimer: setSystemTimer,
 			logger,
 		},
 		CORE_MIGRATIONS_DIRECTORY,
 		NOT_STOPPED,
 	);
+}
+
+async function migratedDatabase(): Promise<SQL> {
+	const database = await createFreshDatabase();
+	databases.push(database);
+	await migrate(database);
 	return database.sql;
 }
 
@@ -70,6 +83,31 @@ async function seedLinks(sql: SQL): Promise<void> {
 			unnest(ARRAY[${CITES}, ${REVIEWS}]) AS link_type`;
 	await sql`ANALYZE core.objects`;
 	await sql`ANALYZE core.links`;
+}
+
+let seededLinks: DatabaseTemplate | undefined;
+
+// Seeding 80 000 links takes about 2 s on an idle machine and 4 to 7 s under a
+// load average of 30 to 45, beyond the 5 s bun gives a hook by default.
+const SEEDING_TIMEOUT_MS = 30_000;
+
+beforeAll(async () => {
+	seededLinks = await createDatabaseTemplate(async (database) => {
+		await migrate(database);
+		await seedLinks(database.sql);
+	});
+}, SEEDING_TIMEOUT_MS);
+
+afterAll(async () => {
+	await seededLinks?.drop();
+});
+
+async function databaseWithSeededLinks(): Promise<SQL> {
+	if (seededLinks === undefined)
+		throw new Error("the links were not seeded before the test");
+	const database = await seededLinks.createDatabase();
+	databases.push(database);
+	return database.sql;
 }
 
 const CUSTOM_PLANS_BEFORE_A_GENERIC_ONE = 5;
@@ -141,8 +179,7 @@ describe("the links of an object", () => {
 	])(
 		"reads %s through the index on the object the links start at, never the whole table of links",
 		async (_page, after) => {
-			const sql = await migratedDatabase();
-			await seedLinks(sql);
+			const sql = await databaseWithSeededLinks();
 
 			const explained = await planOfARepeatedPage(sql, (prepared) =>
 				linksAfter(prepared, BOOK, after, 11),
@@ -165,8 +202,7 @@ describe("the backlinks of an object", () => {
 	])(
 		"reads %s of one link type through the index on the object and link type the links point to, never the whole table of links",
 		async (_page, after) => {
-			const sql = await migratedDatabase();
-			await seedLinks(sql);
+			const sql = await databaseWithSeededLinks();
 
 			const explained = await planOfARepeatedPage(sql, (prepared) =>
 				backlinksAfter(prepared, { to: BOOK, linkType: CITES }, after, 11),
@@ -184,8 +220,7 @@ describe("the backlinks of an object", () => {
 	);
 
 	test("reads the backlinks of every link type through the same index", async () => {
-		const sql = await migratedDatabase();
-		await seedLinks(sql);
+		const sql = await databaseWithSeededLinks();
 
 		const explained = await planOfARepeatedPage(sql, (prepared) =>
 			backlinksAfter(prepared, { to: BOOK, linkType: null }, null, 11),

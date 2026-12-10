@@ -78,9 +78,7 @@ const OPERATION_STATEMENT_TIMEOUT_MS = 60_000;
 
 const DATABASE_CLOSE_TIMEOUT_S = 5;
 
-const RESTART_DELAY_MS = 1_000;
-
-const MIGRATION_LOCK_RETRY = { baseMs: 250, capMs: 2_000 } as const;
+const SERVER_STOP_DEADLINE_MS = 180_000;
 
 const now = (): Date => new Date();
 
@@ -365,11 +363,6 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		databaseUrl: config.databaseUrl,
 		connectionTimeoutMs: MIGRATION_CONNECTION_TIMEOUT_MS,
 		statementTimeoutMs: MIGRATION_STATEMENT_TIMEOUT_MS,
-		lockRetryDelayMs: fullJitterBackoff({
-			...MIGRATION_LOCK_RETRY,
-			random: Math.random,
-		}),
-		setTimer: setSystemTimer,
 		logger,
 	};
 	const sql = new SQL(config.databaseUrl.reveal(), {
@@ -433,6 +426,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		api,
 		client,
 		pluginFiles: instance.pluginFiles,
+		stopDeadline: { ms: SERVER_STOP_DEADLINE_MS, setTimer: setSystemTimer },
 	});
 	if (client === null)
 		logger.warn("client bundle missing", { directory: config.clientDirectory });
@@ -448,7 +442,6 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 	shutDownOnce({
 		signals: process,
 		restartRequested: restart.promise,
-		restartDelay: { ms: RESTART_DELAY_MS, setTimer: setSystemTimer },
 		logger,
 		shutDown: () => {
 			void shutDownInstance(

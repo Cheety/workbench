@@ -3,13 +3,11 @@ import type { Sql } from "@workbench/sdk";
 import { type ReservedSQL, SQL } from "bun";
 import { z } from "zod";
 import type { Secret } from "./config.ts";
-import { pauseUnlessStopped } from "./database-wait.ts";
 import {
 	describeThrown,
 	summarize,
 	type ThrownError,
 } from "./failure-reason.ts";
-import type { SetTimer } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
 import {
 	MIGRATION_FILE_NAME_PATTERN,
@@ -57,8 +55,6 @@ export type MigrationRunner = {
 	readonly databaseUrl: Secret;
 	readonly connectionTimeoutMs: number;
 	readonly statementTimeoutMs: number;
-	readonly lockRetryDelayMs: (attempt: number) => number;
-	readonly setTimer: SetTimer;
 	readonly logger: Logger;
 };
 
@@ -186,10 +182,10 @@ export async function withMigrationLock<T>(
 	try {
 		const connection = await sql.reserve();
 		try {
-			await connection`SELECT set_config('statement_timeout', ${String(runner.statementTimeoutMs)}, false)`;
-			const lock = await acquireLock(connection, runner, stopSignal);
+			const lock = await acquireLock(connection, runner.logger, stopSignal);
 			if (lock === "stopped") return { stopped: true };
 			try {
+				await connection`SELECT set_config('statement_timeout', ${String(runner.statementTimeoutMs)}, false)`;
 				return { stopped: false, value: await work(connection) };
 			} finally {
 				await releaseLock(connection, runner.logger);
@@ -208,18 +204,43 @@ export async function waitForMigrationLock(sql: Sql): Promise<void> {
 
 async function acquireLock(
 	connection: ReservedSQL,
-	{ lockRetryDelayMs, setTimer, logger }: MigrationRunner,
+	logger: Logger,
 	stopSignal: AbortSignal,
 ): Promise<"acquired" | "stopped"> {
-	for (let attempt = 0; !stopSignal.aborted; attempt += 1) {
-		const [row]: { acquired: boolean }[] =
-			await connection`SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS acquired`;
-		if (row?.acquired) return "acquired";
-		if (attempt === 0)
-			logger.info("migration lock held by another run, waiting");
-		await pauseUnlessStopped(lockRetryDelayMs(attempt), setTimer, stopSignal);
+	const [row]: { acquired: boolean }[] =
+		await connection`SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS acquired`;
+	if (row?.acquired) return "acquired";
+	logger.info("migration lock held by another run, waiting");
+	// The statement timeout bounds migrations, not the wait for another run.
+	await connection`SELECT set_config('statement_timeout', '0', false)`;
+	const waiting = connection`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`;
+	const cancel = () => {
+		waiting.cancel();
+	};
+	stopSignal.addEventListener("abort", cancel, { once: true });
+	if (stopSignal.aborted) cancel();
+	try {
+		await waiting;
+	} catch (error) {
+		if (stopSignal.aborted && isCancelled(error)) return "stopped";
+		throw error;
+	} finally {
+		stopSignal.removeEventListener("abort", cancel);
 	}
+	// The cancel can lose the race against the grant; the lock is then held.
+	if (!stopSignal.aborted) return "acquired";
+	await releaseLock(connection, logger);
 	return "stopped";
+}
+
+const QUERY_CANCELED = "57014";
+
+function isCancelled(error: unknown): boolean {
+	if (!(error instanceof SQL.PostgresError)) return false;
+	return (
+		error.errno === QUERY_CANCELED ||
+		error.code === "ERR_POSTGRES_QUERY_CANCELLED"
+	);
 }
 
 async function releaseLock(

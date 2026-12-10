@@ -18,7 +18,6 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import {
 	type CapabilityProviders,
 	type HookTimeout,
@@ -71,8 +70,6 @@ function migratingInto(
 		databaseUrl: new Secret(postgres.url),
 		connectionTimeoutMs: 2_000,
 		statementTimeoutMs: 5_000,
-		lockRetryDelayMs: () => 10,
-		setTimer: setSystemTimer,
 		logger: recordingLogger().logger,
 	};
 	return (schemas) => migrateSchemas(runner, schemas, stopSignal);

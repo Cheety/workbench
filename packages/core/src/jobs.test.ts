@@ -13,7 +13,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
+import type { SetTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
 import { grantMembership } from "./memberships.ts";
 import type { OperationResult } from "./operation-pipeline.ts";
@@ -331,8 +331,6 @@ async function startBillingComposedAsInstance() {
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
 		statementTimeoutMs: 60_000,
-		lockRetryDelayMs: () => 0,
-		setTimer: setSystemTimer,
 		logger,
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);

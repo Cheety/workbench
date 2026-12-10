@@ -5,7 +5,6 @@ import {
 	UNLIMITED_TOKEN_SCOPE,
 } from "./api-tokens.ts";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	migrateCoreSchema,
@@ -35,8 +34,6 @@ async function migratedDatabase(): Promise<FreshDatabase> {
 			databaseUrl: new Secret(database.url),
 			connectionTimeoutMs: 10_000,
 			statementTimeoutMs: 60_000,
-			lockRetryDelayMs: () => 0,
-			setTimer: setSystemTimer,
 			logger: recordingLogger().logger,
 		},
 		CORE_MIGRATIONS_DIRECTORY,

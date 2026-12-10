@@ -1,4 +1,3 @@
-import type { SetTimer } from "./hook-timeout.ts";
 import type { Logger } from "./logger.ts";
 
 export type ShutdownSignal = "SIGTERM" | "SIGINT";
@@ -14,13 +13,12 @@ export type SignalSource = {
 export type ShutdownTriggers = {
 	readonly signals: SignalSource;
 	readonly restartRequested: Promise<void>;
-	readonly restartDelay: { readonly ms: number; readonly setTimer: SetTimer };
 	readonly logger: Logger;
 	readonly shutDown: (cause: ShutdownCause) => void;
 };
 
 export function shutDownOnce(triggers: ShutdownTriggers): void {
-	const { restartDelay, logger } = triggers;
+	const { logger } = triggers;
 	let isShuttingDown = false;
 	const shutDown = (cause: ShutdownCause): void => {
 		isShuttingDown = true;
@@ -33,11 +31,11 @@ export function shutDownOnce(triggers: ShutdownTriggers): void {
 				logger.info("signal ignored, already shutting down", { signal });
 			else shutDown({ signal });
 		});
-	void triggers.restartRequested.then(() =>
-		restartDelay.setTimer(() => {
-			if (!isShuttingDown) shutDown({ reason: "restart" });
-		}, restartDelay.ms),
-	);
+	// The response to the restart request is still in flight; the server
+	// stops without force, so it reaches the client before the server closes.
+	void triggers.restartRequested.then(() => {
+		if (!isShuttingDown) shutDown({ reason: "restart" });
+	});
 }
 
 const SHUTDOWN_SIGNALS: readonly ShutdownSignal[] = ["SIGTERM", "SIGINT"];

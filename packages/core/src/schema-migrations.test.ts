@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import { Secret } from "./config.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
 	checkSchemas,
@@ -62,8 +61,6 @@ function runnerFor(url: string, logger: Logger): MigrationRunner {
 		databaseUrl: new Secret(url),
 		connectionTimeoutMs: 2_000,
 		statementTimeoutMs: 5_000,
-		lockRetryDelayMs: () => 10,
-		setTimer: setSystemTimer,
 		logger,
 	};
 }
@@ -433,15 +430,15 @@ describe("schema migrations", () => {
 		await untilBlockedSessions(database, 1);
 		const stop = new AbortController();
 		const { logger, entries } = recordingLogger();
-		const runner: MigrationRunner = {
-			...runnerFor(database.url, logger),
-			setTimer: () => {
-				queueMicrotask(() => stop.abort());
-				return () => {};
-			},
-		};
+		const waiting = migrateSchemas(
+			runnerFor(database.url, logger),
+			[NOTES],
+			stop.signal,
+		);
+		await untilWaitingForTheMigrationLock(database, 0);
 
-		const run = await migrateSchemas(runner, [NOTES], stop.signal);
+		stop.abort();
+		const run = await waiting;
 
 		await gate.open();
 		await holding;
@@ -452,6 +449,40 @@ describe("schema migrations", () => {
 				message: LOCK_HELD,
 			}),
 		);
+	});
+
+	test("keep waiting for the lock past the statement timeout and take it once the other run releases it", async () => {
+		const database = await freshDatabase();
+		const gate = await gatedMigration(database);
+		const holding = migrateSchemas(
+			runnerFor(database.url, recordingLogger().logger),
+			[{ schema: schemaName("plugin_notes"), migrations: [gate.migration] }],
+			NOT_STOPPED,
+		);
+		await untilBlockedSessions(database, 1);
+		const waiting = migrateSchemas(
+			{
+				...runnerFor(database.url, recordingLogger().logger),
+				statementTimeoutMs: 200,
+			},
+			[NOTES],
+			NOT_STOPPED,
+		);
+		await untilWaitingForTheMigrationLock(database, 400);
+
+		await gate.open();
+		await holding;
+
+		expect(await waiting).toEqual({
+			stopped: false,
+			outcomes: [
+				{
+					schema: schemaName("plugin_notes"),
+					migrated: true,
+					applied: ["0001_create_notes.sql"],
+				},
+			],
+		});
 	});
 
 	test("apply no further migration once it is told to stop", async () => {
@@ -549,6 +580,24 @@ async function untilBlockedSessions(
 	}
 	throw new Error(
 		`expected ${count} sessions waiting for a lock within ${BLOCKED_SESSIONS_DEADLINE_MS} ms, saw ${blocked}`,
+	);
+}
+
+async function untilWaitingForTheMigrationLock(
+	database: FreshDatabase,
+	waitedAtLeastMs: number,
+): Promise<void> {
+	const deadline = performance.now() + BLOCKED_SESSIONS_DEADLINE_MS;
+	while (performance.now() < deadline) {
+		const [row] = await database.sql`
+			SELECT count(*)::int AS waiting
+			FROM pg_locks JOIN pg_stat_activity USING (pid)
+			WHERE pg_locks.locktype = 'advisory' AND NOT pg_locks.granted
+				AND clock_timestamp() - pg_stat_activity.query_start >= make_interval(secs => ${waitedAtLeastMs / 1000})`;
+		if (row.waiting > 0) return;
+	}
+	throw new Error(
+		`expected a session waiting ${waitedAtLeastMs} ms for the migration lock within ${BLOCKED_SESSIONS_DEADLINE_MS} ms`,
 	);
 }
 

@@ -8,7 +8,7 @@ import {
 import { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { type HookTimeout, setSystemTimer } from "./hook-timeout.ts";
+import type { HookTimeout } from "./hook-timeout.ts";
 import { createJobQueue, enqueueJob } from "./job-queue.ts";
 import {
 	type JobPlugin,
@@ -98,8 +98,6 @@ async function migratedDatabase(): Promise<FreshDatabase> {
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
 		statementTimeoutMs: 60_000,
-		lockRetryDelayMs: () => 0,
-		setTimer: setSystemTimer,
 		logger: recordingLogger().logger,
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);

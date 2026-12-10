@@ -19,7 +19,7 @@ import {
 	readSubscriptions,
 	registerEvents,
 } from "./event-registry.ts";
-import { type HookTimeout, setSystemTimer } from "./hook-timeout.ts";
+import type { HookTimeout } from "./hook-timeout.ts";
 import { readMigrations } from "./migration-files.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -138,8 +138,6 @@ function migrationRunner(database: FreshDatabase): MigrationRunner {
 		databaseUrl: new Secret(database.url),
 		connectionTimeoutMs: 10_000,
 		statementTimeoutMs: 60_000,
-		lockRetryDelayMs: () => 0,
-		setTimer: setSystemTimer,
 		logger: recordingLogger().logger,
 	};
 }

@@ -56,6 +56,18 @@ function clearShortcut(
 	});
 }
 
+async function giveCommandsAShortcutOfNone(
+	harness: OperationHarness,
+	actor: Actor,
+	commands: number,
+): Promise<void> {
+	await harness.sql`
+		INSERT INTO core.shortcuts (actor_kind, actor_id, command, shortcut, set_at)
+		SELECT ${actor.kind}, ${actor.id}, 'acme/many.command' || index, NULL,
+			'2026-11-26T08:00:00Z'
+		FROM generate_series(0, ${commands - 1}) AS index`;
+}
+
 async function listShortcuts(
 	harness: OperationHarness,
 	actor: Actor,
@@ -261,8 +273,7 @@ describe("the personal shortcuts of an actor", () => {
 
 	test("refuse a shortcut beyond the 500th command of the actor", async () => {
 		const harness = await startInstance();
-		for (let index = 0; index < 500; index++)
-			await setShortcut(harness, ALICE, `acme/many.command${index}`, null);
+		await giveCommandsAShortcutOfNone(harness, ALICE, 500);
 
 		const result = await setShortcut(harness, ALICE, "acme/many.oneMore", null);
 
@@ -274,8 +285,7 @@ describe("the personal shortcuts of an actor", () => {
 
 	test("change the shortcut of a command the actor already has at the 500th command", async () => {
 		const harness = await startInstance();
-		for (let index = 0; index < 500; index++)
-			await setShortcut(harness, ALICE, `acme/many.command${index}`, null);
+		await giveCommandsAShortcutOfNone(harness, ALICE, 500);
 
 		const result = await setShortcut(
 			harness,
@@ -318,8 +328,7 @@ describe("the personal shortcuts of an actor under concurrent changes", () => {
 	test("stay at most 500 when several commands get one at once", async () => {
 		const harness = await startInstance(CONCURRENT_CALLS);
 		const free = CONCURRENT_CALLS / 2;
-		for (let index = 0; index < 500 - free; index++)
-			await setShortcut(harness, ALICE, `acme/many.command${index}`, null);
+		await giveCommandsAShortcutOfNone(harness, ALICE, 500 - free);
 
 		const results = await Promise.all(
 			Array.from({ length: CONCURRENT_CALLS }, (_, index) =>
