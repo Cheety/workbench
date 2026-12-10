@@ -4,7 +4,7 @@ Zwei Einstiege des SDK gaben einem Plugin `unknown`: `ctx.capability(name)` in `
 
 ## Entscheidung
 
-**`Capabilities` nennt je Name, was `capability` liefert.** Der Typ steht in `@workbench/sdk` und bildet die Namen ab, die der Core anbietet: `database` auf `DatabaseCapability`, `secrets` auf `undefined`, und die beiden Familien als Template-Literal-Schlüssel, `exec:<name>` auf `undefined` und `event:<plugin>.<Event>` auf `EventSubscriptionCapability`. `execCapability()` und `eventSubscriptionCapability()` geben ihren Namen deshalb als `` `exec:${string}` `` und `` `event:${string}` `` zurück statt als `string`. `ctx.capability("database").schema` kompiliert ohne Einengen.
+**`Capabilities` nennt je Name, was `capability` liefert.** Der Typ steht in `@workbench/sdk` und bildet die Namen ab, die der Core anbietet: `database` auf `DatabaseCapability`, `secrets` auf `undefined`, und die beiden Familien als Template-Literal-Schlüssel, `exec:<name>` auf `undefined` und `event:<plugin>.<Event>` auf `EventSubscriptionCapability`. `execCapability()` und `eventSubscriptionCapability()` geben ihren Namen deshalb als `` `exec:${string}` `` und `` `event:${string}.${string}` `` zurück statt als `string`. `ctx.capability("database").schema` kompiliert ohne Einengen.
 
 **Ein Name, den das SDK nicht kennt, bleibt `unknown`.** `capability` hat eine zweite Signatur `(name: string): unknown`. Jeder bestehende Aufruf kompiliert weiter, und eine Instanz kann über `capabilityProviders` des Kernels eigene Capabilities anbieten, ohne dass das SDK sie kennt.
 
@@ -29,4 +29,4 @@ Zwei Einstiege des SDK gaben einem Plugin `unknown`: `ctx.capability(name)` in `
 - Ein `UnexpectedOperationOutputError` kommt, nachdem die Operation gelaufen ist. Ihr Savepoint ist dann schon freigegeben: Fängt der Job oder Handler den Fehler, bleibt, was sie schrieb. Fängt er ihn nicht, scheitert der Versuch mit `run_threw` oder `handler_threw` und wird wie jeder andere wiederholt, obwohl eine Wiederholung nichts ändert, solange die Versionen nicht zusammenpassen.
 - Der Typ der Eingabe ist der Typ nach der Validierung (`Schema<Input>`). Bei einem Schema mit Defaults oder Transformationen verlangt `invoke` mit Operation-Contract deshalb den validierten Wert, wo die Pipeline auch den rohen annähme.
 - Ein Test, der `OperationInvoker` oder `PluginContext` selbst nachbaut, braucht nun eine überladene Funktion. Im Repository gibt es keinen.
-- `PluginManifest.capabilities` bleibt `readonly string[]`: Ein vertippter Name im Manifest ist weiter ein Ladefehler, kein Compiler-Fehler.
+- `PluginManifest.capabilities` trägt `readonly CapabilityName[]` (`keyof Capabilities`): Ein vertippter, unbekannter oder unvollständiger Name (etwa ohne `.Event`) im Manifest scheitert schon bei `tsc`, nicht erst als Ladefehler beim Start; der Kernel prüft das Manifest beim Laden weiter, weil ein Artefakt fremden Code enthält.
