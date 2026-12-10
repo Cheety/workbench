@@ -371,6 +371,17 @@ describe("the layout the shell shows for a workspace", () => {
 		expect(workspaceLayout.getSnapshot()).toEqual({ kind: "failed" });
 	});
 
+	test("hands out the same state until it changes", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{ workspaces: [ACCOUNTS], layouts: {} },
+			null,
+		);
+
+		const shown = workspaceLayout.getSnapshot();
+
+		expect(workspaceLayout.getSnapshot()).toBe(shown);
+	});
+
 	test("reports each change of its state", async () => {
 		const reported: string[] = [];
 		const { api } = instanceApi({ workspaces: [ACCOUNTS], layouts: {} });
