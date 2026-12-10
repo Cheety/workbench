@@ -1,10 +1,12 @@
 import {
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 } from "@workbench/sdk";
 import { z } from "zod";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
@@ -54,6 +56,7 @@ export const publishLayoutOperation = defineOperation({
 		name: z.string().trim().min(1).max(MAX_WORKSPACE_LAYOUT_NAME_LENGTH),
 	}),
 	output: describedWorkspaceLayout,
+	errors: defineOperationErrors({}),
 	execute: async ({ name, layoutPlugin, regions }, ctx) => {
 		const id = ctx.newId();
 		const publishedAt = ctx.now();
@@ -87,6 +90,7 @@ export const listWorkspaceLayoutsOperation = defineOperation({
 	right: layoutArrange.name,
 	input: newestFirstPageRequest,
 	output: workspaceLayoutPage,
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(
 			listedWorkspaceLayouts,
@@ -150,6 +154,7 @@ export const getWorkspaceLayoutOperation = defineOperation({
 	right: layoutArrange.name,
 	input: namedWorkspaceLayout,
 	output: openedWorkspaceLayout,
+	errors: defineOperationErrors({}),
 	execute: async ({ workspaceLayout }, ctx) => {
 		const found = await requireWorkspaceLayout(ctx, workspaceLayout);
 		return { ...describeWorkspaceLayout(found), regions: found.regions };
@@ -163,6 +168,7 @@ export const adoptWorkspaceLayoutOperation = defineOperation({
 	right: layoutArrange.name,
 	input: namedWorkspaceLayout,
 	output: z.object({ layout: layoutSchema, savedAt: z.iso.datetime() }),
+	errors: defineOperationErrors({}),
 	execute: async ({ workspaceLayout }, ctx) => {
 		const found = await requireWorkspaceLayout(ctx, workspaceLayout);
 		const layout = {

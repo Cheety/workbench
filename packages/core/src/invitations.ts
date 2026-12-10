@@ -1,6 +1,7 @@
 import {
 	type ActorId,
 	defineCronJob,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
@@ -11,6 +12,7 @@ import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { Secret } from "./config.ts";
 import { DAY_MS } from "./day.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
@@ -110,6 +112,16 @@ export const createInvitationOperation = defineInstanceOperation({
 		role: roleNameSchema,
 		expiresAt: z.iso.datetime(),
 	}),
+	errors: defineOperationErrors({
+		workspace_not_found: {
+			kind: "not_found",
+			description: "no workspace has this id",
+		},
+		unknown_role: {
+			kind: "not_found",
+			description: "no role has this name",
+		},
+	}),
 	execute: async ({ workspace, role, validDays }, ctx) => {
 		const workspaces = await ctx.sql`
 			SELECT id FROM core.workspaces
@@ -173,6 +185,16 @@ export const revokeInvitationOperation = defineInstanceOperation({
 		workspace: workspaceIdSchema,
 		role: roleNameSchema,
 		revokedAt: z.iso.datetime(),
+	}),
+	errors: defineOperationErrors({
+		invitation_not_found: {
+			kind: "not_found",
+			description: "no invitation has this id",
+		},
+		invitation_redeemed: {
+			kind: "rejected",
+			description: "the invitation was redeemed already and cannot be revoked",
+		},
 	}),
 	execute: async ({ id }, ctx) => {
 		const visible = await ctx.sql`
@@ -248,6 +270,7 @@ export const listInvitationsOperation = defineInstanceOperation({
 		),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedInvitations, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;

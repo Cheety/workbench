@@ -21,6 +21,7 @@ import {
 	type AuditSubject,
 } from "./audit-subject.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
@@ -573,6 +574,7 @@ export const listAuditEntries = defineOperation({
 		entries: z.array(workspaceAuditEntry),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(auditEntries, request, (after, upTo) =>
 			after === null
@@ -609,6 +611,7 @@ export const listInstanceAuditEntries = defineInstanceOperation({
 		entries: z.array(instanceAuditEntry),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(auditEntries, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;

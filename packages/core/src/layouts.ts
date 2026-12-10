@@ -1,5 +1,6 @@
 import {
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 } from "@workbench/sdk";
@@ -45,6 +46,7 @@ export const findLayoutOperation = defineOperation({
 	right: layoutArrange.name,
 	input: z.object({}),
 	output: foundLayout,
+	errors: defineOperationErrors({}),
 	execute: async (_input, ctx) => {
 		const [row] = z
 			.array(storedLayout)
@@ -71,6 +73,7 @@ export const saveLayoutOperation = defineOperation({
 	right: layoutArrange.name,
 	input: layoutSchema,
 	output: z.object({ savedAt: z.iso.datetime() }),
+	errors: defineOperationErrors({}),
 	execute: async (layout, ctx) => {
 		const savedAt = await saveActorLayout(ctx, layout);
 		return { savedAt: savedAt.toISOString() };

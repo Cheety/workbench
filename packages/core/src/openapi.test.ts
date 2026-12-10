@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { defineOperation, definePlugin } from "@workbench/sdk";
 import { z } from "zod";
+import { coreOperations } from "./core-operations.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import type { PluginPackage } from "./kernel.ts";
 import {
@@ -9,12 +10,17 @@ import {
 	type OpenApiDocument,
 	type OpenApiOperation,
 } from "./openapi.ts";
+import { NO_OVERRIDES } from "./overrides.ts";
+import { NO_ATTEMPTED_PLUGINS } from "./plugin-administration.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
+import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
+import { NO_SETTINGS } from "./settings.ts";
 import {
 	API_INSTANCE_WORKSPACE,
 	type ApiInstance,
 	startApiInstance,
 } from "./testing/api-instance.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const PACKAGES_DIRECTORY = new URL("../../", import.meta.url).pathname;
 
@@ -550,6 +556,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 			"200",
 			"401",
 			"403",
+			"422",
 			"default",
 		]);
 		expect(responses).toMatchObject({
@@ -568,6 +575,22 @@ describe("the OpenAPI document of the HTTP API", () => {
 												"invalid_csrf_token",
 											],
 										},
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+			"422": {
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: {
+										code: { enum: ["core.invalid_cursor"] },
 									},
 								},
 							],
@@ -921,5 +944,22 @@ describe("the OpenAPI document of the HTTP API", () => {
 		const committed: unknown = await Bun.file(OPENAPI_DOCUMENT_PATH).json();
 
 		expect(committed).toEqual(expected);
+	});
+});
+
+describe("the operations of the core", () => {
+	test("declare their domain errors", () => {
+		const undeclared = coreOperations({
+			settings: NO_SETTINGS,
+			linkTypes: new Set(),
+			overrides: NO_OVERRIDES,
+			registrations: NO_REGISTRATIONS,
+			attempted: NO_ATTEMPTED_PLUGINS,
+			workbenchVersion: WORKBENCH_VERSION,
+		})
+			.filter((operation) => operation.declaredErrors === null)
+			.map((operation) => operation.name);
+
+		expect(undeclared).toEqual([]);
 	});
 });

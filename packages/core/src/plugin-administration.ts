@@ -1,4 +1,9 @@
-import { defineRight, OperationError, type Sql } from "@workbench/sdk";
+import {
+	defineOperationErrors,
+	defineRight,
+	OperationError,
+	type Sql,
+} from "@workbench/sdk";
 import { z } from "zod";
 import {
 	InvalidArtifactError,
@@ -290,6 +295,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: z.object({}),
 			output: installedPlugins,
+			errors: defineOperationErrors({}),
 			execute: async (_input, ctx) => {
 				const dataDeletions = new Set(await pluginsWithDataDeletion(ctx.sql));
 				const updates = new Map(
@@ -392,6 +398,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: z.object({}),
 			output: restartStatus,
+			errors: defineOperationErrors({}),
 			execute: async (_input, ctx) => {
 				const pendingPlugins = await pendingPluginsOf(ctx.sql);
 				return {
@@ -503,6 +510,7 @@ export const restartInstanceOperation = defineInstanceOperation({
 	right: instanceRestart.name,
 	input: z.object({}),
 	output: z.object({}),
+	errors: defineOperationErrors({}),
 	auditSubject: () => NO_AUDIT_SUBJECT,
 	execute: async (_input, ctx) => {
 		ctx.requestRestart();

@@ -1,6 +1,7 @@
 import {
 	type Actor,
 	type ActorId,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 } from "@workbench/sdk";
@@ -19,6 +20,7 @@ import {
 	NO_AUDIT_SUBJECT,
 } from "./audit-subject.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	newestFirstPageRequestFields,
@@ -32,11 +34,15 @@ import {
 } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import {
+	activeServiceAccountErrors,
 	getServiceAccount,
 	holdActiveServiceAccount,
+	instanceAdminServiceAccountErrors,
 	MAX_VALID_DAYS,
+	pluginServiceAccountErrors,
 	refusePluginServiceAccount,
 	serviceAccountManage,
+	serviceAccountNotFoundErrors,
 } from "./service-accounts.ts";
 import { expiryAfter } from "./valid-days.ts";
 
@@ -179,12 +185,47 @@ function auditedLimitsOf(created: {
 	};
 }
 
+const notAServiceAccountErrors = defineOperationErrors({
+	not_a_service_account: {
+		kind: "rejected",
+		description: "only a service account holds API tokens",
+	},
+});
+
+const tokenScopeErrors = defineOperationErrors({
+	unknown_scope_operation: {
+		kind: "rejected",
+		description: "the token scope names an operation that does not exist",
+	},
+	token_scope_exceeded: {
+		kind: "rejected",
+		description: "the requested scope or expiry exceeds the calling API token",
+	},
+});
+
+const apiTokenNotFoundErrors = defineOperationErrors({
+	api_token_not_found: {
+		kind: "not_found",
+		description: "the service account holds no API token with this id",
+	},
+});
+
 export const createApiTokenOperation = defineInstanceOperation({
 	name: "createApiToken",
 	kind: "mutation",
 	right: apiTokenManage.name,
 	input: z.object(requestedToken),
 	output: z.object(createdTokenOutput),
+	errors: defineOperationErrors({
+		...notAServiceAccountErrors,
+		...tokenScopeErrors,
+		calling_token_invalid: {
+			kind: "rejected",
+			description:
+				"the API token of the call was revoked or expired while the call ran",
+		},
+		...activeServiceAccountErrors,
+	}),
 	execute: async (requested, ctx) => {
 		const holder = holderOf(ctx);
 		const scope = scopeOf(ctx, requested);
@@ -221,6 +262,12 @@ export const createServiceAccountApiTokenOperation = defineInstanceOperation({
 	right: serviceAccountManage.name,
 	input: z.object({ serviceAccount: actorIdInputSchema, ...requestedToken }),
 	output: z.object({ serviceAccount: actorIdSchema, ...createdTokenOutput }),
+	errors: defineOperationErrors({
+		...instanceAdminServiceAccountErrors,
+		...activeServiceAccountErrors,
+		...pluginServiceAccountErrors,
+		...tokenScopeErrors,
+	}),
 	execute: async ({ serviceAccount, ...requested }, ctx) => {
 		const member: Actor = { kind: "service_account", id: serviceAccount };
 		if (ctx.isInstanceAdmin(member))
@@ -312,6 +359,10 @@ export const listApiTokensOperation = defineInstanceOperation({
 	right: apiTokenManage.name,
 	input: newestFirstPageRequest,
 	output: listedTokensOutput,
+	errors: defineOperationErrors({
+		...notAServiceAccountErrors,
+		...invalidCursorErrors,
+	}),
 	execute: (request, ctx) => listApiTokensOf(ctx, holderOf(ctx), request),
 });
 
@@ -324,6 +375,10 @@ export const listServiceAccountApiTokensOperation = defineInstanceOperation({
 		...newestFirstPageRequestFields,
 	}),
 	output: listedTokensOutput,
+	errors: defineOperationErrors({
+		...serviceAccountNotFoundErrors,
+		...invalidCursorErrors,
+	}),
 	execute: async ({ serviceAccount, ...request }, ctx) => {
 		const holder = await getServiceAccount(ctx.sql, serviceAccount);
 		return listApiTokensOf(ctx, holder.id, request);
@@ -369,6 +424,10 @@ export const revokeApiTokenOperation = defineInstanceOperation({
 	right: apiTokenManage.name,
 	input: z.object({ id: z.uuid() }),
 	output: z.object(revokedTokenOutput),
+	errors: defineOperationErrors({
+		...notAServiceAccountErrors,
+		...apiTokenNotFoundErrors,
+	}),
 	execute: ({ id }, ctx) => revokeApiTokenOf(ctx, holderOf(ctx), id),
 	auditSubject: ({ id }) => ({ ...NO_AUDIT_SUBJECT, apiToken: id }),
 });
@@ -379,6 +438,11 @@ export const revokeServiceAccountApiTokenOperation = defineInstanceOperation({
 	right: serviceAccountManage.name,
 	input: z.object({ serviceAccount: actorIdInputSchema, id: z.uuid() }),
 	output: z.object({ serviceAccount: actorIdSchema, ...revokedTokenOutput }),
+	errors: defineOperationErrors({
+		...instanceAdminServiceAccountErrors,
+		...serviceAccountNotFoundErrors,
+		...apiTokenNotFoundErrors,
+	}),
 	execute: async ({ serviceAccount, id }, ctx) => {
 		const member: Actor = { kind: "service_account", id: serviceAccount };
 		if (ctx.isInstanceAdmin(member))

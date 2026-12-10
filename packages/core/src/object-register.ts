@@ -13,7 +13,12 @@ import {
 import type { SQL } from "bun";
 import { z } from "zod";
 import { CAMEL_CASE } from "./camel-case.ts";
-import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	pageOf,
+	pageRequestFields,
+} from "./keyset-pages.ts";
 import { MAX_TITLE_LENGTH } from "./object-title.ts";
 import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
@@ -216,6 +221,7 @@ export const searchObjectsOperation = defineOperation({
 		...pageRequestFields(MAX_CURSOR_LENGTH),
 	}),
 	output: objectPage,
+	errors: invalidCursorErrors,
 	execute: async ({ query, limit, cursor }, ctx) => {
 		await ctx.sql`SET LOCAL plan_cache_mode = force_custom_plan`;
 		const page = await pageOf(foundObjects, { limit, cursor }, (after, upTo) =>

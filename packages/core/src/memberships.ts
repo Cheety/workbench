@@ -2,6 +2,7 @@ import {
 	ACTOR_KINDS,
 	type Actor,
 	actorId,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
@@ -15,8 +16,11 @@ import { quote } from "./quote.ts";
 import { revokeChannelAccess } from "./realtime.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
-import { holdActiveServiceAccount } from "./service-accounts.ts";
-import { holdActiveUser } from "./users.ts";
+import {
+	activeServiceAccountErrors,
+	holdActiveServiceAccount,
+} from "./service-accounts.ts";
+import { activeUserErrors, holdActiveUser } from "./users.ts";
 
 export type NewMembership = {
 	readonly workspace: WorkspaceId;
@@ -151,6 +155,14 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 		actor: grantedMemberActor,
 		role: roleNameSchema,
 	}),
+	errors: defineOperationErrors({
+		unknown_role: {
+			kind: "not_found",
+			description: "no role has this name",
+		},
+		...activeServiceAccountErrors,
+		...activeUserErrors,
+	}),
 	execute: async ({ actor, role }, ctx) => {
 		if ((await shareRole(ctx.sql, role)) === "no_role")
 			throw new OperationError(
@@ -187,6 +199,7 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 	right: membershipManage.name,
 	input: z.object({ actor: memberActor }),
 	output: z.object({ revoked: z.boolean(), role: roleNameSchema.nullable() }),
+	errors: defineOperationErrors({}),
 	execute: async ({ actor }, ctx) => {
 		const revoked = onlyMembershipOf(
 			await ctx.sql`

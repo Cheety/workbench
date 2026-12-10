@@ -1,4 +1,5 @@
 import {
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	OVERRIDE_KINDS,
@@ -228,6 +229,7 @@ export function overrideOperationsOf(overrides: DeclaredOverrides) {
 		right: overrideRead.name,
 		input: z.object({}),
 		output: listedOverrides,
+		errors: defineOperationErrors({}),
 		execute: async (_input, ctx) => {
 			const approvals = z.array(approvalRow).parse(
 				await ctx.sql`
@@ -251,6 +253,16 @@ export function overrideOperationsOf(overrides: DeclaredOverrides) {
 		right: overrideAdminister.name,
 		input: namedOverride,
 		output: approvalState,
+		errors: defineOperationErrors({
+			override_not_found: {
+				kind: "not_found",
+				description: "no active plugin declares this override",
+			},
+			override_taken: {
+				kind: "conflict",
+				description: "another plugin already overrides the view or command",
+			},
+		}),
 		execute: async (named, ctx) => {
 			const { plugin, kind, target } = getOverride(overrides, named);
 			await ctx.sql`
@@ -282,6 +294,7 @@ export function overrideOperationsOf(overrides: DeclaredOverrides) {
 		right: overrideAdminister.name,
 		input: namedOverride,
 		output: approvalState,
+		errors: defineOperationErrors({}),
 		execute: async (named, ctx) => {
 			await ctx.sql`
 				DELETE FROM core.override_approvals

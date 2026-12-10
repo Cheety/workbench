@@ -1,6 +1,7 @@
 import {
 	type Actor,
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 	OperationError,
@@ -11,7 +12,12 @@ import {
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { EFFECTIVE_LEVELS } from "./effective-level.ts";
-import { type Keyset, type PageRequest, pageOf } from "./keyset-pages.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	type PageRequest,
+	pageOf,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type SettingName, settingNameOf } from "./setting-name.ts";
@@ -416,6 +422,35 @@ export function settingAuditSubject(output: unknown): AuditSubject {
 	return { ...NO_AUDIT_SUBJECT, setting: changedSetting.parse(output).setting };
 }
 
+const settingNotFoundErrors = defineOperationErrors({
+	setting_not_found: {
+		kind: "not_found",
+		description: "no active plugin and not the core declares the setting",
+	},
+});
+
+const setInstanceSettingErrors = defineOperationErrors({
+	...settingNotFoundErrors,
+	setting_level_not_allowed: {
+		kind: "rejected",
+		description: "the setting takes no value on this level",
+	},
+	invalid_setting_value: {
+		kind: "rejected",
+		description:
+			"the schema of the setting rejects the value, or it exceeds the size limit",
+	},
+});
+
+const setLockableSettingErrors = defineOperationErrors({
+	...setInstanceSettingErrors,
+	setting_locked: {
+		kind: "conflict",
+		description:
+			"the setting is locked by the instance admin and takes no value on this level",
+	},
+});
+
 /** The operations on the settings that the active plugins declare. */
 export function settingOperationsOf(declared: DeclaredSettings) {
 	const listSettings = defineOperation({
@@ -425,6 +460,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingRead.name,
 		input: settingPageRequest,
 		output: listedSettings,
+		errors: invalidCursorErrors,
 		execute: async (request, ctx) => {
 			const page = await settingPageOf(declared, request);
 			return {
@@ -454,6 +490,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingConfigure.name,
 		input: settingWithValue,
 		output: changedValue,
+		errors: setLockableSettingErrors,
 		execute: (input, ctx) =>
 			setValue(
 				declared,
@@ -470,6 +507,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingConfigure.name,
 		input: namedSetting,
 		output: clearedValue,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -485,6 +523,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: settingPageRequest,
 		output: listedSettings,
+		errors: invalidCursorErrors,
 		execute: async (request, ctx) => {
 			const page = await settingPageOf(declared, request);
 			return {
@@ -519,6 +558,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingChoose.name,
 		input: settingPageRequest,
 		output: listedSettings,
+		errors: invalidCursorErrors,
 		execute: async (request, ctx) => {
 			const page = await settingPageOf(independentOfWorkspaces, request);
 			return {
@@ -542,6 +582,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: settingWithValue,
 		output: changedValue,
+		errors: setInstanceSettingErrors,
 		execute: (input, ctx) =>
 			setValue(declared, ctx, { level: "instance" }, input),
 		auditSubject: (_input, output) => settingAuditSubject(output),
@@ -553,6 +594,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: namedSetting,
 		output: clearedValue,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -568,6 +610,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: namedSetting,
 		output: lockState,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -585,6 +628,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: namedSetting,
 		output: lockState,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -600,6 +644,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingChoose.name,
 		input: settingWithValue,
 		output: changedValue,
+		errors: setLockableSettingErrors,
 		execute: (input, ctx) =>
 			setValue(declared, ctx, { level: "user", actor: ctx.actor }, input),
 		auditSubject: (_input, output) => settingAuditSubject(output),
@@ -611,6 +656,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingChoose.name,
 		input: namedSetting,
 		output: clearedValue,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`

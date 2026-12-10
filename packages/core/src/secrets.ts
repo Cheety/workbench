@@ -1,6 +1,7 @@
 import {
 	type Actor,
 	type ActorId,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 	OperationError,
@@ -249,6 +250,7 @@ export const listPersonalSecretsOperation = defineInstanceOperation({
 	right: personalSecretManage.name,
 	input: z.object({}),
 	output: z.object({ secrets: z.array(listedSecret) }),
+	errors: defineOperationErrors({}),
 	execute: async (_input, ctx) => {
 		const holder = personalHolderOf(ctx.actor);
 		const rows = z.array(storedSecret).parse(
@@ -289,6 +291,12 @@ export const setPersonalSecretOperation = defineInstanceOperation({
 		scope: secretScope,
 		updatedAt: z.iso.datetime(),
 	}),
+	errors: defineOperationErrors({
+		too_many_secrets: {
+			kind: "rejected",
+			description: "an actor keeps as many personal secrets as it may",
+		},
+	}),
 	execute: async ({ name, value }, ctx) => {
 		const holder = personalHolderOf(ctx.actor);
 		const at = ctx.now();
@@ -313,6 +321,7 @@ export const removePersonalSecretOperation = defineInstanceOperation({
 	right: personalSecretManage.name,
 	input: z.object({ name: secretName }),
 	output: z.object({ name: z.string() }),
+	errors: defineOperationErrors({}),
 	execute: async ({ name }, ctx) => {
 		const holder = personalHolderOf(ctx.actor);
 		await ctx.sql`

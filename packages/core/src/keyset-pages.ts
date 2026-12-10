@@ -1,5 +1,12 @@
-import { OperationError } from "@workbench/sdk";
+import { defineOperationErrors, OperationError } from "@workbench/sdk";
 import { z } from "zod";
+
+export const invalidCursorErrors = defineOperationErrors({
+	invalid_cursor: {
+		kind: "rejected",
+		description: "the cursor does not name a position in the list",
+	},
+});
 
 const MAX_PAGE_SIZE = 100;
 

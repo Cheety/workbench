@@ -1,4 +1,5 @@
 import {
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
@@ -8,7 +9,12 @@ import {
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { DAY_MS } from "./day.ts";
-import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	pageOf,
+	pageRequestSchema,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { revokeChannelAccess } from "./realtime.ts";
 import { roleNameSchema } from "./role-name.ts";
@@ -61,6 +67,7 @@ export const createWorkspaceOperation = defineInstanceOperation({
 		name: z.string().trim().min(1).max(MAX_WORKSPACE_NAME_LENGTH),
 	}),
 	output: workspace,
+	errors: defineOperationErrors({}),
 	execute: async ({ name }, ctx) => {
 		const id = workspaceId(ctx.newId());
 		await createWorkspace(ctx.sql, { id, name, createdAt: ctx.now() });
@@ -101,6 +108,13 @@ function workspaceNotFound(): OperationError {
 	);
 }
 
+const workspaceNotFoundErrors = defineOperationErrors({
+	workspace_not_found: {
+		kind: "not_found",
+		description: "no workspace has this id",
+	},
+});
+
 const deletedWorkspace = workspace.extend({
 	deletedAt: z.iso.datetime(),
 	restorableUntil: z.iso.datetime(),
@@ -127,6 +141,7 @@ export const deleteWorkspaceOperation = defineInstanceOperation({
 	right: workspaceDelete.name,
 	input: z.object({ workspace: workspaceIdInputSchema }),
 	output: deletedWorkspace,
+	errors: workspaceNotFoundErrors,
 	execute: async ({ workspace }, ctx) => {
 		const deleted = onlyWorkspaceDeletionOf(
 			await ctx.sql`
@@ -155,6 +170,7 @@ export const restoreWorkspaceOperation = defineInstanceOperation({
 	right: workspaceRestore.name,
 	input: z.object({ workspace: workspaceIdInputSchema }),
 	output: workspace,
+	errors: workspaceNotFoundErrors,
 	execute: async ({ workspace }, ctx) => {
 		const restored = onlyWorkspaceDeletionOf(
 			await ctx.sql`
@@ -211,6 +227,7 @@ export const listWorkspacesOperation = defineInstanceOperation({
 	right: workspaceList.name,
 	input: pageRequestSchema(MAX_CURSOR_LENGTH),
 	output: workspacePage,
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedWorkspaces, request, (after, upTo) =>
 			after === null

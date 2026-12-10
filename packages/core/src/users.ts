@@ -2,6 +2,7 @@ import {
 	type Actor,
 	type ActorId,
 	actorId,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
@@ -14,6 +15,7 @@ import { actorIdInputSchema, actorIdSchema } from "./actor-id.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
@@ -295,12 +297,39 @@ const affectedUser = (
 	member: { kind: "user", id },
 });
 
+const userNotFoundErrors = defineOperationErrors({
+	user_not_found: {
+		kind: "not_found",
+		description: "no user has this id",
+	},
+});
+
+export const activeUserErrors = defineOperationErrors({
+	...userNotFoundErrors,
+	user_deactivated: {
+		kind: "rejected",
+		description: "the user is deactivated and gets no further membership",
+	},
+});
+
+const instanceAdminUserErrors = defineOperationErrors({
+	instance_admin_user: {
+		kind: "rejected",
+		description:
+			"a user that is an instance admin is not deactivated or deleted",
+	},
+});
+
 export const deactivateUserOperation = defineInstanceOperation({
 	name: "deactivateUser",
 	kind: "mutation",
 	right: userManage.name,
 	input: z.object({ user: actorIdInputSchema }),
 	output: describedUser,
+	errors: defineOperationErrors({
+		...instanceAdminUserErrors,
+		...userNotFoundErrors,
+	}),
 	execute: async ({ user }, ctx) => {
 		const member = manageableUser(ctx, user);
 		const deactivated = onlyUserOf(
@@ -331,6 +360,14 @@ export const deleteUserOperation = defineInstanceOperation({
 	right: userManage.name,
 	input: z.object({ user: actorIdInputSchema }),
 	output: deletedUser,
+	errors: defineOperationErrors({
+		...instanceAdminUserErrors,
+		...userNotFoundErrors,
+		user_not_deactivated: {
+			kind: "rejected",
+			description: "only a deactivated user is deleted",
+		},
+	}),
 	execute: async ({ user }, ctx) => {
 		manageableUser(ctx, user);
 		const held = await holdUser(ctx.sql, user);
@@ -385,6 +422,7 @@ export const listUsersOperation = defineInstanceOperation({
 		users: z.array(describedUser),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedUsers, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;

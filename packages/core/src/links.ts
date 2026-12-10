@@ -1,6 +1,7 @@
 import {
 	type AccessedObject,
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 	OperationError,
@@ -8,7 +9,12 @@ import {
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
-import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	pageOf,
+	pageRequestFields,
+} from "./keyset-pages.ts";
 import { MAX_LINK_TYPE_LENGTH } from "./link-types.ts";
 import {
 	MAX_ID_LENGTH,
@@ -205,6 +211,16 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 		right: linkEdit.name,
 		input: z.object({ from: objectRef, to: objectRef, type: linkType }),
 		output: z.object({ from: objectRef, to: objectRef, type: z.string() }),
+		errors: defineOperationErrors({
+			undeclared_link_type: {
+				kind: "rejected",
+				description: "no active plugin declares the link type",
+			},
+			self_link: {
+				kind: "rejected",
+				description: "an object cannot link to itself",
+			},
+		}),
 		execute: async ({ from, to, type }, ctx) => {
 			await requireRegistered(ctx, from);
 			await requireRegistered(ctx, to);
@@ -247,6 +263,7 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 			...pageRequestFields(MAX_CURSOR_LENGTH),
 		}),
 		output: linkPage,
+		errors: invalidCursorErrors,
 		execute: async ({ object, limit, cursor }, ctx) => {
 			await requireRegistered(ctx, object);
 			const page = await pageOf(
@@ -268,6 +285,7 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 			...pageRequestFields(MAX_CURSOR_LENGTH),
 		}),
 		output: linkPage,
+		errors: invalidCursorErrors,
 		execute: async ({ object, type, limit, cursor }, ctx) => {
 			await requireRegistered(ctx, object);
 			const page = await pageOf(

@@ -1,4 +1,8 @@
-import { defineRight, OPERATION_KINDS } from "@workbench/sdk";
+import {
+	defineOperationErrors,
+	defineRight,
+	OPERATION_KINDS,
+} from "@workbench/sdk";
 import { z } from "zod";
 import type { ListedContribution } from "./contribution-registry.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
@@ -63,6 +67,7 @@ export function listPluginRegistrationsOf(registrations: ActiveRegistrations) {
 		right: registrationRead.name,
 		input: z.object({}),
 		output: listedRegistrations,
+		errors: defineOperationErrors({}),
 		execute: async () => ({ plugins: [...registrations] }),
 	});
 }
