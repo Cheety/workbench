@@ -127,6 +127,17 @@ export async function logOut(session: Session): Promise<void> {
 		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
 }
 
+export function instanceOperationPath(operation: string): string {
+	return `/api/operations/${operation}`;
+}
+
+export function workspaceOperationPath(
+	workspace: string,
+	operation: string,
+): string {
+	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
+}
+
 /**
  * Calls an operation of the HTTP API in the session, with its CSRF token, and
  * returns the answer as unchecked JSON. Throws `UnexpectedResponseError` for

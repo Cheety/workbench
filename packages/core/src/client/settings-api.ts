@@ -3,8 +3,10 @@ import { z } from "zod";
 import { EFFECTIVE_LEVELS } from "../effective-level.ts";
 import {
 	callOperation,
+	instanceOperationPath,
 	type Session,
 	UnexpectedResponseError,
+	workspaceOperationPath,
 } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
 
@@ -102,14 +104,6 @@ const CLEAR_OPERATIONS: Readonly<Record<SettingLevel, string>> = {
 	workspace: "core.clearWorkspaceSetting",
 	user: "core.clearUserSetting",
 };
-
-function instanceOperationPath(operation: string): string {
-	return `/api/operations/${operation}`;
-}
-
-function workspaceOperationPath(workspace: string, operation: string): string {
-	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
-}
 
 function pathOn(target: SettingTarget, operation: string): string {
 	return target.level === "workspace"

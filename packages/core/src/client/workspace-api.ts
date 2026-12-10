@@ -5,6 +5,7 @@ import {
 	callOperation,
 	type Session,
 	UnexpectedResponseError,
+	workspaceOperationPath,
 } from "./session.ts";
 
 const WORKSPACE_PAGE_SIZE = 100;
@@ -68,10 +69,6 @@ export type WorkspaceLayoutPublication =
 			readonly workspaceLayout: WorkspaceLayoutSummary;
 	  }
 	| { readonly kind: "forbidden" };
-
-function workspaceOperationPath(workspace: string, operation: string): string {
-	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
-}
 
 export function shellWorkspaceOf(
 	session: Session,

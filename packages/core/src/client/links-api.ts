@@ -3,6 +3,7 @@ import {
 	callOperation,
 	type Session,
 	UnexpectedResponseError,
+	workspaceOperationPath,
 } from "./session.ts";
 
 const FOUND_OBJECTS_PAGE_SIZE = 20;
@@ -58,10 +59,6 @@ type LinkPageQuery = {
 };
 
 export type LinkPageRequest = LinkPageQuery & { readonly cursor: string };
-
-function workspaceOperationPath(workspace: string, operation: string): string {
-	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
-}
 
 export async function searchObjects(
 	session: Session,

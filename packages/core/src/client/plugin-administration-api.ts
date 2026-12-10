@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { AUDITED_PLUGIN_DATA } from "../audit-subject.ts";
-import { callOperation, type Session } from "./session.ts";
+import {
+	callOperation,
+	instanceOperationPath,
+	type Session,
+} from "./session.ts";
 
 const installedPluginsSchema = z.object({
 	isRestartPending: z.boolean(),
@@ -130,10 +134,6 @@ export type OfferedDowngrade = InstalledPlugin & {
 };
 
 export const PLUGIN_REQUIRED = "core.plugin_required";
-
-function instanceOperationPath(operation: string): string {
-	return `/api/operations/${operation}`;
-}
 
 export async function listInstalledPlugins(
 	session: Session,
