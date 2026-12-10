@@ -18,7 +18,15 @@ const PASSWORD = "correct horse battery staple";
 const instances: ApiInstance[] = [];
 
 afterEach(async () => {
-	for (const instance of instances.splice(0)) await instance.stop();
+	const started = instances.splice(0);
+	for (const instance of started) await instance.stop();
+	expect(
+		started.flatMap((instance) =>
+			instance.logEntries.filter(
+				({ message }) => message === "operation answered an undeclared error",
+			),
+		),
+	).toEqual([]);
 });
 
 async function startInstance(

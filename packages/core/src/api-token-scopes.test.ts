@@ -15,6 +15,7 @@ import {
 	type ApiInstance,
 	startApiInstance,
 } from "./testing/api-instance.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	startOperationHarness,
@@ -72,8 +73,16 @@ const instances: ApiInstance[] = [];
 const harnesses: OperationHarness[] = [];
 
 afterEach(async () => {
-	for (const instance of instances.splice(0)) await instance.stop();
+	const started = instances.splice(0);
+	for (const instance of started) await instance.stop();
 	for (const harness of harnesses.splice(0)) await harness.stop();
+	expect(
+		started.flatMap((instance) =>
+			instance.logEntries.filter(
+				({ message }) => message === "operation answered an undeclared error",
+			),
+		),
+	).toEqual([]);
 });
 
 async function startLedgerInstance(): Promise<ApiInstance> {
@@ -1038,8 +1047,11 @@ describe("the API tokens of an actor", () => {
 	});
 
 	test("cannot be created by a user, who holds no API tokens yet", async () => {
-		const harness = await startOperationHarness({ plugins: [ledger] });
-		harnesses.push(harness);
+		const rawHarness = await startOperationHarness({ plugins: [ledger] });
+		harnesses.push(rawHarness);
+		const harness = expectingDeclaredErrors(rawHarness, [
+			"core.createApiToken",
+		]);
 
 		const created = await harness.call({
 			actor: {

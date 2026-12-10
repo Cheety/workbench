@@ -12,11 +12,17 @@ import {
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
 import type { OperationResult } from "./operation-call.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type OperationHarnessOptions,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.listAuditEntries",
+	"core.listInstanceAuditEntries",
+];
 
 const ALICE: Actor = {
 	kind: "user",
@@ -173,7 +179,7 @@ async function startLedger(
 	});
 	harnesses.push(harness);
 	await createUsers(harness);
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 type SettableClock = {

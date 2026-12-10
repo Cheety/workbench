@@ -6,12 +6,19 @@ import {
 	definePlugin,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type OperationResult,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.listOverrides",
+	"core.approveOverride",
+	"core.revokeOverride",
+];
 
 const ADMIN: Actor = {
 	kind: "service_account",
@@ -98,7 +105,7 @@ async function startInstance(
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 function call(

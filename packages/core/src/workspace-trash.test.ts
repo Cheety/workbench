@@ -10,11 +10,19 @@ import {
 	eventSubscriptionCapability,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.deleteWorkspace",
+	"core.restoreWorkspace",
+	"core.listWorkspaces",
+	"core.listInstanceAuditEntries",
+];
 
 const ADMIN: Actor = {
 	kind: "service_account",
@@ -75,7 +83,7 @@ async function startLedger(clock: Clock): Promise<OperationHarness> {
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 function deleteWorkspace(
@@ -562,7 +570,7 @@ async function startJournal(
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 async function recordEntryIn(

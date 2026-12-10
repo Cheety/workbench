@@ -12,11 +12,14 @@ import {
 	eventSubscriptionCapability,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = ["core.listPluginRegistrations"];
 
 const ALICE: Actor = {
 	kind: "user",
@@ -113,8 +116,9 @@ async function registrationsSeenBy(
 	actor: Actor,
 	plugins: readonly PluginPackage[],
 ): Promise<unknown> {
-	const harness = await startOperationHarness({ plugins });
-	harnesses.push(harness);
+	const rawHarness = await startOperationHarness({ plugins });
+	harnesses.push(rawHarness);
+	const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 	await harness.createUser({ id: actor.id, name: "alice" });
 	const listed = await harness.call({
 		actor,

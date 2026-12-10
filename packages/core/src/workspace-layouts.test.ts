@@ -3,10 +3,18 @@ import type { Actor } from "@workbench/sdk";
 import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import type { OperationResult } from "./operation-call.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.publishLayout",
+	"core.listWorkspaceLayouts",
+	"core.getWorkspaceLayout",
+	"core.adoptWorkspaceLayout",
+];
 
 const ADMIN: Actor = {
 	kind: "service_account",
@@ -78,7 +86,7 @@ async function startInstance(): Promise<OperationHarness> {
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 async function publishLayout(

@@ -11,11 +11,18 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { OperationResult } from "./operation-call.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.linkObjects",
+	"core.listLinks",
+	"core.listBacklinks",
+];
 
 const ALICE: Actor = {
 	kind: "user",
@@ -124,7 +131,7 @@ async function startInstanceAlongside(
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 async function succeeded(

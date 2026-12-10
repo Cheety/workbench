@@ -12,6 +12,7 @@ import {
 	deleteDataOfUninstalledPlugins,
 	pluginsWithDataDeletion,
 } from "./plugin-data-deletions.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type FakeSource,
@@ -25,6 +26,14 @@ import {
 } from "./testing/operation-harness.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.addSource",
+	"core.installPlugin",
+	"core.activatePlugin",
+	"core.previewPluginUninstallation",
+	"core.uninstallPlugin",
+];
 
 const ADMIN: Actor = {
 	kind: "service_account",
@@ -143,7 +152,7 @@ function installGallery(instance: {
 async function startInstance(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
-	const harness = await startOperationHarness({
+	const rawHarness = await startOperationHarness({
 		plugins: [GALLERY_PACKAGE],
 		instanceAdmins: [ADMIN],
 		connections: 2,
@@ -153,7 +162,8 @@ async function startInstance(): Promise<Instance> {
 			maxArtifactBytes: MAX_ARTIFACT_BYTES,
 		}),
 	});
-	stops.push(harness.stop);
+	stops.push(rawHarness.stop);
+	const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	const workspace = await harness.createWorkspace("Pictures", [
 		{ actor: ALICE, role: "owner" },

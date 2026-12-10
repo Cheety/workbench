@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
 import { actorId } from "@workbench/sdk";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type OperationResult,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.listPersonalSecrets",
+	"core.setPersonalSecret",
+	"core.removePersonalSecret",
+];
 
 const ALICE: Actor = {
 	kind: "user",
@@ -43,7 +50,7 @@ async function startInstance(
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 function setPersonalSecret(

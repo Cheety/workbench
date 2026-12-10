@@ -28,7 +28,15 @@ const cleanups: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-	for (const instance of instances.splice(0)) await instance.stop();
+	const started = instances.splice(0);
+	for (const instance of started) await instance.stop();
+	expect(
+		started.flatMap((instance) =>
+			instance.logEntries.filter(
+				({ message }) => message === "operation answered an undeclared error",
+			),
+		),
+	).toEqual([]);
 });
 
 async function startInstance(): Promise<ApiInstance> {

@@ -11,11 +11,26 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { OperationResult } from "./operation-call.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+
+const CHECKED_OPERATIONS = [
+	"core.listSettings",
+	"core.setWorkspaceSetting",
+	"core.clearWorkspaceSetting",
+	"core.listInstanceSettings",
+	"core.listPersonalSettings",
+	"core.setInstanceSetting",
+	"core.clearInstanceSetting",
+	"core.lockSetting",
+	"core.unlockSetting",
+	"core.setUserSetting",
+	"core.clearUserSetting",
+];
 
 const ADMIN: Actor = {
 	kind: "service_account",
@@ -124,7 +139,7 @@ async function startInstance(): Promise<OperationHarness> {
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 async function startInstanceDeclaring(
@@ -142,7 +157,7 @@ async function startInstanceDeclaring(
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 async function succeeded(result: Promise<OperationResult>): Promise<unknown> {
@@ -294,8 +309,9 @@ describe("the settings listed in a workspace", () => {
 
 describe("the theme", () => {
 	test("is a setting of the core, listed without any active plugin, that offers each shipped theme on the instance and user level and is light by default", async () => {
-		const harness = await startOperationHarness({ plugins: [] });
-		harnesses.push(harness);
+		const rawHarness = await startOperationHarness({ plugins: [] });
+		harnesses.push(rawHarness);
+		const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 		await harness.createUser({ id: ALICE.id, name: "alice" });
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "viewer" },
@@ -330,8 +346,9 @@ describe("the theme", () => {
 	});
 
 	test("takes a shipped theme as the user's value and refuses any other", async () => {
-		const harness = await startOperationHarness({ plugins: [] });
-		harnesses.push(harness);
+		const rawHarness = await startOperationHarness({ plugins: [] });
+		harnesses.push(rawHarness);
+		const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 		await harness.createUser({ id: ALICE.id, name: "alice" });
 
 		const answers = [
@@ -760,7 +777,7 @@ describe("a plugin reading its setting", () => {
 		});
 		harnesses.push(harness);
 		await harness.createUser({ id: ALICE.id, name: "alice" });
-		return harness;
+		return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 	}
 
 	test("reads the effective value for the actor in the workspace", async () => {
@@ -962,7 +979,7 @@ describe("the audit entry of a change", () => {
 describe("a stored value the schema of its setting no longer accepts", () => {
 	test("is passed over for the next level, as after an update of the plugin", async () => {
 		const largest = { size: 72 };
-		const harness = await startOperationHarness({
+		const rawHarness = await startOperationHarness({
 			plugins: [
 				{
 					...EDITOR,
@@ -981,7 +998,8 @@ describe("a stored value the schema of its setting no longer accepts", () => {
 				},
 			],
 		});
-		harnesses.push(harness);
+		harnesses.push(rawHarness);
+		const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 		await harness.createUser({ id: ALICE.id, name: "alice" });
 		const workspace = await harness.createWorkspace("Accounts", [
 			{ actor: ALICE, role: "owner" },
