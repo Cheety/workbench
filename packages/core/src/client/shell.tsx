@@ -10,8 +10,6 @@ import {
 	type Ref,
 	Suspense,
 	useCallback,
-	useEffect,
-	useEffectEvent,
 	useImperativeHandle,
 	useMemo,
 	useRef,
@@ -34,7 +32,6 @@ import type {
 	SavedRegions,
 } from "./docking/docking-layout.ts";
 import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
-import { latestRequest } from "./latest-request.ts";
 import { LayoutBar } from "./layout-bar.tsx";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
@@ -50,43 +47,28 @@ import { PluginStylesheets } from "./plugin-stylesheets.ts";
 import type { OpenChannels, RealtimeChannels } from "./realtime-channels.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
-	findSession,
 	listActivePlugins,
 	logOut,
 	reportDefect,
 	type Session,
 } from "./session.ts";
-import { type ListedSetting, listPersonalSettings } from "./settings-api.ts";
 import { SettingsDialog } from "./settings-dialog.tsx";
 import {
-	addressShowing,
 	isPluginAdministrationAddress,
 	PLUGIN_ADMINISTRATION_ADDRESS,
-	readAddress,
-	type ShownAddress,
 } from "./shell-address.ts";
 import {
 	showDefaultTheme,
-	showTheme,
 	THEME_SETTING_ID,
 	themeHintsOf,
-	themeOf,
 	themeSettingLabels,
 } from "./theme.ts";
-import {
-	adoptWorkspaceLayout,
-	findLayout,
-	findWorkspaceLayout,
-	listWorkspaceLayouts,
-	listWorkspaces,
-	publishLayout,
-	saveLayout,
-	shellWorkspaceOf,
-} from "./workspace-api.ts";
-import {
-	WorkspaceLayout,
-	type WorkspaceLayoutState,
-} from "./workspace-layout.ts";
+import { useChannelReconnects } from "./use-channel-reconnects.ts";
+import { useSessionCheck } from "./use-session-check.ts";
+import { useTheme } from "./use-theme.ts";
+import { useWindowOnline } from "./use-window-online.ts";
+import { useWorkspaceLayout } from "./use-workspace-layout.ts";
+import { shellWorkspaceOf } from "./workspace-api.ts";
 
 type ShellState =
 	| { readonly kind: "checking_session" }
@@ -237,145 +219,8 @@ function ShellContent({
 	}
 }
 
-type SessionCheck = {
-	readonly isChecking: boolean;
-	readonly onChecked: (session: Session | null) => void;
-	readonly onFailed: () => void;
-};
-
-/**
- * Asks the instance for the session of the browser each time `isChecking`
- * turns true, and reports the session found, or null without one. An answer
- * to a check that another one replaced, or that was dropped, is not reported.
- */
-function useSessionCheck({ isChecking, ...check }: SessionCheck): void {
-	const [checks] = useState(latestRequest);
-	const onChecked = useEffectEvent(check.onChecked);
-	const onFailed = useEffectEvent(check.onFailed);
-	useEffect(() => {
-		if (!isChecking) return;
-		const isLatest = checks.start();
-		findSession().then(
-			(session) => {
-				if (isLatest()) onChecked(session);
-			},
-			(error: unknown) => {
-				reportDefect(error, reportError);
-				if (isLatest()) onFailed();
-			},
-		);
-		return () => {
-			checks.start();
-		};
-	}, [isChecking, checks]);
-}
-
-/** Runs `onOnline` each time the browser reports that it is back online. */
-function useWindowOnline(onOnline: () => void): void {
-	const cameOnline = useEffectEvent(onOnline);
-	useEffect(() => {
-		const listener = () => cameOnline();
-		window.addEventListener("online", listener);
-		return () => window.removeEventListener("online", listener);
-	}, []);
-}
-
 function reloadShell(): void {
 	window.location.reload();
-}
-
-function showInAddress(shown: ShownAddress): void {
-	window.history.replaceState(
-		null,
-		"",
-		addressShowing(new URL(window.location.href), shown),
-	);
-}
-
-/**
- * Shows the workspace layout the address names and keeps the address naming
- * the workspace and the workspace layout shown; reports a layout that cannot
- * be loaded through `onFailed`. Reads its arguments once, on mount: the shell
- * mounts it anew for each session.
- */
-function useWorkspaceLayout(
-	session: Session,
-	layouts: readonly LayoutPlugin[],
-	onFailed: (session: Session) => void,
-): {
-	readonly state: WorkspaceLayoutState;
-	readonly workspaceLayout: WorkspaceLayout;
-} {
-	const [state, setState] = useState<WorkspaceLayoutState>({
-		kind: "loading",
-	});
-	const [workspaceLayout] = useState(
-		() =>
-			new WorkspaceLayout({
-				api: {
-					listWorkspaces: () => listWorkspaces(session),
-					findLayout: (workspace) => findLayout(session, workspace),
-					saveLayout: (workspace, layout) =>
-						saveLayout(session, workspace, layout),
-					listWorkspaceLayouts: (workspace) =>
-						listWorkspaceLayouts(session, workspace),
-					findWorkspaceLayout: (key) => findWorkspaceLayout(session, key),
-					adoptWorkspaceLayout: (key) => adoptWorkspaceLayout(session, key),
-					publishLayout: (workspace, name, layout) =>
-						publishLayout(session, workspace, name, layout),
-				},
-				layouts,
-				onChange: (changed) => {
-					setState(changed);
-					if (changed.kind === "shown" && changed.workspace !== null)
-						showInAddress({
-							workspace: changed.workspace,
-							workspaceLayout: changed.opened?.id ?? null,
-						});
-					if (changed.kind === "failed") onFailed(session);
-				},
-				reportError,
-			}),
-	);
-	useEffect(
-		() => workspaceLayout.start(readAddress(window.location.search)),
-		[workspaceLayout],
-	);
-	return { state, workspaceLayout };
-}
-
-/**
- * Shows the theme the user's settings name, and again each time the settings
- * dialog lists them, keeping it as the hint for the next page load; shows
- * light and drops the hint once the shell for the user closes. Returns the
- * function that shows the theme among the listed settings and drops any
- * listing still pending.
- */
-function useTheme(
-	session: Session,
-): (settings: readonly ListedSetting[]) => void {
-	const [latest] = useState(latestRequest);
-	const hints = useMemo(() => themeHintsOf(window), []);
-	useEffect(() => {
-		const isLatest = latest.start();
-		listPersonalSettings(session).then(
-			(settings) => {
-				if (isLatest()) showTheme(document, hints, themeOf(settings));
-			},
-			(error: unknown) => reportDefect(error, reportError),
-		);
-		return () => {
-			latest.start();
-			showDefaultTheme(document, hints);
-		};
-	}, [latest, session, hints]);
-	return useCallback(
-		(settings: readonly ListedSetting[]) => {
-			latest.start();
-			showTheme(document, hints, themeOf(settings));
-		},
-		[latest, hints],
-	);
 }
 
 type RealtimeConnection = {
@@ -413,25 +258,18 @@ function useReloadOnOtherPlugins(
 	channels: RealtimeChannels | null,
 	loaded: readonly ActivePlugin[],
 ): void {
-	useEffect(
-		() =>
-			channels?.watchReconnects(() => {
-				listActivePlugins().then(
-					(active) => {
-						if (!isSamePluginSet(loaded, active)) window.location.reload();
-					},
-					(error: unknown) => reportDefect(error, reportError),
-				);
-			}),
-		[channels, loaded],
-	);
+	useChannelReconnects(channels, () => {
+		listActivePlugins().then(
+			(active) => {
+				if (!isSamePluginSet(loaded, active)) window.location.reload();
+			},
+			(error: unknown) => reportDefect(error, reportError),
+		);
+	});
 }
 
 function useReloadOnReconnect(channels: RealtimeChannels | null): void {
-	useEffect(
-		() => channels?.watchReconnects(() => window.location.reload()),
-		[channels],
-	);
+	useChannelReconnects(channels, () => window.location.reload());
 }
 
 function AdministeringPlugins({
