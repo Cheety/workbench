@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { z } from "zod";
 import { Secret } from "./config.ts";
 import { createLogger, type LogLevel } from "./logger.ts";
+
+const logEntry = z.record(z.string(), z.unknown());
 
 function captureLogger(level: LogLevel) {
 	const lines: string[] = [];
@@ -9,7 +12,10 @@ function captureLogger(level: LogLevel) {
 		now: () => new Date("2026-11-26T08:15:30.123Z"),
 		write: (line) => lines.push(line),
 	});
-	return { logger, entries: () => lines.map((line) => JSON.parse(line)) };
+	return {
+		logger,
+		entries: () => lines.map((line) => logEntry.parse(JSON.parse(line))),
+	};
 }
 
 describe("createLogger", () => {

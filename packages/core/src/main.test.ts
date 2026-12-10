@@ -168,7 +168,8 @@ function occupyPort(): number {
 	return occupiedPort.port;
 }
 
-type LogEntry = Record<string, unknown>;
+const logEntry = z.record(z.string(), z.unknown());
+type LogEntry = z.infer<typeof logEntry>;
 
 function readLog(stream: ReadableStream<Uint8Array>) {
 	const reader = stream.getReader();
@@ -180,7 +181,7 @@ function readLog(stream: ReadableStream<Uint8Array>) {
 			if (end !== -1) {
 				const line = buffered.slice(0, end);
 				buffered = buffered.slice(end + 1);
-				return JSON.parse(line);
+				return logEntry.parse(JSON.parse(line));
 			}
 			const { done, value } = await reader.read();
 			if (done) return undefined;
@@ -659,7 +660,7 @@ describe("instance start", () => {
 			stdout
 				.trimEnd()
 				.split("\n")
-				.map((line) => JSON.parse(line)),
+				.map((line): unknown => JSON.parse(line)),
 		).toEqual([
 			expect.objectContaining({
 				level: "error",
