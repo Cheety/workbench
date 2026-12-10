@@ -67,6 +67,8 @@ export const LOGIN_FAILURES = [
 
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];
 
+const LOGIN_SUCCESSES = ["logged_in", "user_created"] as const;
+
 export type FailedLogin = {
 	readonly result: "login_failed";
 	readonly user: string | null;
@@ -75,7 +77,7 @@ export type FailedLogin = {
 
 export type LoginOutcome =
 	| {
-			readonly result: "logged_in" | "user_created";
+			readonly result: (typeof LOGIN_SUCCESSES)[number];
 			readonly user: string;
 	  }
 	| FailedLogin;
@@ -184,7 +186,7 @@ const instanceAuditEntry = z.union([
 	z.discriminatedUnion("result", [
 		z.object({
 			...loginAuditEntryOf(loggedInUser),
-			result: z.enum(["logged_in", "user_created"]),
+			result: z.enum(LOGIN_SUCCESSES),
 		}),
 		z.object({
 			...loginAuditEntryOf(loggedInUser.nullable()),
@@ -202,13 +204,7 @@ const auditEntryRow = z.object({
 	api_token_id: z.string().nullable(),
 	operation: z.string().nullable(),
 	workspace_id: z.string().nullable(),
-	result: z.enum([
-		"succeeded",
-		"denied",
-		"logged_in",
-		"login_failed",
-		"user_created",
-	]),
+	result: z.enum(["succeeded", "denied", ...LOGIN_SUCCESSES, "login_failed"]),
 	login_failure: z.enum(LOGIN_FAILURES).nullable(),
 	reason: z.enum(DENIAL_REASONS).nullable(),
 	member_kind: z.enum(ACTOR_KINDS).nullable(),
