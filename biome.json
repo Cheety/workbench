@@ -41,7 +41,8 @@
 				"noConsole": "error",
 				"noFocusedTests": "error",
 				"noSkippedTests": "error",
-				"noImportCycles": "error"
+				"noImportCycles": "error",
+				"noExplicitAny": "error"
 			},
 			"nursery": {
 				"noFloatingPromises": "error",

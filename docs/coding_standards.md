@@ -27,7 +27,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 ## Typen
 
-- Jedes `any` ist ein Leck: Es schaltet die Typprüfung für alles ab, was hindurchfließt. Eine bekannte Form bekommt einen benannten Typ, eine unbekannte `unknown` und wird eingeengt, ein Typparameter eine Schranke (`<T extends PluginDefinition>`). Fremde Werte (Umgebung, `package.json`, JSON) werden einmal am Rand eingeengt, etwa per zod wie in `config.ts`.
+- Jedes `any` ist ein Leck: Es schaltet die Typprüfung für alles ab, was hindurchfließt. Eine bekannte Form bekommt einen benannten Typ, eine unbekannte `unknown` und wird eingeengt, ein Typparameter eine Schranke (`<T extends PluginDefinition>`). Fremde Werte (Umgebung, `package.json`, JSON) werden einmal am Rand eingeengt, etwa per zod wie in `config.ts`. Ein ausdrückliches `any` lehnt Biome ab (`noExplicitAny`).
 - Eine Assertion (`as`, `x!`) ist ein verstecktes `any`. Erlaubt ist sie nur im validierenden Konstruktor eines Werte-Typs, direkt nach der Prüfung (`schemaName()` in `schema-name.ts`); `as const` und `satisfies` sind keine Assertionen.
 - `@ts-expect-error` steht nur in einem Typtest, der zeigt, was nicht kompilieren darf, und nennt den erwarteten Fehler; `@ts-ignore` und `@ts-nocheck` stehen nirgends. Die Typtests nennt `packages/architecture/src/type-check-directives.ts` mit Grund, ein Architekturtest prüft es (ADR-0009).
 - Eine Fallunterscheidung über eine Union nennt jedes Mitglied: als `Record<Union, …>` (wie `EXPECTATIONS` in `config.ts`) oder als `switch` ohne `default`. Ein neues Mitglied, etwa ein neuer Grund eines Ladefehlers, bricht dann `tsc`, bis jede Stelle entschieden hat, statt still im Rückfallzweig zu landen.
