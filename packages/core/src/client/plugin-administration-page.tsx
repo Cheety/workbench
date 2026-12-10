@@ -3,9 +3,14 @@ import { Button, useLocale, useMessages } from "@workbench/ui";
 import { type RefObject, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
+	addSourceErrors,
 	CoreProblemCode,
+	changeSourceUrlErrors,
 	downgradePluginErrors,
+	installPluginErrors,
+	removeSourceErrors,
 	uninstallPluginErrors,
+	updatePluginErrors,
 } from "../plugin-problems.ts";
 import { DowngradePluginDialog } from "./downgrade-plugin-dialog.tsx";
 import {
@@ -76,10 +81,12 @@ type ActionNotice =
 			readonly problemCode: string | null;
 	  };
 
-const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
-	"core.source_publisher_taken": "sourcePublisherTaken",
-	"core.source_publisher_reserved": "sourcePublisherReserved",
-	"core.source_publisher_changed": "sourcePublisherChanged",
+type SourceProblemCode =
+	| CoreProblemCode<typeof addSourceErrors>
+	| CoreProblemCode<typeof changeSourceUrlErrors>
+	| CoreProblemCode<typeof removeSourceErrors>;
+
+const SOURCE_FETCH_PROBLEMS = {
 	"core.source_timed_out": "sourceTimedOut",
 	"core.source_server_error": "sourceServerError",
 	"core.source_too_large": "sourceTooLarge",
@@ -87,13 +94,21 @@ const SOURCE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.source_invalid": "sourceInvalid",
 	"core.source_unreachable": "sourceUnreachable",
 	"core.source_not_found": "sourceNotFound",
+} as const satisfies Readonly<Record<string, keyof ShellMessages>>;
+
+const SOURCE_PROBLEMS: Readonly<
+	Record<SourceProblemCode, keyof ShellMessages>
+> = {
+	...SOURCE_FETCH_PROBLEMS,
+	"core.source_publisher_taken": "sourcePublisherTaken",
+	"core.source_publisher_reserved": "sourcePublisherReserved",
+	"core.source_publisher_changed": "sourcePublisherChanged",
 };
 
-const INSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
-	...SOURCE_PROBLEMS,
+const CONFIRMED_ARTIFACT_PROBLEMS = {
+	...SOURCE_FETCH_PROBLEMS,
 	"core.plugin_offer_changed": "pluginOfferChanged",
 	"core.plugin_not_offered": "pluginNotOffered",
-	"core.plugin_already_installed": "pluginAlreadyInstalled",
 	"core.plugin_requirements_unavailable": "pluginRequirementsUnavailable",
 	"core.plugin_incompatible_workbench": "pluginIncompatibleWorkbench",
 	"core.artifact_digest_mismatch": "artifactDigestMismatch",
@@ -107,10 +122,20 @@ const INSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	"core.artifact_server_error": "artifactServerError",
 	"core.artifact_not_served": "artifactNotServed",
 	"core.artifact_unreachable": "artifactUnreachable",
+} as const satisfies Readonly<Record<string, keyof ShellMessages>>;
+
+const INSTALL_PROBLEMS: Readonly<
+	Record<CoreProblemCode<typeof installPluginErrors>, keyof ShellMessages>
+> = {
+	...CONFIRMED_ARTIFACT_PROBLEMS,
+	"core.plugin_already_installed": "pluginAlreadyInstalled",
 };
 
-const UPDATE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
-	...INSTALL_PROBLEMS,
+const UPDATE_PROBLEMS: Readonly<
+	Record<CoreProblemCode<typeof updatePluginErrors>, keyof ShellMessages>
+> = {
+	...CONFIRMED_ARTIFACT_PROBLEMS,
+	"core.source_publisher_changed": "sourcePublisherChanged",
 	"core.plugin_not_installed": "pluginNoLongerInstalled",
 	"core.plugin_update_not_newer": "pluginUpdateNotNewer",
 	"core.plugin_installation_changed": "pluginInstallationChanged",
