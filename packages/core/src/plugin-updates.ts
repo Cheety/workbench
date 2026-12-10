@@ -19,7 +19,7 @@ import {
 	pluginManage,
 	pluginNotInstalled,
 } from "./plugin-administration.ts";
-import { pluginId, pluginIdParts } from "./plugin-id.ts";
+import { type PluginId, pluginIdParts } from "./plugin-id.ts";
 import {
 	type ConfirmedInstallation,
 	confirmedInstallation,
@@ -373,7 +373,7 @@ export function checkForUpdatesJob(
 	});
 }
 
-function notNewer(plugin: string, version: string, installed: string) {
+function notNewer(plugin: PluginId, version: string, installed: string) {
 	return new OperationError(
 		"conflict",
 		"plugin_update_not_newer",
@@ -381,7 +381,7 @@ function notNewer(plugin: string, version: string, installed: string) {
 	);
 }
 
-function installationChanged(plugin: string): OperationError {
+function installationChanged(plugin: PluginId): OperationError {
 	return new OperationError(
 		"conflict",
 		"plugin_installation_changed",
@@ -392,7 +392,7 @@ function installationChanged(plugin: string): OperationError {
 export async function failOnBrokenDependents(
 	sql: Sql,
 	attempted: AttemptedPlugins,
-	plugin: string,
+	plugin: PluginId,
 	version: string,
 ): Promise<void> {
 	const broken = (
@@ -408,14 +408,14 @@ export async function failOnBrokenDependents(
 
 async function installedFromSource(
 	ctx: PreparationContext,
-	plugin: string,
+	plugin: PluginId,
 ): Promise<{
 	version: string;
 	sourceId: string;
 	url: string;
 	token: SourceToken | null;
 }> {
-	const { publisher, name } = pluginIdParts(pluginId(plugin));
+	const { publisher, name } = pluginIdParts(plugin);
 	const [installed] = z
 		.array(installedRow)
 		.max(1)
@@ -461,7 +461,7 @@ export function updatePluginOperationOf(
 				throw notNewer(input.plugin, input.version, installed.version);
 			const outcome = await checkOf(ctx.sources, {
 				id: installed.sourceId,
-				publisher: pluginIdParts(pluginId(input.plugin)).publisher,
+				publisher: pluginIdParts(input.plugin).publisher,
 				url: installed.url,
 				token: installed.token,
 			});
@@ -488,7 +488,7 @@ export function updatePluginOperationOf(
 		execute: async (input, ctx, checked) => {
 			await waitForMigrationLock(ctx.sql);
 			await ctx.sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
-			const { publisher, name } = pluginIdParts(pluginId(input.plugin));
+			const { publisher, name } = pluginIdParts(input.plugin);
 			const [source] = z
 				.array(sourceRow)
 				.max(1)
