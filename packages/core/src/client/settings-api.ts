@@ -1,5 +1,6 @@
 import { SETTING_LEVELS, type SettingLevel } from "@workbench/sdk";
 import { z } from "zod";
+import { EFFECTIVE_LEVELS } from "../effective-level.ts";
 import {
 	callOperation,
 	type Session,
@@ -17,7 +18,7 @@ const listedSettingSchema = z.object({
 	values: z.array(z.object({ level: settingLevelSchema, value: z.json() })),
 	isLocked: z.boolean(),
 	effective: z.object({
-		level: z.enum([...SETTING_LEVELS, "default"]),
+		level: z.enum(EFFECTIVE_LEVELS),
 		value: z.json(),
 	}),
 });

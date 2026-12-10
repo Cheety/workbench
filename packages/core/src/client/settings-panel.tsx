@@ -43,7 +43,10 @@ type ShellMessages = (typeof SHELL_MESSAGES)["en"];
 type Changes = Pick<SettingsPanelProps, "onSet" | "onClear">;
 
 /** The levels a workspace member changes in the workspace, highest first. */
-const MEMBER_LEVELS = ["workspace", "user"] as const;
+const MEMBER_LEVELS = [
+	"workspace",
+	"user",
+] as const satisfies readonly SettingLevel[];
 
 const VALUE_LABELS: Readonly<Record<SettingLevel, keyof ShellMessages>> = {
 	instance: "instanceValue",

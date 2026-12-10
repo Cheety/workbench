@@ -1,5 +1,6 @@
 import { SETTING_LEVELS, type SettingLevel } from "@workbench/sdk";
 import { z } from "zod";
+import type { EffectiveLevel } from "./effective-level.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { isRecord } from "./is-record.ts";
 import { findJsonSchemaReaderOf, type JsonSchema } from "./json-schema.ts";
@@ -198,15 +199,12 @@ export type SettingValue = {
 };
 
 export type EffectiveValue = {
-	readonly level: SettingLevel | "default";
+	readonly level: EffectiveLevel;
 	readonly value: JsonValue;
 };
 
-const OVERRIDING_FIRST: readonly SettingLevel[] = [
-	"user",
-	"workspace",
-	"instance",
-];
+/** `SETTING_LEVELS` runs from instance to user; a later level overrides an earlier one. */
+const OVERRIDING_FIRST: readonly SettingLevel[] = SETTING_LEVELS.toReversed();
 
 /**
  * The values of a setting that count: those on a level the setting allows

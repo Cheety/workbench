@@ -9,6 +9,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import { EFFECTIVE_LEVELS } from "./effective-level.ts";
 import { type Keyset, type PageRequest, pageOf } from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
@@ -59,7 +60,7 @@ const listedSetting = z.object({
 	values: z.array(settingValue),
 	isLocked: z.boolean(),
 	effective: z.object({
-		level: z.enum([...SETTING_LEVELS, "default"]),
+		level: z.enum(EFFECTIVE_LEVELS),
 		value: z.json(),
 	}),
 });
