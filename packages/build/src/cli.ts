@@ -15,6 +15,12 @@ class UsageError extends Error {
 		super(message);
 		this.name = "UsageError";
 	}
+
+	static causedBy(message: string, cause: unknown): UsageError {
+		const error = new UsageError(message);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
 type CliOptions = {
@@ -43,8 +49,9 @@ function optionsOf(args: readonly string[]): CliOptions {
 			strict: true,
 		}));
 	} catch (error) {
-		throw new UsageError(
+		throw UsageError.causedBy(
 			error instanceof Error ? error.message : String(error),
+			error,
 		);
 	}
 	if (values.output === undefined) throw new UsageError("--output is missing");

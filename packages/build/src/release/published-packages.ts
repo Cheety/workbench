@@ -99,6 +99,12 @@ export class PackError extends Error {
 		super(message);
 		this.name = "PackError";
 	}
+
+	static causedBy(message: string, cause: unknown): PackError {
+		const error = new PackError(message);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
 /** The release a tag names, checked against the packages of this repository. */
@@ -218,8 +224,9 @@ async function offeredVersionsOf(
 		});
 	} catch (error) {
 		if (error instanceof DOMException && error.name === "TimeoutError")
-			throw new PackError(
+			throw PackError.causedBy(
 				`${registry.url} did not answer within ${registry.timeoutMs} ms for ${dependency}`,
+				error,
 			);
 		throw error;
 	}
