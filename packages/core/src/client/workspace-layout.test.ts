@@ -321,6 +321,35 @@ describe("the layout the shell shows for a workspace", () => {
 		});
 	});
 
+	test("keeps showing the workspace the user switched to when the layout of the one left fails to load", async () => {
+		const accountsLayout = pending<SavedLayout | null>();
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: async () => [ACCOUNTS, TRAVEL],
+				findLayout: (workspace) =>
+					workspace === ACCOUNTS.id
+						? accountsLayout.promise
+						: Promise.resolve(null),
+				saveLayout: async () => {},
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
+			},
+			layouts: [DEFAULT, BOARD],
+			onChange: () => {},
+		});
+		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
+		await settled();
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		accountsLayout.reject(new Error("unreachable"));
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			kind: "shown",
+			workspace: TRAVEL.id,
+		});
+	});
+
 	test("fails when the instance does not list the workspaces", async () => {
 		const workspaceLayout = new WorkspaceLayout({
 			api: {

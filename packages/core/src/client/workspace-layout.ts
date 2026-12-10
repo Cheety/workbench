@@ -326,7 +326,9 @@ export class WorkspaceLayout {
 					opened === null ? null : summaryOf(opened),
 				);
 			},
-			() => this.#fail(),
+			() => {
+				if (this.#showing === showing) this.#fail();
+			},
 		);
 	}
 
