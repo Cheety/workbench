@@ -1,7 +1,11 @@
 import {
 	type Actor,
 	InvokedOperationFailedError,
+	type OperationContract,
+	type OperationInvocation,
 	type OperationInvoker,
+	type OperationName,
+	UnexpectedOperationOutputError,
 	type WorkspaceId,
 } from "@workbench/sdk";
 import type { TransactionSQL } from "bun";
@@ -68,10 +72,51 @@ export type InvokingHook = {
 	readonly expired: AbortSignal;
 };
 
+type InvokeByName = (
+	operation: OperationName,
+	invocation: OperationInvocation,
+) => Promise<unknown>;
+
+async function invokeByContract<Input, Output>(
+	invokeByName: InvokeByName,
+	contract: OperationContract<Input, Output>,
+	invocation: OperationInvocation<Input>,
+): Promise<Output> {
+	const output = await invokeByName(contract.operation, invocation);
+	const validated = await contract.output["~standard"].validate(output);
+	if (validated.issues !== undefined)
+		throw new UnexpectedOperationOutputError(
+			contract.operation,
+			validated.issues,
+		);
+	return validated.value;
+}
+
 export function invokerWithin(
 	calls: NestedCalls,
 	hook: InvokingHook,
 ): OperationInvoker["invoke"] {
+	const invokeByName = byNameWithin(calls, hook);
+	function invoke<Input, Output>(
+		operation: OperationContract<Input, Output>,
+		invocation: OperationInvocation<Input>,
+	): Promise<Output>;
+	function invoke(
+		operation: OperationName,
+		invocation: OperationInvocation,
+	): Promise<unknown>;
+	function invoke(
+		operation: OperationName | OperationContract<unknown, unknown>,
+		invocation: OperationInvocation,
+	): Promise<unknown> {
+		return typeof operation === "string"
+			? invokeByName(operation, invocation)
+			: invokeByContract(invokeByName, operation, invocation);
+	}
+	return invoke;
+}
+
+function byNameWithin(calls: NestedCalls, hook: InvokingHook): InvokeByName {
 	let actor: Promise<Actor> | undefined;
 	return async (operation, { workspace, input }) => {
 		if (hook.expired.aborted) throw new StatementRefusedError();

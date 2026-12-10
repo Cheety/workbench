@@ -1138,11 +1138,19 @@ Dabei schließt der Core an die jüngste Fälligkeit an, die schon in `core.jobs
 Jobs und Event-Handler ändern einen Workspace über Operationen, wie ein Aufrufer über die HTTP-API:
 
 ```ts
-const note = await ctx.invoke("workbench/reference.createNote", {
+const createNoteContract = defineOperationContract(
+	REFERENCE_PLUGIN,
+	createNote,
+);
+
+const note = await ctx.invoke(createNoteContract, {
 	workspace: job.workspace,
 	input: { title: "Plan" },
 });
 ```
+
+- `defineOperationContract(plugin, operation)` aus `@workbench/sdk` benennt die Operation für den Aufruf: Es nimmt die Plugin-ID und die Operation-Definition, oder nur `name`, `input` und `output`, wenn der Contract eines Plugins eine Operation für andere Plugins ohne ihren Code nennt. Mit ihm prüft der Compiler `input` gegen die Eingabe der Operation, und `note` hat den Typ ihrer Ausgabe. `invoke()` prüft die Ausgabe dabei gegen das Ausgabe-Schema des Contracts und wirft einen `UnexpectedOperationOutputError` mit `operation`, wenn sie nicht passt, etwa weil der Contract von einer anderen Version der Operation stammt. Die Operation ist dann schon gelaufen: Was sie schrieb, wird nur zurückgerollt, wenn `run` oder der Handler den Fehler nicht fängt; der Versuch scheitert dann mit `run_threw`, die Zustellung mit `handler_threw`.
+- `ctx.invoke("workbench/reference.createNote", …)` ruft die Operation weiter beim Namen auf; die Ausgabe ist dann `unknown` und wird kein zweites Mal geprüft.
 
 - Akteur des Aufrufs ist bei einem Job, den eine Operation eingereiht hat, der Akteur, der sie aufrief, bei einem Cron-Job und einem Event-Handler der [Plugin-Service-Account](#plugin-service-accounts) des Plugins. Die Pipeline prüft Mitgliedschaft und Recht dieses Akteurs wie bei jedem Aufruf, ohne Token-Scope, und das Audit nennt ihn als `actor`, mit `apiTokenId` `null`; ein verweigerter Aufruf hinterlässt wie jeder einen Eintrag `denied`, den der Core nach dem Ende des Versuchs schreibt. Lässt sich dieser Eintrag nicht schreiben, steht `denials not audited` mit dem Fehler in `error` im Log, mit `jobId`, `job` und `attempt` des Jobs oder `eventId`, `event` und `subscriber` der Zustellung; der Versuch selbst ist dann schon vermerkt und steht wie sonst als `job failed`, `job dead-lettered`, `event not delivered` oder `event dead-lettered` im Log.
 - Die Operation läuft in einem Savepoint der Transaktion des Jobs oder Handlers: Was sie schreibt, wird nur zusammen mit dem erledigten Job oder der gelungenen Zustellung festgeschrieben, und ein Idempotency-Key ist nicht nötig. Danach gilt wieder das Schema des aufrufenden Plugins als `search_path`. Eine Query läuft dabei nicht in einer nur lesenden Transaktion.

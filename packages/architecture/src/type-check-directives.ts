@@ -26,6 +26,10 @@ export const TYPE_TESTS: readonly string[] = [
 	// The type of a capability comes from its name alone: that a misspelt name
 	// yields nothing usable shows only in a line that must not compile.
 	"sdk/src/capability.test.ts",
+	// invoke takes the input type from the operation contract: that a wrong
+	// input is rejected, and that a call by name stays of unknown, shows only
+	// in calls that must not compile.
+	"sdk/src/operation-invoker.test.ts",
 ];
 
 const EXPECT_ERROR = "@ts-expect-error";

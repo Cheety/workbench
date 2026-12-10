@@ -7,6 +7,7 @@ import {
 	defineEventSubscription,
 	defineJob,
 	defineOperation,
+	defineOperationContract,
 	definePlugin,
 	eventSubscriptionCapability,
 	isOperationName,
@@ -165,6 +166,61 @@ const askInvocation = defineOperation({
 	},
 });
 
+const createDigestContract = defineOperationContract(
+	"acme/digests",
+	createDigest,
+);
+
+const outdatedCreateDigestContract = defineOperationContract("acme/digests", {
+	name: createDigest.name,
+	input: createDigest.input,
+	output: z.object({ digest: z.string() }),
+});
+
+const titleDigestAfterItsId = defineJob({
+	name: "titleDigestAfterItsId",
+	payload: z.object({}),
+	maxAttempts: 3,
+	run: async (job, ctx) => {
+		const created = await ctx.invoke(createDigestContract, {
+			workspace: job.workspace,
+			input: { title: "untitled" },
+		});
+		await ctx.sql`UPDATE digests SET title = ${created.id} WHERE id = ${created.id}`;
+	},
+});
+
+const titleDigestAfterItsOutdatedId = defineJob({
+	name: "titleDigestAfterItsOutdatedId",
+	payload: z.object({}),
+	maxAttempts: 3,
+	run: async (job, ctx) => {
+		const created = await ctx.invoke(outdatedCreateDigestContract, {
+			workspace: job.workspace,
+			input: { title: "untitled" },
+		});
+		await ctx.sql`UPDATE digests SET title = ${created.digest} WHERE id = ${created.digest}`;
+	},
+});
+
+const scheduleTitling = defineOperation({
+	name: "scheduleTitling",
+	kind: "mutation",
+	target: "workspace",
+	right: "acme/digests.digest.write",
+	input: z.object({ contract: z.enum(["current", "outdated"]) }),
+	output: z.object({}),
+	execute: async ({ contract }, ctx) => {
+		await ctx.enqueue(
+			contract === "current"
+				? titleDigestAfterItsId
+				: titleDigestAfterItsOutdatedId,
+			{},
+		);
+		return {};
+	},
+});
+
 type DigestTargets = { workspaces: WorkspaceId[] };
 
 function digests(targets: DigestTargets): PluginPackage {
@@ -192,9 +248,15 @@ function digests(targets: DigestTargets): PluginPackage {
 					scheduleDigest,
 					refuseDigest,
 					askInvocation,
+					scheduleTitling,
 				],
 				events: [digestRequested],
-				jobs: [compileDigest, invokeAsked],
+				jobs: [
+					compileDigest,
+					invokeAsked,
+					titleDigestAfterItsId,
+					titleDigestAfterItsOutdatedId,
+				],
 				cronJobs: [
 					defineCronJob({
 						name: "compileDigests",
@@ -1286,6 +1348,62 @@ describe("a job whose invoked operation fails", () => {
 				retryInMs: expect.any(Number),
 			}),
 		]);
+	});
+});
+
+describe("a job that invokes an operation by its contract", () => {
+	test("gets the output of the operation as the contract types it", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "acme/digests.scheduleTitling",
+			input: { contract: "current" },
+		});
+
+		await harness.runJobs();
+
+		const titled =
+			await harness.sql`SELECT id::text = title AS is_titled_after_id FROM plugin_acme__digests.digests`;
+		expect(titled).toEqual([{ is_titled_after_id: true }]);
+		expect(jobOutcomesIn(harness)).toEqual([]);
+	});
+
+	test("fails, and keeps nothing the operation wrote, once the output does not match the output schema of the contract", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "acme/digests.scheduleTitling",
+			input: { contract: "outdated" },
+		});
+
+		await harness.runJobs();
+
+		expect(jobOutcomesIn(harness)).toEqual([
+			expect.objectContaining({
+				message: "job failed",
+				job: "acme/digests.titleDigestAfterItsOutdatedId",
+				attempt: 1,
+				reason: "run_threw",
+				error: expect.objectContaining({
+					name: "UnexpectedOperationOutputError",
+					message: expect.stringContaining(
+						'the output of the operation "acme/digests.createDigest" does not match the output schema of the contract',
+					),
+				}),
+			}),
+		]);
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
 	});
 });
 
