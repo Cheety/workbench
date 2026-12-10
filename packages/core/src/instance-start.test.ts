@@ -254,6 +254,29 @@ describe("instance start", () => {
 		});
 	});
 
+	test.each<[string, Partial<InstanceStartSteps>]>([
+		[
+			"a core migration fails",
+			{ migrateCoreSchema: async () => "not_migrated" },
+		],
+		[
+			"the core migration cannot run",
+			{
+				migrateCoreSchema: () =>
+					Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+			},
+		],
+	])("reports an incomplete deactivation when %s", async (_, failing) => {
+		const instance = createInstanceStart(
+			steps(failing),
+			recordingLogger().logger,
+		);
+
+		const plugins = await instance.run();
+
+		expect(await plugins.deactivate()).toBe("incomplete");
+	});
+
 	test("provides the plugin service accounts of the active plugins before it switches to their registries and reports started", async () => {
 		const provision = pendingStep<void>();
 		const provided: (readonly string[])[] = [];
