@@ -4,6 +4,7 @@ import { createInstanceStart } from "./instance-start.ts";
 import { type RunningPlugins, startPlugins } from "./kernel.ts";
 import type { Logger } from "./logger.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
+import type { CoreSchemaMigration } from "./schema-migrations.ts";
 import {
 	type RunningInstance,
 	reportFailedStart,
@@ -757,4 +758,60 @@ describe("failed plugin start", () => {
 		expect(exitCode).toBe(0);
 		expect(entries).toEqual([]);
 	});
+});
+
+describe("failed core schema migration", () => {
+	test.each<
+		[string, () => Promise<CoreSchemaMigration>, Record<string, unknown>]
+	>([
+		["a core migration fails", async () => "not_migrated", {}],
+		[
+			"the core migration cannot run",
+			() => Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+			{
+				error: expect.objectContaining({
+					message: "connect ECONNREFUSED 127.0.0.1:5432",
+				}),
+			},
+		],
+	])(
+		"of an instance is logged once, and the shutdown exits with 1 when %s",
+		async (_, migrateCoreSchema, details) => {
+			const { logger, entries } = recordingLogger();
+			const instance = createInstanceStart(
+				{
+					waitForDatabase: async () => "reachable",
+					migrateCoreSchema,
+					startPlugins: () =>
+						Promise.reject(new Error("should not start plugins")),
+					providePluginServiceAccounts: async () => {},
+				},
+				logger,
+			);
+			const plugins = reportFailedStart(instance.run(), logger);
+
+			const exitCode = await shutDownInstance(
+				{
+					stopStartingPlugins: instance.stop,
+					realtime: STOPPED_REALTIME,
+					eventDelivery: { stop: async () => {} },
+					jobQueue: { stop: async () => {} },
+					database: { close: async () => {} },
+					server: { stop: async () => {} },
+					plugins,
+				},
+				logger,
+			);
+
+			expect(exitCode).toBe(1);
+			expect(entries).toEqual([
+				expect.objectContaining({
+					level: "error",
+					message: "instance failed to start",
+					reason: "core_schema_not_migrated",
+					...details,
+				}),
+			]);
+		},
+	);
 });

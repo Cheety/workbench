@@ -142,7 +142,7 @@ export function createInstanceStart(
 	): StartedPlugins => {
 		status = "failed";
 		logger.error("instance failed to start", { reason, ...details });
-		return NO_PLUGINS;
+		return PLUGINS_NOT_STARTED;
 	};
 
 	const start = async (): Promise<StartedPlugins> => {
@@ -162,8 +162,7 @@ export function createInstanceStart(
 		try {
 			started = await startPluginsWithServiceAccounts(steps, signal);
 		} catch (error) {
-			fail("plugins_not_started", { error: describeThrown(error) });
-			return PLUGINS_NOT_STARTED;
+			return fail("plugins_not_started", { error: describeThrown(error) });
 		}
 		const { plugins } = started;
 		if (started.serviceAccounts === "not_provided") {
