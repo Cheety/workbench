@@ -1,8 +1,8 @@
 import { readdir } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { PluginDiscovery, PluginPackage } from "./discovered-plugins.ts";
 import { isRecord } from "./is-record.ts";
-import type { PluginDiscovery, PluginPackage } from "./kernel.ts";
 import { readMigrations } from "./migration-files.ts";
 import { isPluginId, type PluginId } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";

@@ -15,7 +15,6 @@ import type { UnreadablePackage } from "./discovered-plugins.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import {
 	type StoredArtifact,
-	sha256Digest,
 	sha256Of,
 	verifyArtifact,
 } from "./plugin-artifacts.ts";
@@ -28,6 +27,7 @@ import {
 } from "./plugin-cache.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
+import { sha256Digest } from "./sha256-digest.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export type OfferedArtifact = StoredArtifact & { readonly essential: boolean };

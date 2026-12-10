@@ -12,7 +12,6 @@ import {
 } from "./operation-registry.ts";
 import { pluginManage } from "./plugin-administration.ts";
 import {
-	sha256Digest,
 	sha256Of,
 	type VerifiedDescription,
 	verifyArtifact,
@@ -30,6 +29,7 @@ import {
 	sourceNotFound,
 } from "./plugin-sources.ts";
 import { quote } from "./quote.ts";
+import { sha256Digest } from "./sha256-digest.ts";
 import type {
 	ArtifactFailureReason,
 	SourcePluginOffer,
