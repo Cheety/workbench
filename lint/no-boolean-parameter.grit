@@ -1,0 +1,6 @@
+language js(typescript, jsx)
+
+JsFormalParameter() as $parameter where {
+	$parameter <: r"(?s)[\w$]+\s*\??\s*:\s*boolean(?:\s*=.*)?",
+	register_diagnostic(span=$parameter, message="A boolean parameter makes one function do two things. Split it into two functions or pass a named option.", severity="error")
+}

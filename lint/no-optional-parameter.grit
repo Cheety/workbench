@@ -1,0 +1,11 @@
+language js(typescript, jsx)
+
+or {
+	JsFormalParameter() as $parameter where {
+		$parameter <: r"(?s)[\w$]+\s*\?\s*:.*",
+		register_diagnostic(span=$parameter, message="An optional parameter hides a second behaviour. Make the caller say which one it wants.", severity="error")
+	},
+	JsFormalParameter(initializer=JsInitializerClause()) as $parameter where {
+		register_diagnostic(span=$parameter, message="A parameter with a default hides a second behaviour. Make the caller say which one it wants.", severity="error")
+	}
+}
