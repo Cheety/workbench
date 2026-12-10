@@ -2,6 +2,11 @@ import type { Locale } from "@workbench/sdk/client";
 import { Button, useLocale, useMessages } from "@workbench/ui";
 import { type RefObject, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import type {
+	CoreProblemCode,
+	downgradePluginErrors,
+	uninstallPluginErrors,
+} from "../plugin-problems.ts";
 import { DowngradePluginDialog } from "./downgrade-plugin-dialog.tsx";
 import {
 	InstallPluginDialog,
@@ -112,7 +117,9 @@ const UPDATE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 };
 
-const DOWNGRADE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
+const DOWNGRADE_PROBLEMS: Readonly<
+	Record<CoreProblemCode<typeof downgradePluginErrors>, keyof ShellMessages>
+> = {
 	"core.plugin_not_installed": "pluginNoLongerInstalled",
 	"core.plugin_downgrade_not_older": "pluginDowngradeNotOlder",
 	"core.plugin_snapshot_not_found": "pluginSnapshotNotFound",
@@ -121,7 +128,9 @@ const DOWNGRADE_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 };
 
-const UNINSTALL_PROBLEMS: Readonly<Record<string, keyof ShellMessages>> = {
+const UNINSTALL_PROBLEMS: Readonly<
+	Record<CoreProblemCode<typeof uninstallPluginErrors>, keyof ShellMessages>
+> = {
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 	"core.plugin_not_installed": "pluginNoLongerInstalled",
 };

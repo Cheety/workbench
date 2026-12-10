@@ -55,6 +55,8 @@ export const SHARED_CORE_FILES: SharedCoreFiles = {
 		"login-problems.ts",
 		"object-title.ts",
 		"palette-shortcut.ts",
+		// The domain errors operations declare, whose codes the shell words.
+		"plugin-problems.ts",
 		// The frames of the realtime WebSocket and the Yjs sync both ends speak.
 		"realtime-frames.ts",
 		"collab-sync.ts",
