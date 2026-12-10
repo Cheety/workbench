@@ -657,6 +657,77 @@ describe("the workspace layouts of the shown workspace", () => {
 		]);
 	});
 
+	test("adopts once while an adoption is in flight, however often the user asks", async () => {
+		const adoption = pending<void>();
+		const adopted: WorkspaceLayoutKey[] = [];
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				adoptWorkspaceLayout: (key) => {
+					adopted.push(key);
+					return adoption.promise;
+				},
+			},
+			layouts: [DEFAULT, BOARD],
+			onChange: () => {},
+		});
+		workspaceLayout.start({
+			workspace: ACCOUNTS.id,
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+
+		workspaceLayout.adopt();
+		workspaceLayout.adopt();
+		await settled();
+
+		expect(adopted).toEqual([
+			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
+		]);
+	});
+
+	test("adopts again when the user asks after an adoption failed", async () => {
+		const adopted: WorkspaceLayoutKey[] = [];
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				adoptWorkspaceLayout: (key) => {
+					adopted.push(key);
+					return adopted.length === 1
+						? Promise.reject(new Error("unreachable"))
+						: Promise.resolve();
+				},
+			},
+			layouts: [DEFAULT, BOARD],
+			onChange: () => {},
+		});
+		workspaceLayout.start({
+			workspace: ACCOUNTS.id,
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+		workspaceLayout.adopt();
+		await settled();
+
+		workspaceLayout.adopt();
+		await settled();
+
+		expect([adopted.length, workspaceLayout.state]).toMatchObject([
+			2,
+			{ opened: null },
+		]);
+	});
+
 	test("says nothing of an adoption that fails after the user switched to another workspace", async () => {
 		const adoption = pending<void>();
 		const { api } = instanceApi({

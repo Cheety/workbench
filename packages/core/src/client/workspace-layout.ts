@@ -122,6 +122,7 @@ export class WorkspaceLayout {
 	#workspaceLayouts: readonly WorkspaceLayoutSummary[] = [];
 	#showing: Showing | null = null;
 	#arranged: Arranged | null = null;
+	#adopting: Arranged | null = null;
 	#shownRegions: SavedRegions | null = null;
 	#isChangedSinceOpened = false;
 	#arrangements = 0;
@@ -258,10 +259,12 @@ export class WorkspaceLayout {
 		if (
 			arranged === null ||
 			arranged.workspace === null ||
-			arranged.opened === null
+			arranged.opened === null ||
+			this.#adopting === arranged
 		)
 			return;
 		const { workspace, opened } = arranged;
+		this.#adopting = arranged;
 		this.#api
 			.adoptWorkspaceLayout({ workspace, workspaceLayout: opened.id })
 			.then(
@@ -273,7 +276,10 @@ export class WorkspaceLayout {
 					if (this.#isChangedSinceOpened && regions !== null)
 						this.save(regions);
 				},
-				() => this.#reportSaveFailed(workspace, true),
+				() => {
+					if (this.#adopting === arranged) this.#adopting = null;
+					this.#reportSaveFailed(workspace, true);
+				},
 			);
 	}
 
