@@ -23,6 +23,7 @@ import {
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
+import { MINUTE_MS } from "./minute.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 
@@ -470,8 +471,6 @@ export async function recordLoginAuditEntry(
 }
 
 const MOST_REMOVED_PER_RUN = 10_000;
-
-const MINUTE_MS = 60_000;
 
 export const removeElapsedLoginFailureAudits = defineCronJob({
 	name: "removeElapsedLoginFailureAudits",

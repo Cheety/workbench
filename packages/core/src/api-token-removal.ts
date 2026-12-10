@@ -1,6 +1,7 @@
 import { defineCronJob } from "@workbench/sdk";
+import { DAY_MS } from "./day.ts";
 
-const RETENTION_MS = 30 * 86_400_000;
+const RETENTION_MS = 30 * DAY_MS;
 
 const MOST_REMOVED_PER_RUN = 1000;
 

@@ -7,12 +7,14 @@ import {
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { Secret } from "./config.ts";
+import { DAY_MS } from "./day.ts";
 import {
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
+import { MINUTE_MS } from "./minute.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
@@ -27,9 +29,9 @@ export const MAX_INVITATION_VALID_DAYS = 30;
 
 export const MOST_REDEMPTION_ATTEMPTS = 5;
 
-export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
+export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * MINUTE_MS;
 
-const RETENTION_MS = 30 * 86_400_000;
+const RETENTION_MS = 30 * DAY_MS;
 
 const MOST_REMOVED_PER_RUN = 1000;
 
