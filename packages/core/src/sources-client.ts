@@ -3,12 +3,7 @@ import { SOURCE_FORMAT } from "./artifact-format.ts";
 import type { Secret } from "./config.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import { type JsonText, parseJsonText } from "./json-text.ts";
-import {
-	isPluginId,
-	PUBLISHER_PATTERN,
-	pluginId,
-	pluginIdParts,
-} from "./plugin-id.ts";
+import { isPluginId, PUBLISHER_PATTERN, pluginIdParts } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export const SOURCE_LIMITS = {
@@ -98,9 +93,7 @@ const sourceSchema = z
 	})
 	.refine(
 		({ publisher, plugins }) =>
-			plugins.every(
-				({ id }) => pluginIdParts(pluginId(id)).publisher === publisher,
-			),
+			plugins.every(({ id }) => pluginIdParts(id).publisher === publisher),
 		"Every plugin of a source must belong to its publisher",
 	);
 
