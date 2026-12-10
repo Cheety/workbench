@@ -101,9 +101,15 @@ export class PackError extends Error {
 	}
 }
 
-export async function releaseOfTag(
+/** The release a tag names, checked against the packages of this repository. */
+export function releaseOfTag(tag: string): Promise<PackageRelease> {
+	return releaseOfTagIn(tag, PACKAGES_DIRECTORY);
+}
+
+/** As `releaseOfTag`, checked against the packages under `packagesDirectory`. */
+export async function releaseOfTagIn(
 	tag: string,
-	packagesDirectory: string = PACKAGES_DIRECTORY,
+	packagesDirectory: string,
 ): Promise<PackageRelease> {
 	const match = RELEASE_TAG.exec(tag);
 	const [, name, version] = match ?? [];

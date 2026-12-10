@@ -22,6 +22,7 @@ import {
 	PackError,
 	packPublishedPackage,
 	releaseOfTag,
+	releaseOfTagIn,
 	workspaceVersionOf,
 } from "./published-packages.ts";
 
@@ -155,7 +156,7 @@ describe("the tag of a package release", () => {
 				JSON.stringify({ name: "@workbench/ui", version }),
 			);
 
-			const release = await releaseOfTag(`ui-v${version}`, packagesDirectory);
+			const release = await releaseOfTagIn(`ui-v${version}`, packagesDirectory);
 
 			expect(release).toEqual({ name: "ui", version, distTag });
 		},
