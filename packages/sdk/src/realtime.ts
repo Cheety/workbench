@@ -1,5 +1,5 @@
+import type { Actor } from "./actor.ts";
 import type { ObjectRef } from "./object.ts";
-import type { Actor } from "./operation.ts";
 
 export type JsonValue =
 	| string

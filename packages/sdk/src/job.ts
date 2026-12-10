@@ -1,4 +1,6 @@
-import type { OperationInvoker, Schema, Sql } from "./operation.ts";
+import type { OperationInvoker } from "./operation-invoker.ts";
+import type { Schema } from "./schema.ts";
+import type { Sql } from "./sql.ts";
 import type { WorkspaceId } from "./workspace-id.ts";
 
 export type JobContext = OperationInvoker & {

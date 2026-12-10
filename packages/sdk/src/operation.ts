@@ -1,3 +1,4 @@
+import type { Actor } from "./actor.ts";
 import type { Collab } from "./collab.ts";
 import type { EventDefinition } from "./event.ts";
 import type { ExecOptions, ExecResult } from "./exec.ts";
@@ -7,11 +8,12 @@ import type {
 } from "./extension-point.ts";
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
-import type { OperationName } from "./operation-name.ts";
 import type { Realtime } from "./realtime.ts";
+import type { Schema } from "./schema.ts";
 import type { SecretScope, SecretValue } from "./secret.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
+import type { Sql } from "./sql.ts";
 import type { WorkspaceId } from "./workspace-id.ts";
 
 export const OPERATION_KINDS = ["query", "mutation"] as const;
@@ -19,35 +21,6 @@ export type OperationKind = (typeof OPERATION_KINDS)[number];
 
 export const OPERATION_TARGETS = ["object", "workspace"] as const;
 export type OperationTarget = (typeof OPERATION_TARGETS)[number];
-
-export type SchemaIssue = {
-	readonly message: string;
-	readonly path?:
-		| ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>
-		| undefined;
-};
-
-export type SchemaResult<Value> =
-	| { readonly value: Value; readonly issues?: undefined }
-	| { readonly issues: ReadonlyArray<SchemaIssue> };
-
-export type Schema<Value> = {
-	readonly "~standard": {
-		readonly version: 1;
-		readonly vendor: string;
-		readonly validate: (
-			value: unknown,
-		) => SchemaResult<Value> | Promise<SchemaResult<Value>>;
-	};
-};
-
-export const ACTOR_KINDS = ["user", "service_account"] as const;
-export type ActorKind = (typeof ACTOR_KINDS)[number];
-
-export type Actor = {
-	readonly kind: ActorKind;
-	readonly id: string;
-};
 
 export const START_ROLES = ["owner", "editor", "viewer"] as const;
 export type StartRole = (typeof START_ROLES)[number];
@@ -79,11 +52,6 @@ export type OperationAuth = {
 		object: Accessed | undefined,
 	): Accessed;
 };
-
-export type Sql = (
-	strings: TemplateStringsArray,
-	...values: readonly unknown[]
-) => Promise<readonly unknown[]>;
 
 export type OperationContext = {
 	readonly actor: Actor;
@@ -188,29 +156,6 @@ export function defineOperation<Input, Output>(
 ): OperationDefinition<Input, Output> {
 	return definition;
 }
-
-export type OperationInvocation = {
-	readonly workspace: WorkspaceId;
-	readonly input: unknown;
-};
-
-export type OperationInvoker = {
-	/**
-	 * Calls the operation in the workspace through the pipeline, as the actor
-	 * that triggered the job, or as the service account of the plugin for a
-	 * cron job and an event handler, and resolves with its output. The
-	 * operation runs in a savepoint of the job's or handler's transaction:
-	 * what it wrote commits only with the job or the delivery. Throws
-	 * `InvokedOperationFailedError` with code and kind of the failure if the
-	 * operation is unknown, denied, or fails; what it wrote is then rolled
-	 * back. Also throws, with an error that is not exported, once the
-	 * deadline of the calling job or handler has passed.
-	 */
-	invoke(
-		operation: OperationName,
-		invocation: OperationInvocation,
-	): Promise<unknown>;
-};
 
 export type OperationFailureKind =
 	| OperationErrorKind

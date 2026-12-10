@@ -1,4 +1,4 @@
-import type { Schema } from "./operation.ts";
+import type { Schema } from "./schema.ts";
 
 export type ExtensionPoint<Contribution> = {
 	readonly plugin: string;

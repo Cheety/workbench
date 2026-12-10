@@ -1,5 +1,5 @@
 import { defineEvent } from "./event.ts";
-import type { Schema } from "./operation.ts";
+import type { Schema } from "./schema.ts";
 
 export type WorkspaceDeletedPayload = {
 	readonly workspace: string;
