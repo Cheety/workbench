@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	contribute,
+	DATABASE_CAPABILITY,
 	defineCronJob,
 	defineEvent,
 	defineEventSubscription,
@@ -10,10 +11,12 @@ import {
 	definePlugin,
 	defineServiceContract,
 	eventSubscriptionCapability,
+	execCapability,
 	implementService,
 	type PluginContext,
 	type PluginDefinition,
 	type RightDefinition,
+	SECRETS_CAPABILITY,
 	UndeclaredCapabilityError,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -27,11 +30,8 @@ import {
 	startPlugins,
 	type UnreadablePackage,
 } from "./kernel.ts";
-import {
-	type Migration,
-	type MigrationRunner,
-	migrateSchemas,
-} from "./schema-migrations.ts";
+import type { Migration } from "./migration-files.ts";
+import { type MigrationRunner, migrateSchemas } from "./schema-migrations.ts";
 import { schemaName } from "./schema-name.ts";
 import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
@@ -1367,7 +1367,17 @@ describe("plugin kernel", () => {
 
 		await start({
 			packages: [
-				packageOf(capturing({ name: "acme/notes", capabilities: ["clock"] })),
+				{
+					packageName: "@workbench/plugin-notes",
+					pluginId: "acme/notes",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/notes", capabilities: ["clock"] },
+						activate: (ctx: PluginContext) => {
+							contexts.set("acme/notes", ctx);
+						},
+					}),
+				},
 				packageOf(capturing({ name: "acme/board" })),
 			],
 			enabledPlugins: ["acme/notes", "acme/board"],
@@ -1746,12 +1756,20 @@ describe("plugin kernel", () => {
 
 		const { plugins, entries } = await start({
 			packages: [
-				packageOf(
-					recordingPlugin(journal, {
-						name: "acme/notes",
-						capabilities: ["clock"],
+				{
+					packageName: "@workbench/plugin-notes",
+					pluginId: "acme/notes",
+					version: "1.0.0",
+					loadDefinition: async () => ({
+						manifest: { name: "acme/notes", capabilities: ["clock"] },
+						activate: () => {
+							journal.push("activate acme/notes");
+						},
+						deactivate: () => {
+							journal.push("deactivate acme/notes");
+						},
 					}),
-				),
+				},
 				packageOf(
 					recordingPlugin(journal, {
 						name: "acme/board",
@@ -2125,6 +2143,48 @@ describe("plugin schemas", () => {
 		});
 
 		expect(contexts.get("acme/forge")?.capability("secrets")).toBeUndefined();
+	});
+
+	test("hands out each capability of the core as the type the SDK names for it", async () => {
+		const read: unknown[] = [];
+
+		await start({
+			packages: [
+				packageOf(
+					definePlugin({
+						manifest: {
+							name: "acme/forge",
+							capabilities: [
+								DATABASE_CAPABILITY,
+								SECRETS_CAPABILITY,
+								execCapability("git"),
+								eventSubscriptionCapability(cardCreated),
+							],
+						},
+						subscriptions: [countCard],
+						activate: (ctx) => {
+							read.push({
+								schema: ctx.capability(DATABASE_CAPABILITY).schema,
+								secrets: ctx.capability(SECRETS_CAPABILITY),
+								binary: ctx.capability(execCapability("git")),
+								event: ctx.capability(eventSubscriptionCapability(cardCreated))
+									.event,
+							});
+						},
+					}),
+				),
+			],
+			enabledPlugins: ["acme/forge"],
+		});
+
+		expect(read).toEqual([
+			{
+				schema: schemaName("plugin_acme__forge"),
+				secrets: undefined,
+				binary: undefined,
+				event: "acme/board.CardCreated",
+			},
+		]);
 	});
 
 	test("does not load a plugin whose schema migration fails, nor the plugins requiring it", async () => {
@@ -2624,6 +2684,40 @@ describe("operations of plugins", () => {
 			"an operation that cannot be executed",
 			[{ ...createCard, execute: "INSERT" }],
 			['"acme/board.createCard"', "execute function"],
+		],
+		[
+			"an operation whose errors are not a record by code",
+			[{ ...createCard, errors: ["card_archived"] }],
+			['"acme/board.createCard"', "errors", "record"],
+		],
+		[
+			"an operation with an error code that is not in snake_case",
+			[
+				{
+					...createCard,
+					errors: {
+						CardArchived: { kind: "conflict", description: "archived" },
+					},
+				},
+			],
+			['"acme/board.createCard"', "errors", "lowercase letters"],
+		],
+		[
+			"an operation with an error of unknown kind",
+			[
+				{
+					...createCard,
+					errors: {
+						card_archived: { kind: "forbidden", description: "archived" },
+					},
+				},
+			],
+			['"acme/board.createCard"', "errors", '"conflict"'],
+		],
+		[
+			"an operation with an error without a description",
+			[{ ...createCard, errors: { card_archived: { kind: "conflict" } } }],
+			['"acme/board.createCard"', "errors", "description"],
 		],
 		[
 			"operations that are not a list",

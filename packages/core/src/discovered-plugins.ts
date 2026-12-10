@@ -1,6 +1,7 @@
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import type { LoadFailure } from "./load-failures.ts";
+import type { Migration } from "./migration-files.ts";
 import { pluginIdProblem } from "./plugin-id.ts";
 import {
 	type InvalidPluginReason,
@@ -8,7 +9,6 @@ import {
 	validatePlugin,
 } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
 
 export type PluginPackage = {
 	readonly packageName: string;

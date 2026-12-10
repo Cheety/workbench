@@ -19,7 +19,7 @@ import {
 	pluginManage,
 	pluginNotInstalled,
 } from "./plugin-administration.ts";
-import { pluginId, pluginIdParts } from "./plugin-id.ts";
+import { type PluginId, pluginIdParts } from "./plugin-id.ts";
 import {
 	type ConfirmedInstallation,
 	confirmedInstallation,
@@ -30,6 +30,10 @@ import {
 	requirement,
 	sourceMoved,
 } from "./plugin-installation.ts";
+import {
+	checkForUpdatesErrors,
+	updatePluginErrors,
+} from "./plugin-problems.ts";
 import {
 	findSourceTokens,
 	offeredOf,
@@ -85,7 +89,7 @@ const sourceFailure = z.object({ code: z.string(), detail: z.string() });
 
 type SourceFailure = z.infer<typeof sourceFailure>;
 
-const checkedSources = z.object({
+export const checkedSources = z.object({
 	sources: z.array(
 		z.object({
 			publisher: z.string(),
@@ -112,7 +116,7 @@ type SourceCheck = {
 		| { readonly kind: "failed"; readonly failure: SourceFailure };
 };
 
-const updatedPlugin = z.object({
+export const updatedPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
@@ -334,6 +338,7 @@ export const checkForUpdatesOperation = defineInstanceOperation<
 	right: pluginManage.name,
 	input: z.object({}).strict(),
 	output: checkedSources,
+	errors: checkForUpdatesErrors,
 	auditSubject: () => NO_AUDIT_SUBJECT,
 	prepare: (_input, ctx) => fetchSources(ctx.sql, ctx),
 	execute: (_input, ctx, checks) => storeChecks(ctx.sql, checks, ctx.now()),
@@ -373,7 +378,7 @@ export function checkForUpdatesJob(
 	});
 }
 
-function notNewer(plugin: string, version: string, installed: string) {
+function notNewer(plugin: PluginId, version: string, installed: string) {
 	return new OperationError(
 		"conflict",
 		"plugin_update_not_newer",
@@ -381,7 +386,7 @@ function notNewer(plugin: string, version: string, installed: string) {
 	);
 }
 
-function installationChanged(plugin: string): OperationError {
+function installationChanged(plugin: PluginId): OperationError {
 	return new OperationError(
 		"conflict",
 		"plugin_installation_changed",
@@ -392,7 +397,7 @@ function installationChanged(plugin: string): OperationError {
 export async function failOnBrokenDependents(
 	sql: Sql,
 	attempted: AttemptedPlugins,
-	plugin: string,
+	plugin: PluginId,
 	version: string,
 ): Promise<void> {
 	const broken = (
@@ -408,14 +413,14 @@ export async function failOnBrokenDependents(
 
 async function installedFromSource(
 	ctx: PreparationContext,
-	plugin: string,
+	plugin: PluginId,
 ): Promise<{
 	version: string;
 	sourceId: string;
 	url: string;
 	token: SourceToken | null;
 }> {
-	const { publisher, name } = pluginIdParts(pluginId(plugin));
+	const { publisher, name } = pluginIdParts(plugin);
 	const [installed] = z
 		.array(installedRow)
 		.max(1)
@@ -454,6 +459,7 @@ export function updatePluginOperationOf(
 		right: pluginManage.name,
 		input: confirmedInstallation,
 		output: updatedPlugin,
+		errors: updatePluginErrors,
 		auditSubject: updateAudit,
 		prepare: async (input, ctx) => {
 			const installed = await installedFromSource(ctx, input.plugin);
@@ -461,7 +467,7 @@ export function updatePluginOperationOf(
 				throw notNewer(input.plugin, input.version, installed.version);
 			const outcome = await checkOf(ctx.sources, {
 				id: installed.sourceId,
-				publisher: pluginIdParts(pluginId(input.plugin)).publisher,
+				publisher: pluginIdParts(input.plugin).publisher,
 				url: installed.url,
 				token: installed.token,
 			});
@@ -488,7 +494,7 @@ export function updatePluginOperationOf(
 		execute: async (input, ctx, checked) => {
 			await waitForMigrationLock(ctx.sql);
 			await ctx.sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
-			const { publisher, name } = pluginIdParts(pluginId(input.plugin));
+			const { publisher, name } = pluginIdParts(input.plugin);
 			const [source] = z
 				.array(sourceRow)
 				.max(1)

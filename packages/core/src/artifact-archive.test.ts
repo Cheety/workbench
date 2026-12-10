@@ -166,6 +166,15 @@ describe("reading an artifact archive", () => {
 		);
 	});
 
+	test("names what the decompression reported as the cause of the rejection", () => {
+		expect(() => readArtifactArchive(tarArchive([]))).toThrow(
+			expect.objectContaining({
+				name: "InvalidArtifactError",
+				cause: expect.any(Error),
+			}),
+		);
+	});
+
 	test("rejects an archive that decompresses to more than the bound as invalid", () => {
 		const bomb = gzippedZeros(MAX_ARTIFACT_ARCHIVE_BYTES + 1);
 
@@ -173,6 +182,7 @@ describe("reading an artifact archive", () => {
 			expect.objectContaining({
 				name: "InvalidArtifactError",
 				message: expect.stringContaining("more than"),
+				cause: expect.any(RangeError),
 			}),
 		);
 	});

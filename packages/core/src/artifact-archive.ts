@@ -46,10 +46,17 @@ export class InvalidArtifactError extends Error {
 
 	constructor(
 		problem: string,
-		readonly kind: InvalidArtifactProblem = "malformed",
+		readonly kind: InvalidArtifactProblem,
 	) {
 		super(`the artifact is invalid: ${problem}`);
 		this.name = "InvalidArtifactError";
+	}
+
+	/** The error for a malformed artifact that `cause` gave away. */
+	static causedBy(problem: string, cause: unknown): InvalidArtifactError {
+		const error = new InvalidArtifactError(problem, "malformed");
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
 	}
 }
 
@@ -99,7 +106,10 @@ export function readArtifactArchive(
 		const size = octal(header.subarray(...SIZE));
 		const start = offset + BLOCK;
 		if (start + size > archive.length)
-			throw new InvalidArtifactError("the archive ends inside an entry");
+			throw new InvalidArtifactError(
+				"the archive ends inside an entry",
+				"malformed",
+			);
 		const content = archive.subarray(start, start + size);
 		offset = start + Math.ceil(size / BLOCK) * BLOCK;
 		const typeFlag = String.fromCharCode(header[TYPE_FLAG_OFFSET] ?? 0);
@@ -118,7 +128,7 @@ export function readArtifactArchive(
 			);
 		files.set(path, content.slice());
 	}
-	throw new InvalidArtifactError("the archive has no end marker");
+	throw new InvalidArtifactError("the archive has no end marker", "malformed");
 }
 
 function checkNoFileIsADirectory(paths: Iterable<string>): void {
@@ -130,6 +140,7 @@ function checkNoFileIsADirectory(paths: Iterable<string>): void {
 			if (files.has(directory))
 				throw new InvalidArtifactError(
 					`the path ${JSON.stringify(directory)} is a file and the directory of ${JSON.stringify(path)}`,
+					"malformed",
 				);
 		}
 	}
@@ -140,10 +151,14 @@ function gunzip(bytes: Uint8Array<ArrayBuffer>): Uint8Array {
 		return gunzipSync(bytes, { maxOutputLength: MAX_ARTIFACT_ARCHIVE_BYTES });
 	} catch (error) {
 		if (error instanceof RangeError)
-			throw new InvalidArtifactError(
+			throw InvalidArtifactError.causedBy(
 				`the archive decompresses to more than ${MAX_ARTIFACT_ARCHIVE_BYTES} bytes`,
+				error,
 			);
-		throw new InvalidArtifactError("the archive is not gzip-compressed");
+		throw InvalidArtifactError.causedBy(
+			"the archive is not gzip-compressed",
+			error,
+		);
 	}
 }
 
@@ -156,13 +171,19 @@ function checkChecksum(header: Uint8Array): void {
 	for (const [index, byte] of header.entries())
 		sum += index >= checksumStart && index < checksumEnd ? SPACE : byte;
 	if (sum !== recorded)
-		throw new InvalidArtifactError("an entry header has a wrong checksum");
+		throw new InvalidArtifactError(
+			"an entry header has a wrong checksum",
+			"malformed",
+		);
 }
 
 function octal(field: Uint8Array): number {
 	const digits = text(field).trim();
 	if (!/^[0-7]+$/.test(digits))
-		throw new InvalidArtifactError("an entry header has no octal number");
+		throw new InvalidArtifactError(
+			"an entry header has no octal number",
+			"malformed",
+		);
 	return Number.parseInt(digits, 8);
 }
 

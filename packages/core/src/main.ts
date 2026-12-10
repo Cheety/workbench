@@ -1,11 +1,7 @@
 import { SQL } from "bun";
 import { removeEndedStagingDirectories } from "./built-in-sources.ts";
 import { loadClientAssets } from "./client-assets.ts";
-import {
-	type Config,
-	InvalidConfigError,
-	loadConfigFromEnvironment,
-} from "./config.ts";
+import { type Config, loadConfigFromEnvironment } from "./config.ts";
 import { fullJitterBackoff, untilDatabaseReachable } from "./database-wait.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
@@ -59,7 +55,7 @@ import {
 	notifyInstalledPluginsChanged,
 	watchMainProcess,
 } from "./started-plugins.ts";
-import { systemFailureReason } from "./system-error.ts";
+import { describeSystemFailure, systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import type { ProcessRole } from "./worker-jobs.ts";
@@ -98,20 +94,17 @@ const BUILT_IN_POLICIES: Record<
 };
 
 function loadConfigOrExit(): Config {
-	try {
-		return loadConfigFromEnvironment(randomBytes);
-	} catch (error) {
-		if (!(error instanceof InvalidConfigError)) throw error;
-		const logger = createLogger({
-			level: "error",
-			now,
-			write: (line) => process.stderr.write(`${line}\n`),
-		});
-		logger.error("invalid configuration, not starting", {
-			issues: error.issues,
-		});
-		process.exit(1);
-	}
+	const loaded = loadConfigFromEnvironment(randomBytes);
+	if (loaded.valid) return loaded.config;
+	const logger = createLogger({
+		level: "error",
+		now,
+		write: (line) => process.stderr.write(`${line}\n`),
+	});
+	logger.error("invalid configuration, not starting", {
+		issues: loaded.issues,
+	});
+	process.exit(1);
 }
 
 function startServerOrExit(options: ServerOptions): RunningServer {
@@ -120,7 +113,7 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 	} catch (error) {
 		options.logger.error("server failed to start", {
 			port: options.port,
-			reason: systemFailureReason(error),
+			...describeSystemFailure(error),
 		});
 		process.exit(1);
 	}
@@ -314,7 +307,7 @@ function workerProcessStart(context: ProcessContext): ProcessRoleStart {
 		},
 		afterStart: async () => {
 			watch?.whenActivePluginsDiffer(loaded, () => {
-				logger.info("active plugins changed, shutting down worker");
+				logger.info("active plugins changed, shutting down worker", {});
 				context.restart();
 			});
 		},

@@ -1,9 +1,11 @@
-import type {
-	Actor,
-	ActorKind,
-	ObjectPresence,
-	ObjectRef,
-	PresenceState,
+import {
+	type Actor,
+	type ActorId,
+	type ActorKind,
+	isWorkspaceId,
+	type ObjectPresence,
+	type ObjectRef,
+	type PresenceState,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import type { ScopeList } from "./api-tokens.ts";
@@ -229,7 +231,7 @@ function isCovered(
 
 const IS_DEACTIVATED_OR_MISSING: Record<
 	ActorKind,
-	(sql: SQL, id: string) => Promise<boolean>
+	(sql: SQL, id: ActorId) => Promise<boolean>
 > = {
 	user: isDeactivatedOrMissingUser,
 	service_account: isDeactivatedOrMissingServiceAccount,
@@ -241,6 +243,7 @@ async function mayAccess(
 	workspace: string,
 ): Promise<boolean> {
 	if (await IS_DEACTIVATED_OR_MISSING[actor.kind](sql, actor.id)) return false;
+	if (!isWorkspaceId(workspace)) return false;
 	const membership = await findMembership(sql, workspace, actor, "none");
 	return membership.kind === "member";
 }
@@ -468,7 +471,7 @@ export function createRealtimeHub({
 	const notificationsConnected = () => {
 		if (hasConnectedBefore) {
 			revocationsReceived += 1;
-			logger.warn("realtime notifications resumed");
+			logger.warn("realtime notifications resumed", {});
 			endAll(() => true, "interrupted");
 		}
 		hasConnectedBefore = true;

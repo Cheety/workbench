@@ -16,6 +16,16 @@ export class UnopenableSecretError extends Error {
 		);
 		this.name = "UnopenableSecretError";
 	}
+
+	/**
+	 * The error for a decryption that failed with `cause`. The message stays
+	 * the same and names neither the key nor the value.
+	 */
+	static causedBy(cause: unknown): UnopenableSecretError {
+		const error = new UnopenableSecretError();
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
 const REDACTED = "[redacted]";

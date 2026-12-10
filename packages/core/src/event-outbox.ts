@@ -5,6 +5,7 @@ import {
 	eventName,
 	type PublishedEvent,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
@@ -21,9 +22,9 @@ import {
 	type AttemptTransaction,
 	attemptAuditingDenials,
 	invokerWithin,
+	type NestedCalls,
 	type NestedPipeline,
 } from "./operation-invoker.ts";
-import type { NestedCalls } from "./operation-pipeline.ts";
 import { pluginOwner } from "./owner.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
@@ -31,6 +32,7 @@ import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 export class UndeclaredEventError extends Error {
 	constructor(publisher: string, event: string) {
@@ -59,12 +61,12 @@ export type EventPublication = {
 	readonly definition: EventDefinition<unknown>;
 	readonly payload: unknown;
 	readonly occurredAt: Date;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type EventOccurrence = {
 	readonly id: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type EventPublicationInWorkspaces = Omit<
@@ -173,7 +175,7 @@ export type EventDeliveryOptions = {
 export type CollabReading = {
 	readonly sql: Sql;
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type EventDelivery = {
@@ -205,7 +207,7 @@ type DueDelivery = z.infer<typeof dueDelivery>;
 const eventDetails = z.object({
 	version: z.number(),
 	occurred_at: z.date(),
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	payload: z.unknown(),
 });
 
@@ -233,6 +235,15 @@ class HandlerFailedError extends Error {
 		super(`the handler did not handle the event (${failure.reason})`);
 		this.name = "HandlerFailedError";
 		this.failure = failure;
+	}
+
+	static causedBy(
+		failure: DeliveryFailure,
+		cause: unknown,
+	): HandlerFailedError {
+		const error = new HandlerFailedError(failure);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
 	}
 }
 
@@ -632,7 +643,7 @@ function report(
 	const deliveryLogger = loggerOf(delivery, options);
 	switch (attempt.outcome) {
 		case "delivered":
-			deliveryLogger.debug("event delivered");
+			deliveryLogger.debug("event delivered", {});
 			return;
 		case "postponed":
 			deliveryLogger.error("event not delivered", {
@@ -735,10 +746,10 @@ async function callHandler(
 	try {
 		await subscription.handle(event, ctx);
 	} catch (error) {
-		throw new HandlerFailedError({
-			reason: "handler_threw",
-			error: describeThrown(error),
-		});
+		throw HandlerFailedError.causedBy(
+			{ reason: "handler_threw", error: describeThrown(error) },
+			error,
+		);
 	}
 }
 

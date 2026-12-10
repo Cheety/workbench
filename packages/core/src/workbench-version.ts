@@ -1,9 +1,10 @@
 import corePackage from "../package.json";
+import type { SemVerRange } from "./plugin-manifest.ts";
 
 export const WORKBENCH_VERSION: string = corePackage.version;
 
 export function unmetWorkbenchRange(
-	range: string,
+	range: SemVerRange,
 	workbenchVersion: string,
 ): string | undefined {
 	if (Bun.semver.satisfies(workbenchVersion, range)) return undefined;

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { Secret } from "./config.ts";
 import { CORE_EVENTS } from "./core-events.ts";
 import { coreJobs } from "./core-jobs.ts";
@@ -135,7 +136,10 @@ async function storedInvitationIds(database: FreshDatabase): Promise<string[]> {
 
 const INVITATION = "00000000-0000-4000-8000-000000000001";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const FIRST_TEN = { limit: 10, cursor: null };
 

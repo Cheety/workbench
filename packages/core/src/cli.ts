@@ -3,7 +3,7 @@ import { OPERATION_KINDS } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	type CliConfig,
-	InvalidCliConfigError,
+	type LoadedCliConfig,
 	loadCliConfigFromEnvironment,
 } from "./config.ts";
 import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
@@ -263,7 +263,7 @@ export type Fetch = (url: URL, init: RequestInit) => Promise<Response>;
 
 export type CommandLineRun = {
 	readonly args: readonly string[];
-	readonly loadConfig: () => CliConfig;
+	readonly loadConfig: () => LoadedCliConfig;
 	readonly output: CliOutput;
 	readonly deadline: HookTimeout;
 	readonly fetch: Fetch;
@@ -281,19 +281,17 @@ export async function runCommandLine({
 		output.writeError(`${parsed.problem}\n${USAGE}\n`);
 		return EXIT_CODES.misused;
 	}
-	let config: CliConfig;
-	try {
-		config = loadConfig();
-	} catch (error) {
-		if (!(error instanceof InvalidCliConfigError)) throw error;
+	const loaded = loadConfig();
+	if (!loaded.valid) {
 		output.writeError(
 			`${[
 				"invalid configuration:",
-				...error.issues.map((issue) => `  ${issue.subject} ${issue.problem}`),
+				...loaded.issues.map((issue) => `  ${issue.subject} ${issue.problem}`),
 			].join("\n")}\n`,
 		);
 		return EXIT_CODES.misused;
 	}
+	const { config } = loaded;
 	const expiry = new AbortController();
 	const cancel = deadline.setTimer(() => expiry.abort(), deadline.ms);
 	try {

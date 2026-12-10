@@ -6,12 +6,14 @@ import {
 	type ReactNode,
 	Suspense,
 	use,
-	useEffect,
+	useMemo,
 	useState,
 } from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
 import type { LoadedChunk, PluginChunks, ReloadPage } from "./plugin-chunks.ts";
+import { useLayoutChunkLoading } from "./use-layout-chunk-loading.ts";
+import { useReportedError } from "./use-reported-error.ts";
 
 export class MissingPluginCodeError extends Error {
 	constructor(chunk: string, id: string) {
@@ -127,18 +129,6 @@ export function lazyLayout(
 	};
 }
 
-function useLayoutChunkLoading(
-	chunks: PluginChunks,
-	chunk: string,
-): Promise<LoadedChunk> {
-	const [loading] = useState(() => chunks.load(chunk));
-	// The layout suspends to the shell, which discards its state until the
-	// first commit, so forgetting a failure on mount would request the chunk
-	// in a loop; it forgets the failure once the layout is gone instead.
-	useEffect(() => () => chunks.forgetFailure(chunk), [chunks, chunk]);
-	return loading;
-}
-
 type LazySource<Props> = {
 	readonly chunks: PluginChunks;
 	readonly chunk: string;
@@ -210,16 +200,10 @@ function NotLoaded({
 	readonly id: string;
 	readonly NotLoadedNotice: ComponentType;
 }) {
-	useLoadFailureReported(chunk, error, id);
+	const failure = useMemo(
+		() => error ?? new MissingPluginCodeError(chunk, id),
+		[chunk, error, id],
+	);
+	useReportedError(failure);
 	return <NotLoadedNotice />;
-}
-
-function useLoadFailureReported(
-	chunk: string,
-	error: unknown,
-	id: string,
-): void {
-	useEffect(() => {
-		reportError(error ?? new MissingPluginCodeError(chunk, id));
-	}, [chunk, error, id]);
 }

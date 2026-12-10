@@ -1,5 +1,6 @@
 import {
 	ACTOR_KINDS,
+	isActorId,
 	type JsonValue,
 	type ObjectPresence,
 	type ObjectRef,
@@ -141,7 +142,10 @@ const objectRefSchema = z.object({
 
 const addressedObject = { workspace: z.string(), object: objectRefSchema };
 
-const actorSchema = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
+const actorSchema = z.object({
+	kind: z.enum(ACTOR_KINDS),
+	id: z.string().refine(isActorId),
+});
 
 const objectPresenceSchema = z.object({
 	actor: actorSchema,

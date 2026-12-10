@@ -9,6 +9,7 @@ import {
 } from "@workbench/core/testing";
 import {
 	type Actor,
+	actorId,
 	defineEventSubscription,
 	definePlugin,
 	eventSubscriptionCapability,
@@ -19,12 +20,12 @@ import { noteCreated } from "./contract/index.ts";
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const BOB: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-000000000b0b",
+	id: actorId("00000000-0000-4000-f000-000000000b0b"),
 };
 
 let harness: OperationHarness | undefined;

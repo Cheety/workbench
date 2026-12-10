@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { actorId } from "@workbench/sdk";
 import {
 	authenticateToken,
 	newApiToken,
@@ -12,6 +13,7 @@ import {
 import {
 	createServiceAccount,
 	InvalidValidDaysError,
+	isDeactivatedOrMissingServiceAccount,
 } from "./service-accounts.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
@@ -122,4 +124,14 @@ describe("creating a service account", () => {
 			);
 		},
 	);
+});
+
+describe("checking whether a service account is deactivated or missing", () => {
+	test("treats the reserved core ID as missing without querying Postgres", async () => {
+		const database = await migratedDatabase();
+
+		await expect(
+			isDeactivatedOrMissingServiceAccount(database.sql, actorId("core")),
+		).resolves.toBe(true);
+	});
 });

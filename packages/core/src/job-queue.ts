@@ -7,9 +7,11 @@ import {
 	jobName,
 	type OperationFailureKind,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import { fullJitterBackoff } from "./database-wait.ts";
 import { DAY_MS } from "./day.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
@@ -25,9 +27,10 @@ import {
 	type AttemptTransaction,
 	attemptAuditingDenials,
 	invokerWithin,
+	type NestedCalls,
 	type NestedPipeline,
+	type Reauthorization,
 } from "./operation-invoker.ts";
-import type { NestedCalls, Reauthorization } from "./operation-pipeline.ts";
 import { type Owner, ownerName, schemaOf } from "./owner.ts";
 import { getPluginServiceAccount } from "./plugin-service-accounts.ts";
 import { quote } from "./quote.ts";
@@ -35,6 +38,7 @@ import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
 import { isInShare, type JobShare, takenJobsOf } from "./worker-jobs.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export class UndeclaredJobError extends Error {
@@ -69,7 +73,7 @@ export type JobEnqueueing = {
 	readonly definition: JobDefinition<unknown>;
 	readonly payload: unknown;
 	readonly enqueuedAt: Date;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly trigger: JobTrigger | null;
 };
 
@@ -139,18 +143,18 @@ const claimedJob = z.object({
 	id: z.string(),
 	name: z.string(),
 	payload: z.unknown(),
-	workspace_id: z.string().nullable(),
+	workspace_id: workspaceIdSchema.nullable(),
 	due_at: z.date().nullable(),
 	enqueued_at: z.date(),
 	attempts: z.number(),
 	actor_kind: z.enum(ACTOR_KINDS).nullable(),
-	actor_id: z.string().nullable(),
+	actor_id: actorIdSchema.nullable(),
 	operation: z.string().nullable(),
 });
 
 type ClaimedJob = z.infer<typeof claimedJob>;
 
-const enqueuedDetails = z.object({ workspace_id: z.string() });
+const enqueuedDetails = z.object({ workspace_id: workspaceIdSchema });
 
 const cronDetails = z.object({ due_at: z.date() });
 
@@ -227,6 +231,12 @@ class JobFailedError extends Error {
 		super(`the job did not complete (${failure.reason})`);
 		this.name = "JobFailedError";
 		this.failure = failure;
+	}
+
+	static causedBy(failure: JobFailure, cause: unknown): JobFailedError {
+		const error = new JobFailedError(failure);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
 	}
 }
 
@@ -607,7 +617,7 @@ async function callRun(call: RunCall, ctx: JobContext): Promise<void> {
 	try {
 		await call(ctx);
 	} catch (error) {
-		throw new JobFailedError(
+		throw JobFailedError.causedBy(
 			error instanceof InvokedOperationFailedError
 				? {
 						reason: "invoked_operation_failed",
@@ -616,6 +626,7 @@ async function callRun(call: RunCall, ctx: JobContext): Promise<void> {
 						kind: error.kind,
 					}
 				: { reason: "run_threw", error: describeThrown(error) },
+			error,
 		);
 	}
 }
@@ -732,7 +743,7 @@ function report(
 	const jobLogger = loggerOf(claimed, { logger });
 	switch (settled.outcome) {
 		case "completed":
-			jobLogger.debug("job completed");
+			jobLogger.debug("job completed", {});
 			return;
 		case "postponed":
 			jobLogger.error("job failed", {

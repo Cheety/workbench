@@ -186,6 +186,7 @@ export async function watchMainProcess(
 				if (!hasLogged)
 					options.logger.info(
 						"waiting for the main process to start the active plugins",
+						{},
 					);
 				hasLogged = true;
 				await Promise.race([next, stopped]);

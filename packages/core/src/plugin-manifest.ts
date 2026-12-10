@@ -21,6 +21,7 @@ import { isRecord } from "./is-record.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
 import { readLinkTypes } from "./link-types.ts";
 import type { LoadFailureReason } from "./load-failures.ts";
+import type { Migration } from "./migration-files.ts";
 import {
 	type RegisteredOperation,
 	readOperations,
@@ -30,7 +31,6 @@ import { pluginOwner } from "./owner.ts";
 import { isPluginId, pluginIdProblem } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { readRights } from "./rights.ts";
-import type { Migration } from "./schema-migrations.ts";
 import { type RegisteredService, readServices } from "./service-registry.ts";
 import { type DeclaredSetting, readSettings } from "./settings.ts";
 import { isJobClass, JOB_CLASS_EXPECTATION } from "./worker-jobs.ts";
@@ -47,6 +47,15 @@ const SEMVER_RANGE = new RegExp(
 );
 const MAX_SEMVER_RANGE_LENGTH = 256;
 
+declare const semVerVersionBrand: unique symbol;
+declare const semVerRangeBrand: unique symbol;
+
+/** A version such as `1.2.0`, as isSemVerVersion accepts it. */
+export type SemVerVersion = string & { readonly [semVerVersionBrand]: true };
+
+/** A range such as `^1.2.0`, as isSemVerRange accepts it. */
+export type SemVerRange = string & { readonly [semVerRangeBrand]: true };
+
 export const BUILT_IN_CAPABILITIES: readonly string[] = [
 	DATABASE_CAPABILITY,
 	SECRETS_CAPABILITY,
@@ -54,9 +63,9 @@ export const BUILT_IN_CAPABILITIES: readonly string[] = [
 
 export type ValidPlugin = {
 	readonly name: string;
-	readonly version: string;
+	readonly version: SemVerVersion;
 	readonly essential: boolean;
-	readonly workbench: string | null;
+	readonly workbench: SemVerRange | null;
 	readonly jobClass: string | null;
 	readonly requires: ReadonlyMap<string, string>;
 	readonly optional: ReadonlyMap<string, string>;
@@ -250,7 +259,7 @@ function readJobClass(manifest: unknown): Read<string | null> {
 	return { value: jobClass, problems: [] };
 }
 
-function readWorkbench(manifest: unknown): Read<string | null> {
+function readWorkbench(manifest: unknown): Read<SemVerRange | null> {
 	const workbench = isRecord(manifest) ? manifest.workbench : undefined;
 	if (workbench === undefined) return { value: null, problems: [] };
 	if (!isSemVerRange(workbench))
@@ -357,7 +366,7 @@ function hookProblems(
 		: [`${hook} must be a function`];
 }
 
-export function isSemVerRange(value: unknown): value is string {
+export function isSemVerRange(value: unknown): value is SemVerRange {
 	return (
 		typeof value === "string" &&
 		value.length <= MAX_SEMVER_RANGE_LENGTH &&
@@ -365,6 +374,6 @@ export function isSemVerRange(value: unknown): value is string {
 	);
 }
 
-function isSemVerVersion(value: unknown): value is string {
+function isSemVerVersion(value: unknown): value is SemVerVersion {
 	return typeof value === "string" && SEMVER_VERSION.test(value);
 }

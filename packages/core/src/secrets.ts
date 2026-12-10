@@ -1,5 +1,7 @@
 import {
 	type Actor,
+	type ActorId,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 	OperationError,
@@ -10,6 +12,7 @@ import {
 	type Sql,
 	UndeclaredCapabilityError,
 	UnopenableSecretError,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
@@ -34,12 +37,12 @@ export const personalSecretManage = defineRight({
 
 export type SecretHolder =
 	| { readonly scope: "instance" }
-	| { readonly scope: "workspace"; readonly workspace: string }
-	| { readonly scope: "user"; readonly user: string }
-	| { readonly scope: "service_account"; readonly serviceAccount: string };
+	| { readonly scope: "workspace"; readonly workspace: WorkspaceId }
+	| { readonly scope: "user"; readonly user: ActorId }
+	| { readonly scope: "service_account"; readonly serviceAccount: ActorId };
 
 type HolderColumns = {
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly user: string | null;
 	readonly serviceAccount: string | null;
 };
@@ -78,7 +81,10 @@ function personalHolderOf(actor: Actor): SecretHolder {
 
 function holderOf(
 	scope: SecretScope,
-	{ actor, workspace }: { readonly actor: Actor; readonly workspace: string },
+	{
+		actor,
+		workspace,
+	}: { readonly actor: Actor; readonly workspace: WorkspaceId },
 ): SecretHolder | undefined {
 	switch (scope) {
 		case "instance":
@@ -97,7 +103,7 @@ type SecretReading = {
 	readonly plugin: string;
 	readonly capabilities: readonly string[];
 	readonly actor: Actor;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export function secretFinderOf(
@@ -244,6 +250,7 @@ export const listPersonalSecretsOperation = defineInstanceOperation({
 	right: personalSecretManage.name,
 	input: z.object({}),
 	output: z.object({ secrets: z.array(listedSecret) }),
+	errors: defineOperationErrors({}),
 	execute: async (_input, ctx) => {
 		const holder = personalHolderOf(ctx.actor);
 		const rows = z.array(storedSecret).parse(
@@ -284,6 +291,12 @@ export const setPersonalSecretOperation = defineInstanceOperation({
 		scope: secretScope,
 		updatedAt: z.iso.datetime(),
 	}),
+	errors: defineOperationErrors({
+		too_many_secrets: {
+			kind: "rejected",
+			description: "an actor keeps as many personal secrets as it may",
+		},
+	}),
 	execute: async ({ name, value }, ctx) => {
 		const holder = personalHolderOf(ctx.actor);
 		const at = ctx.now();
@@ -308,6 +321,7 @@ export const removePersonalSecretOperation = defineInstanceOperation({
 	right: personalSecretManage.name,
 	input: z.object({ name: secretName }),
 	output: z.object({ name: z.string() }),
+	errors: defineOperationErrors({}),
 	execute: async ({ name }, ctx) => {
 		const holder = personalHolderOf(ctx.actor);
 		await ctx.sql`

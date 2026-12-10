@@ -1,5 +1,6 @@
 import type { Actor, Sql } from "@workbench/sdk";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import { Secret } from "./config.ts";
 
 export const API_TOKEN_PREFIX = "wbt_";
@@ -87,7 +88,7 @@ export const storedScopeList = z
 
 const tokenRow = z.object({
 	id: z.string(),
-	service_account_id: z.string(),
+	service_account_id: actorIdSchema,
 	expires_at: z.date(),
 	revoked_at: z.date().nullable(),
 	created_by_api_token_id: z.string().nullable(),

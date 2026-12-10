@@ -1,17 +1,26 @@
 import {
 	type Actor,
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 	OperationError,
 	SETTING_LEVELS,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
-import { type Keyset, type PageRequest, pageOf } from "./keyset-pages.ts";
+import { EFFECTIVE_LEVELS } from "./effective-level.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	type PageRequest,
+	pageOf,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
+import { type SettingName, settingNameOf } from "./setting-name.ts";
 import {
 	countingValues,
 	type DeclaredSetting,
@@ -59,12 +68,12 @@ const listedSetting = z.object({
 	values: z.array(settingValue),
 	isLocked: z.boolean(),
 	effective: z.object({
-		level: z.enum([...SETTING_LEVELS, "default"]),
+		level: z.enum(EFFECTIVE_LEVELS),
 		value: z.json(),
 	}),
 });
 
-const listedSettings = z.object({
+export const listedSettings = z.object({
 	settings: z.array(listedSetting),
 	nextCursor: z.string().nullable(),
 });
@@ -187,7 +196,7 @@ async function listSettingsOf(
 			default: setting.default,
 			values: [...values],
 			isLocked,
-			effective: effectiveValue(setting, values, isLocked),
+			effective: effectiveValue(setting, values, { isLocked }),
 		});
 	}
 	return settings;
@@ -257,7 +266,7 @@ async function storedBytes(sql: Sql, value: JsonValue): Promise<number> {
 /** Whose value of a setting it is, by the level it is set on. */
 type ValueOwner =
 	| { readonly level: "instance" }
-	| { readonly level: "workspace"; readonly workspace: string }
+	| { readonly level: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly level: "user"; readonly actor: Actor };
 
 /** Sets the value of the owner, replacing the one it had. */
@@ -273,7 +282,11 @@ async function setValue(
 		value: input.value,
 	});
 	const setAt = ctx.now();
-	await upsertValue(ctx.sql, owner, setting.name, JSON.stringify(value), setAt);
+	await upsertValue(ctx.sql, owner, {
+		setting: setting.name,
+		json: JSON.stringify(value),
+		setAt,
+	});
 	return {
 		setting: setting.name,
 		level: owner.level,
@@ -282,12 +295,16 @@ async function setValue(
 	};
 }
 
+type ValueToStore = {
+	readonly setting: SettingName;
+	readonly json: string;
+	readonly setAt: Date;
+};
+
 async function upsertValue(
 	sql: Sql,
 	owner: ValueOwner,
-	setting: string,
-	json: string,
-	setAt: Date,
+	{ setting, json, setAt }: ValueToStore,
 ): Promise<void> {
 	switch (owner.level) {
 		case "instance":
@@ -328,7 +345,7 @@ async function userValues(
 }
 
 export class UndeclaredSettingError extends Error {
-	constructor(setting: string) {
+	constructor(setting: SettingName) {
 		super(
 			`the plugin does not declare the setting ${quote(setting)}; a plugin reads only the settings it declares`,
 		);
@@ -337,7 +354,7 @@ export class UndeclaredSettingError extends Error {
 }
 
 export class RejectedEffectiveValueError extends Error {
-	constructor(setting: string) {
+	constructor(setting: SettingName) {
 		super(
 			`the schema of the setting ${quote(setting)} rejects its effective value, although the core accepted it`,
 		);
@@ -351,7 +368,7 @@ const leveledValue = z.object({ level: settingLevel, value: z.json() });
 export type SettingReader = {
 	readonly sql: Sql;
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly actor: Actor;
 };
 
@@ -364,8 +381,8 @@ export function settingReaderOf(
 	{ sql, plugin, workspace, actor }: SettingReader,
 ): OperationContext["readSetting"] {
 	return async (definition) => {
-		const name = `${plugin}.${definition.key}`;
-		const setting = findSetting(settings, name);
+		const name = settingNameOf(plugin, definition.key);
+		const setting = settings.get(name);
 		if (setting === undefined) throw new UndeclaredSettingError(name);
 		const stored = z.array(leveledValue).parse(
 			await sql`
@@ -384,7 +401,7 @@ export function settingReaderOf(
 		const effective = effectiveValue(
 			setting,
 			await countingValues(setting, stored),
-			locks.length > 0,
+			{ isLocked: locks.length > 0 },
 		);
 		const parsed = await definition.schema["~standard"].validate(
 			effective.value,
@@ -405,6 +422,35 @@ export function settingAuditSubject(output: unknown): AuditSubject {
 	return { ...NO_AUDIT_SUBJECT, setting: changedSetting.parse(output).setting };
 }
 
+const settingNotFoundErrors = defineOperationErrors({
+	setting_not_found: {
+		kind: "not_found",
+		description: "no active plugin and not the core declares the setting",
+	},
+});
+
+const setInstanceSettingErrors = defineOperationErrors({
+	...settingNotFoundErrors,
+	setting_level_not_allowed: {
+		kind: "rejected",
+		description: "the setting takes no value on this level",
+	},
+	invalid_setting_value: {
+		kind: "rejected",
+		description:
+			"the schema of the setting rejects the value, or it exceeds the size limit",
+	},
+});
+
+const setLockableSettingErrors = defineOperationErrors({
+	...setInstanceSettingErrors,
+	setting_locked: {
+		kind: "conflict",
+		description:
+			"the setting is locked by the instance admin and takes no value on this level",
+	},
+});
+
 /** The operations on the settings that the active plugins declare. */
 export function settingOperationsOf(declared: DeclaredSettings) {
 	const listSettings = defineOperation({
@@ -414,6 +460,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingRead.name,
 		input: settingPageRequest,
 		output: listedSettings,
+		errors: invalidCursorErrors,
 		execute: async (request, ctx) => {
 			const page = await settingPageOf(declared, request);
 			return {
@@ -443,6 +490,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingConfigure.name,
 		input: settingWithValue,
 		output: changedValue,
+		errors: setLockableSettingErrors,
 		execute: (input, ctx) =>
 			setValue(
 				declared,
@@ -459,6 +507,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingConfigure.name,
 		input: namedSetting,
 		output: clearedValue,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -474,6 +523,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: settingPageRequest,
 		output: listedSettings,
+		errors: invalidCursorErrors,
 		execute: async (request, ctx) => {
 			const page = await settingPageOf(declared, request);
 			return {
@@ -508,6 +558,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingChoose.name,
 		input: settingPageRequest,
 		output: listedSettings,
+		errors: invalidCursorErrors,
 		execute: async (request, ctx) => {
 			const page = await settingPageOf(independentOfWorkspaces, request);
 			return {
@@ -531,6 +582,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: settingWithValue,
 		output: changedValue,
+		errors: setInstanceSettingErrors,
 		execute: (input, ctx) =>
 			setValue(declared, ctx, { level: "instance" }, input),
 		auditSubject: (_input, output) => settingAuditSubject(output),
@@ -542,6 +594,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: namedSetting,
 		output: clearedValue,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -557,6 +610,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: namedSetting,
 		output: lockState,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -574,6 +628,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingAdminister.name,
 		input: namedSetting,
 		output: lockState,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`
@@ -589,6 +644,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingChoose.name,
 		input: settingWithValue,
 		output: changedValue,
+		errors: setLockableSettingErrors,
 		execute: (input, ctx) =>
 			setValue(declared, ctx, { level: "user", actor: ctx.actor }, input),
 		auditSubject: (_input, output) => settingAuditSubject(output),
@@ -600,6 +656,7 @@ export function settingOperationsOf(declared: DeclaredSettings) {
 		right: settingChoose.name,
 		input: namedSetting,
 		output: clearedValue,
+		errors: settingNotFoundErrors,
 		execute: async (input, ctx) => {
 			const setting = getSetting(declared, input.setting);
 			await ctx.sql`

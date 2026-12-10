@@ -1,10 +1,12 @@
 import {
 	type Actor,
+	actorId,
 	type CronJobDefinition,
 	defineCronJob,
 	type JobContext,
 	jobName,
 	type Sql,
+	type WorkspaceId,
 	workspaceDeleted,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -15,6 +17,7 @@ import type { EventRegistry } from "./event-registry.ts";
 import { describeThrown } from "./failure-reason.ts";
 import type { Logger } from "./logger.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 import { lastElapsedDeletionAt } from "./workspaces.ts";
 
 export type PurgeLimits = {
@@ -29,9 +32,12 @@ export const PURGE_LIMITS: PurgeLimits = {
 
 const PURGE_JOB_NAME = "purgeElapsedWorkspaces";
 
-const CORE_ACTOR: Actor = { kind: "service_account", id: CORE_OWNER_NAME };
+const CORE_ACTOR: Actor = {
+	kind: "service_account",
+	id: actorId(CORE_OWNER_NAME),
+};
 
-const elapsedWorkspaceRow = z.object({ id: z.string() });
+const elapsedWorkspaceRow = z.object({ id: workspaceIdSchema });
 
 export type WorkspacePurge = {
 	readonly events: EventRegistry;
@@ -96,7 +102,7 @@ async function purgeOnItsOwn(
 	{
 		workspace,
 		atMost,
-	}: { readonly workspace: string; readonly atMost: number },
+	}: { readonly workspace: WorkspaceId; readonly atMost: number },
 ): Promise<PurgeOutcome> {
 	const { sql } = ctx;
 	await sql`SAVEPOINT workspace_purge`;
@@ -120,7 +126,7 @@ async function findElapsedWorkspace(
 		lastElapsedDeletion,
 		failed,
 	}: { readonly lastElapsedDeletion: Date; readonly failed: readonly string[] },
-): Promise<string | undefined> {
+): Promise<WorkspaceId | undefined> {
 	const [found] = z
 		.array(elapsedWorkspaceRow)
 		.max(1)
@@ -140,7 +146,7 @@ type Removal = { readonly removed: number; readonly isComplete: boolean };
 
 type RemoveFromTable = (
 	sql: Sql,
-	workspace: string,
+	workspace: WorkspaceId,
 	atMost: number,
 ) => Promise<readonly unknown[]>;
 
@@ -239,7 +245,7 @@ const TABLES_OF_A_WORKSPACE: readonly RemoveFromTable[] = [
 
 async function removeRows(
 	sql: Sql,
-	workspace: string,
+	workspace: WorkspaceId,
 	atMost: number,
 ): Promise<Removal> {
 	let removed = 0;
@@ -256,7 +262,7 @@ async function removeRows(
 async function purge(
 	ctx: JobContext,
 	events: EventRegistry,
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<void> {
 	const { sql } = ctx;
 	await recordAuditEntry(sql, {

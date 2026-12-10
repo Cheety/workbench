@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { type WorkspaceId, workspaceId } from "@workbench/sdk/client";
+import { Loadable } from "./loadable.ts";
 import { UnexpectedResponseError } from "./session.ts";
 import type {
 	InstanceSettings,
@@ -12,7 +14,7 @@ import {
 	type SettingsState,
 } from "./settings-editor.ts";
 
-const TRAVEL = "00000000-0000-4000-8000-0000000074a1";
+const TRAVEL = workspaceId("00000000-0000-4000-8000-0000000074a1");
 
 const NOTE_ORDER: ListedSetting = {
 	setting: "workbench/reference.noteOrder",
@@ -66,15 +68,20 @@ type Instance = {
 	readonly answer?: () => Promise<SettingChangeAnswer>;
 };
 
+/** What the editor asks the instance, and the request of the shell for the personal settings. */
+type InstanceApi = SettingsApi & {
+	readonly listPersonalSettings: () => Promise<readonly ListedSetting[]>;
+};
+
 function instanceApi({
 	settings,
 	personalSettings,
 	instanceSettings,
 	answer,
 }: Instance) {
-	const listed: string[] = [];
+	const listed: WorkspaceId[] = [];
 	const changes: SettingChange[] = [];
-	const api: SettingsApi = {
+	const api: InstanceApi = {
 		listSettings: (workspace) => {
 			listed.push(workspace);
 			return settings();
@@ -90,16 +97,22 @@ function instanceApi({
 	return { api, listed, changes };
 }
 
-function editorOn(api: SettingsApi) {
-	const states: SettingsState[] = [];
+function editorOn(api: InstanceApi) {
 	const reported: unknown[] = [];
+	const personalSettings = new Loadable(
+		() => api.listPersonalSettings(),
+		(error) => reported.push(error),
+	);
 	const editor = new SettingsEditor({
 		api,
-		onChange: (state) => states.push(state),
+		personalSettings,
 		reportError: (error) => reported.push(error),
 	});
-	const latest = (): SettingsState | undefined => states.at(-1);
-	return { editor, states, latest, reported };
+	let latest: SettingsState | undefined;
+	editor.subscribe(() => {
+		latest = editor.getSnapshot();
+	});
+	return { editor, personalSettings, latest: () => latest, reported };
 }
 
 const BAD_GATEWAY = new UnexpectedResponseError(
@@ -203,6 +216,41 @@ describe("the settings of the shell", () => {
 				outcome: { kind: "changed" },
 			},
 		]);
+	});
+
+	test("hands out the same state until the settings shown change", async () => {
+		const { api } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			personalSettings: async () => [THEME],
+		});
+		const { editor } = editorOn(api);
+		editor.open(null);
+		await settled();
+
+		const shown = editor.getSnapshot();
+
+		expect(editor.getSnapshot()).toBe(shown);
+	});
+
+	test("asks for the personal settings once after a change, for the dialog and for what else shows them", async () => {
+		let requests = 0;
+		const { api } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			personalSettings: async () => {
+				requests += 1;
+				return [THEME];
+			},
+		});
+		const { editor, personalSettings } = editorOn(api);
+		personalSettings.watch(() => {});
+		editor.open(null);
+		await settled();
+		const before = requests;
+
+		editor.set("user", "core.theme", "dark");
+		await settled();
+
+		expect(requests - before).toBe(1);
 	});
 
 	test.each([

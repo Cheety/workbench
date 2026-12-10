@@ -1,10 +1,10 @@
 import { readdir } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { PluginDiscovery, PluginPackage } from "./discovered-plugins.ts";
 import { isRecord } from "./is-record.ts";
-import type { PluginDiscovery, PluginPackage } from "./kernel.ts";
 import { readMigrations } from "./migration-files.ts";
-import { isPluginId } from "./plugin-id.ts";
+import { isPluginId, type PluginId } from "./plugin-id.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 const PACKAGE_JSON = "package.json";
@@ -64,7 +64,7 @@ export async function readPluginPackage(
 export type PluginDeclaration = {
 	readonly root: string;
 	readonly packageName: string;
-	readonly pluginId: string;
+	readonly pluginId: PluginId;
 	readonly version: unknown;
 	readonly description: string | null;
 	readonly entry: string;
@@ -79,7 +79,7 @@ export type PluginDeclarationRead =
 	| { readonly kind: "none" }
 	| {
 			readonly kind: "unreadable";
-			readonly pluginId: string | null;
+			readonly pluginId: PluginId | null;
 			readonly problem: string;
 	  };
 
@@ -209,7 +209,7 @@ function pathInside(root: string, path: string): string | undefined {
 }
 
 function unreadable(
-	pluginId: string | null,
+	pluginId: PluginId | null,
 	problem: string,
 ): PluginDeclarationRead {
 	return { kind: "unreadable", pluginId, problem };

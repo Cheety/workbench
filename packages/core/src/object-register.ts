@@ -1,15 +1,24 @@
 import {
 	defineOperation,
 	defineRight,
+	InvalidObjectRegistrationError,
 	type ObjectKey,
 	type ObjectRegister,
+	ObjectRegisteredInAnotherWorkspaceError,
 	type ObjectRegistration,
 	type OperationKind,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
+import { CAMEL_CASE } from "./camel-case.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	pageOf,
+	pageRequestFields,
+} from "./keyset-pages.ts";
 import { MAX_TITLE_LENGTH } from "./object-title.ts";
 import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
@@ -32,32 +41,13 @@ const MAX_CURSOR_BYTES =
 const MAX_CURSOR_LENGTH = Math.ceil((MAX_CURSOR_BYTES * 4) / 3);
 
 export const objectKey = z.object({
-	type: z
-		.string()
-		.max(MAX_TYPE_LENGTH)
-		.regex(/^[a-z][a-zA-Z0-9]*$/),
+	type: z.string().max(MAX_TYPE_LENGTH).regex(CAMEL_CASE),
 	id: z.string().min(1).max(MAX_ID_LENGTH),
 });
 
 const objectRegistration = objectKey.extend({
 	title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
 });
-
-export class InvalidObjectRegistrationError extends Error {
-	constructor(problem: string) {
-		super(`the plugin cannot register these objects: ${problem}`);
-		this.name = "InvalidObjectRegistrationError";
-	}
-}
-
-export class ObjectRegisteredInAnotherWorkspaceError extends Error {
-	constructor(plugin: string) {
-		super(
-			`plugin ${quote(plugin)} registered an object that it registered in another workspace`,
-		);
-		this.name = "ObjectRegisteredInAnotherWorkspaceError";
-	}
-}
 
 export class ObjectRegisterChangedByQueryError extends Error {
 	constructor(operation: string) {
@@ -71,7 +61,7 @@ export class ObjectRegisterChangedByQueryError extends Error {
 export type ObjectRegisterCall = {
 	readonly transaction: SQL;
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly operation: string;
 	readonly kind: OperationKind;
 };
@@ -191,7 +181,7 @@ const foundObjects: Keyset<FoundObject, FoundObject> = {
 };
 
 export type ObjectSearch = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly query: string;
 };
 
@@ -216,6 +206,11 @@ export function objectsAfter(
 			LIMIT ${upTo}`;
 }
 
+export const objectPage = z.object({
+	objects: z.array(foundObject),
+	nextCursor: z.string().nullable(),
+});
+
 export const searchObjectsOperation = defineOperation({
 	name: "searchObjects",
 	kind: "query",
@@ -225,10 +220,8 @@ export const searchObjectsOperation = defineOperation({
 		query: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
 		...pageRequestFields(MAX_CURSOR_LENGTH),
 	}),
-	output: z.object({
-		objects: z.array(foundObject),
-		nextCursor: z.string().nullable(),
-	}),
+	output: objectPage,
+	errors: invalidCursorErrors,
 	execute: async ({ query, limit, cursor }, ctx) => {
 		await ctx.sql`SET LOCAL plan_cache_mode = force_custom_plan`;
 		const page = await pageOf(foundObjects, { limit, cursor }, (after, upTo) =>

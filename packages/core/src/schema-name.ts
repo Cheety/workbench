@@ -19,9 +19,13 @@ export class InvalidSchemaNameError extends Error {
 	}
 }
 
+function isSchemaName(value: string): value is SchemaName {
+	return SCHEMA_NAME.test(value);
+}
+
 export function schemaName(value: string): SchemaName {
-	if (!SCHEMA_NAME.test(value)) throw new InvalidSchemaNameError(value);
-	return value as SchemaName;
+	if (!isSchemaName(value)) throw new InvalidSchemaNameError(value);
+	return value;
 }
 
 export const CORE_SCHEMA = schemaName("core");

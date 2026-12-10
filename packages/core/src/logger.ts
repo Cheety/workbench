@@ -4,10 +4,10 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 export type LogFields = Readonly<Record<string, unknown>>;
 
 export type Logger = {
-	debug(message: string, fields?: LogFields): void;
-	info(message: string, fields?: LogFields): void;
-	warn(message: string, fields?: LogFields): void;
-	error(message: string, fields?: LogFields): void;
+	debug(message: string, fields: LogFields): void;
+	info(message: string, fields: LogFields): void;
+	warn(message: string, fields: LogFields): void;
+	error(message: string, fields: LogFields): void;
 	with(fields: LogFields): Logger;
 };
 
@@ -23,11 +23,7 @@ export function createLogger(options: LoggerOptions): Logger {
 
 function bindLogger(options: LoggerOptions, bound: LogFields): Logger {
 	const threshold = LOG_LEVELS.indexOf(options.level);
-	const log = (
-		level: LogLevel,
-		message: string,
-		fields: LogFields = {},
-	): void => {
+	const log = (level: LogLevel, message: string, fields: LogFields): void => {
 		if (LOG_LEVELS.indexOf(level) < threshold) return;
 		const reserved = { time: options.now().toISOString(), level, message };
 		const context = withoutKeysOf(reserved, { ...bound, ...fields });

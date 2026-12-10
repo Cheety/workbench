@@ -1,11 +1,24 @@
-import { defineRight, OperationError, type Sql } from "@workbench/sdk";
+import {
+	defineOperationErrors,
+	defineRight,
+	OperationError,
+	type Sql,
+	type WorkspaceId,
+	workspaceId,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { DAY_MS } from "./day.ts";
-import { type Keyset, pageOf, pageRequestSchema } from "./keyset-pages.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	pageOf,
+	pageRequestSchema,
+} from "./keyset-pages.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { revokeChannelAccess } from "./realtime.ts";
 import { roleNameSchema } from "./role-name.ts";
+import { workspaceIdInputSchema, workspaceIdSchema } from "./workspace-id.ts";
 
 export type NewWorkspace = {
 	readonly id: string;
@@ -15,13 +28,7 @@ export type NewWorkspace = {
 
 const MAX_CURSOR_LENGTH = 2000;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 const MAX_WORKSPACE_NAME_LENGTH = 200;
-
-export function isWorkspaceId(value: string): boolean {
-	return UUID.test(value);
-}
 
 export async function createWorkspace(
 	sql: Sql,
@@ -50,7 +57,7 @@ export const workspaceList = defineRight({
 	defaultRoles: [],
 });
 
-const workspace = z.object({ id: z.string(), name: z.string() });
+const workspace = z.object({ id: workspaceIdSchema, name: z.string() });
 
 export const createWorkspaceOperation = defineInstanceOperation({
 	name: "createWorkspace",
@@ -60,8 +67,9 @@ export const createWorkspaceOperation = defineInstanceOperation({
 		name: z.string().trim().min(1).max(MAX_WORKSPACE_NAME_LENGTH),
 	}),
 	output: workspace,
+	errors: defineOperationErrors({}),
 	execute: async ({ name }, ctx) => {
-		const id = ctx.newId();
+		const id = workspaceId(ctx.newId());
 		await createWorkspace(ctx.sql, { id, name, createdAt: ctx.now() });
 		return { id, name };
 	},
@@ -78,7 +86,7 @@ export function lastElapsedDeletionAt(now: Date): Date {
 }
 
 const workspaceDeletionRow = z.object({
-	id: z.string(),
+	id: workspaceIdSchema,
 	name: z.string(),
 	deleted_at: z.date().nullable(),
 });
@@ -100,13 +108,20 @@ function workspaceNotFound(): OperationError {
 	);
 }
 
+const workspaceNotFoundErrors = defineOperationErrors({
+	workspace_not_found: {
+		kind: "not_found",
+		description: "no workspace has this id",
+	},
+});
+
 const deletedWorkspace = workspace.extend({
 	deletedAt: z.iso.datetime(),
 	restorableUntil: z.iso.datetime(),
 });
 
 function describeDeleted(
-	id: string,
+	id: WorkspaceId,
 	name: string,
 	deletedAt: Date,
 ): z.infer<typeof deletedWorkspace> {
@@ -124,8 +139,9 @@ export const deleteWorkspaceOperation = defineInstanceOperation({
 	name: "deleteWorkspace",
 	kind: "mutation",
 	right: workspaceDelete.name,
-	input: z.object({ workspace: z.uuid() }),
+	input: z.object({ workspace: workspaceIdInputSchema }),
 	output: deletedWorkspace,
+	errors: workspaceNotFoundErrors,
 	execute: async ({ workspace }, ctx) => {
 		const deleted = onlyWorkspaceDeletionOf(
 			await ctx.sql`
@@ -152,8 +168,9 @@ export const restoreWorkspaceOperation = defineInstanceOperation({
 	name: "restoreWorkspace",
 	kind: "mutation",
 	right: workspaceRestore.name,
-	input: z.object({ workspace: z.uuid() }),
+	input: z.object({ workspace: workspaceIdInputSchema }),
 	output: workspace,
+	errors: workspaceNotFoundErrors,
 	execute: async ({ workspace }, ctx) => {
 		const restored = onlyWorkspaceDeletionOf(
 			await ctx.sql`
@@ -199,15 +216,18 @@ const listedWorkspaces: Keyset<
 	encode: ({ name, id }) => [name, id],
 };
 
+export const workspacePage = z.object({
+	workspaces: z.array(workspace.extend({ role: roleNameSchema })),
+	nextCursor: z.string().nullable(),
+});
+
 export const listWorkspacesOperation = defineInstanceOperation({
 	name: "listWorkspaces",
 	kind: "query",
 	right: workspaceList.name,
 	input: pageRequestSchema(MAX_CURSOR_LENGTH),
-	output: z.object({
-		workspaces: z.array(workspace.extend({ role: roleNameSchema })),
-		nextCursor: z.string().nullable(),
-	}),
+	output: workspacePage,
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedWorkspaces, request, (after, upTo) =>
 			after === null

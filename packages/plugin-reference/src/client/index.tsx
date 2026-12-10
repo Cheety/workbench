@@ -3,6 +3,7 @@ import {
 	type ObjectPresence,
 	type PresenceSession,
 	type ShellWorkspace,
+	type WorkspaceId,
 } from "@workbench/sdk/client";
 import {
 	Button,
@@ -12,8 +13,9 @@ import {
 	useMessages,
 	useShownWorkspace,
 } from "@workbench/ui";
-import { useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import catalog from "./catalog.ts";
+import { useHeld } from "./held-value.ts";
 import {
 	editNoteBody,
 	type ListedNote,
@@ -89,10 +91,7 @@ function useNoteBody(
 	readonly body: NoteBody;
 	readonly change: NoteBodyEditor["change"];
 } {
-	const session = useMemo(
-		() => noteBodySession(workspace, noteId),
-		[workspace, noteId],
-	);
+	const session = useHeld([workspace, noteId], noteBodySession);
 	const body = useSyncExternalStore(session.subscribe, session.body);
 	return { body, change: session.change };
 }
@@ -182,10 +181,7 @@ function useNotePresence(
 	readonly present: readonly ObjectPresence[];
 	readonly reportSelection: (target: HTMLInputElement) => void;
 } {
-	const presence = useMemo(
-		() => notePresence(workspace, noteId),
-		[workspace, noteId],
-	);
+	const presence = useHeld([workspace, noteId], notePresence);
 	const present = useSyncExternalStore(presence.subscribe, presence.present);
 	return { present, reportSelection: presence.reportSelection };
 }
@@ -267,9 +263,8 @@ const NO_WORKSPACE = {
 };
 
 function useLiveNotes(workspace: ShellWorkspace | null): LiveNotes | null {
-	const live = useMemo(
-		() => (workspace === null ? NO_WORKSPACE : liveNotesOf(workspace)),
-		[workspace],
+	const live = useHeld([workspace], (shown) =>
+		shown === null ? NO_WORKSPACE : liveNotesOf(shown),
 	);
 	return useSyncExternalStore(live.subscribe, live.notes);
 }
@@ -279,7 +274,7 @@ function NoteList() {
 	const workspace = useShownWorkspace();
 	const notes = useLiveNotes(workspace);
 	const [opened, setOpened] = useState<{
-		readonly workspace: string;
+		readonly workspace: WorkspaceId;
 		readonly noteId: string;
 	} | null>(null);
 

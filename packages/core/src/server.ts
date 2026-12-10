@@ -1,4 +1,5 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
+import type { ApiRequest } from "./api-request.ts";
 import { PLUGIN_FILES_PATH_PREFIX } from "./client/shell-release.ts";
 import {
 	type ClientAssets,
@@ -44,13 +45,6 @@ const HEALTH_STATUS = {
 } as const;
 
 export type StartupStatus = "started" | UnreadyStartupStatus;
-
-type IncomingRequest = {
-	readonly request: Request;
-	readonly path: string;
-	readonly correlationId: string;
-	readonly logger: Logger;
-};
 
 export type ServerOptions = {
 	readonly port: number;
@@ -179,7 +173,7 @@ function acceptCorrelationId(request: Request): string | undefined {
 }
 
 async function route(
-	incoming: IncomingRequest,
+	incoming: ApiRequest,
 	options: ServerOptions,
 	upgrade: UpgradeToRealtime,
 ): Promise<Response | undefined> {
@@ -222,11 +216,11 @@ async function readiness(
 ): Promise<Response> {
 	const startup = startupStatus();
 	if (startup === "starting") {
-		logger.debug("not ready: instance starting");
+		logger.debug("not ready: instance starting", {});
 		return notReady();
 	}
 	if (startup === "failed") {
-		logger.warn("not ready: instance failed to start");
+		logger.warn("not ready: instance failed to start", {});
 		return notReady();
 	}
 	const database = await checkDatabase(logger);

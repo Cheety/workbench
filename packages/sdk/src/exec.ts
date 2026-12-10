@@ -4,7 +4,10 @@ export const MAX_EXEC_TIMEOUT_MS = 60_000;
 
 export const MAX_EXEC_OUTPUT_BYTES = 1_048_576;
 
-export function execCapability(binary: string): string {
+/** The name of the capability under which a plugin declares a binary. */
+export type ExecCapabilityName = `${typeof EXEC_CAPABILITY_PREFIX}${string}`;
+
+export function execCapability(binary: string): ExecCapabilityName {
 	return `${EXEC_CAPABILITY_PREFIX}${binary}`;
 }
 

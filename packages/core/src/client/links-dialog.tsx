@@ -1,3 +1,4 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { Button, Input, Label, useMessages } from "@workbench/ui";
 import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { MAX_TITLE_LENGTH } from "../object-title.ts";
@@ -209,7 +210,7 @@ export function ObjectLinksView({
 export type LinksDialogProps = {
 	readonly dialog: RefObject<HTMLDialogElement | null>;
 	readonly session: Session;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
@@ -231,7 +232,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 			(objects) => {
 				if (isLatest()) setSearch({ kind: "found", objects });
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isLatest()) setSearch({ kind: "failed" });
 			},
@@ -246,7 +247,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 			(links) => {
 				if (isLatest()) setShown(stateOf(links));
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isLatest()) setShown({ kind: "failed" });
 			},
@@ -271,7 +272,7 @@ export function LinksDialog({ dialog, session, workspace }: LinksDialogProps) {
 				if (isSameOpening())
 					setShown((current) => withMore(current, direction, more));
 			},
-			(error) => {
+			(error: unknown) => {
 				reportDefect(error, reportError);
 				if (isSameOpening())
 					setShown((current) =>

@@ -1,9 +1,13 @@
 import { SETTING_LEVELS, type SettingLevel } from "@workbench/sdk";
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { z } from "zod";
+import { EFFECTIVE_LEVELS } from "../effective-level.ts";
 import {
 	callOperation,
+	instanceOperationPath,
 	type Session,
 	UnexpectedResponseError,
+	workspaceOperationPath,
 } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
 
@@ -17,12 +21,12 @@ const listedSettingSchema = z.object({
 	values: z.array(z.object({ level: settingLevelSchema, value: z.json() })),
 	isLocked: z.boolean(),
 	effective: z.object({
-		level: z.enum([...SETTING_LEVELS, "default"]),
+		level: z.enum(EFFECTIVE_LEVELS),
 		value: z.json(),
 	}),
 });
 
-const listedSettingsSchema = z.object({
+export const listedSettingsSchema = z.object({
 	settings: z.array(listedSettingSchema),
 	nextCursor: z.string().nullable(),
 });
@@ -49,7 +53,7 @@ export async function everyPageOf(
 /** Where a value of a setting is set or cleared. */
 export type SettingTarget =
 	| { readonly level: "instance" }
-	| { readonly level: "workspace"; readonly workspace: string }
+	| { readonly level: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly level: "user" };
 
 export type SettingChange =
@@ -102,14 +106,6 @@ const CLEAR_OPERATIONS: Readonly<Record<SettingLevel, string>> = {
 	user: "core.clearUserSetting",
 };
 
-function instanceOperationPath(operation: string): string {
-	return `/api/operations/${operation}`;
-}
-
-function workspaceOperationPath(workspace: string, operation: string): string {
-	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
-}
-
 function pathOn(target: SettingTarget, operation: string): string {
 	return target.level === "workspace"
 		? workspaceOperationPath(target.workspace, operation)
@@ -143,7 +139,7 @@ function inputOf(change: SettingChange): unknown {
 /** The settings of the active plugins for the user in the workspace. */
 export async function listSettings(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<readonly ListedSetting[]> {
 	return everyPageOf(async (cursor) =>
 		listedSettingsSchema.parse(

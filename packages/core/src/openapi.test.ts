@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { defineOperation, definePlugin } from "@workbench/sdk";
 import { z } from "zod";
+import { coreOperations } from "./core-operations.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import type { PluginPackage } from "./kernel.ts";
 import {
@@ -9,12 +10,17 @@ import {
 	type OpenApiDocument,
 	type OpenApiOperation,
 } from "./openapi.ts";
+import { NO_OVERRIDES } from "./overrides.ts";
+import { NO_ATTEMPTED_PLUGINS } from "./plugin-administration.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
+import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
+import { NO_SETTINGS } from "./settings.ts";
 import {
 	API_INSTANCE_WORKSPACE,
 	type ApiInstance,
 	startApiInstance,
 } from "./testing/api-instance.ts";
+import { WORKBENCH_VERSION } from "./workbench-version.ts";
 
 const PACKAGES_DIRECTORY = new URL("../../", import.meta.url).pathname;
 
@@ -32,6 +38,26 @@ const moveLabel = defineOperation({
 	...renameLabel,
 	name: "moveLabel",
 	target: "object",
+});
+
+const archiveLabel = defineOperation({
+	...renameLabel,
+	name: "archiveLabel",
+	target: "object",
+	errors: {
+		label_in_use: {
+			kind: "conflict",
+			description: "cards still carry the label",
+		},
+		label_archived: {
+			kind: "conflict",
+			description: "the label is archived already",
+		},
+		label_set_not_found: {
+			kind: "not_found",
+			description: "the label names a label set that does not exist",
+		},
+	},
 });
 
 const opaqueSchema = {
@@ -62,7 +88,7 @@ const board: PluginPackage = {
 			{ name: "acme/board.label.edit", defaultRoles: ["owner"] },
 			{ name: "acme/board.label.read", defaultRoles: ["owner"] },
 		],
-		operations: [renameLabel, countLabels, moveLabel],
+		operations: [renameLabel, countLabels, moveLabel, archiveLabel],
 	}),
 };
 
@@ -342,6 +368,109 @@ describe("the OpenAPI document of the HTTP API", () => {
 		},
 	);
 
+	test("names the errors an operation declares under the status of their kind, after the codes of a denied call", async () => {
+		const document = await describeHttpApi([board], setSystemTimer);
+
+		const responses =
+			document.paths[
+				"/api/workspaces/{workspace}/operations/acme/board.archiveLabel"
+			]?.post?.responses;
+
+		expect(Object.keys(responses ?? {})).toEqual([
+			"200",
+			"401",
+			"403",
+			"404",
+			"409",
+			"default",
+		]);
+		expect(responses).toMatchObject({
+			"404": {
+				description:
+					"the call was denied: workspace_not_found, object_not_found; the operation failed: acme/board.label_set_not_found (the label names a label set that does not exist)",
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: {
+										code: {
+											enum: [
+												"workspace_not_found",
+												"object_not_found",
+												"acme/board.label_set_not_found",
+											],
+										},
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+			"409": {
+				description:
+					"the operation failed: acme/board.label_in_use (cards still carry the label), acme/board.label_archived (the label is archived already)",
+				headers: CORRELATION_ID_HEADERS,
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: {
+										code: {
+											enum: [
+												"acme/board.label_in_use",
+												"acme/board.label_archived",
+											],
+										},
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+		});
+	});
+
+	test("names the errors a core operation declares, such as a plugin that is still required", async () => {
+		const document = await describeHttpApi([board], setSystemTimer);
+
+		expect(
+			document.paths["/api/operations/core.deactivatePlugin"]?.post?.responses,
+		).toMatchObject({
+			"404": {
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: { code: { enum: ["core.plugin_not_installed"] } },
+								},
+							],
+						},
+					},
+				},
+			},
+			"409": {
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{ properties: { code: { enum: ["core.plugin_required"] } } },
+							],
+						},
+					},
+				},
+			},
+		});
+	});
+
 	test("describes an operation on the instance as a POST without a workspace in its path", async () => {
 		const document = await describeHttpApi([], setSystemTimer);
 
@@ -427,6 +556,7 @@ describe("the OpenAPI document of the HTTP API", () => {
 			"200",
 			"401",
 			"403",
+			"422",
 			"default",
 		]);
 		expect(responses).toMatchObject({
@@ -445,6 +575,22 @@ describe("the OpenAPI document of the HTTP API", () => {
 												"invalid_csrf_token",
 											],
 										},
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+			"422": {
+				content: {
+					"application/problem+json": {
+						schema: {
+							allOf: [
+								{ $ref: "#/components/schemas/ProblemDetails" },
+								{
+									properties: {
+										code: { enum: ["core.invalid_cursor"] },
 									},
 								},
 							],
@@ -798,5 +944,22 @@ describe("the OpenAPI document of the HTTP API", () => {
 		const committed: unknown = await Bun.file(OPENAPI_DOCUMENT_PATH).json();
 
 		expect(committed).toEqual(expected);
+	});
+});
+
+describe("the operations of the core", () => {
+	test("declare their domain errors", () => {
+		const undeclared = coreOperations({
+			settings: NO_SETTINGS,
+			linkTypes: new Set(),
+			overrides: NO_OVERRIDES,
+			registrations: NO_REGISTRATIONS,
+			attempted: NO_ATTEMPTED_PLUGINS,
+			workbenchVersion: WORKBENCH_VERSION,
+		})
+			.filter((operation) => operation.declaredErrors === null)
+			.map((operation) => operation.name);
+
+		expect(undeclared).toEqual([]);
 	});
 });

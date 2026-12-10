@@ -1,15 +1,24 @@
 import {
 	type Actor,
+	type ActorId,
+	actorId,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import {
+	actorIdInputSchema,
+	actorIdSchema,
+	isUuidActorId,
+} from "./actor-id.ts";
 import { apiTokenHash } from "./api-tokens.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
@@ -32,7 +41,7 @@ export type ServiceAccountSources = {
 };
 
 export type IssuedToken = {
-	readonly serviceAccountId: string;
+	readonly serviceAccountId: ActorId;
 	readonly token: Secret;
 	readonly expiresAt: Date;
 };
@@ -86,7 +95,7 @@ export async function createServiceAccount(
 	sources: ServiceAccountSources,
 ): Promise<IssuedToken> {
 	checkValidDays(account.validDays);
-	const serviceAccountId = sources.newId();
+	const serviceAccountId = actorId(sources.newId());
 	const tokenId = sources.newId();
 	const token = sources.newToken();
 	const createdAt = sources.now();
@@ -108,7 +117,7 @@ export const serviceAccountManage = defineRight({
 });
 
 const describedServiceAccount = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	plugin: z.string().nullable(),
 	createdAt: z.iso.datetime(),
@@ -118,7 +127,7 @@ const describedServiceAccount = z.object({
 type DescribedServiceAccount = z.infer<typeof describedServiceAccount>;
 
 const storedServiceAccount = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	plugin: z.string().nullable(),
 	created_at: z.date(),
@@ -157,7 +166,7 @@ const serviceAccountId = z.guid();
 
 export async function getServiceAccount(
 	sql: Sql,
-	id: string,
+	id: ActorId,
 ): Promise<StoredServiceAccount> {
 	return onlyServiceAccountOf(
 		await sql`
@@ -171,8 +180,9 @@ const deactivationRow = z.object({ deactivated_at: z.date().nullable() });
 
 export async function isDeactivatedOrMissingServiceAccount(
 	sql: Sql,
-	id: string,
+	id: ActorId,
 ): Promise<boolean> {
+	if (!isUuidActorId(id)) return true;
 	const [found] = z
 		.array(deactivationRow)
 		.max(1)
@@ -226,14 +236,47 @@ const affectedServiceAccount = (
 	member: { kind: "service_account", id },
 });
 
+export const serviceAccountNotFoundErrors = defineOperationErrors({
+	service_account_not_found: {
+		kind: "not_found",
+		description: "no service account has this id",
+	},
+});
+
+export const activeServiceAccountErrors = defineOperationErrors({
+	...serviceAccountNotFoundErrors,
+	service_account_deactivated: {
+		kind: "rejected",
+		description:
+			"the service account is deactivated and gets no further API token or membership",
+	},
+});
+
+export const pluginServiceAccountErrors = defineOperationErrors({
+	plugin_service_account: {
+		kind: "rejected",
+		description:
+			"the service account belongs to a plugin and gets no API token and is not deactivated",
+	},
+});
+
+export const instanceAdminServiceAccountErrors = defineOperationErrors({
+	instance_admin_service_account: {
+		kind: "rejected",
+		description:
+			"a service account that is an instance admin is not managed through this operation",
+	},
+});
+
 export const createServiceAccountOperation = defineInstanceOperation({
 	name: "createServiceAccount",
 	kind: "mutation",
 	right: serviceAccountManage.name,
 	input: z.object({ name: serviceAccountNameSchema }),
 	output: describedServiceAccount,
+	errors: defineOperationErrors({}),
 	execute: async ({ name }, ctx) => {
-		const id = ctx.newId();
+		const id = actorId(ctx.newId());
 		const createdAt = ctx.now();
 		await insertServiceAccount(ctx.sql, { id, name, createdAt });
 		return {
@@ -253,8 +296,12 @@ export const renameServiceAccountOperation = defineInstanceOperation({
 	name: "renameServiceAccount",
 	kind: "mutation",
 	right: serviceAccountManage.name,
-	input: z.object({ serviceAccount: z.uuid(), name: serviceAccountNameSchema }),
+	input: z.object({
+		serviceAccount: actorIdInputSchema,
+		name: serviceAccountNameSchema,
+	}),
 	output: describedServiceAccount,
+	errors: serviceAccountNotFoundErrors,
 	execute: async ({ serviceAccount, name }, ctx) =>
 		describeServiceAccount(
 			onlyServiceAccountOf(
@@ -272,8 +319,13 @@ export const deactivateServiceAccountOperation = defineInstanceOperation({
 	name: "deactivateServiceAccount",
 	kind: "mutation",
 	right: serviceAccountManage.name,
-	input: z.object({ serviceAccount: z.uuid() }),
+	input: z.object({ serviceAccount: actorIdInputSchema }),
 	output: describedServiceAccount,
+	errors: defineOperationErrors({
+		...instanceAdminServiceAccountErrors,
+		...serviceAccountNotFoundErrors,
+		...pluginServiceAccountErrors,
+	}),
 	execute: async ({ serviceAccount }, ctx) => {
 		const member: Actor = { kind: "service_account", id: serviceAccount };
 		if (ctx.isInstanceAdmin(member))
@@ -317,6 +369,7 @@ export const listServiceAccountsOperation = defineInstanceOperation({
 		serviceAccounts: z.array(describedServiceAccount),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedServiceAccounts, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;

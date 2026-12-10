@@ -93,8 +93,8 @@ export class SecretsKey {
 				decipher.update(ciphertext.subarray(0, tagStart)),
 				decipher.final(),
 			]).toString("utf8");
-		} catch {
-			throw new UnopenableSecretError();
+		} catch (error) {
+			throw UnopenableSecretError.causedBy(error);
 		}
 	}
 

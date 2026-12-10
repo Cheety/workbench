@@ -1,10 +1,11 @@
 import type { ObjectPresence, ObjectRef, PresenceState } from "@workbench/sdk";
 import type {
-	ChannelListener,
+	ChannelSubscriber,
 	DocumentSession,
 	DocumentStatus,
-	PresenceListener,
+	PresenceObserver,
 	PresenceSession,
+	WorkspaceId,
 } from "@workbench/sdk/client";
 import { CollabDocumentSync, type DocumentFrame } from "../collab-sync.ts";
 import type { SetTimer } from "../hook-timeout.ts";
@@ -69,9 +70,9 @@ const HOLDS_OBJECT_AFTER: Record<PresenceRefusal, boolean> = {
 };
 
 type Channel = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly channel: string;
-	readonly listeners: Set<ChannelListener>;
+	readonly listeners: Set<ChannelSubscriber>;
 	isSubscribed: boolean;
 };
 
@@ -105,11 +106,11 @@ const STATUS_AFTER_END: Record<RealtimeEnd, DocumentStatus | null> = {
 };
 
 type PresenceEntry = {
-	readonly onPresence: PresenceListener;
+	readonly onPresence: PresenceObserver;
 };
 
 type HeldObject = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly object: ObjectRef;
 	state: PresenceState;
 	present: readonly ObjectPresence[] | null;
@@ -165,9 +166,9 @@ export class RealtimeChannels {
 	}
 
 	subscribe(
-		workspace: string,
+		workspace: WorkspaceId,
 		channel: string,
-		listener: ChannelListener,
+		listener: ChannelSubscriber,
 	): () => void {
 		const key = channelKeyOf({ workspace, channel });
 		const held = this.#channels.get(key);
@@ -188,10 +189,10 @@ export class RealtimeChannels {
 	}
 
 	enter(
-		workspace: string,
+		workspace: WorkspaceId,
 		object: ObjectRef,
 		initial: PresenceState,
-		onPresence: PresenceListener,
+		onPresence: PresenceObserver,
 	): PresenceSession {
 		const key = objectKeyOf({ workspace, object });
 		const entry: PresenceEntry = { onPresence };
@@ -220,7 +221,7 @@ export class RealtimeChannels {
 	}
 
 	openDocument(
-		workspace: string,
+		workspace: WorkspaceId,
 		object: ObjectRef,
 		onStatus: (status: DocumentStatus) => void,
 	): DocumentSession {
@@ -321,7 +322,7 @@ export class RealtimeChannels {
 		};
 	}
 
-	#leave(key: string, listener: ChannelListener): void {
+	#leave(key: string, listener: ChannelSubscriber): void {
 		const held = this.#channels.get(key);
 		if (held === undefined) return;
 		held.listeners.delete(listener);

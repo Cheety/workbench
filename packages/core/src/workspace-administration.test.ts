@@ -1,20 +1,43 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, defineOperation, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	actorId,
+	defineOperation,
+	definePlugin,
+} from "@workbench/sdk";
 import { z } from "zod";
+import type { NamedActor } from "./actor-id.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const CHECKED_OPERATIONS = [
+	"core.createWorkspace",
+	"core.listWorkspaces",
+	"core.grantMembership",
+	"core.revokeMembership",
+	"core.defineRole",
+	"core.listAuditEntries",
+	"core.listInstanceAuditEntries",
+];
+
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
-const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
+const BOB: Actor = {
+	kind: "user",
+	id: actorId("00000000-0000-4000-9000-000000000b0b"),
+};
 
 const addEntry = defineOperation({
 	name: "addEntry",
@@ -65,7 +88,7 @@ async function startLedger(): Promise<OperationHarness> {
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 const createdWorkspace = z.object({
@@ -89,7 +112,7 @@ async function createWorkspaceAsAdmin(
 async function grant(
 	harness: OperationHarness,
 	workspace: string,
-	actor: Actor,
+	actor: NamedActor,
 	role: string,
 ): Promise<unknown> {
 	return harness.call({
@@ -521,10 +544,11 @@ describe("granting a membership to an actor the instance does not know", () => {
 			ok: false,
 			failure: { code, kind: "not_found" },
 		});
-		expect(await listWorkspacesOf(harness, actor)).toEqual({
-			ok: true,
-			output: { workspaces: [], nextCursor: null },
-		});
+		expect(
+			await harness.sql`
+				SELECT workspace_id FROM core.memberships
+				WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}`,
+		).toEqual([]);
 	});
 });
 
@@ -662,6 +686,49 @@ describe("the audit of administering workspaces", () => {
 			},
 		});
 	});
+
+	test.each([
+		{
+			label: "a non-UUID user ID",
+			actor: { kind: "user", id: "alice" },
+		},
+		{
+			label: "core as a service account ID",
+			actor: { kind: "service_account", id: "core" },
+		},
+	] satisfies readonly { label: string; actor: NamedActor }[])(
+		"records no member when revoking a membership with $label",
+		async ({ actor }) => {
+			const harness = await startLedger();
+			const workspace = await createWorkspaceAsAdmin(harness, "Accounts");
+
+			const revoked = await harness.call({
+				actor: ADMIN,
+				workspace,
+				operation: "core.revokeMembership",
+				input: { actor },
+			});
+			const audit = await instanceAuditOf(harness);
+
+			expect(revoked).toEqual({
+				ok: true,
+				output: { revoked: false, role: null },
+			});
+			expect(audit).toMatchObject({
+				ok: true,
+				output: {
+					entries: [
+						{
+							operation: "core.revokeMembership",
+							member: null,
+							role: null,
+						},
+						{ operation: "core.createWorkspace" },
+					],
+				},
+			});
+		},
+	);
 
 	test("names the member and the role of a changed membership to the owners of the workspace", async () => {
 		const harness = await startLedger();

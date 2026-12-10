@@ -6,6 +6,7 @@ import {
 	startOperationHarness,
 } from "@workbench/core/testing";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import * as Y from "yjs";
 import { z } from "zod";
 import {
@@ -16,22 +17,22 @@ import {
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const BOB: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-000000000b0b",
+	id: actorId("00000000-0000-4000-f000-000000000b0b"),
 };
 
 const CAROL: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000ca201",
+	id: actorId("00000000-0000-4000-f000-0000000ca201"),
 };
 
 const DAVE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000da5e",
+	id: actorId("00000000-0000-4000-f000-00000000da5e"),
 };
 
 const createdNote = z.object({

@@ -565,6 +565,27 @@ describe("the shell in a browser", () => {
 	);
 
 	test(
+		"takes back the refusal of the last attempt while the next one is pending",
+		async () => {
+			const page = await openShell("en-US");
+			await page.getByLabel("Name").fill(USER.name);
+			await page.getByLabel("Password").fill("not the password at all");
+			await page.getByRole("button", { name: "Log in" }).click();
+			await page.getByRole("alert").filter({ hasText: "wrong" }).waitFor();
+			const releaseLogin = await holdRequests(page, "**/api/session", "");
+
+			await page.getByRole("button", { name: "Log in" }).click();
+			await page.getByRole("button", { name: "Logging in…" }).waitFor();
+			const whilePending = await page.getByRole("alert").textContent();
+			await releaseLogin();
+			await page.getByRole("alert").filter({ hasText: "wrong" }).waitFor();
+
+			expect(whilePending).toBe("");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"refuses a name of blanks as invalid input, not as a wrong password",
 		async () => {
 			const page = await openShell("en-US");
@@ -2228,6 +2249,33 @@ async function holdPersonalShortcuts(page: Page): Promise<() => Promise<void>> {
 	};
 }
 
+const SHORTCUT_CHANGE = "**/api/operations/core.setShortcut";
+
+async function openShortcutsOfChooser(
+	workspaceName: string,
+): Promise<{ readonly page: Page; readonly dialog: Locator }> {
+	const workspace = await createWorkspace(workspaceName, [
+		{ user: chooserOfShortcutsId, role: "editor" },
+	]);
+	const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+	await logInByKeyboard(page, CHOOSER_OF_SHORTCUTS);
+	return { page, dialog: await openShortcuts(page) };
+}
+
+async function startRecording(
+	page: Page,
+	dialog: Locator,
+	command: string,
+): Promise<void> {
+	await dialog
+		.getByRole("button", {
+			name: `Change the shortcut of ${command}`,
+			exact: true,
+		})
+		.focus();
+	await page.keyboard.press("Enter");
+}
+
 describe("the command palette in a browser", () => {
 	test(
 		"lists the commands of the reference plugin and runs the one calling an operation, by keyboard and without violations of WCAG 2.2 AA",
@@ -2574,6 +2622,73 @@ describe("the keyboard shortcuts in a browser", () => {
 			await dialog
 				.getByText("Ctrl+K opens the commands and cannot be chosen.")
 				.waitFor();
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"stops asking for the keys once a shortcut is chosen, while it is being saved",
+		async () => {
+			const { page, dialog } = await openShortcutsOfChooser("Saving");
+			const releaseChange = await holdRequests(page, SHORTCUT_CHANGE, "");
+			await startRecording(page, dialog, "Show the reference summary");
+			const sent = page.waitForRequest(SHORTCUT_CHANGE);
+
+			await page.keyboard.press("Control+Alt+U");
+			await sent;
+			const whileSaving = await dialog.getByRole("status").textContent();
+			await releaseChange();
+			await dialog.getByText("The shortcut is saved.").waitFor();
+
+			expect(whileSaving).toBe("");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"says nothing of a change answered after the dialog was closed when it opens again",
+		async () => {
+			const { page, dialog } = await openShortcutsOfChooser("Closed");
+			const releaseChange = await holdRequests(page, SHORTCUT_CHANGE, "");
+			await startRecording(page, dialog, "Show the reference summary");
+			const sent = page.waitForRequest(SHORTCUT_CHANGE);
+			await page.keyboard.press("Control+Alt+I");
+			await sent;
+			await page.keyboard.press("Escape");
+			await dialog.waitFor({ state: "hidden" });
+
+			await releaseChange();
+			const reopened = await openShortcuts(page);
+			await shortcutOfCommand(reopened, "Show the reference summary")
+				.getByText("Ctrl+Alt+I")
+				.waitFor();
+
+			expect(await reopened.getByRole("status").textContent()).toBe("");
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps asking for the keys of a command when an earlier change is answered meanwhile",
+		async () => {
+			const { page, dialog } = await openShortcutsOfChooser("Meanwhile");
+			const releaseChange = await holdRequests(page, SHORTCUT_CHANGE, "");
+			await startRecording(page, dialog, "Show the reference summary");
+			const sent = page.waitForRequest(SHORTCUT_CHANGE);
+			await page.keyboard.press("Control+Alt+O");
+			await sent;
+			await startRecording(page, dialog, "Create a note");
+			const asked = await dialog.getByRole("status").textContent();
+
+			await releaseChange();
+			await shortcutOfCommand(dialog, "Show the reference summary")
+				.getByText("Ctrl+Alt+O")
+				.waitFor();
+
+			expect([asked, await dialog.getByRole("status").textContent()]).toEqual([
+				"Press the keys of the new shortcut of Create a note. Escape cancels.",
+				"Press the keys of the new shortcut of Create a note. Escape cancels.",
+			]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
@@ -3154,20 +3269,21 @@ describe("live updates in a browser", () => {
 	);
 });
 
-type PageWithTextAreas = {
-	readonly document: {
-		querySelectorAll(selector: string): Iterable<{ readonly value: string }>;
-	};
+/**
+ * The document of the page, as far as `untilBodyIs` reads it: Playwright
+ * runs the function of `waitForFunction` in the browser, and the Content
+ * Security Policy of the shell refuses the same code passed as a string.
+ */
+declare const document: {
+	querySelectorAll(selector: string): Iterable<{ readonly value: string }>;
 };
 
 async function untilBodyIs(page: Page, text: string): Promise<void> {
 	await page.waitForFunction(
 		(expected) =>
-			Array.from(
-				(globalThis as unknown as PageWithTextAreas).document.querySelectorAll(
-					"main textarea",
-				),
-			).some((area) => area.value === expected),
+			Array.from(document.querySelectorAll("main textarea")).some(
+				(area) => area.value === expected,
+			),
 		text,
 	);
 }

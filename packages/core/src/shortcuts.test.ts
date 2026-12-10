@@ -1,17 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type OperationResult,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
+const CHECKED_OPERATIONS = [
+	"core.listShortcuts",
+	"core.setShortcut",
+	"core.clearShortcut",
+];
+
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
-const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
+const BOB: Actor = {
+	kind: "user",
+	id: actorId("00000000-0000-4000-9000-000000000b0b"),
+};
 
 const harnesses: OperationHarness[] = [];
 
@@ -26,7 +37,7 @@ async function startInstance(connections = 1): Promise<OperationHarness> {
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 function setShortcut(

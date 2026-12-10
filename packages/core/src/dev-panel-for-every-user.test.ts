@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { type DevPanelPlugin, devPanelOf } from "./client/dev-panel.ts";
 import { listedOverridesOf, loadShellPlugins } from "./client/overrides.ts";
 import { listedRegistrationsOf } from "./client/registrations-api.ts";
@@ -13,7 +14,7 @@ import {
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
 const TEST_PLUGINS = join(import.meta.dir, "testing", "plugins");

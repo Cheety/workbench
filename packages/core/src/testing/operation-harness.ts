@@ -1,10 +1,16 @@
-import type {
-	Actor,
-	CollabDoc,
-	ObjectRef,
-	PresenceState,
+import {
+	type Actor,
+	actorId,
+	type CollabDoc,
+	isActorId,
+	type ObjectRef,
+	type PresenceState,
+	type Sql,
+	type WorkspaceId,
+	workspaceId,
 } from "@workbench/sdk";
 import { SQL } from "bun";
+import type { NamedActor } from "../actor-id.ts";
 import { ScopeList } from "../api-tokens.ts";
 import { collabReaderOf, createCollabStore } from "../collab-documents.ts";
 import { CollabDocumentSync, isDocumentFrame } from "../collab-sync.ts";
@@ -16,10 +22,10 @@ import { createJobQueue } from "../job-queue.ts";
 import type { PluginPackage, RunningPlugins } from "../kernel.ts";
 import type { Logger } from "../logger.ts";
 import { grantMembership } from "../memberships.ts";
+import type { OperationResult } from "../operation-call.ts";
 import {
 	createOperationPipeline,
 	type OperationPipeline,
-	type OperationResult,
 } from "../operation-pipeline.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
@@ -53,7 +59,7 @@ export type {
 	FailureKind,
 	OperationFailure,
 	OperationResult,
-} from "../operation-pipeline.ts";
+} from "../operation-call.ts";
 
 import { EVERY_JOB } from "../worker-jobs.ts";
 import { testSecretsKey } from "./secrets-key.ts";
@@ -92,7 +98,7 @@ export type OperationHarnessOptions = {
 };
 
 export type HarnessMember = {
-	readonly actor: Actor;
+	readonly actor: NamedActor;
 	readonly role: string;
 };
 
@@ -138,7 +144,7 @@ export type OperationHarness = {
 	createWorkspace(
 		name: string,
 		members: readonly HarnessMember[],
-	): Promise<string>;
+	): Promise<WorkspaceId>;
 	createUser(user: HarnessUser): Promise<Actor>;
 	call(call: HarnessCall): Promise<OperationResult>;
 	connectClient(actor: Actor): HarnessClient;
@@ -153,6 +159,15 @@ export class HarnessStartError extends Error {
 		super(`the operation harness could not start: ${problem}`);
 		this.name = "HarnessStartError";
 	}
+}
+
+async function knownMemberOf(sql: Sql, named: NamedActor): Promise<Actor> {
+	if (
+		named.kind === "user" &&
+		(!isActorId(named.id) || (await isDeactivatedOrMissingUser(sql, named.id)))
+	)
+		throw new UnknownHarnessUserError(named.id);
+	return { kind: named.kind, id: actorId(named.id) };
 }
 
 export class UnknownHarnessUserError extends Error {
@@ -348,19 +363,14 @@ function harnessOf(
 		sql: database.sql,
 		databaseUrl: database.url,
 		createWorkspace: async (name, members) => {
-			const id = newId();
+			const id = workspaceId(newId());
 			const createdAt = now();
 			await database.sql.begin(async (transaction) => {
 				await createWorkspace(transaction, { id, name, createdAt });
 				for (const { actor, role } of members) {
-					if (
-						actor.kind === "user" &&
-						(await isDeactivatedOrMissingUser(transaction, actor.id))
-					)
-						throw new UnknownHarnessUserError(actor.id);
 					await grantMembership(transaction, {
 						workspace: id,
-						actor,
+						actor: await knownMemberOf(transaction, actor),
 						role: roleName(role),
 						createdAt,
 					});
@@ -369,10 +379,11 @@ function harnessOf(
 			return id;
 		},
 		createUser: async ({ id, name }) => {
+			const user: Actor = { kind: "user", id: actorId(id) };
 			await database.sql`
 				INSERT INTO core.users (id, name, password_hash, created_at)
-				VALUES (${id}, ${name}, NULL, ${now()})`;
-			return { kind: "user", id };
+				VALUES (${user.id}, ${name}, NULL, ${now()})`;
+			return user;
 		},
 		call: ({ idempotencyKey, ...call }) =>
 			pipeline.invoke({

@@ -2,17 +2,23 @@ import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { Logger } from "./logger.ts";
+import type { Migration } from "./migration-files.ts";
 import { migrationsInArtifact } from "./plugin-artifacts.ts";
 import { findDependentsOutside } from "./plugin-data-deletions.ts";
-import { pluginId, pluginIdParts, pluginSchemaName } from "./plugin-id.ts";
+import {
+	isPluginId,
+	ownedNamePrefix,
+	type PluginId,
+	pluginIdParts,
+	pluginSchemaName,
+} from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
 import type { SchemaName } from "./schema-name.ts";
 
 class PluginSnapshotNotRestorableError extends Error {
-	readonly plugin: string;
+	readonly plugin: PluginId;
 
-	constructor(plugin: string, reason: string) {
+	constructor(plugin: PluginId, reason: string) {
 		super(
 			`the Snapshot of plugin ${quote(plugin)} is not restored, because ${reason}`,
 		);
@@ -21,7 +27,7 @@ class PluginSnapshotNotRestorableError extends Error {
 	}
 }
 
-const queuedPlugin = z.object({ plugin: z.string() });
+const queuedPlugin = z.object({ plugin: z.string().refine(isPluginId) });
 
 const queuedSnapshot = z.object({
 	id: z.string(),
@@ -81,9 +87,9 @@ export async function restorePluginSnapshots(
 
 async function restoreSnapshot(
 	sql: SQL,
-	plugin: string,
+	plugin: PluginId,
 ): Promise<QueuedSnapshot | undefined> {
-	const { publisher, name } = pluginIdParts(pluginId(plugin));
+	const { publisher, name } = pluginIdParts(plugin);
 	const [snapshot] = z
 		.array(queuedSnapshot)
 		.max(1)
@@ -114,7 +120,7 @@ async function restoreSnapshot(
 
 async function rebuildSchema(
 	sql: SQL,
-	plugin: string,
+	plugin: PluginId,
 	schema: SchemaName,
 	snapshot: QueuedSnapshot,
 ): Promise<void> {
@@ -150,7 +156,7 @@ type MigrationsToRestore = {
 
 export async function migrationsToRestore(
 	sql: Sql,
-	plugin: string,
+	plugin: PluginId,
 	snapshot: SnapshotArtifact,
 ): Promise<MigrationsToRestore> {
 	const applied = z
@@ -173,7 +179,7 @@ export async function migrationsToRestore(
 
 async function restoreSchemaRows(
 	sql: SQL,
-	plugin: string,
+	plugin: PluginId,
 	schema: SchemaName,
 	snapshot: string,
 ): Promise<void> {
@@ -238,7 +244,7 @@ async function restoreSchemaRows(
 }
 
 function inInsertOrder(
-	plugin: string,
+	plugin: PluginId,
 	tables: readonly SchemaRelation[],
 ): readonly SchemaRelation[] {
 	const ordered: SchemaRelation[] = [];
@@ -284,11 +290,11 @@ const BETWEEN_EXISTING_OBJECTS = `
 
 async function restoreCoreRows(
 	sql: SQL,
-	plugin: string,
+	plugin: PluginId,
 	schema: SchemaName,
 	snapshot: string,
 ): Promise<void> {
-	const prefix = `${plugin}.`;
+	const prefix = ownedNamePrefix(plugin);
 	const insert = (statement: string) => sql.unsafe(statement, [snapshot]);
 	await sql`DELETE FROM core.migrations WHERE schema_name = ${schema}`;
 	await insert(`INSERT INTO core.migrations ${keptRows("migrations")}`);

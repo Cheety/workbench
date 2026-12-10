@@ -4,7 +4,12 @@ export type ServiceContract<Service> = {
 	readonly "~service"?: Service;
 };
 
-export function defineServiceContract<Service>(contract: {
+/**
+ * Names the service a plugin offers. `Service` is the type its implementation
+ * must have; without it the contract is of `never`, which no implementation
+ * and no consumer satisfies.
+ */
+export function defineServiceContract<Service = never>(contract: {
 	readonly plugin: string;
 	readonly name: string;
 }): ServiceContract<Service> {
@@ -18,7 +23,7 @@ export type ServiceImplementation<Service> = {
 
 export function implementService<Service>(
 	contract: ServiceContract<Service>,
-	implementation: Service,
+	implementation: NoInfer<Service>,
 ): ServiceImplementation<Service> {
 	return { contract, implementation };
 }

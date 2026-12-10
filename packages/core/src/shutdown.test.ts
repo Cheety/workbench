@@ -140,6 +140,27 @@ describe("shutdown", () => {
 			}),
 		]);
 	});
+
+	test("describes the thrown error when the failure carries no system error code", async () => {
+		const { logger, entries } = recordingLogger();
+
+		await shutDown(
+			{ stop: () => Promise.reject(new TypeError("stop is not a function")) },
+			logger,
+		);
+
+		expect(entries).toEqual([
+			expect.objectContaining({
+				message: "server failed to stop",
+				reason: "unknown",
+				error: expect.objectContaining({
+					name: "TypeError",
+					message: "stop is not a function",
+					stack: expect.stringContaining("shutdown.test.ts"),
+				}),
+			}),
+		]);
+	});
 });
 
 describe("instance shutdown", () => {

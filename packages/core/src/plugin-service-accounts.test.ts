@@ -1,15 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	DATABASE_CAPABILITY,
 	defineCronJob,
 	defineEvent,
 	defineEventSubscription,
 	defineJob,
 	defineOperation,
+	defineOperationContract,
 	definePlugin,
 	eventSubscriptionCapability,
+	isOperationName,
+	isWorkspaceId,
 	OperationError,
+	type WorkspaceId,
+	workspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -44,7 +50,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const ADMIN: Actor = {
 	kind: "service_account",
-	id: "00000000-0000-4000-9000-00000000a001",
+	id: actorId("00000000-0000-4000-9000-00000000a001"),
 };
 
 const createDigest = defineOperation({
@@ -135,8 +141,8 @@ const refuseDigest = defineOperation({
 const invokeAsked = defineJob({
 	name: "invokeAsked",
 	payload: z.object({
-		operation: z.string(),
-		workspace: z.string(),
+		operation: z.string().refine(isOperationName),
+		workspace: z.string().refine(isWorkspaceId),
 		input: z.record(z.string(), z.unknown()),
 	}),
 	maxAttempts: 3,
@@ -161,7 +167,62 @@ const askInvocation = defineOperation({
 	},
 });
 
-type DigestTargets = { workspaces: string[] };
+const createDigestContract = defineOperationContract(
+	"acme/digests",
+	createDigest,
+);
+
+const outdatedCreateDigestContract = defineOperationContract("acme/digests", {
+	name: createDigest.name,
+	input: createDigest.input,
+	output: z.object({ digest: z.string() }),
+});
+
+const titleDigestAfterItsId = defineJob({
+	name: "titleDigestAfterItsId",
+	payload: z.object({}),
+	maxAttempts: 3,
+	run: async (job, ctx) => {
+		const created = await ctx.invoke(createDigestContract, {
+			workspace: job.workspace,
+			input: { title: "untitled" },
+		});
+		await ctx.sql`UPDATE digests SET title = ${created.id} WHERE id = ${created.id}`;
+	},
+});
+
+const titleDigestAfterItsOutdatedId = defineJob({
+	name: "titleDigestAfterItsOutdatedId",
+	payload: z.object({}),
+	maxAttempts: 3,
+	run: async (job, ctx) => {
+		const created = await ctx.invoke(outdatedCreateDigestContract, {
+			workspace: job.workspace,
+			input: { title: "untitled" },
+		});
+		await ctx.sql`UPDATE digests SET title = ${created.digest} WHERE id = ${created.digest}`;
+	},
+});
+
+const scheduleTitling = defineOperation({
+	name: "scheduleTitling",
+	kind: "mutation",
+	target: "workspace",
+	right: "acme/digests.digest.write",
+	input: z.object({ contract: z.enum(["current", "outdated"]) }),
+	output: z.object({}),
+	execute: async ({ contract }, ctx) => {
+		await ctx.enqueue(
+			contract === "current"
+				? titleDigestAfterItsId
+				: titleDigestAfterItsOutdatedId,
+			{},
+		);
+		return {};
+	},
+});
+
+type DigestTargets = { workspaces: WorkspaceId[] };
 
 function digests(targets: DigestTargets): PluginPackage {
 	return {
@@ -188,9 +249,15 @@ function digests(targets: DigestTargets): PluginPackage {
 					scheduleDigest,
 					refuseDigest,
 					askInvocation,
+					scheduleTitling,
 				],
 				events: [digestRequested],
-				jobs: [compileDigest, invokeAsked],
+				jobs: [
+					compileDigest,
+					invokeAsked,
+					titleDigestAfterItsId,
+					titleDigestAfterItsOutdatedId,
+				],
 				cronJobs: [
 					defineCronJob({
 						name: "compileDigests",
@@ -277,7 +344,7 @@ const NOT_STOPPED = new AbortController().signal;
 
 const OWNER: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000000e1",
+	id: actorId("00000000-0000-4000-f000-0000000000e1"),
 };
 
 const ONE_MINUTE_MS = 60_000;
@@ -339,7 +406,7 @@ async function pluginServiceAccountOf(
 		(account) => account.plugin === plugin,
 	);
 	if (found === undefined) throw new Error(`no service account of ${plugin}`);
-	return { kind: "service_account", id: found.id };
+	return { kind: "service_account", id: actorId(found.id) };
 }
 
 async function runCronJobsOnce(harness: OperationHarness): Promise<void> {
@@ -763,7 +830,7 @@ describe("an attempt whose denials cannot be audited", () => {
 
 const EDITOR_ID = "00000000-0000-4000-9000-00000000e001";
 
-const EDITOR: Actor = { kind: "user", id: EDITOR_ID };
+const EDITOR: Actor = { kind: "user", id: actorId(EDITOR_ID) };
 
 describe("jobs from an operation", () => {
 	test("run as the actor who triggered them, whom the audit names", async () => {
@@ -863,7 +930,10 @@ describe("jobs from an operation", () => {
 					input: { name: "agent" },
 				}),
 			);
-		const agent: Actor = { kind: "service_account", id: created.output.id };
+		const agent: Actor = {
+			kind: "service_account",
+			id: actorId(created.output.id),
+		};
 		const workspace = await harness.createWorkspace("Team", [
 			{ actor: OWNER, role: "owner" },
 			{ actor: agent, role: "editor" },
@@ -1125,7 +1195,10 @@ describe("the check before an attempt of a job from an operation", () => {
 					input: { name: "agent" },
 				}),
 			);
-		const agent: Actor = { kind: "service_account", id: created.output.id };
+		const agent: Actor = {
+			kind: "service_account",
+			id: actorId(created.output.id),
+		};
 		const workspace = await harness.createWorkspace("Team", [
 			{ actor: OWNER, role: "owner" },
 			{ actor: agent, role: "editor" },
@@ -1285,6 +1358,62 @@ describe("a job whose invoked operation fails", () => {
 	});
 });
 
+describe("a job that invokes an operation by its contract", () => {
+	test("gets the output of the operation as the contract types it", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "acme/digests.scheduleTitling",
+			input: { contract: "current" },
+		});
+
+		await harness.runJobs();
+
+		const titled =
+			await harness.sql`SELECT id::text = title AS is_titled_after_id FROM plugin_acme__digests.digests`;
+		expect(titled).toEqual([{ is_titled_after_id: true }]);
+		expect(jobOutcomesIn(harness)).toEqual([]);
+	});
+
+	test("fails, and keeps nothing the operation wrote, once the output does not match the output schema of the contract", async () => {
+		const harness = await start([digests({ workspaces: [] })]);
+		const workspace = await harness.createWorkspace("Team", [
+			{ actor: OWNER, role: "owner" },
+		]);
+		await harness.call({
+			actor: OWNER,
+			workspace,
+			operation: "acme/digests.scheduleTitling",
+			input: { contract: "outdated" },
+		});
+
+		await harness.runJobs();
+
+		expect(jobOutcomesIn(harness)).toEqual([
+			expect.objectContaining({
+				message: "job failed",
+				job: "acme/digests.titleDigestAfterItsOutdatedId",
+				attempt: 1,
+				reason: "run_threw",
+				error: expect.objectContaining({
+					name: "UnexpectedOperationOutputError",
+					message: expect.stringContaining(
+						'the output of the operation "acme/digests.createDigest" does not match the output schema of the contract',
+					),
+				}),
+			}),
+		]);
+		expect(await digestsIn(harness, workspace)).toEqual({
+			ok: true,
+			output: { digests: 0 },
+		});
+	});
+});
+
 function ascendingIdsAfter(last: number): () => string {
 	let issued = last;
 	return () => {
@@ -1421,7 +1550,7 @@ describe("a job queued before migration 0044", () => {
 			database,
 			"0044_name_triggering_actor_of_jobs.sql",
 		);
-		const workspace = "00000000-0000-4000-8000-00000000aaaa";
+		const workspace = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 		await createWorkspace(database.sql, {
 			id: workspace,
 			name: "Team",
@@ -1448,7 +1577,7 @@ describe("a job queued before migration 0044", () => {
 		});
 		const pluginServiceAccount: Actor = {
 			kind: "service_account",
-			id: "00000000-0000-4000-9000-000000000001",
+			id: actorId("00000000-0000-4000-9000-000000000001"),
 		};
 		await grantMembership(database.sql, {
 			workspace,
@@ -1479,8 +1608,15 @@ describe("a job queued before migration 0044", () => {
 	});
 });
 
-describe("a job whose triggering user id is no user id at all", () => {
-	test("fails without retry and is audited as denied with deactivated_user", async () => {
+describe("a job whose triggering actor ID is no UUID", () => {
+	test.each([
+		{ label: "a non-UUID user ID", kind: "user", id: "nobody" },
+		{
+			label: "core as a service account ID",
+			kind: "service_account",
+			id: "core",
+		},
+	])("is refused at storage with $label", async ({ kind, id }) => {
 		const database = await createFreshDatabase();
 		cleanups.push(() => database.drop());
 		await migrateCoreSchema(
@@ -1488,54 +1624,17 @@ describe("a job whose triggering user id is no user id at all", () => {
 			CORE_MIGRATIONS_DIRECTORY,
 			NOT_STOPPED,
 		);
-		const plugins = await startInstancePlugins({
-			sql: database.sql,
-			runner: migrationRunnerOf(database),
-			packages: [digests({ workspaces: [] })],
-			now: () => QUEUED_AT,
-			newId: () => "00000000-0000-4000-9000-000000000001",
-			logger: recordingLogger().logger,
-		});
-		cleanups.push(async () => {
-			await plugins.deactivate();
-		});
-		const workspace = "00000000-0000-4000-8000-00000000aaaa";
+		const workspace = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 		await createWorkspace(database.sql, {
 			id: workspace,
 			name: "Team",
 			createdAt: QUEUED_AT,
 		});
-		await grantMembership(database.sql, {
-			workspace,
-			actor: { kind: "user", id: "nobody" },
-			role: roleName("editor"),
-			createdAt: QUEUED_AT,
-		});
-		await database.sql`
+
+		const insert = database.sql`
 			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
-			VALUES ('00000000-0000-4000-b000-000000000001', 'acme/digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, 'user', 'nobody', 'acme/digests.scheduleDigest')`;
+			VALUES ('00000000-0000-4000-b000-000000000001', 'acme/digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, ${kind}, ${id}, 'acme/digests.scheduleDigest')`;
 
-		await jobQueueOf(database, plugins).runDue(NOT_STOPPED);
-
-		expect({
-			digests:
-				await database.sql`SELECT title FROM plugin_acme__digests.digests`,
-			jobs: await database.sql`SELECT state, attempts, failure_reason FROM core.jobs WHERE name = 'acme/digests.compileDigest'`,
-			audit:
-				await database.sql`SELECT actor_kind, actor_id, operation, workspace_id, result, reason FROM core.audit_entries`,
-		}).toEqual({
-			digests: [],
-			jobs: [{ state: "dead", attempts: 1, failure_reason: "access_denied" }],
-			audit: [
-				{
-					actor_kind: "user",
-					actor_id: "nobody",
-					operation: "acme/digests.scheduleDigest",
-					workspace_id: workspace,
-					result: "denied",
-					reason: "deactivated_user",
-				},
-			],
-		});
+		await expect(insert).rejects.toThrow("jobs_triggering_actor_check");
 	});
 });

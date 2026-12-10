@@ -1,6 +1,7 @@
 import {
 	type AccessedObject,
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 	OperationError,
@@ -8,7 +9,12 @@ import {
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
-import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
+import {
+	invalidCursorErrors,
+	type Keyset,
+	pageOf,
+	pageRequestFields,
+} from "./keyset-pages.ts";
 import { MAX_LINK_TYPE_LENGTH } from "./link-types.ts";
 import {
 	MAX_ID_LENGTH,
@@ -17,6 +23,7 @@ import {
 } from "./object-register.ts";
 import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 const MAX_JSON_BYTES_PER_UNIT = 6;
 
@@ -94,7 +101,7 @@ const linkOutput = z.object({
 	object: objectRef.extend({ title: z.string() }),
 });
 
-const linkPage = z.object({
+export const linkPage = z.object({
 	links: z.array(linkOutput),
 	nextCursor: z.string().nullable(),
 });
@@ -119,7 +126,7 @@ function isForeignKeyViolation(error: unknown): boolean {
 	);
 }
 
-const registeredObjectRow = z.object({ workspace_id: z.string() });
+const registeredObjectRow = z.object({ workspace_id: workspaceIdSchema });
 
 async function requireRegistered(
 	ctx: OperationContext,
@@ -204,6 +211,16 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 		right: linkEdit.name,
 		input: z.object({ from: objectRef, to: objectRef, type: linkType }),
 		output: z.object({ from: objectRef, to: objectRef, type: z.string() }),
+		errors: defineOperationErrors({
+			undeclared_link_type: {
+				kind: "rejected",
+				description: "no active plugin declares the link type",
+			},
+			self_link: {
+				kind: "rejected",
+				description: "an object cannot link to itself",
+			},
+		}),
 		execute: async ({ from, to, type }, ctx) => {
 			await requireRegistered(ctx, from);
 			await requireRegistered(ctx, to);
@@ -246,6 +263,7 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 			...pageRequestFields(MAX_CURSOR_LENGTH),
 		}),
 		output: linkPage,
+		errors: invalidCursorErrors,
 		execute: async ({ object, limit, cursor }, ctx) => {
 			await requireRegistered(ctx, object);
 			const page = await pageOf(
@@ -267,6 +285,7 @@ export function linkOperationsOf(declaredLinkTypes: ReadonlySet<string>) {
 			...pageRequestFields(MAX_CURSOR_LENGTH),
 		}),
 		output: linkPage,
+		errors: invalidCursorErrors,
 		execute: async ({ object, type, limit, cursor }, ctx) => {
 			await requireRegistered(ctx, object);
 			const page = await pageOf(

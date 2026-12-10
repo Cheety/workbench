@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { z } from "zod";
 import { Secret } from "./config.ts";
 import { createLogger, type LogLevel } from "./logger.ts";
+
+const logEntry = z.record(z.string(), z.unknown());
 
 function captureLogger(level: LogLevel) {
 	const lines: string[] = [];
@@ -9,7 +12,10 @@ function captureLogger(level: LogLevel) {
 		now: () => new Date("2026-11-26T08:15:30.123Z"),
 		write: (line) => lines.push(line),
 	});
-	return { logger, entries: () => lines.map((line) => JSON.parse(line)) };
+	return {
+		logger,
+		entries: () => lines.map((line) => logEntry.parse(JSON.parse(line))),
+	};
 }
 
 describe("createLogger", () => {
@@ -31,10 +37,10 @@ describe("createLogger", () => {
 	test("drops entries below the configured level", () => {
 		const { logger, entries } = captureLogger("warn");
 
-		logger.debug("a");
-		logger.info("b");
-		logger.warn("c");
-		logger.error("d");
+		logger.debug("a", {});
+		logger.info("b", {});
+		logger.warn("c", {});
+		logger.error("d", {});
 
 		expect(entries().map((entry) => entry.level)).toEqual(["warn", "error"]);
 	});
@@ -45,7 +51,7 @@ describe("createLogger", () => {
 		logger
 			.with({ correlationId: "req-1" })
 			.info("request completed", { status: 200 });
-		logger.info("unrelated");
+		logger.info("unrelated", {});
 
 		expect(entries()[0]).toMatchObject({ correlationId: "req-1", status: 200 });
 		expect(entries()[1]).not.toHaveProperty("correlationId");

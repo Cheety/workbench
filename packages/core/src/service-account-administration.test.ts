@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	API_INSTANCE_WORKSPACE,
@@ -9,7 +10,15 @@ import {
 const instances: ApiInstance[] = [];
 
 afterEach(async () => {
-	for (const instance of instances.splice(0)) await instance.stop();
+	const started = instances.splice(0);
+	for (const instance of started) await instance.stop();
+	expect(
+		started.flatMap((instance) =>
+			instance.logEntries.filter(
+				({ message }) => message === "operation answered an undeclared error",
+			),
+		),
+	).toEqual([]);
 });
 
 async function startInstance(): Promise<ApiInstance> {
@@ -663,7 +672,7 @@ describe("revoking an API token of a service account", () => {
 			},
 		);
 
-		const statuses = [];
+		const statuses: number[] = [];
 		for (const token of [leaked.token, descendant.token, kept.token])
 			statuses.push((await listWorkspacesWith(api, token)).status);
 		expect(statuses).toEqual([401, 401, 200]);
@@ -1145,7 +1154,7 @@ describe("deactivating a service account", () => {
 
 		const result = await api.invoke({
 			operation: "core.createApiToken",
-			actor: { kind: "service_account", id: agent },
+			actor: { kind: "service_account", id: actorId(agent) },
 			apiToken: null,
 			idempotencyKey: null,
 			workspace: null,

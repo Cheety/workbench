@@ -464,7 +464,7 @@ describe("instance start", () => {
 
 const renameLabel: RegisteredOperation = {
 	name: "acme/board.renameLabel",
-	owner: { kind: "plugin", name: "acme/board" },
+	owner: pluginOwner("acme/board"),
 	kind: "mutation",
 	scope: "workspace",
 	target: "workspace",
@@ -476,6 +476,7 @@ const renameLabel: RegisteredOperation = {
 	validateOutput: async (value) => ({ valid: true, value }),
 	describeInput: () => ({}),
 	describeOutput: () => ({}),
+	declaredErrors: null,
 	auditSubjectOf: () => NO_AUDIT_SUBJECT,
 	execute: async () => ({}),
 };
@@ -502,54 +503,62 @@ const archiveLabels: RegisteredJob = {
 	run: async () => {},
 };
 
-const registries: [
-	string,
-	Partial<StartedPlugins>,
-	(instance: InstanceStart) => Record<string, unknown>,
-	Record<string, unknown>,
-	Record<string, unknown>,
-][] = [
-	[
-		"operations",
-		{ operations: registerOperations([renameLabel]) },
-		(instance) => ({
+type RegistryCase = {
+	readonly kind: string;
+	readonly registered: Partial<StartedPlugins>;
+	readonly seen: (instance: InstanceStart) => Record<string, unknown>;
+	readonly whileStarting: Record<string, unknown>;
+	readonly onceStarted: Record<string, unknown>;
+};
+
+const registries: RegistryCase[] = [
+	{
+		kind: "operations",
+		registered: { operations: registerOperations([renameLabel]) },
+		seen: (instance) => ({
 			operation: instance.operations.find("acme/board.renameLabel")?.name,
 			listed: instance.operations.list().map((operation) => operation.name),
 		}),
-		{ operation: undefined, listed: [] },
-		{ operation: "acme/board.renameLabel", listed: ["acme/board.renameLabel"] },
-	],
-	[
-		"events and their subscriptions",
-		{
+		whileStarting: { operation: undefined, listed: [] },
+		onceStarted: {
+			operation: "acme/board.renameLabel",
+			listed: ["acme/board.renameLabel"],
+		},
+	},
+	{
+		kind: "events and their subscriptions",
+		registered: {
 			events: registerEvents({
 				active: [{ events: [labelRenamed], subscriptions: [indexLabel] }],
 				notActive: [],
 			}),
 		},
-		(instance) => ({
+		seen: (instance) => ({
 			event: instance.events.findEvent("board.LabelRenamed")?.name,
 			subscribers: instance.events.subscribersOf("board.LabelRenamed"),
 		}),
-		{ event: undefined, subscribers: [] },
-		{ event: "board.LabelRenamed", subscribers: ["search"] },
-	],
-	[
-		"jobs",
-		{ jobs: registerJobs([archiveLabels], []) },
-		(instance) => ({
+		whileStarting: { event: undefined, subscribers: [] },
+		onceStarted: { event: "board.LabelRenamed", subscribers: ["search"] },
+	},
+	{
+		kind: "jobs",
+		registered: { jobs: registerJobs([archiveLabels], []) },
+		seen: (instance) => ({
 			job: instance.jobs.find("acme/board.archiveLabels")?.name,
 			names: instance.jobs.names(),
 		}),
-		{ job: undefined, names: [] },
-		{ job: "acme/board.archiveLabels", names: ["acme/board.archiveLabels"] },
-	],
+		whileStarting: { job: undefined, names: [] },
+		onceStarted: {
+			job: "acme/board.archiveLabels",
+			names: ["acme/board.archiveLabels"],
+		},
+	},
 ];
 
 describe("the registries of an instance", () => {
 	test.each(registries)(
-		"have none of the %s of the plugins while they are still starting and switch to them once they started",
-		async (_kind, registered, seen, whileStarting, onceStarted) => {
+		"have none of the $kind of the plugins while they are still starting and switch to them once they started",
+		async ({ registered, seen, whileStarting, onceStarted }) => {
 			const pluginStart = pendingStep<StartedPlugins>();
 			const instance = createInstanceStart(
 				steps({ startPlugins: pluginStart.run }),

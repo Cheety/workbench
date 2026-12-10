@@ -1,5 +1,6 @@
 import {
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 } from "@workbench/sdk";
@@ -20,7 +21,9 @@ function jsonBytes(value: unknown): number {
 }
 
 export const layoutSchema = z.object({
-	layoutPlugin: z.string().refine(isPluginId, "Not a plugin ID"),
+	layoutPlugin: z
+		.string()
+		.refine((plugin): boolean => isPluginId(plugin), "Not a plugin ID"),
 	regions: z
 		.record(z.string().min(1).max(MAX_REGION_NAME_LENGTH), z.json())
 		.refine(
@@ -34,13 +37,16 @@ const storedLayout = z.object({
 	regions: z.record(z.string(), z.json()),
 });
 
+export const foundLayout = z.object({ layout: layoutSchema.nullable() });
+
 export const findLayoutOperation = defineOperation({
 	name: "findLayout",
 	kind: "query",
 	target: "workspace",
 	right: layoutArrange.name,
 	input: z.object({}),
-	output: z.object({ layout: layoutSchema.nullable() }),
+	output: foundLayout,
+	errors: defineOperationErrors({}),
 	execute: async (_input, ctx) => {
 		const [row] = z
 			.array(storedLayout)
@@ -67,6 +73,7 @@ export const saveLayoutOperation = defineOperation({
 	right: layoutArrange.name,
 	input: layoutSchema,
 	output: z.object({ savedAt: z.iso.datetime() }),
+	errors: defineOperationErrors({}),
 	execute: async (layout, ctx) => {
 		const savedAt = await saveActorLayout(ctx, layout);
 		return { savedAt: savedAt.toISOString() };

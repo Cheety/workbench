@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, DATABASE_CAPABILITY, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	actorId,
+	DATABASE_CAPABILITY,
+	definePlugin,
+} from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
@@ -7,6 +12,7 @@ import {
 	deleteDataOfUninstalledPlugins,
 	pluginsWithDataDeletion,
 } from "./plugin-data-deletions.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type FakeSource,
@@ -21,11 +27,22 @@ import {
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const CHECKED_OPERATIONS = [
+	"core.addSource",
+	"core.installPlugin",
+	"core.activatePlugin",
+	"core.previewPluginUninstallation",
+	"core.uninstallPlugin",
+];
+
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
 const GALLERY = "acme/gallery";
@@ -135,7 +152,7 @@ function installGallery(instance: {
 async function startInstance(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
-	const harness = await startOperationHarness({
+	const rawHarness = await startOperationHarness({
 		plugins: [GALLERY_PACKAGE],
 		instanceAdmins: [ADMIN],
 		connections: 2,
@@ -145,7 +162,8 @@ async function startInstance(): Promise<Instance> {
 			maxArtifactBytes: MAX_ARTIFACT_BYTES,
 		}),
 	});
-	stops.push(harness.stop);
+	stops.push(rawHarness.stop);
+	const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	const workspace = await harness.createWorkspace("Pictures", [
 		{ actor: ALICE, role: "owner" },

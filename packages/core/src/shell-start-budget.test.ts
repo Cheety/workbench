@@ -335,7 +335,9 @@ async function measureStart(
 		(_, index) => measuredPluginId(index + 1),
 	);
 	await writePluginPackages(packagesDirectory, measuredPlugins);
-	await buildBuiltInSource({ repository: root, sourcesDirectory });
+	expect(
+		await buildBuiltInSource({ repository: root, sourcesDirectory }),
+	).toEqual({ built: true });
 	const builtIn = await loadEveryOfferedPlugin({
 		sourcesDirectory,
 		cacheDirectory: join(root, "plugin-cache"),
@@ -361,7 +363,8 @@ function sumOf(bytes: readonly number[]): number {
 
 beforeAll(async () => {
 	const clientDirectory = await temporaryDirectory("workbench-client-");
-	await buildClient({ outputDirectory: clientDirectory });
+	const build = await buildClient({ outputDirectory: clientDirectory });
+	expect(build).toMatchObject({ built: true });
 	client = await loadClientAssets(clientDirectory);
 	browser = await chromium.launch();
 	startWithLayoutOnly = await measureStart(0);

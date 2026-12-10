@@ -5,20 +5,28 @@ import {
 	type InvalidArtifactProblem,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
-import type { ArtifactDescription } from "./artifact-format.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
 	defineInstanceOperation,
 	type PreparationContext,
 } from "./operation-registry.ts";
 import { pluginManage } from "./plugin-administration.ts";
-import { sha256Of, verifyArtifact } from "./plugin-artifacts.ts";
+import {
+	sha256Of,
+	type VerifiedDescription,
+	verifyArtifact,
+} from "./plugin-artifacts.ts";
 import {
 	comparePluginIds,
 	isPluginId,
-	pluginId,
+	type PluginId,
 	pluginIdParts,
 } from "./plugin-id.ts";
+import {
+	type artifactDownloadErrors,
+	installPluginErrors,
+	type invalidArtifactErrors,
+} from "./plugin-problems.ts";
 import {
 	fetchedSource,
 	findSourceTokens,
@@ -26,6 +34,7 @@ import {
 	sourceNotFound,
 } from "./plugin-sources.ts";
 import { quote } from "./quote.ts";
+import { sha256Digest } from "./sha256-digest.ts";
 import type {
 	ArtifactFailureReason,
 	SourcePluginOffer,
@@ -33,12 +42,10 @@ import type {
 } from "./sources-client.ts";
 import { unmetWorkbenchRange } from "./workbench-version.ts";
 
-const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-
 export const confirmedInstallation = z.object({
 	plugin: z.string().refine(isPluginId, "Not a plugin ID"),
 	version: z.string().min(1),
-	digest: z.string().regex(SHA256_PATTERN),
+	digest: sha256Digest,
 	isFullAccessAcknowledged: z.literal(true),
 });
 
@@ -48,7 +55,7 @@ export const requirement = z.object({ plugin: z.string(), range: z.string() });
 
 type Requirement = z.infer<typeof requirement>;
 
-const installedPlugin = z.object({
+export const installedPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
@@ -66,22 +73,26 @@ const offeredRow = z.object({
 
 const sourceRow = z.object({ id: z.string(), url: z.string() });
 
-const DOWNLOAD_FAILURE_CODES: Readonly<Record<ArtifactFailureReason, string>> =
-	{
-		timed_out: "artifact_timed_out",
-		server_error: "artifact_server_error",
-		not_served: "artifact_not_served",
-		too_large: "artifact_too_large",
-		unreachable: "artifact_unreachable",
-	};
+const DOWNLOAD_FAILURE_CODES = {
+	timed_out: "artifact_timed_out",
+	server_error: "artifact_server_error",
+	not_served: "artifact_not_served",
+	too_large: "artifact_too_large",
+	unreachable: "artifact_unreachable",
+} as const satisfies Record<
+	ArtifactFailureReason,
+	keyof typeof artifactDownloadErrors
+>;
 
-const INVALID_ARTIFACT_CODES: Readonly<Record<InvalidArtifactProblem, string>> =
-	{
-		malformed: "artifact_invalid",
-		name_mismatch: "artifact_name_mismatch",
-		version_mismatch: "artifact_version_mismatch",
-		catalog_invalid: "artifact_catalog_invalid",
-	};
+const INVALID_ARTIFACT_CODES = {
+	malformed: "artifact_invalid",
+	name_mismatch: "artifact_name_mismatch",
+	version_mismatch: "artifact_version_mismatch",
+	catalog_invalid: "artifact_catalog_invalid",
+} as const satisfies Record<
+	InvalidArtifactProblem,
+	keyof typeof invalidArtifactErrors
+>;
 
 type CheckedArtifact = {
 	readonly sourceUrl: string;
@@ -137,7 +148,7 @@ export function confirmedOffer(
 }
 
 export function sourceMoved(
-	plugin: string,
+	plugin: PluginId,
 	{ fetched, current }: { readonly fetched: string; readonly current: string },
 ): OperationError {
 	return new OperationError(
@@ -147,7 +158,7 @@ export function sourceMoved(
 	);
 }
 
-function alreadyInstalled(plugin: string): OperationError {
+function alreadyInstalled(plugin: PluginId): OperationError {
 	return new OperationError(
 		"conflict",
 		"plugin_already_installed",
@@ -155,8 +166,8 @@ function alreadyInstalled(plugin: string): OperationError {
 	);
 }
 
-async function isInstalled(sql: Sql, plugin: string): Promise<boolean> {
-	const { publisher, name } = pluginIdParts(pluginId(plugin));
+async function isInstalled(sql: Sql, plugin: PluginId): Promise<boolean> {
+	const { publisher, name } = pluginIdParts(plugin);
 	const [installed] = await sql`
 		SELECT 1 FROM core.plugins WHERE publisher = ${publisher} AND name = ${name}`;
 	return installed !== undefined;
@@ -191,7 +202,7 @@ export function installableDescriptionOf(
 	bytes: Uint8Array,
 	offer: SourcePluginOffer,
 	workbenchVersion: string,
-): ArtifactDescription {
+): VerifiedDescription {
 	const description = verifiedDescriptionOf(bytes, offer);
 	if (description.workbench === undefined) return description;
 	const unmet = unmetWorkbenchRange(description.workbench, workbenchVersion);
@@ -207,21 +218,23 @@ export function installableDescriptionOf(
 function verifiedDescriptionOf(
 	bytes: Uint8Array,
 	{ id, version }: SourcePluginOffer,
-): ArtifactDescription {
+): VerifiedDescription {
 	try {
 		return verifyArtifact(bytes, { pluginId: id, version }).description;
 	} catch (error) {
 		if (error instanceof UnsafeArtifactError)
-			throw new OperationError(
+			throw OperationError.causedBy(
 				"rejected",
 				"artifact_unsafe_path",
 				error.message,
+				error,
 			);
 		if (error instanceof InvalidArtifactError)
-			throw new OperationError(
+			throw OperationError.causedBy(
 				"rejected",
 				INVALID_ARTIFACT_CODES[error.kind],
 				error.message,
+				error,
 			);
 		throw error;
 	}
@@ -283,9 +296,10 @@ export function installPluginOperationOf(workbenchVersion: string) {
 		right: pluginManage.name,
 		input: confirmedInstallation,
 		output: installedPlugin,
+		errors: installPluginErrors,
 		auditSubject: installationAudit,
 		prepare: async (input, ctx) => {
-			const { publisher } = pluginIdParts(pluginId(input.plugin));
+			const { publisher } = pluginIdParts(input.plugin);
 			const { url, token } = await sourceOf(ctx, publisher);
 			if (await isInstalled(ctx.sql, input.plugin))
 				throw alreadyInstalled(input.plugin);
@@ -302,7 +316,7 @@ export function installPluginOperationOf(workbenchVersion: string) {
 			};
 		},
 		execute: async (input, ctx, artifact) => {
-			const { publisher, name } = pluginIdParts(pluginId(input.plugin));
+			const { publisher, name } = pluginIdParts(input.plugin);
 			const [source] = z
 				.array(sourceRow)
 				.max(1)

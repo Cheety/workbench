@@ -14,6 +14,15 @@ import {
 	pluginId,
 	pluginIdParts,
 } from "./plugin-id.ts";
+import {
+	addPrivateSourceErrors,
+	addSourceErrors,
+	changeSourceTokenErrors,
+	changeSourceUrlErrors,
+	listSourcesErrors,
+	removeSourceErrors,
+	type sourceFailureErrors,
+} from "./plugin-problems.ts";
 import { quote } from "./quote.ts";
 import {
 	findInstanceSecretReadings,
@@ -100,7 +109,7 @@ const availablePlugin = z.object({
 	digest: z.string().nullable(),
 });
 
-const listedSources = z.object({
+export const listedSources = z.object({
 	sources: z.array(
 		z.object({
 			publisher: z.string(),
@@ -111,16 +120,17 @@ const listedSources = z.object({
 	),
 });
 
-export const SOURCE_FAILURE_CODES: Readonly<
-	Record<SourceFailureReason, string>
-> = {
+export const SOURCE_FAILURE_CODES = {
 	timed_out: "source_timed_out",
 	server_error: "source_server_error",
 	not_served: "source_not_served",
 	too_large: "source_too_large",
 	invalid: "source_invalid",
 	unreachable: "source_unreachable",
-};
+} as const satisfies Record<
+	SourceFailureReason,
+	keyof typeof sourceFailureErrors
+>;
 
 const sourceAudit = (
 	_input: unknown,
@@ -351,6 +361,7 @@ export const pluginSourceOperations = {
 		right: pluginManage.name,
 		input: z.object({}),
 		output: listedSources,
+		errors: listSourcesErrors,
 		execute: async (_input, ctx) => ({
 			sources: z
 				.array(sourceRow)
@@ -383,6 +394,7 @@ export const pluginSourceOperations = {
 		right: pluginManage.name,
 		input: z.object({ url: sourceUrl }),
 		output: sourceSummary,
+		errors: addSourceErrors,
 		auditSubject: sourceAudit,
 		prepare: async ({ url }, ctx) => addableSource(ctx, url, null),
 		execute: async ({ url }, ctx, source) => {
@@ -396,6 +408,7 @@ export const pluginSourceOperations = {
 		right: pluginManage.name,
 		input: z.object({ url: sourceUrl, token: sourceTokenValue }),
 		output: sourceSummary,
+		errors: addPrivateSourceErrors,
 		auditSubject: sourceAudit,
 		prepare: async ({ url, token }, ctx) =>
 			addableSource(ctx, url, sourceTokenOf(url, new Secret(token))),
@@ -412,6 +425,7 @@ export const pluginSourceOperations = {
 		right: pluginManage.name,
 		input: z.object({ publisher: publisherName, url: sourceUrl }),
 		output: sourceSummary,
+		errors: changeSourceUrlErrors,
 		auditSubject: sourceAudit,
 		prepare: async ({ publisher, url }, ctx) => {
 			const current = await findStoredSource(ctx.sql, publisher);
@@ -445,6 +459,7 @@ export const pluginSourceOperations = {
 		right: pluginManage.name,
 		input: z.object({ publisher: publisherName, token: sourceTokenValue }),
 		output: sourceSummary,
+		errors: changeSourceTokenErrors,
 		auditSubject: sourceAudit,
 		prepare: async ({ publisher, token }, ctx) => {
 			const stored = await findStoredSource(ctx.sql, publisher);
@@ -481,6 +496,7 @@ export const pluginSourceOperations = {
 		right: pluginManage.name,
 		input: z.object({ publisher: publisherName }),
 		output: sourceSummary,
+		errors: removeSourceErrors,
 		auditSubject: sourceAudit,
 		execute: async ({ publisher }, ctx) => {
 			const [removed] = z

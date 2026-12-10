@@ -4,18 +4,20 @@ import {
 	type Region,
 	type ShellView,
 } from "@workbench/sdk/client";
-import type {
-	AddPanelPositionOptions,
-	DockviewApi,
-	DockviewDidDropEvent,
-	DockviewGroupPanel,
-	DockviewIDisposable,
-	IDockviewPanel,
-	PanelTransfer,
-	Position,
-	SerializedDockview,
+import {
+	type AddPanelPositionOptions,
+	type DockviewApi,
+	type DockviewDidDropEvent,
+	type DockviewGroupPanel,
+	type DockviewIDisposable,
+	type IDockviewPanel,
+	Orientation,
+	type PanelTransfer,
+	type Position,
+	type SerializedDockview,
 } from "dockview-react";
-import { isRecord } from "../../is-record.ts";
+import { z } from "zod";
+import { reportDefect } from "../session.ts";
 import { POPOUT_PATH } from "./popout.ts";
 import { mirrorTheme } from "./popout-theme.ts";
 
@@ -68,6 +70,8 @@ export type DockingLayoutOptions = {
 	readonly locale: Locale;
 	readonly saved: SavedRegions | null;
 	readonly onChange: (arranged: ArrangedRegions) => void;
+	/** Receives what made a saved region unusable. */
+	readonly reportError: (error: unknown) => void;
 };
 
 /**
@@ -83,15 +87,23 @@ export class DockingLayout {
 	readonly #locale: Locale;
 	readonly #saved: SavedRegions | null;
 	readonly #onChange: (arranged: ArrangedRegions) => void;
+	readonly #reportError: (error: unknown) => void;
 	readonly #regions = new Map<Region, DockedRegion>();
 	#reported: string | null = null;
 	#isReporting = false;
 
-	constructor({ views, locale, saved, onChange }: DockingLayoutOptions) {
+	constructor({
+		views,
+		locale,
+		saved,
+		onChange,
+		reportError,
+	}: DockingLayoutOptions) {
 		this.#views = new Map(views.map((view) => [view.id, view]));
 		this.#locale = locale;
 		this.#saved = saved;
 		this.#onChange = onChange;
+		this.#reportError = reportError;
 	}
 
 	findView(viewId: string): ShellView | undefined {
@@ -250,17 +262,46 @@ export class DockingLayout {
 
 	#restore(region: Region, api: DockviewApi, saved: unknown): void {
 		if (saved === undefined) return;
-		if (!isSerializedRegion(saved) || !tryToRestore(api, saved)) {
+		const restored = this.#findRestored(api, saved);
+		if (restored === undefined) {
 			this.#openViewsStartingIn(region);
 			return;
 		}
-		for (const [id, state] of Object.entries(saved.panels)) {
+		for (const [id, state] of Object.entries(restored.panels)) {
 			const view = this.#views.get(id);
 			const docked = api.getPanel(id);
 			if (docked !== undefined && view !== undefined)
 				docked.api.setTitle(view.title);
 			if (docked === undefined && this.#find(id) === undefined)
 				this.#addPanel(region, id, view?.title ?? state.title ?? id, undefined);
+		}
+	}
+
+	/**
+	 * Restores a region without its popouts: a browser blocks a window that no
+	 * click opened, so the views of a popout return into the grid instead.
+	 * Returns the restored state, or nothing for a saved state that is unusable,
+	 * which is reported.
+	 */
+	#findRestored(
+		api: DockviewApi,
+		saved: unknown,
+	): SerializedRegion | undefined {
+		const read = SERIALIZED_REGION.safeParse(saved);
+		if (!read.success) {
+			reportDefect(read.error, this.#reportError);
+			return undefined;
+		}
+		try {
+			api.fromJSON({ ...read.data, popoutGroups: [] });
+			return read.data;
+		} catch (error) {
+			// dockview has no error type of its own: it throws a plain Error for a
+			// state it cannot read, and its deserializers may fail with any Error on
+			// a node of an unexpected shape. Any Error thus means an unusable state.
+			if (!(error instanceof Error)) throw error;
+			reportDefect(error, this.#reportError);
+			return undefined;
 		}
 	}
 
@@ -328,35 +369,38 @@ export class DockingLayout {
 	}
 }
 
-function isSerializedRegion(value: unknown): value is SerializedDockview {
-	return (
-		isRecord(value) &&
-		isRecord(value.panels) &&
-		Object.values(value.panels).every(isRecord) &&
-		isRecord(value.grid) &&
-		isRecord(value.grid.root) &&
-		value.grid.root.type === "branch" &&
-		Array.isArray(value.grid.root.data)
-	);
-}
+const SERIALIZED_GROUP = z.looseObject({
+	type: z.literal("leaf"),
+	data: z.looseObject({ id: z.string(), views: z.array(z.string()) }),
+});
+
+const SERIALIZED_BRANCH = z.looseObject({
+	type: z.literal("branch"),
+	get data() {
+		return z.array(z.union([SERIALIZED_BRANCH, SERIALIZED_GROUP]));
+	},
+});
 
 /**
- * Restores a region without its popouts: a browser blocks a window that no
- * click opened, so the views of a popout return into the grid instead.
- * Returns whether the saved state could be restored.
+ * What dockview requires of the state of a region, as far as its types say:
+ * every field without which `fromJSON` may not be called. The optional fields
+ * (floating groups, sizes, the active group) pass through unread, so a state
+ * that passes can still be one dockview refuses.
  */
-function tryToRestore(api: DockviewApi, saved: SerializedDockview): boolean {
-	try {
-		api.fromJSON({ ...saved, popoutGroups: [] });
-		return true;
-	} catch (error) {
-		// dockview has no error type of its own: it throws a plain Error for a
-		// state it cannot read, and its deserializers may fail with any Error on
-		// a node of an unexpected shape. Any Error thus means an unusable state.
-		if (error instanceof Error) return false;
-		throw error;
-	}
-}
+const SERIALIZED_REGION = z.looseObject({
+	grid: z.looseObject({
+		root: SERIALIZED_BRANCH,
+		height: z.number(),
+		width: z.number(),
+		orientation: z.enum(Orientation),
+	}),
+	panels: z.record(
+		z.string(),
+		z.looseObject({ id: z.string(), title: z.string().exactOptional() }),
+	),
+});
+
+type SerializedRegion = z.infer<typeof SERIALIZED_REGION>;
 
 function draggedViewOf(data: PanelTransfer | undefined): string | undefined {
 	return data?.panelId ?? undefined;

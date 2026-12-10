@@ -1,5 +1,8 @@
 import type { CollabReader } from "./collab.ts";
-import type { OperationInvoker, Schema, Sql } from "./operation.ts";
+import type { OperationInvoker } from "./operation-invoker.ts";
+import type { Schema } from "./schema.ts";
+import type { Sql } from "./sql.ts";
+import type { WorkspaceId } from "./workspace-id.ts";
 
 export type EventDefinition<Payload> = {
 	readonly plugin: string;
@@ -19,7 +22,7 @@ export type PublishedEvent<Payload> = {
 	readonly name: string;
 	readonly version: number;
 	readonly occurredAt: Date;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly payload: Payload;
 };
 
@@ -61,7 +64,9 @@ export function isEventDefinitionName(name: unknown): name is string {
 	return typeof name === "string" && EVENT_DEFINITION_NAME.test(name);
 }
 
-export function eventName(event: EventNameParts): string {
+export function eventName(
+	event: EventNameParts,
+): `${string}${typeof EVENT_NAME_SEPARATOR}${string}` {
 	return `${event.plugin}${EVENT_NAME_SEPARATOR}${event.name}`;
 }
 
@@ -75,7 +80,13 @@ export function eventNameParts(name: string): EventNameParts | undefined {
 			};
 }
 
-export function eventSubscriptionCapability(event: EventNameParts): string {
+/** The name of the capability under which a plugin declares an event subscription. */
+export type EventSubscriptionCapabilityName =
+	`${typeof EVENT_SUBSCRIPTION_CAPABILITY_PREFIX}${string}${typeof EVENT_NAME_SEPARATOR}${string}`;
+
+export function eventSubscriptionCapability(
+	event: EventNameParts,
+): EventSubscriptionCapabilityName {
 	return `${EVENT_SUBSCRIPTION_CAPABILITY_PREFIX}${eventName(event)}`;
 }
 

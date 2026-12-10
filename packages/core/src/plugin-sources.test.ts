@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type FakeSource,
 	type ManualTimer,
@@ -13,11 +15,14 @@ import {
 } from "./testing/operation-harness.ts";
 import { tarball } from "./testing/tarballs.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
 const SOURCE_FILE = "workbench-source.json";
@@ -94,6 +99,15 @@ type Instance = {
 	readonly advanceTo: (at: Date) => void;
 };
 
+const CHECKED_OPERATIONS = [
+	"core.listSources",
+	"core.addSource",
+	"core.addPrivateSource",
+	"core.changeSourceUrl",
+	"core.changeSourceToken",
+	"core.removeSource",
+];
+
 const stops: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -119,7 +133,7 @@ async function startInstance(): Promise<Instance> {
 	stops.push(harness.stop);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	return {
-		harness,
+		harness: expectingDeclaredErrors(harness, CHECKED_OPERATIONS),
 		source,
 		timer,
 		advanceTo: (at) => {

@@ -1,11 +1,12 @@
 import {
 	type Actor,
+	isWorkspaceId,
 	type OperationAuth,
 	type OperationContext,
 	OperationError,
-	type OperationFailureKind,
 	type OperationKind,
 	type OperationTarget,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
@@ -45,14 +46,25 @@ import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
 import { objectRegisterOf } from "./object-register.ts";
 import type {
-	ExecutionDenial,
-	InstanceContext,
-	InstanceOperation,
-	OperationRegistry,
-	RegisteredOperation,
-	WorkspaceOperation,
+	OperationCall,
+	OperationFailure,
+	OperationResult,
+} from "./operation-call.ts";
+import type {
+	NestedPipeline,
+	Reauthorization,
+	ReauthorizationResult,
+} from "./operation-invoker.ts";
+import {
+	type ExecutionDenial,
+	type InstanceContext,
+	type InstanceOperation,
+	type OperationRegistry,
+	problemCodeOf,
+	type RegisteredOperation,
+	type WorkspaceOperation,
 } from "./operation-registry.ts";
-import { type Owner, ownerName, schemaOf } from "./owner.ts";
+import { ownerName, schemaOf } from "./owner.ts";
 import { quote } from "./quote.ts";
 import { type PresenceLookup, realtimeOf } from "./realtime.ts";
 import type { RoleName } from "./role-name.ts";
@@ -69,28 +81,7 @@ import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
-export type OperationCall = {
-	readonly operation: string;
-	readonly actor: Actor;
-	readonly apiToken: CallingToken | null;
-	readonly idempotencyKey: string | null;
-	readonly workspace: string | null;
-	readonly input: unknown;
-	readonly correlationId: string;
-};
-
-export type FailureKind = OperationFailureKind;
-
-export type OperationFailure = {
-	readonly code: string;
-	readonly kind: FailureKind;
-	readonly detail: string;
-	readonly issues: readonly ValidationIssue[];
-};
-
-export type OperationResult =
-	| { readonly ok: true; readonly output: unknown }
-	| { readonly ok: false; readonly failure: OperationFailure };
+type CallInScope = OperationCall & { readonly workspace: WorkspaceId | null };
 
 export type OperationPipelineOptions = {
 	readonly sql: SQL;
@@ -119,35 +110,11 @@ export type OperationPipelineOptions = {
 	readonly logger: Logger;
 };
 
-export type Reauthorization = {
-	readonly operation: string;
-	readonly actor: Actor;
-	readonly workspace: string;
-};
-
-export type ReauthorizationResult =
-	| { readonly ok: true }
-	| { readonly ok: false; readonly failure: OperationFailure };
-
-export type NestedCalls = {
-	invokeWithin(
-		transaction: TransactionSQL,
-		call: OperationCall,
-	): Promise<OperationResult>;
-	authorizeWithin(
-		transaction: TransactionSQL,
-		reauthorization: Reauthorization,
-	): Promise<ReauthorizationResult>;
-	recordDenials(): Promise<void>;
-	committed(): void;
-};
-
-export type OperationPipeline = {
+export type OperationPipeline = NestedPipeline & {
 	invoke(call: OperationCall): Promise<OperationResult>;
 	listExecutableOperations(
 		request: ExecutableOperationsRequest,
 	): Promise<ExecutableOperationsResult>;
-	nestedCalls(): NestedCalls;
 };
 
 function unknownOperation(name: string): OperationFailure {
@@ -470,8 +437,8 @@ class ObjectAccessUncheckedError extends Error {
 }
 
 class ExecuteThrewError extends Error {
-	constructor(cause: unknown) {
-		super("the execute function of the operation threw", { cause });
+	constructor(message: string, options: { readonly cause: unknown }) {
+		super(message, options);
 		this.name = "ExecuteThrewError";
 	}
 }
@@ -549,8 +516,7 @@ async function authorizeAgain(
 	const scoped = scopedCallOf(operation, workspace);
 	if (!scoped.ok) return scoped;
 	try {
-		const deactivation = await deactivationOf(transaction, actor);
-		if (deactivation !== null) throw deniedCall(deactivation);
+		await requireActiveActor(transaction, actor);
 		await authorize(
 			transaction,
 			{ actor, scope: UNLIMITED_TOKEN_SCOPE },
@@ -573,20 +539,23 @@ async function authorizeAgain(
 	}
 }
 
-async function deactivationOf(
+const DEACTIVATION = {
+	user: {
+		reason: "deactivated_user",
+		isDeactivated: isDeactivatedOrMissingUser,
+	},
+	service_account: {
+		reason: "deactivated_service_account",
+		isDeactivated: isDeactivatedOrMissingServiceAccount,
+	},
+} as const;
+
+async function requireActiveActor(
 	transaction: TransactionSQL,
 	actor: Actor,
-): Promise<"deactivated_service_account" | "deactivated_user" | null> {
-	switch (actor.kind) {
-		case "user":
-			return (await isDeactivatedOrMissingUser(transaction, actor.id))
-				? "deactivated_user"
-				: null;
-		case "service_account":
-			return (await isDeactivatedOrMissingServiceAccount(transaction, actor.id))
-				? "deactivated_service_account"
-				: null;
-	}
+): Promise<void> {
+	const { reason, isDeactivated } = DEACTIVATION[actor.kind];
+	if (await isDeactivated(transaction, actor.id)) throw deniedCall(reason);
 }
 
 type CallSetting = {
@@ -599,12 +568,16 @@ type ScopedCall =
 	| {
 			readonly scope: "workspace";
 			readonly operation: WorkspaceOperation;
-			readonly workspace: string;
+			readonly workspace: WorkspaceId;
 	  }
 	| { readonly scope: "instance"; readonly operation: InstanceOperation };
 
 type ScopedCallOf =
-	| { readonly ok: true; readonly call: ScopedCall }
+	| {
+			readonly ok: true;
+			readonly call: ScopedCall;
+			readonly workspace: WorkspaceId | null;
+	  }
 	| { readonly ok: false; readonly failure: OperationFailure };
 
 function scopedCallOf(
@@ -613,25 +586,32 @@ function scopedCallOf(
 ): ScopedCallOf {
 	switch (operation.scope) {
 		case "workspace":
-			return workspace === null
-				? { ok: false, failure: WORKSPACE_REQUIRED }
-				: { ok: true, call: { scope: "workspace", operation, workspace } };
+			if (workspace === null) return { ok: false, failure: WORKSPACE_REQUIRED };
+			if (!isWorkspaceId(workspace))
+				return { ok: false, failure: WORKSPACE_NOT_FOUND };
+			return {
+				ok: true,
+				call: { scope: "workspace", operation, workspace },
+				workspace,
+			};
 		case "instance":
 			return workspace === null
-				? { ok: true, call: { scope: "instance", operation } }
+				? { ok: true, call: { scope: "instance", operation }, workspace }
 				: { ok: false, failure: WORKSPACE_NOT_EXPECTED };
 	}
 }
 
 async function invoke(
-	call: OperationCall,
+	received: OperationCall,
 	options: OperationPipelineOptions,
 	setting: CallSetting,
 ): Promise<OperationResult> {
-	const operation = options.registry.find(call.operation);
-	if (operation === undefined) return failed(unknownOperation(call.operation));
-	const scoped = scopedCallOf(operation, call.workspace);
+	const operation = options.registry.find(received.operation);
+	if (operation === undefined)
+		return failed(unknownOperation(received.operation));
+	const scoped = scopedCallOf(operation, received.workspace);
 	if (!scoped.ok) return failed(scoped.failure);
+	const call: CallInScope = { ...received, workspace: scoped.workspace };
 	const logger = loggerOf(call, operation, options.logger);
 	const key = idempotencyKeyOf(call, operation);
 	if (!key.valid) return failed(INVALID_IDEMPOTENCY_KEY);
@@ -683,12 +663,12 @@ async function invoke(
 				failure: error.failure,
 				setting,
 			});
-		return failed(logAndMapFailure(error, logger, operation.owner));
+		return failed(logAndMapFailure(error, logger, operation));
 	}
 }
 
 function idempotentCallOf(
-	call: OperationCall,
+	call: CallInScope,
 	operation: RegisteredOperation,
 	key: IdempotencyKey,
 	calledAt: Date,
@@ -901,7 +881,7 @@ async function executeScoped(
 }
 
 async function deny(
-	call: OperationCall,
+	call: CallInScope,
 	operation: RegisteredOperation,
 	options: OperationPipelineOptions,
 	{
@@ -927,7 +907,7 @@ async function deny(
 			logAndMapFailure(
 				error,
 				loggerOf(call, operation, options.logger),
-				operation.owner,
+				operation,
 			),
 		);
 	}
@@ -1077,7 +1057,10 @@ async function authorizeOnWorkspace(
 	{
 		operation,
 		workspace,
-	}: { readonly operation: WorkspaceOperation; readonly workspace: string },
+	}: {
+		readonly operation: WorkspaceOperation;
+		readonly workspace: WorkspaceId;
+	},
 	isInstanceAdmin: (actor: Actor) => boolean,
 ): Promise<void> {
 	const membership = await findMembership(
@@ -1129,7 +1112,7 @@ function decideOnWorkspace(
 		membership,
 	}: {
 		readonly operation: WorkspaceOperation;
-		readonly workspace: string;
+		readonly workspace: WorkspaceId;
 		readonly membership: MembershipOfCaller;
 	},
 	isInstanceAdmin: (actor: Actor) => boolean,
@@ -1179,7 +1162,7 @@ async function roleGrants(
 export type ExecutableOperationsRequest = {
 	readonly actor: Actor;
 	readonly apiToken: CallingToken | null;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 };
 
 export type ExecutableOperationsResult =
@@ -1262,7 +1245,7 @@ const REQUIRES_ACCESS_CHECK: Record<OperationTarget, boolean> = {
 	workspace: false,
 };
 
-function accessOf(workspace: string, actor: Actor): CallAccess {
+function accessOf(workspace: WorkspaceId, actor: Actor): CallAccess {
 	let recordedDenial: CallFailedError | undefined;
 	let hasBeenChecked = false;
 	const recordDenial = (reason: AccessDenialReason): CallFailedError => {
@@ -1290,7 +1273,7 @@ function accessOf(workspace: string, actor: Actor): CallAccess {
 
 type WorkspaceTransaction = {
 	readonly actor: Actor;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly transaction: SQL;
 };
 
@@ -1336,7 +1319,10 @@ function contextOf(
 }
 
 type Publisher = {
-	publishIn(transaction: SQL, workspace: string): OperationContext["publish"];
+	publishIn(
+		transaction: SQL,
+		workspace: WorkspaceId,
+	): OperationContext["publish"];
 	publishInWorkspacesOf(transaction: SQL): InstanceContext["publish"];
 	hasPublished(): boolean;
 };
@@ -1375,7 +1361,7 @@ function publisherOf(
 type Enqueuer = {
 	enqueueIn(
 		transaction: SQL,
-		on: { readonly workspace: string; readonly actor: Actor },
+		on: { readonly workspace: WorkspaceId; readonly actor: Actor },
 	): OperationContext["enqueue"];
 	hasEnqueued(): boolean;
 };
@@ -1407,7 +1393,7 @@ function enqueuerOf(
 }
 
 function newAuditEntryOf(
-	call: Pick<OperationCall, "actor" | "apiToken" | "workspace">,
+	call: Pick<CallInScope, "actor" | "apiToken" | "workspace">,
 	operation: RegisteredOperation,
 	sources: Pick<OperationPipelineOptions, "now" | "newAuditEntryId">,
 	outcome: AuditOutcome,
@@ -1423,7 +1409,7 @@ function newAuditEntryOf(
 	};
 }
 
-function auditedWorkspaceOf(outcome: AuditOutcome): string | null {
+function auditedWorkspaceOf(outcome: AuditOutcome): WorkspaceId | null {
 	switch (outcome.result) {
 		case "succeeded":
 			return outcome.subject.workspace;
@@ -1468,7 +1454,9 @@ async function executedBy(run: () => Promise<unknown>): Promise<unknown> {
 	} catch (error) {
 		if (error instanceof OperationError || error instanceof CallFailedError)
 			throw error;
-		throw new ExecuteThrewError(error);
+		throw new ExecuteThrewError("the execute function of the operation threw", {
+			cause: error,
+		});
 	}
 }
 
@@ -1484,17 +1472,19 @@ async function validOutputOf(
 function logAndMapFailure(
 	error: unknown,
 	logger: Logger,
-	owner: Owner,
+	operation: Pick<RegisteredOperation, "owner" | "declaredErrors">,
 ): OperationFailure {
 	if (error instanceof CallFailedError) return error.failure;
 	if (error instanceof IdempotencyKeyReusedError) return IDEMPOTENCY_KEY_REUSED;
-	if (error instanceof OperationError)
-		return {
-			code: `${ownerName(owner)}.${error.code}`,
-			kind: error.kind,
-			detail: error.message,
-			issues: [],
-		};
+	if (error instanceof OperationError) {
+		const code = problemCodeOf(operation.owner, error.code);
+		if (!isDeclaredBy(operation, error))
+			logger.warn("operation answered an undeclared error", {
+				code,
+				kind: error.kind,
+			});
+		return { code, kind: error.kind, detail: error.message, issues: [] };
+	}
 	if (error instanceof InvalidOutputError)
 		logger.error("operation failed", {
 			reason: "invalid_output",
@@ -1513,6 +1503,16 @@ function logAndMapFailure(
 			error: describeThrown(error),
 		});
 	return INTERNAL_ERROR;
+}
+
+function isDeclaredBy(
+	{ declaredErrors }: Pick<RegisteredOperation, "declaredErrors">,
+	error: OperationError,
+): boolean {
+	return (
+		declaredErrors === null ||
+		declaredErrors.get(error.code)?.kind === error.kind
+	);
 }
 
 function failed(failure: OperationFailure): OperationResult {

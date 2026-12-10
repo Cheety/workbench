@@ -8,6 +8,19 @@
 	"files": {
 		"ignoreUnknown": false
 	},
+	"plugins": [
+		"./lint/no-react-effect-bypass.grit",
+		"./lint/no-type-assertion.grit",
+		"./lint/no-boolean-parameter.grit",
+		{
+			"path": "./lint/no-optional-parameter.grit",
+			"includes": ["**", "!**/*.test.ts", "!**/*.test.tsx", "!**/testing/**"]
+		},
+		{
+			"path": "./lint/no-swallowed-rejection.grit",
+			"includes": ["**", "!**/*.test.ts", "!**/*.test.tsx"]
+		}
+	],
 	"formatter": {
 		"enabled": true,
 		"indentStyle": "tab"
@@ -19,6 +32,15 @@
 			"style": {
 				"noNonNullAssertion": "error",
 				"useThrowOnlyError": "error",
+				"useErrorCause": "error",
+				"noEnum": "error",
+				"noParameterAssign": "error",
+				"useFilenamingConvention": {
+					"level": "error",
+					"options": {
+						"filenameCases": ["kebab-case"]
+					}
+				},
 				"noRestrictedImports": {
 					"level": "error",
 					"options": {
@@ -30,8 +52,18 @@
 									"useInsertionEffect"
 								],
 								"message": "An effect is only for synchronizing with an external system. Compute derived values during render, run event logic in the event handler, reset state with a key, and subscribe to an external store with useSyncExternalStore. A genuine synchronization goes into a hook named after the system it syncs with; extending the list of files that may use effects in biome.json needs a reviewer's approval."
+							},
+							"bun:test": {
+								"importNames": ["mock", "spyOn", "jest", "vi"],
+								"message": "A test runs the real code of this repository and replaces only a system outside of it, by a fake that implements its contract. A mock or a spy binds the test to how the code calls instead of to what a caller sees."
 							}
-						}
+						},
+						"patterns": [
+							{
+								"group": ["**/../*/src/**"],
+								"message": "A package imports another package by its name (@workbench/sdk), never by a relative path into its src: the name goes through the exports of the package, the path reaches its inside."
+							}
+						]
 					}
 				}
 			},
@@ -41,14 +73,53 @@
 				"noConsole": "error",
 				"noFocusedTests": "error",
 				"noSkippedTests": "error",
-				"noImportCycles": "error"
+				"noImportCycles": {
+					"level": "error",
+					"options": { "ignoreTypes": false }
+				},
+				"noExplicitAny": "error",
+				"noNestedPromises": "error",
+				"noConditionalExpect": "error",
+				"noIdenticalTestTitle": "error",
+				"noDuplicateTestHooks": "error",
+				"noExportsInTest": "error",
+				"noEvolvingTypes": "error"
+			},
+			"complexity": {
+				"noExcessiveNestedCallbacks": {
+					"level": "error",
+					"options": {
+						"max": 5
+					}
+				},
+				"noImplicitCoercions": "error",
+				"useMaxParams": {
+					"level": "error",
+					"options": {
+						"max": 4
+					}
+				}
 			},
 			"nursery": {
+				"noExcessiveNestedBlocks": {
+					"level": "error",
+					"options": {
+						"max": 4
+					}
+				},
+				"noUnsafePlusOperands": "error",
+				"noUnsafeUnaryMinus": "error",
+				"noDuplicateTypeConstituents": "error",
+				"noRedundantTypeConstituents": "error",
 				"noFloatingPromises": "error",
 				"noMisusedPromises": "error",
 				"useExhaustiveSwitchCases": "error",
 				"noUselessTypeAssertion": "error",
-				"useReactCompiler": "error"
+				"useReactCompiler": "error",
+				"useStrictBooleanExpressions": "error",
+				"noUnsafeReturn": "error",
+				"noUselessTypeConversion": "error",
+				"useAwaitThenable": "error"
 			}
 		}
 	},
@@ -91,16 +162,37 @@
 		},
 		{
 			"includes": [
-				"packages/core/src/client/command-center.tsx",
-				"packages/core/src/client/docking/region-dock.tsx",
-				"packages/core/src/client/plugin-listing.ts",
-				"packages/core/src/client/plugin-parts.tsx",
-				"packages/core/src/client/shell.tsx"
+				"packages/core/src/client/docking/use-docking-reporting.ts",
+				"packages/core/src/client/docking/use-region-attachment.ts",
+				"packages/core/src/client/use-channel-reconnects.ts",
+				"packages/core/src/client/use-layout-chunk-loading.ts",
+				"packages/core/src/client/use-reported-error.ts",
+				"packages/core/src/client/use-session-check.ts",
+				"packages/core/src/client/use-theme.ts",
+				"packages/core/src/client/use-window-key-down.ts",
+				"packages/core/src/client/use-window-online.ts",
+				"packages/core/src/client/use-workspace-layout.ts"
 			],
 			"linter": {
 				"rules": {
 					"style": {
-						"noRestrictedImports": "off"
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"bun:test": {
+										"importNames": ["mock", "spyOn", "jest", "vi"],
+										"message": "A test runs the real code of this repository and replaces only a system outside of it, by a fake that implements its contract. A mock or a spy binds the test to how the code calls instead of to what a caller sees."
+									}
+								},
+								"patterns": [
+									{
+										"group": ["**/../*/src/**"],
+										"message": "A package imports another package by its name (@workbench/sdk), never by a relative path into its src: the name goes through the exports of the package, the path reaches its inside."
+									}
+								]
+							}
+						}
 					}
 				}
 			}

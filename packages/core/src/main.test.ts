@@ -10,6 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { actorId, workspaceId } from "@workbench/sdk";
 import { Glob, type Subprocess, type TCPSocketListener } from "bun";
 import { z } from "zod";
 import { type ArtifactDescription, SOURCE_FILE } from "./artifact-format.ts";
@@ -96,7 +97,9 @@ const mcp = mcpTestbed();
 
 beforeAll(async () => {
 	sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-sources-"));
-	await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+	expect(
+		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory }),
+	).toEqual({ built: true });
 });
 
 afterAll(async () => {
@@ -168,7 +171,8 @@ function occupyPort(): number {
 	return occupiedPort.port;
 }
 
-type LogEntry = Record<string, unknown>;
+const logEntry = z.record(z.string(), z.unknown());
+type LogEntry = z.infer<typeof logEntry>;
 
 function readLog(stream: ReadableStream<Uint8Array>) {
 	const reader = stream.getReader();
@@ -180,7 +184,7 @@ function readLog(stream: ReadableStream<Uint8Array>) {
 			if (end !== -1) {
 				const line = buffered.slice(0, end);
 				buffered = buffered.slice(end + 1);
-				return JSON.parse(line);
+				return logEntry.parse(JSON.parse(line));
 			}
 			const { done, value } = await reader.read();
 			if (done) return undefined;
@@ -208,7 +212,7 @@ function readLog(stream: ReadableStream<Uint8Array>) {
 }
 
 const WORKSPACE = {
-	id: "00000000-0000-4000-8000-00000000aaaa",
+	id: workspaceId("00000000-0000-4000-8000-00000000aaaa"),
 	name: "Alpha",
 	createdAt: new Date("2026-11-26T08:00:00.000Z"),
 };
@@ -239,7 +243,7 @@ async function operatorTokenOfOwner(database: FreshDatabase): Promise<string> {
 	await createWorkspace(database.sql, WORKSPACE);
 	await grantMembership(database.sql, {
 		workspace: WORKSPACE.id,
-		actor: { kind: "service_account", id: serviceAccount },
+		actor: { kind: "service_account", id: actorId(serviceAccount) },
 		role: roleName("owner"),
 		createdAt: WORKSPACE.createdAt,
 	});
@@ -659,7 +663,7 @@ describe("instance start", () => {
 			stdout
 				.trimEnd()
 				.split("\n")
-				.map((line) => JSON.parse(line)),
+				.map((line): unknown => JSON.parse(line)),
 		).toEqual([
 			expect.objectContaining({
 				level: "error",
@@ -1107,7 +1111,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});
@@ -1279,7 +1283,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});
@@ -1363,7 +1367,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});
@@ -1462,7 +1466,7 @@ describe("plugins of an instance", () => {
 			await createWorkspace(database.sql, WORKSPACE);
 			await grantMembership(database.sql, {
 				workspace: WORKSPACE.id,
-				actor: { kind: "service_account", id: admin.serviceAccount },
+				actor: { kind: "service_account", id: actorId(admin.serviceAccount) },
 				role: roleName("owner"),
 				createdAt: WORKSPACE.createdAt,
 			});

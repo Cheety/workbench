@@ -12,10 +12,14 @@ function schemaReturning(result: unknown): unknown {
 	};
 }
 
-function validatorReturning(result: unknown): Validator {
-	const validate = validatorOf(schemaReturning(result));
+function validatorOfFixture(schema: unknown): Validator {
+	const validate = validatorOf(schema);
 	if (validate === undefined) throw new Error("the fixture is no schema");
 	return validate;
+}
+
+function validatorReturning(result: unknown): Validator {
+	return validatorOfFixture(schemaReturning(result));
 }
 
 const RESULT_DELIVERIES: [string, (result: unknown) => unknown][] = [
@@ -54,11 +58,11 @@ describe("validating with a Standard Schema", () => {
 	);
 
 	test("rejects a value a schema with an asynchronous refinement refuses", async () => {
-		const validate = validatorOf(
+		const validate = validatorOfFixture(
 			z.string().refine(async (title) => title.length > 0, "Required"),
 		);
 
-		const validation = await validate?.("");
+		const validation = await validate("");
 
 		expect(validation).toEqual({
 			valid: false,

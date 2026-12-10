@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { defineOperation, definePlugin } from "@workbench/sdk";
+import {
+	actorId,
+	defineOperation,
+	definePlugin,
+	workspaceId,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { UNLIMITED_TOKEN_SCOPE } from "./api-tokens.ts";
 import type { PluginPackage } from "./kernel.ts";
@@ -10,6 +15,7 @@ import {
 	type ApiInstance,
 	startApiInstance,
 } from "./testing/api-instance.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	startOperationHarness,
@@ -18,7 +24,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const WORKSPACE = API_INSTANCE_WORKSPACE;
 
-const OTHER_WORKSPACE = "00000000-0000-4000-8000-00000000bbbb";
+const OTHER_WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000bbbb");
 
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 
@@ -67,8 +73,16 @@ const instances: ApiInstance[] = [];
 const harnesses: OperationHarness[] = [];
 
 afterEach(async () => {
-	for (const instance of instances.splice(0)) await instance.stop();
+	const started = instances.splice(0);
+	for (const instance of started) await instance.stop();
 	for (const harness of harnesses.splice(0)) await harness.stop();
+	expect(
+		started.flatMap((instance) =>
+			instance.logEntries.filter(
+				({ message }) => message === "operation answered an undeclared error",
+			),
+		),
+	).toEqual([]);
 });
 
 async function startLedgerInstance(): Promise<ApiInstance> {
@@ -113,7 +127,7 @@ async function joinOtherWorkspace(
 	});
 	await grantMembership(api.database.sql, {
 		workspace: OTHER_WORKSPACE,
-		actor: { kind: "service_account", id: serviceAccountId },
+		actor: { kind: "service_account", id: actorId(serviceAccountId) },
 		role: roleName("owner"),
 		createdAt: NOW,
 	});
@@ -526,7 +540,7 @@ describe("an API token that is revoked or expired", () => {
 			bearer(owner),
 		);
 
-		const statuses = [];
+		const statuses: number[] = [];
 		for (const token of [child.token, grandchild.token])
 			statuses.push(
 				(
@@ -1033,11 +1047,17 @@ describe("the API tokens of an actor", () => {
 	});
 
 	test("cannot be created by a user, who holds no API tokens yet", async () => {
-		const harness = await startOperationHarness({ plugins: [ledger] });
-		harnesses.push(harness);
+		const rawHarness = await startOperationHarness({ plugins: [ledger] });
+		harnesses.push(rawHarness);
+		const harness = expectingDeclaredErrors(rawHarness, [
+			"core.createApiToken",
+		]);
 
 		const created = await harness.call({
-			actor: { kind: "user", id: "alice" },
+			actor: {
+				kind: "user",
+				id: actorId("00000000-0000-4000-9000-00000000a11c"),
+			},
 			workspace: null,
 			operation: "core.createApiToken",
 			input: { operations: null, workspaces: null, validDays: 7 },

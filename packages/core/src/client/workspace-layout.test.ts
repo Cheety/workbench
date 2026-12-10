@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { type WorkspaceId, workspaceId } from "@workbench/sdk/client";
+import { UnexpectedResponseError } from "./session.ts";
 import type {
 	OpenedWorkspaceLayout,
 	SavedLayout,
@@ -20,12 +22,12 @@ const DEFAULT = { plugin: "workbench/default-layout", component: () => null };
 const BOARD = { plugin: "acme/board-layout", component: () => null };
 
 const ACCOUNTS: Workspace = {
-	id: "00000000-0000-4000-8000-00000000acc0",
+	id: workspaceId("00000000-0000-4000-8000-00000000acc0"),
 	name: "Accounts",
 };
 
 const TRAVEL: Workspace = {
-	id: "00000000-0000-4000-8000-0000000074a1",
+	id: workspaceId("00000000-0000-4000-8000-0000000074a1"),
 	name: "Travel",
 };
 
@@ -87,7 +89,7 @@ type Instance = {
 };
 
 type Published = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly name: string;
 	readonly layout: SavedLayout;
 };
@@ -99,7 +101,7 @@ function instanceApi({
 	workspaceLayouts = {},
 	publishing,
 }: Instance) {
-	const saved: { workspace: string; layout: SavedLayout }[] = [];
+	const saved: { workspace: WorkspaceId; layout: SavedLayout }[] = [];
 	const adopted: WorkspaceLayoutKey[] = [];
 	const published: Published[] = [];
 	const api: WorkspaceLayoutApi = {
@@ -175,7 +177,7 @@ async function shownAddress(
 	const workspaceLayout = new WorkspaceLayout({
 		api,
 		layouts,
-		onChange: () => {},
+		reportError: () => {},
 	});
 	workspaceLayout.start(address);
 	await settled();
@@ -192,7 +194,7 @@ describe("the layout the shell shows for a workspace", () => {
 			TRAVEL.id,
 		);
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			kind: "shown",
 			workspaces: [ACCOUNTS, TRAVEL],
 			workspace: TRAVEL.id,
@@ -207,7 +209,7 @@ describe("the layout the shell shows for a workspace", () => {
 			"00000000-0000-4000-8000-000000000000",
 		);
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			kind: "shown",
 			workspace: ACCOUNTS.id,
 			layout: DEFAULT,
@@ -221,7 +223,7 @@ describe("the layout the shell shows for a workspace", () => {
 			null,
 		);
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			replacingPlugin: "acme/board-layout",
 		});
 	});
@@ -232,7 +234,9 @@ describe("the layout the shell shows for a workspace", () => {
 			null,
 		);
 
-		expect(workspaceLayout.state).toMatchObject({ replacingPlugin: null });
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
+			replacingPlugin: null,
+		});
 	});
 
 	test("says that no layout is active without a layout plugin", async () => {
@@ -242,7 +246,7 @@ describe("the layout the shell shows for a workspace", () => {
 			[],
 		);
 
-		expect(workspaceLayout.state).toEqual({ kind: "no_layout" });
+		expect(workspaceLayout.getSnapshot()).toEqual({ kind: "no_layout" });
 	});
 
 	test("resets to the default layout in its default arrangement, even while another plugin's layout shows", async () => {
@@ -253,7 +257,7 @@ describe("the layout the shell shows for a workspace", () => {
 
 		workspaceLayout.reset();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			kind: "shown",
 			workspace: ACCOUNTS.id,
 			layout: DEFAULT,
@@ -267,11 +271,11 @@ describe("the layout the shell shows for a workspace", () => {
 			{ workspaces: [ACCOUNTS], layouts: {} },
 			null,
 		);
-		const before = shown(workspaceLayout.state).arrangement;
+		const before = shown(workspaceLayout.getSnapshot()).arrangement;
 
 		workspaceLayout.reset();
 
-		expect(shown(workspaceLayout.state).arrangement).not.toBe(before);
+		expect(shown(workspaceLayout.getSnapshot()).arrangement).not.toBe(before);
 	});
 
 	test("switches to the layout saved for another workspace", async () => {
@@ -286,7 +290,7 @@ describe("the layout the shell shows for a workspace", () => {
 		workspaceLayout.switchWorkspace(TRAVEL.id);
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspace: TRAVEL.id,
 			layout: BOARD,
 		});
@@ -305,7 +309,7 @@ describe("the layout the shell shows for a workspace", () => {
 				...NO_WORKSPACE_LAYOUT_OPERATIONS,
 			},
 			layouts: [DEFAULT, BOARD],
-			onChange: () => {},
+			reportError: () => {},
 		});
 		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
 		await settled();
@@ -315,9 +319,38 @@ describe("the layout the shell shows for a workspace", () => {
 		accountsLayout.resolve(BOARD_IN_SIDEBAR);
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspace: TRAVEL.id,
 			layout: DEFAULT,
+		});
+	});
+
+	test("keeps showing the workspace the user switched to when the layout of the one left fails to load", async () => {
+		const accountsLayout = pending<SavedLayout | null>();
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: async () => [ACCOUNTS, TRAVEL],
+				findLayout: (workspace) =>
+					workspace === ACCOUNTS.id
+						? accountsLayout.promise
+						: Promise.resolve(null),
+				saveLayout: async () => {},
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
+			},
+			layouts: [DEFAULT, BOARD],
+			reportError: () => {},
+		});
+		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
+		await settled();
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		accountsLayout.reject(new Error("unreachable"));
+		await settled();
+
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
+			kind: "shown",
+			workspace: TRAVEL.id,
 		});
 	});
 
@@ -330,13 +363,24 @@ describe("the layout the shell shows for a workspace", () => {
 				...NO_WORKSPACE_LAYOUT_OPERATIONS,
 			},
 			layouts: [DEFAULT],
-			onChange: () => {},
+			reportError: () => {},
 		});
 
 		workspaceLayout.start({ workspace: null, workspaceLayout: null });
 		await settled();
 
-		expect(workspaceLayout.state).toEqual({ kind: "failed" });
+		expect(workspaceLayout.getSnapshot()).toEqual({ kind: "failed" });
+	});
+
+	test("hands out the same state until it changes", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{ workspaces: [ACCOUNTS], layouts: {} },
+			null,
+		);
+
+		const shown = workspaceLayout.getSnapshot();
+
+		expect(workspaceLayout.getSnapshot()).toBe(shown);
 	});
 
 	test("reports each change of its state", async () => {
@@ -345,8 +389,11 @@ describe("the layout the shell shows for a workspace", () => {
 		const workspaceLayout = new WorkspaceLayout({
 			api,
 			layouts: [DEFAULT],
-			onChange: (state) => reported.push(state.kind),
+			reportError: () => {},
 		});
+		workspaceLayout.subscribe(() =>
+			reported.push(workspaceLayout.getSnapshot().kind),
+		);
 
 		workspaceLayout.start({ workspace: null, workspaceLayout: null });
 		await settled();
@@ -365,8 +412,11 @@ describe("the layout the shell shows for a workspace", () => {
 				...NO_WORKSPACE_LAYOUT_OPERATIONS,
 			},
 			layouts: [DEFAULT],
-			onChange: (state) => reported.push(state.kind),
+			reportError: () => {},
 		});
+		workspaceLayout.subscribe(() =>
+			reported.push(workspaceLayout.getSnapshot().kind),
+		);
 		const stop = workspaceLayout.start({
 			workspace: null,
 			workspaceLayout: null,
@@ -394,8 +444,11 @@ describe("the layout the shell shows for a workspace", () => {
 				...NO_WORKSPACE_LAYOUT_OPERATIONS,
 			},
 			layouts: [DEFAULT],
-			onChange: (state) => reported.push(state.kind),
+			reportError: () => {},
 		});
+		workspaceLayout.subscribe(() =>
+			reported.push(workspaceLayout.getSnapshot().kind),
+		);
 		const stop = workspaceLayout.start({
 			workspace: null,
 			workspaceLayout: null,
@@ -459,7 +512,7 @@ describe("saving the arrangement the user makes in a workspace", () => {
 		workspaceLayout.save(MOVED_REGIONS);
 		await settled();
 
-		expect([workspaceLayout.state, saved]).toMatchObject([
+		expect([workspaceLayout.getSnapshot(), saved]).toMatchObject([
 			{ kind: "shown", workspace: null },
 			[],
 		]);
@@ -474,7 +527,51 @@ describe("saving the arrangement the user makes in a workspace", () => {
 		workspaceLayout.save(MOVED_REGIONS);
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({ isSaveFailed: true });
+		expect(workspaceLayout.getSnapshot()).toMatchObject({ isSaveFailed: true });
+	});
+
+	test("says nothing of a failed save in a workspace the user switched away from", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{ workspaces: [ACCOUNTS, TRAVEL], layouts: {}, isSaveRefused: true },
+			ACCOUNTS.id,
+		);
+		workspaceLayout.save(MOVED_REGIONS);
+		await settled();
+
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
+			workspace: TRAVEL.id,
+			isSaveFailed: false,
+		});
+	});
+
+	test("says nothing of a save that fails after the user switched to another workspace", async () => {
+		const save = pending<void>();
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: async () => [ACCOUNTS, TRAVEL],
+				findLayout: async () => null,
+				saveLayout: () => save.promise,
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
+			},
+			layouts: [DEFAULT],
+			reportError: () => {},
+		});
+		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
+		await settled();
+		workspaceLayout.save(MOVED_REGIONS);
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		save.reject(new Error("the instance refused the layout"));
+		await settled();
+
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
+			workspace: TRAVEL.id,
+			isSaveFailed: false,
+		});
 	});
 });
 
@@ -492,7 +589,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.switchWorkspace(ACCOUNTS.id);
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspace: ACCOUNTS.id,
 			workspaceLayouts: [REVIEW_SUMMARY],
 		});
@@ -513,7 +610,7 @@ describe("the workspace layouts of the shown workspace", () => {
 			{ workspace: TRAVEL.id, workspaceLayout: REVIEW.id },
 		);
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			kind: "shown",
 			workspace: TRAVEL.id,
 			layout: BOARD,
@@ -553,7 +650,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.adopt();
 		await settled();
 
-		expect([adopted, saved, workspaceLayout.state]).toMatchObject([
+		expect([adopted, saved, workspaceLayout.getSnapshot()]).toMatchObject([
 			[{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id }],
 			[
 				{
@@ -584,6 +681,107 @@ describe("the workspace layouts of the shown workspace", () => {
 		]);
 	});
 
+	test("adopts once while an adoption is in flight, however often the user asks", async () => {
+		const adoption = pending<void>();
+		const adopted: WorkspaceLayoutKey[] = [];
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				adoptWorkspaceLayout: (key) => {
+					adopted.push(key);
+					return adoption.promise;
+				},
+			},
+			layouts: [DEFAULT, BOARD],
+			reportError: () => {},
+		});
+		workspaceLayout.start({
+			workspace: ACCOUNTS.id,
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+
+		workspaceLayout.adopt();
+		workspaceLayout.adopt();
+		await settled();
+
+		expect(adopted).toEqual([
+			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
+		]);
+	});
+
+	test("adopts again when the user asks after an adoption failed", async () => {
+		const adopted: WorkspaceLayoutKey[] = [];
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				adoptWorkspaceLayout: (key) => {
+					adopted.push(key);
+					return adopted.length === 1
+						? Promise.reject(new Error("unreachable"))
+						: Promise.resolve();
+				},
+			},
+			layouts: [DEFAULT, BOARD],
+			reportError: () => {},
+		});
+		workspaceLayout.start({
+			workspace: ACCOUNTS.id,
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+		workspaceLayout.adopt();
+		await settled();
+
+		workspaceLayout.adopt();
+		await settled();
+
+		expect([adopted.length, workspaceLayout.getSnapshot()]).toMatchObject([
+			2,
+			{ opened: null },
+		]);
+	});
+
+	test("says nothing of an adoption that fails after the user switched to another workspace", async () => {
+		const adoption = pending<void>();
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS, TRAVEL],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: { ...api, adoptWorkspaceLayout: () => adoption.promise },
+			layouts: [DEFAULT, BOARD],
+			reportError: () => {},
+		});
+		workspaceLayout.start({
+			workspace: ACCOUNTS.id,
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+		workspaceLayout.adopt();
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		adoption.reject(new Error("unreachable"));
+		await settled();
+
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
+			workspace: TRAVEL.id,
+			isSaveFailed: false,
+		});
+	});
+
 	test("shows the layout of the user and says so when the workspace layout of the address cannot be opened", async () => {
 		const { workspaceLayout } = await shownAddress(
 			{
@@ -593,7 +791,7 @@ describe("the workspace layouts of the shown workspace", () => {
 			{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id },
 		);
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			kind: "shown",
 			workspace: ACCOUNTS.id,
 			saved: BOARD_IN_SIDEBAR.regions,
@@ -611,11 +809,42 @@ describe("the workspace layouts of the shown workspace", () => {
 			},
 		);
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspace: ACCOUNTS.id,
 			opened: null,
 			isWorkspaceLayoutMissing: true,
 		});
+	});
+
+	test("shows the first workspace and reports the workspace layout missing without asking the instance when the address workspace is not a UUID", async () => {
+		let asked = 0;
+		const { api } = instanceApi({ workspaces: [ACCOUNTS], layouts: {} });
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				findWorkspaceLayout: async (key) => {
+					asked += 1;
+					return api.findWorkspaceLayout(key);
+				},
+			},
+			layouts: [DEFAULT, BOARD],
+			reportError: () => {},
+		});
+
+		workspaceLayout.start({
+			workspace: "not-a-uuid",
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+
+		expect([asked, workspaceLayout.getSnapshot()]).toMatchObject([
+			0,
+			{
+				workspace: ACCOUNTS.id,
+				opened: null,
+				isWorkspaceLayoutMissing: true,
+			},
+		]);
 	});
 
 	test("forgets the opened workspace layout on a switch of the workspace", async () => {
@@ -631,7 +860,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.switchWorkspace(TRAVEL.id);
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspace: TRAVEL.id,
 			opened: null,
 			isWorkspaceLayoutMissing: false,
@@ -652,7 +881,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.publish("Mine");
 		await settled();
 
-		expect([published, workspaceLayout.state]).toMatchObject([
+		expect([published, workspaceLayout.getSnapshot()]).toMatchObject([
 			[
 				{
 					workspace: ACCOUNTS.id,
@@ -692,7 +921,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.publish("Mine");
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspaceLayouts: [],
 			publication: { kind: "forbidden" },
 		});
@@ -711,7 +940,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.publish("Mine");
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspaceLayouts: [],
 			publication: { kind: "failed" },
 		});
@@ -734,7 +963,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		publication.resolve({ kind: "published", workspaceLayout: REVIEW_SUMMARY });
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspace: TRAVEL.id,
 			workspaceLayouts: [],
 			publication: null,
@@ -760,7 +989,7 @@ describe("the workspace layouts of the shown workspace", () => {
 		publication.resolve({ kind: "published", workspaceLayout: REVIEW_SUMMARY });
 		await settled();
 
-		expect(workspaceLayout.state).toMatchObject({
+		expect(workspaceLayout.getSnapshot()).toMatchObject({
 			workspace: ACCOUNTS.id,
 			workspaceLayouts: [REVIEW_SUMMARY],
 			publication: null,
@@ -776,10 +1005,10 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.publish("Mine");
 		await settled();
 
-		expect([shown(workspaceLayout.state).canPublish, published]).toEqual([
-			false,
-			[],
-		]);
+		expect([
+			shown(workspaceLayout.getSnapshot()).canPublish,
+			published,
+		]).toEqual([false, []]);
 	});
 
 	test("offers publishing once the default arrangement shows", async () => {
@@ -790,7 +1019,7 @@ describe("the workspace layouts of the shown workspace", () => {
 
 		workspaceLayout.save(MOVED_REGIONS);
 
-		expect(shown(workspaceLayout.state).canPublish).toBe(true);
+		expect(shown(workspaceLayout.getSnapshot()).canPublish).toBe(true);
 	});
 
 	test("publishes once while a publication is in flight, however often the user asks", async () => {
@@ -808,9 +1037,78 @@ describe("the workspace layouts of the shown workspace", () => {
 		workspaceLayout.publish("Mine");
 		await settled();
 
-		expect([workspaceLayout.state, published]).toMatchObject([
+		expect([workspaceLayout.getSnapshot(), published]).toMatchObject([
 			{ canPublish: false, publication: { kind: "publishing" } },
 			[{ name: "Mine" }],
+		]);
+	});
+});
+
+describe("the defects behind a failure of the workspace layout", () => {
+	const DEFECT = new TypeError("the answer of the instance has no workspaces");
+
+	const fails = () => Promise.reject(DEFECT);
+
+	const AT_REVIEW = { workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id };
+
+	const AT_ACCOUNTS = { workspace: ACCOUNTS.id, workspaceLayout: null };
+
+	test.each<[string, Partial<WorkspaceLayoutApi>, Address]>([
+		["listing the workspaces", { listWorkspaces: fails }, AT_REVIEW],
+		[
+			"opening the workspace layout of the address",
+			{ findWorkspaceLayout: fails },
+			AT_REVIEW,
+		],
+		["finding the layout of the user", { findLayout: fails }, AT_ACCOUNTS],
+		["saving an arrangement", { saveLayout: fails }, AT_REVIEW],
+		["adopting a workspace layout", { adoptWorkspaceLayout: fails }, AT_REVIEW],
+		["publishing an arrangement", { publishLayout: fails }, AT_REVIEW],
+	])("reports the defect that fails %s", async (_step, failing, address) => {
+		const reported: unknown[] = [];
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: { ...api, ...failing },
+			layouts: [DEFAULT, BOARD],
+			reportError: (error) => reported.push(error),
+		});
+		workspaceLayout.start(address);
+		await settled();
+		workspaceLayout.save(MOVED_REGIONS);
+		workspaceLayout.adopt();
+		await settled();
+
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect(reported).toEqual([DEFECT]);
+	});
+
+	test("reports no defect when the instance refuses to answer", async () => {
+		const reported: unknown[] = [];
+		const { api } = instanceApi({ workspaces: [ACCOUNTS], layouts: {} });
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				listWorkspaces: () =>
+					Promise.reject(
+						new UnexpectedResponseError("/api/workspaces", 503, null),
+					),
+			},
+			layouts: [DEFAULT],
+			reportError: (error) => reported.push(error),
+		});
+
+		workspaceLayout.start(AT_ACCOUNTS);
+		await settled();
+
+		expect([workspaceLayout.getSnapshot(), reported]).toEqual([
+			{ kind: "failed" },
+			[],
 		]);
 	});
 });

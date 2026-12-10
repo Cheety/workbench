@@ -1,4 +1,6 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { z } from "zod";
+import type { LoginProblemCode } from "../login-problems.ts";
 import { pluginClientSchema } from "./client-catalog.ts";
 import type { ActivePlugin } from "./client-plugins.ts";
 import { MissingChunkError } from "./plugin-chunks.ts";
@@ -25,11 +27,7 @@ const pluginListSchema = z.object({
 	),
 });
 
-export type Session = {
-	readonly user: { readonly name: string };
-	readonly isInstanceAdmin: boolean;
-	readonly csrfToken: string;
-};
+export type Session = z.infer<typeof sessionSchema>;
 
 export type RefusedLogin =
 	| "invalid_input"
@@ -37,11 +35,16 @@ export type RefusedLogin =
 	| "throttled"
 	| "failed";
 
-const REFUSALS_BY_PROBLEM_CODE: ReadonlyMap<string, RefusedLogin> = new Map([
-	["invalid_input", "invalid_input"],
-	["invalid_credentials", "invalid_credentials"],
-	["login_throttled", "throttled"],
-]);
+const REFUSALS: Readonly<Record<LoginProblemCode, RefusedLogin>> = {
+	invalid_input: "invalid_input",
+	invalid_credentials: "invalid_credentials",
+	login_throttled: "throttled",
+	too_many_password_checks: "failed",
+};
+
+const REFUSALS_BY_PROBLEM_CODE: ReadonlyMap<string, RefusedLogin> = new Map(
+	Object.entries(REFUSALS),
+);
 
 export type LoginResult =
 	| { readonly loggedIn: true; readonly session: Session }
@@ -59,19 +62,46 @@ export class UnexpectedResponseError extends Error {
 	}
 }
 
+/**
+ * A request got no answer: the instance could not be reached, or the connection
+ * broke before its answer began. It says nothing about the code that asked.
+ */
+export class UnreachableInstanceError extends Error {
+	constructor(path: string, options: { readonly cause: unknown }) {
+		super(`${path} gave no answer`, options);
+		this.name = "UnreachableInstanceError";
+	}
+}
+
 export function reportDefect(
 	error: unknown,
 	reportError: (error: unknown) => void,
 ): void {
 	if (
 		!(error instanceof UnexpectedResponseError) &&
+		!(error instanceof UnreachableInstanceError) &&
 		!(error instanceof MissingChunkError)
 	)
 		reportError(error);
 }
 
+/**
+ * Asks the instance. A request that gets no answer rejects with
+ * `UnreachableInstanceError`; any answer, also one outside 2xx, resolves.
+ */
+export async function requestInstance(
+	path: string,
+	init: RequestInit,
+): Promise<Response> {
+	try {
+		return await fetch(path, init);
+	} catch (error) {
+		throw new UnreachableInstanceError(path, { cause: error });
+	}
+}
+
 export async function findSession(): Promise<Session | null> {
-	const response = await fetch(SESSION_PATH);
+	const response = await requestInstance(SESSION_PATH, { method: "GET" });
 	if (response.status === UNAUTHENTICATED_STATUS) return null;
 	if (!response.ok)
 		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
@@ -82,7 +112,7 @@ export async function logIn(
 	name: string,
 	password: string,
 ): Promise<LoginResult> {
-	const response = await fetch(SESSION_PATH, {
+	const response = await requestInstance(SESSION_PATH, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ name, password }),
@@ -117,12 +147,23 @@ async function jsonOrUndefined(response: Response): Promise<unknown> {
 }
 
 export async function logOut(session: Session): Promise<void> {
-	const response = await fetch(SESSION_PATH, {
+	const response = await requestInstance(SESSION_PATH, {
 		method: "DELETE",
 		headers: { [CSRF_TOKEN_HEADER]: session.csrfToken },
 	});
 	if (!response.ok && response.status !== UNAUTHENTICATED_STATUS)
 		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
+}
+
+export function instanceOperationPath(operation: string): string {
+	return `/api/operations/${operation}`;
+}
+
+export function workspaceOperationPath(
+	workspace: WorkspaceId,
+	operation: string,
+): string {
+	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
 }
 
 /**
@@ -135,7 +176,7 @@ export async function callOperation(
 	path: string,
 	input: unknown,
 ): Promise<unknown> {
-	const response = await fetch(path, {
+	const response = await requestInstance(path, {
 		method: "POST",
 		headers: {
 			"Content-Type": "application/json",
@@ -153,7 +194,7 @@ export async function callOperation(
 }
 
 export async function listActivePlugins(): Promise<readonly ActivePlugin[]> {
-	const response = await fetch(PLUGIN_LIST_PATH);
+	const response = await requestInstance(PLUGIN_LIST_PATH, { method: "GET" });
 	if (!response.ok)
 		throw new UnexpectedResponseError(PLUGIN_LIST_PATH, response.status, null);
 	return pluginListSchema

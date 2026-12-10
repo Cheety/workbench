@@ -1,14 +1,17 @@
 import {
 	ACTOR_KINDS,
 	type Actor,
+	type ActorId,
 	defineCronJob,
 	defineOperation,
 	defineRight,
 	OVERRIDE_KINDS,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import {
 	AUDITED_PLUGIN_DATA,
 	type AuditedOverride,
@@ -18,11 +21,13 @@ import {
 	type AuditSubject,
 } from "./audit-subject.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
+import { MINUTE_MS } from "./minute.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 
@@ -67,16 +72,18 @@ export const LOGIN_FAILURES = [
 
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];
 
+const LOGIN_SUCCESSES = ["logged_in", "user_created"] as const;
+
 export type FailedLogin = {
 	readonly result: "login_failed";
-	readonly user: string | null;
+	readonly user: ActorId | null;
 	readonly reason: LoginFailure;
 };
 
 export type LoginOutcome =
 	| {
-			readonly result: "logged_in" | "user_created";
-			readonly user: string;
+			readonly result: (typeof LOGIN_SUCCESSES)[number];
+			readonly user: ActorId;
 	  }
 	| FailedLogin;
 
@@ -100,11 +107,11 @@ export type NewAuditEntry = {
 	readonly actor: Actor;
 	readonly apiTokenId: string | null;
 	readonly operation: string;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly outcome: AuditOutcome;
 };
 
-const auditedActor = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
+const auditedActor = z.object({ kind: z.enum(ACTOR_KINDS), id: actorIdSchema });
 
 const auditedOverride = z.object({
 	plugin: z.string(),
@@ -165,7 +172,7 @@ const workspaceAuditEntry = auditEntryOn(z.string());
 
 const operationAuditEntry = auditEntryOn(z.string().nullable());
 
-const loggedInUser = z.object({ kind: z.literal("user"), id: z.string() });
+const loggedInUser = z.object({ kind: z.literal("user"), id: actorIdSchema });
 
 function loginAuditEntryOf<
 	LoggedIn extends z.ZodType<z.infer<typeof loggedInUser> | null>,
@@ -184,7 +191,7 @@ const instanceAuditEntry = z.union([
 	z.discriminatedUnion("result", [
 		z.object({
 			...loginAuditEntryOf(loggedInUser),
-			result: z.enum(["logged_in", "user_created"]),
+			result: z.enum(LOGIN_SUCCESSES),
 		}),
 		z.object({
 			...loginAuditEntryOf(loggedInUser.nullable()),
@@ -198,21 +205,15 @@ const auditEntryRow = z.object({
 	id: z.string(),
 	occurred_at: z.date(),
 	actor_kind: z.enum(ACTOR_KINDS).nullable(),
-	actor_id: z.string().nullable(),
+	actor_id: actorIdSchema.nullable(),
 	api_token_id: z.string().nullable(),
 	operation: z.string().nullable(),
 	workspace_id: z.string().nullable(),
-	result: z.enum([
-		"succeeded",
-		"denied",
-		"logged_in",
-		"login_failed",
-		"user_created",
-	]),
+	result: z.enum(["succeeded", "denied", ...LOGIN_SUCCESSES, "login_failed"]),
 	login_failure: z.enum(LOGIN_FAILURES).nullable(),
 	reason: z.enum(DENIAL_REASONS).nullable(),
 	member_kind: z.enum(ACTOR_KINDS).nullable(),
-	member_id: z.string().nullable(),
+	member_id: actorIdSchema.nullable(),
 	role_name: roleNameSchema.nullable(),
 	rights: z.array(z.string()).nullable(),
 	subject_api_token_id: z.string().nullable(),
@@ -475,8 +476,6 @@ export async function recordLoginAuditEntry(
 
 const MOST_REMOVED_PER_RUN = 10_000;
 
-const MINUTE_MS = 60_000;
-
 export const removeElapsedLoginFailureAudits = defineCronJob({
 	name: "removeElapsedLoginFailureAudits",
 	schedule: "*/5 * * * *",
@@ -575,6 +574,7 @@ export const listAuditEntries = defineOperation({
 		entries: z.array(workspaceAuditEntry),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(auditEntries, request, (after, upTo) =>
 			after === null
@@ -611,6 +611,7 @@ export const listInstanceAuditEntries = defineInstanceOperation({
 		entries: z.array(instanceAuditEntry),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(auditEntries, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;

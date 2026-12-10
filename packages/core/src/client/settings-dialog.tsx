@@ -1,31 +1,26 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { Button, useMessages } from "@workbench/ui";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useRef, useSyncExternalStore } from "react";
 import type { SettingLabelsByName } from "./client-plugins.ts";
+import { useHeld } from "./held-value.ts";
+import type { Loadable } from "./loadable.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import type { Session } from "./session.ts";
 import {
 	changeSetting,
 	type ListedSetting,
 	listInstanceSettings,
-	listPersonalSettings,
 	listSettings,
 } from "./settings-api.ts";
-import {
-	SettingsEditor,
-	type SettingsState,
-	UNOPENED_SETTINGS,
-} from "./settings-editor.ts";
+import { SettingsEditor } from "./settings-editor.ts";
 import { SettingsPanel } from "./settings-panel.tsx";
 
 export type SettingsDialogProps = {
 	readonly session: Session;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly labels: SettingLabelsByName;
-	/**
-	 * Receives the settings of the workspace, or without one the personal
-	 * settings, each time the dialog lists them, as after a change.
-	 */
-	readonly onSettingsListed: (settings: readonly ListedSetting[]) => void;
+	/** Loaded anew after each change of a setting, before the dialog shows it. */
+	readonly personalSettings: Loadable<readonly ListedSetting[]>;
 };
 
 /**
@@ -36,31 +31,28 @@ export function SettingsDialog({
 	session,
 	workspace,
 	labels,
-	onSettingsListed,
+	personalSettings,
 }: SettingsDialogProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const headingId = useId();
-	const [state, setState] = useState<SettingsState>(UNOPENED_SETTINGS);
-	const editor = useMemo(
-		() =>
+	const editor = useHeld(
+		[session, personalSettings],
+		(session, personalSettings) =>
 			new SettingsEditor({
 				api: {
 					listSettings: (shown) => listSettings(session, shown),
-					listPersonalSettings: () => listPersonalSettings(session),
 					listInstanceSettings: () => listInstanceSettings(session),
 					changeSetting: (change) => changeSetting(session, change),
 				},
-				onChange: (changed) => {
-					setState(changed);
-					if (changed.workspace.kind === "shown")
-						onSettingsListed(changed.workspace.settings);
-					if (changed.personal.kind === "shown")
-						onSettingsListed(changed.personal.settings);
-				},
+				personalSettings,
 				reportError,
 			}),
-		[session, onSettingsListed],
+	);
+	const state = useSyncExternalStore(
+		editor.subscribe,
+		editor.getSnapshot,
+		editor.getSnapshot,
 	);
 	return (
 		<>

@@ -51,7 +51,9 @@ let sourcesDirectory = "";
 
 beforeAll(async () => {
 	sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-sources-"));
-	await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory });
+	expect(
+		await buildBuiltInSource({ repository: REPOSITORY, sourcesDirectory }),
+	).toEqual({ built: true });
 });
 
 afterAll(async () => {
@@ -68,7 +70,8 @@ afterEach(async () => {
 		await rm(directory, { recursive: true, force: true });
 });
 
-type LogEntry = Record<string, unknown>;
+const logEntry = z.record(z.string(), z.unknown());
+type LogEntry = z.infer<typeof logEntry>;
 
 function readLog(stream: ReadableStream<Uint8Array>) {
 	const reader = stream.getReader();
@@ -80,7 +83,7 @@ function readLog(stream: ReadableStream<Uint8Array>) {
 			if (end !== -1) {
 				const line = buffered.slice(0, end);
 				buffered = buffered.slice(end + 1);
-				return JSON.parse(line);
+				return logEntry.parse(JSON.parse(line));
 			}
 			const { done, value } = await reader.read();
 			if (done) return undefined;

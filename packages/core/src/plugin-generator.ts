@@ -3,6 +3,7 @@ import { join } from "node:path";
 import corePackage from "../package.json";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
 import {
+	InvalidPluginIdError,
 	isReservedPublisher,
 	type PluginId,
 	pluginId,
@@ -19,57 +20,80 @@ const EXISTING_PATH = "EEXIST";
 
 const FORMATTER_LINE_WIDTH = 80;
 
-export class PluginPackageExistsError extends Error {
-	constructor(directory: string) {
-		super(`${directory} already exists`);
-		this.name = "PluginPackageExistsError";
-	}
-}
-
-export class PluginIdTakenError extends Error {
-	constructor(pluginId: string, packageName: string) {
-		super(
-			`the package ${quote(packageName)} already declares the plugin ${quote(pluginId)}`,
-		);
-		this.name = "PluginIdTakenError";
-	}
-}
-
-export class ReservedPublisherError extends Error {
-	constructor(pluginId: PluginId) {
-		super(
-			`the publisher ${quote(pluginIdParts(pluginId).publisher)} of the plugin ${quote(pluginId)} is reserved for the built-in plugins`,
-		);
-		this.name = "ReservedPublisherError";
-	}
-}
-
 export type PluginPackageRequest = {
 	readonly packagesDirectory: string;
 	readonly pluginId: string;
 };
 
-export type CreatedPluginPackage = {
-	readonly directory: string;
-	readonly packageName: string;
-};
+export type PluginPackageRefusal =
+	| "invalid_plugin_id"
+	| "reserved_publisher"
+	| "plugin_id_taken"
+	| "package_exists";
+
+export type PluginPackageCreation =
+	| {
+			readonly kind: "created";
+			readonly directory: string;
+			readonly packageName: string;
+	  }
+	| {
+			readonly kind: "refused";
+			readonly reason: PluginPackageRefusal;
+			readonly problem: string;
+	  };
+
+type RequestedPluginId =
+	| { readonly valid: true; readonly id: PluginId }
+	| { readonly valid: false; readonly problem: string };
+
+function requestedPluginId(requested: string): RequestedPluginId {
+	try {
+		return { valid: true, id: pluginId(requested) };
+	} catch (error) {
+		if (!(error instanceof InvalidPluginIdError)) throw error;
+		return { valid: false, problem: error.message };
+	}
+}
 
 export async function createPluginPackage({
 	packagesDirectory,
 	pluginId: requested,
-}: PluginPackageRequest): Promise<CreatedPluginPackage> {
-	const id = pluginId(requested);
+}: PluginPackageRequest): Promise<PluginPackageCreation> {
+	const read = requestedPluginId(requested);
+	if (!read.valid)
+		return {
+			kind: "refused",
+			reason: "invalid_plugin_id",
+			problem: read.problem,
+		};
+	const { id } = read;
 	const { publisher, name } = pluginIdParts(id);
-	if (isReservedPublisher(publisher)) throw new ReservedPublisherError(id);
+	if (isReservedPublisher(publisher))
+		return {
+			kind: "refused",
+			reason: "reserved_publisher",
+			problem: `the publisher ${quote(publisher)} of the plugin ${quote(id)} is reserved for the built-in plugins`,
+		};
 	const { packages } = await discoverPluginPackages(packagesDirectory)();
 	const taken = packages.find((found) => found.pluginId === id);
-	if (taken !== undefined) throw new PluginIdTakenError(id, taken.packageName);
+	if (taken !== undefined)
+		return {
+			kind: "refused",
+			reason: "plugin_id_taken",
+			problem: `the package ${quote(taken.packageName)} already declares the plugin ${quote(id)}`,
+		};
 	const packageName = `@${publisher}/${DIRECTORY_PREFIX}${name}`;
 	const directory = join(
 		packagesDirectory,
 		`${DIRECTORY_PREFIX}${publisher}${DIRECTORY_SEPARATOR}${name}`,
 	);
-	await createDirectoryOnce(directory);
+	if ((await createDirectoryOnce(directory)) === "exists")
+		return {
+			kind: "refused",
+			reason: "package_exists",
+			problem: `${directory} already exists`,
+		};
 	try {
 		for (const [path, content] of Object.entries(
 			filesOf({ pluginId: id, name, packageName }),
@@ -79,15 +103,17 @@ export async function createPluginPackage({
 		await rm(directory, { recursive: true, force: true });
 		throw error;
 	}
-	return { directory, packageName };
+	return { kind: "created", directory, packageName };
 }
 
-async function createDirectoryOnce(directory: string): Promise<void> {
+async function createDirectoryOnce(
+	directory: string,
+): Promise<"created" | "exists"> {
 	try {
 		await mkdir(directory);
+		return "created";
 	} catch (error) {
-		if (systemFailureReason(error) === EXISTING_PATH)
-			throw new PluginPackageExistsError(directory);
+		if (systemFailureReason(error) === EXISTING_PATH) return "exists";
 		throw error;
 	}
 }

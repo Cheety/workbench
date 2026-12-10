@@ -1214,6 +1214,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_requirements_unmet (plugins the plugin requires are not active in a matching version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_requirements_unmet"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -1317,6 +1361,61 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_taken (the instance already has a source or a built-in plugin of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_publisher_taken"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.source_publisher_reserved (the source names a publisher the instance reserves for its built-in plugins), core.too_many_secrets (the instance keeps as many secrets as it may, the tokens of its private sources among them)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.source_publisher_reserved",
+														"core.too_many_secrets"
 													]
 												}
 											}
@@ -1430,6 +1529,60 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_taken (the instance already has a source or a built-in plugin of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_publisher_taken"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.source_publisher_reserved (the source names a publisher the instance reserves for its built-in plugins)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.source_publisher_reserved"
 													]
 												}
 											}
@@ -1746,6 +1899,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.override_not_found (no active plugin declares this override)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.override_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.override_taken (another plugin already overrides the view or command)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.override_taken"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -1852,6 +2049,87 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_changed (the source names another publisher than the instance knows), core.source_url_changed (the source moved to another URL while it was fetched)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_publisher_changed",
+														"core.source_url_changed"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.too_many_secrets (the instance keeps as many secrets as it may, the tokens of its private sources among them)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.too_many_secrets"
 													]
 												}
 											}
@@ -1969,6 +2247,81 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.source_publisher_changed (the source names another publisher than the instance knows)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_publisher_changed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable"
 													]
 												}
 											}
@@ -2252,6 +2605,28 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -2484,6 +2859,28 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -2610,7 +3007,7 @@
 						}
 					},
 					"404": {
-						"description": "the call was denied: workspace_not_found",
+						"description": "the call was denied: workspace_not_found; the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -2623,7 +3020,12 @@
 										{ "$ref": "#/components/schemas/ProblemDetails" },
 										{
 											"properties": {
-												"code": { "enum": ["workspace_not_found"] }
+												"code": {
+													"enum": [
+														"workspace_not_found",
+														"core.setting_not_found"
+													]
+												}
 											}
 										}
 									]
@@ -2793,6 +3195,58 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.service_account_not_found (no service account has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.service_account_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.not_a_service_account (only a service account holds API tokens), core.unknown_scope_operation (the token scope names an operation that does not exist), core.token_scope_exceeded (the requested scope or expiry exceeds the calling API token), core.calling_token_invalid (the API token of the call was revoked or expired while the call ran), core.service_account_deactivated (the service account is deactivated and gets no further API token or membership)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.not_a_service_account",
+														"core.unknown_scope_operation",
+														"core.token_scope_exceeded",
+														"core.calling_token_invalid",
+														"core.service_account_deactivated"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -2913,6 +3367,33 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.workspace_not_found (no workspace has this id), core.unknown_role (no role has this name)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.workspace_not_found",
+														"core.unknown_role"
 													]
 												}
 											}
@@ -3232,6 +3713,58 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.service_account_not_found (no service account has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.service_account_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.instance_admin_service_account (a service account that is an instance admin is not managed through this operation), core.service_account_deactivated (the service account is deactivated and gets no further API token or membership), core.plugin_service_account (the service account belongs to a plugin and gets no API token and is not deactivated), core.unknown_scope_operation (the token scope names an operation that does not exist), core.token_scope_exceeded (the requested scope or expiry exceeds the calling API token)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.instance_admin_service_account",
+														"core.service_account_deactivated",
+														"core.plugin_service_account",
+														"core.unknown_scope_operation",
+														"core.token_scope_exceeded"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -3465,6 +3998,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_required"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -3595,6 +4172,55 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.service_account_not_found (no service account has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.service_account_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.instance_admin_service_account (a service account that is an instance admin is not managed through this operation), core.plugin_service_account (the service account belongs to a plugin and gets no API token and is not deactivated)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.instance_admin_service_account",
+														"core.plugin_service_account"
 													]
 												}
 											}
@@ -3736,6 +4362,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.user_not_found (no user has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.user_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.instance_admin_user (a user that is an instance admin is not deactivated or deleted)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.instance_admin_user"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -3864,6 +4534,33 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.start_role_not_definable (a start role takes its rights from the plugins and cannot be defined), core.unknown_right (no active plugin and not the core grants a named right through a role)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.start_role_not_definable",
+														"core.unknown_right"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -3975,6 +4672,55 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.user_not_found (no user has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.user_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.instance_admin_user (a user that is an instance admin is not deactivated or deleted), core.user_not_deactivated (only a deactivated user is deleted)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.instance_admin_user",
+														"core.user_not_deactivated"
 													]
 												}
 											}
@@ -4111,6 +4857,28 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.workspace_not_found (no workspace has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.workspace_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -4230,6 +4998,62 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed), core.plugin_snapshot_not_found (no Snapshot of the plugin in the version is kept)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_not_installed",
+														"core.plugin_snapshot_not_found"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_data_deletion_pending (the data of the plugin is deleted at the next start), core.plugin_downgrade_not_older (the version is not older than the installed one), core.plugin_snapshot_not_restorable (the Snapshot names applied migrations that its artifact lacks), core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_data_deletion_pending",
+														"core.plugin_downgrade_not_older",
+														"core.plugin_snapshot_not_restorable",
+														"core.plugin_required"
 													]
 												}
 											}
@@ -4858,7 +5682,7 @@
 						}
 					},
 					"404": {
-						"description": "the call was denied: workspace_not_found",
+						"description": "the call was denied: workspace_not_found; the operation failed: core.unknown_role (no role has this name), core.service_account_not_found (no service account has this id), core.user_not_found (no user has this id)",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -4871,7 +5695,41 @@
 										{ "$ref": "#/components/schemas/ProblemDetails" },
 										{
 											"properties": {
-												"code": { "enum": ["workspace_not_found"] }
+												"code": {
+													"enum": [
+														"workspace_not_found",
+														"core.unknown_role",
+														"core.service_account_not_found",
+														"core.user_not_found"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.service_account_deactivated (the service account is deactivated and gets no further API token or membership), core.user_deactivated (the user is deactivated and gets no further membership)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.service_account_deactivated",
+														"core.user_deactivated"
+													]
+												}
 											}
 										}
 									]
@@ -5022,6 +5880,104 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher), core.plugin_not_offered (the source of the publisher does not offer the plugin)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_not_found",
+														"core.plugin_not_offered"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_offer_changed (the source no longer offers the confirmed version and digest, or moved while the artifact was fetched), core.plugin_already_installed (the plugin is already installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_offer_changed",
+														"core.plugin_already_installed"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.artifact_timed_out (the artifact did not arrive in time), core.artifact_server_error (the download of the artifact met a server error), core.artifact_not_served (the artifact is not served at the URL the source names), core.artifact_too_large (the artifact is larger than the instance accepts), core.artifact_unreachable (the artifact cannot be reached), core.artifact_invalid (the artifact is no archive of a plugin), core.artifact_name_mismatch (the artifact names another plugin than the source), core.artifact_version_mismatch (the artifact names another version than the source), core.artifact_catalog_invalid (the catalog of the artifact is invalid), core.artifact_digest_mismatch (the artifact has another digest than the source names), core.artifact_unsafe_path (the artifact holds a path outside its directory), core.plugin_incompatible_workbench (the version of the instance is outside the workbench range of the plugin), core.plugin_requirements_unavailable (a plugin the plugin requires is neither installed nor offered by a source in a matching version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.artifact_timed_out",
+														"core.artifact_server_error",
+														"core.artifact_not_served",
+														"core.artifact_too_large",
+														"core.artifact_unreachable",
+														"core.artifact_invalid",
+														"core.artifact_name_mismatch",
+														"core.artifact_version_mismatch",
+														"core.artifact_catalog_invalid",
+														"core.artifact_digest_mismatch",
+														"core.artifact_unsafe_path",
+														"core.plugin_incompatible_workbench",
+														"core.plugin_requirements_unavailable"
 													]
 												}
 											}
@@ -5259,6 +6215,33 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.undeclared_link_type (no active plugin declares the link type), core.self_link (an object cannot link to itself)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.undeclared_link_type",
+														"core.self_link"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -5416,6 +6399,33 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.not_a_service_account (only a service account holds API tokens), core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.not_a_service_account",
+														"core.invalid_cursor"
 													]
 												}
 											}
@@ -5782,6 +6792,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -5977,6 +7009,28 @@
 												"code": {
 													"enum": ["workspace_not_found", "object_not_found"]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
 											}
 										}
 									]
@@ -6592,6 +7646,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -6857,6 +7933,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -7015,6 +8113,28 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
 											}
 										}
 									]
@@ -7211,6 +8331,28 @@
 												"code": {
 													"enum": ["workspace_not_found", "object_not_found"]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
 											}
 										}
 									]
@@ -7730,6 +8872,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -8074,6 +9238,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.service_account_not_found (no service account has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.service_account_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -8212,6 +9420,28 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
 											}
 										}
 									]
@@ -8504,6 +9734,28 @@
 										{
 											"properties": {
 												"code": { "enum": ["workspace_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
 											}
 										}
 									]
@@ -8918,6 +10170,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -9079,6 +10353,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -9205,6 +10501,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -9315,6 +10633,28 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_not_found"] }
 											}
 										}
 									]
@@ -9435,6 +10775,28 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
 											}
 										}
 									]
@@ -9846,6 +11208,28 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.source_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -9979,6 +11363,28 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.service_account_not_found (no service account has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.service_account_not_found"] }
 											}
 										}
 									]
@@ -10206,6 +11612,28 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.workspace_not_found (no workspace has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.workspace_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -10319,6 +11747,50 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.api_token_not_found (the service account holds no API token with this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.api_token_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.not_a_service_account (only a service account holds API tokens)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.not_a_service_account"] }
 											}
 										}
 									]
@@ -10445,6 +11917,50 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.invitation_not_found (no invitation has this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invitation_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.invitation_redeemed (the invitation was redeemed already and cannot be revoked)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invitation_redeemed"] }
 											}
 										}
 									]
@@ -10858,6 +12374,57 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.service_account_not_found (no service account has this id), core.api_token_not_found (the service account holds no API token with this id)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.service_account_not_found",
+														"core.api_token_not_found"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.instance_admin_service_account (a service account that is an instance admin is not managed through this operation)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": ["core.instance_admin_service_account"]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -11186,6 +12753,28 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.invalid_cursor (the cursor does not name a position in the list)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.invalid_cursor"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -11353,6 +12942,55 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.setting_level_not_allowed (the setting takes no value on this level), core.invalid_setting_value (the schema of the setting rejects the value, or it exceeds the size limit)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.setting_level_not_allowed",
+														"core.invalid_setting_value"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -11473,6 +13111,28 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.too_many_secrets (an actor keeps as many personal secrets as it may)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.too_many_secrets"] }
 											}
 										}
 									]
@@ -11602,6 +13262,55 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.shortcut_taken (the shortcut is already assigned to another command)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.shortcut_taken"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.shortcut_reserved (the shortcut opens the command palette and cannot be assigned to a command), core.too_many_shortcuts (an actor gives as many commands a shortcut of their own as it may)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.shortcut_reserved",
+														"core.too_many_shortcuts"
 													]
 												}
 											}
@@ -11768,6 +13477,77 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_not_found"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.setting_locked (the setting is locked by the instance admin and takes no value on this level)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_locked"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.setting_level_not_allowed (the setting takes no value on this level), core.invalid_setting_value (the schema of the setting rejects the value, or it exceeds the size limit)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.setting_level_not_allowed",
+														"core.invalid_setting_value"
 													]
 												}
 											}
@@ -11950,7 +13730,7 @@
 						}
 					},
 					"404": {
-						"description": "the call was denied: workspace_not_found",
+						"description": "the call was denied: workspace_not_found; the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
@@ -11963,7 +13743,61 @@
 										{ "$ref": "#/components/schemas/ProblemDetails" },
 										{
 											"properties": {
-												"code": { "enum": ["workspace_not_found"] }
+												"code": {
+													"enum": [
+														"workspace_not_found",
+														"core.setting_not_found"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.setting_locked (the setting is locked by the instance admin and takes no value on this level)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_locked"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.setting_level_not_allowed (the setting takes no value on this level), core.invalid_setting_value (the schema of the setting rejects the value, or it exceeds the size limit)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.setting_level_not_allowed",
+														"core.invalid_setting_value"
+													]
+												}
 											}
 										}
 									]
@@ -12109,6 +13943,50 @@
 							}
 						}
 					},
+					"404": {
+						"description": "the operation failed: core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_not_installed"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.plugin_required"] }
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {
@@ -12219,6 +14097,28 @@
 														"invalid_csrf_token"
 													]
 												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.setting_not_found (no active plugin and not the core declares the setting)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": { "enum": ["core.setting_not_found"] }
 											}
 										}
 									]
@@ -12371,6 +14271,108 @@
 														"instance_outside_token_scope",
 														"operation_outside_token_scope",
 														"invalid_csrf_token"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "the operation failed: core.source_not_found (the instance has no source of the publisher), core.plugin_not_offered (the source of the publisher does not offer the plugin), core.plugin_not_installed (the plugin is not installed)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_not_found",
+														"core.plugin_not_offered",
+														"core.plugin_not_installed"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "the operation failed: core.plugin_offer_changed (the source no longer offers the confirmed version and digest, or moved while the artifact was fetched), core.plugin_update_not_newer (the version is not newer than the installed one), core.plugin_installation_changed (the plugin was updated or reinstalled while the artifact was fetched), core.plugin_required (active plugins require the plugin, or its installed version)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.plugin_offer_changed",
+														"core.plugin_update_not_newer",
+														"core.plugin_installation_changed",
+														"core.plugin_required"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "the operation failed: core.source_timed_out (the source did not answer in time), core.source_server_error (the source answered with a server error), core.source_not_served (the source does not serve its workbench-source.json at the URL or to the token, or its token cannot be opened), core.source_too_large (the workbench-source.json of the source is too large), core.source_invalid (the workbench-source.json of the source is invalid), core.source_unreachable (the source cannot be reached), core.artifact_timed_out (the artifact did not arrive in time), core.artifact_server_error (the download of the artifact met a server error), core.artifact_not_served (the artifact is not served at the URL the source names), core.artifact_too_large (the artifact is larger than the instance accepts), core.artifact_unreachable (the artifact cannot be reached), core.artifact_invalid (the artifact is no archive of a plugin), core.artifact_name_mismatch (the artifact names another plugin than the source), core.artifact_version_mismatch (the artifact names another version than the source), core.artifact_catalog_invalid (the catalog of the artifact is invalid), core.artifact_digest_mismatch (the artifact has another digest than the source names), core.artifact_unsafe_path (the artifact holds a path outside its directory), core.plugin_incompatible_workbench (the version of the instance is outside the workbench range of the plugin), core.plugin_requirements_unavailable (a plugin the plugin requires is neither installed nor offered by a source in a matching version), core.source_publisher_changed (the source names another publisher than the instance knows)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": [
+														"core.source_timed_out",
+														"core.source_server_error",
+														"core.source_not_served",
+														"core.source_too_large",
+														"core.source_invalid",
+														"core.source_unreachable",
+														"core.artifact_timed_out",
+														"core.artifact_server_error",
+														"core.artifact_not_served",
+														"core.artifact_too_large",
+														"core.artifact_unreachable",
+														"core.artifact_invalid",
+														"core.artifact_name_mismatch",
+														"core.artifact_version_mismatch",
+														"core.artifact_catalog_invalid",
+														"core.artifact_digest_mismatch",
+														"core.artifact_unsafe_path",
+														"core.plugin_incompatible_workbench",
+														"core.plugin_requirements_unavailable",
+														"core.source_publisher_changed"
 													]
 												}
 											}

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	DATABASE_CAPABILITY,
 	defineOperation,
 	definePlugin,
@@ -10,33 +11,42 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { PluginPackage } from "./kernel.ts";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type OperationHarnessOptions,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
+const CHECKED_OPERATIONS = [
+	"core.listAuditEntries",
+	"core.listInstanceAuditEntries",
+];
+
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const AUDITOR: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000a0d17",
+	id: actorId("00000000-0000-4000-f000-0000000a0d17"),
 };
 
-const AGENT: Actor = { kind: "service_account", id: "agent" };
+const AGENT: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000a6e17"),
+};
 
 const VIEWER: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000071e",
+	id: actorId("00000000-0000-4000-f000-00000000071e"),
 };
 
 const STRANGER: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-0000000057a6",
+	id: actorId("00000000-0000-4000-f000-0000000057a6"),
 };
 
 const MEMBERS = [
@@ -169,7 +179,7 @@ async function startLedger(
 	});
 	harnesses.push(harness);
 	await createUsers(harness);
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 type SettableClock = {
@@ -324,7 +334,7 @@ describe("the audit of a workspace", () => {
 				entries: [
 					expect.objectContaining({
 						occurredAt: "2026-11-27T08:02:00.000Z",
-						actor: { kind: "service_account", id: "agent" },
+						actor: AGENT,
 						operation: "acme/bell.ringBell",
 					}),
 					expect.objectContaining({
@@ -386,23 +396,23 @@ describe("the audit of a workspace", () => {
 	});
 
 	test.each([
-		[
-			"a mutation the role of the actor does not grant",
-			VIEWER,
-			"acme/ledger.addEntry",
-			{ amount: 42 },
-			"missing_right",
-		],
-		[
-			"a query of an actor without membership",
-			STRANGER,
-			"acme/ledger.listEntries",
-			{},
-			"workspace_not_found",
-		],
+		{
+			case: "a mutation the role of the actor does not grant",
+			actor: VIEWER,
+			operation: "acme/ledger.addEntry",
+			input: { amount: 42 },
+			reason: "missing_right",
+		},
+		{
+			case: "a query of an actor without membership",
+			actor: STRANGER,
+			operation: "acme/ledger.listEntries",
+			input: {},
+			reason: "workspace_not_found",
+		},
 	])(
-		"names %s as denied with its reason",
-		async (_case, actor, operation, input, reason) => {
+		"names $case as denied with its reason",
+		async ({ actor, operation, input, reason }) => {
 			const harness = await startLedger();
 			const workspace = await harness.createWorkspace("Accounts", MEMBERS);
 			await harness.call({ actor, workspace, operation, input });
@@ -682,7 +692,7 @@ describe("a page of the audit", () => {
 
 const INSTANCE_ADMIN: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000ad31",
+	id: actorId("00000000-0000-4000-f000-00000000ad31"),
 };
 
 function listInstanceAuditEntries(

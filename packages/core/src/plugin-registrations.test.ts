@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	contribute,
 	defineEvent,
 	defineEventSubscription,
@@ -11,15 +12,18 @@ import {
 	eventSubscriptionCapability,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
+const CHECKED_OPERATIONS = ["core.listPluginRegistrations"];
+
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
 const templates = defineExtensionPoint({
@@ -112,8 +116,9 @@ async function registrationsSeenBy(
 	actor: Actor,
 	plugins: readonly PluginPackage[],
 ): Promise<unknown> {
-	const harness = await startOperationHarness({ plugins });
-	harnesses.push(harness);
+	const rawHarness = await startOperationHarness({ plugins });
+	harnesses.push(rawHarness);
+	const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 	await harness.createUser({ id: actor.id, name: "alice" });
 	const listed = await harness.call({
 		actor,

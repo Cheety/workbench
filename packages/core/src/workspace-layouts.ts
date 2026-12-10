@@ -1,16 +1,19 @@
 import {
 	defineOperation,
+	defineOperationErrors,
 	defineRight,
 	type OperationContext,
 } from "@workbench/sdk";
 import { z } from "zod";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
 import { layoutArrange, layoutSchema, saveActorLayout } from "./layouts.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 const MAX_WORKSPACE_LAYOUT_NAME_LENGTH = 100;
 
@@ -19,7 +22,7 @@ export const layoutPublish = defineRight({
 	defaultRoles: ["owner", "editor"],
 });
 
-const describedWorkspaceLayout = z.object({
+export const describedWorkspaceLayout = z.object({
 	id: z.string(),
 	name: z.string(),
 	layoutPlugin: z.string(),
@@ -53,6 +56,7 @@ export const publishLayoutOperation = defineOperation({
 		name: z.string().trim().min(1).max(MAX_WORKSPACE_LAYOUT_NAME_LENGTH),
 	}),
 	output: describedWorkspaceLayout,
+	errors: defineOperationErrors({}),
 	execute: async ({ name, layoutPlugin, regions }, ctx) => {
 		const id = ctx.newId();
 		const publishedAt = ctx.now();
@@ -74,16 +78,19 @@ const listedWorkspaceLayouts = newestFirstKeyset(
 	(row) => row.published_at,
 );
 
+export const workspaceLayoutPage = z.object({
+	workspaceLayouts: z.array(describedWorkspaceLayout),
+	nextCursor: z.string().nullable(),
+});
+
 export const listWorkspaceLayoutsOperation = defineOperation({
 	name: "listWorkspaceLayouts",
 	kind: "query",
 	target: "workspace",
 	right: layoutArrange.name,
 	input: newestFirstPageRequest,
-	output: z.object({
-		workspaceLayouts: z.array(describedWorkspaceLayout),
-		nextCursor: z.string().nullable(),
-	}),
+	output: workspaceLayoutPage,
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(
 			listedWorkspaceLayouts,
@@ -106,7 +113,7 @@ export const listWorkspaceLayoutsOperation = defineOperation({
 });
 
 const workspaceLayoutRow = describedWorkspaceLayoutRow.extend({
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	regions: z.record(z.string(), z.json()),
 });
 
@@ -136,13 +143,18 @@ async function requireWorkspaceLayout(
 	);
 }
 
+export const openedWorkspaceLayout = describedWorkspaceLayout.extend(
+	layoutSchema.shape,
+);
+
 export const getWorkspaceLayoutOperation = defineOperation({
 	name: "getWorkspaceLayout",
 	kind: "query",
 	target: "object",
 	right: layoutArrange.name,
 	input: namedWorkspaceLayout,
-	output: describedWorkspaceLayout.extend(layoutSchema.shape),
+	output: openedWorkspaceLayout,
+	errors: defineOperationErrors({}),
 	execute: async ({ workspaceLayout }, ctx) => {
 		const found = await requireWorkspaceLayout(ctx, workspaceLayout);
 		return { ...describeWorkspaceLayout(found), regions: found.regions };
@@ -156,6 +168,7 @@ export const adoptWorkspaceLayoutOperation = defineOperation({
 	right: layoutArrange.name,
 	input: namedWorkspaceLayout,
 	output: z.object({ layout: layoutSchema, savedAt: z.iso.datetime() }),
+	errors: defineOperationErrors({}),
 	execute: async ({ workspaceLayout }, ctx) => {
 		const found = await requireWorkspaceLayout(ctx, workspaceLayout);
 		const layout = {

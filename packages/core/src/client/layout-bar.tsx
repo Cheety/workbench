@@ -1,3 +1,4 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { Button, Input, Label, useMessages } from "@workbench/ui";
 import { type FormEvent, useId } from "react";
 import { SHELL_MESSAGES } from "./messages.ts";
@@ -7,7 +8,7 @@ import type { Publication } from "./workspace-layout.ts";
 
 export type LayoutBarProps = {
 	readonly workspaces: readonly Workspace[];
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly replacingPlugin: string | null;
 	readonly isSaveFailed: boolean;
 	readonly workspaceLayouts: readonly WorkspaceLayoutSummary[];
@@ -15,7 +16,7 @@ export type LayoutBarProps = {
 	readonly isWorkspaceLayoutMissing: boolean;
 	readonly publication: Publication | null;
 	readonly canPublish: boolean;
-	readonly onSwitchWorkspace: (workspace: string) => void;
+	readonly onSwitchWorkspace: (workspace: WorkspaceId) => void;
 	readonly onReset: () => void;
 	readonly onAdopt: () => void;
 	readonly onPublish: (name: string) => void;
@@ -88,7 +89,12 @@ export function LayoutBar({
 					<select
 						id={workspaceId}
 						value={workspace}
-						onChange={(event) => onSwitchWorkspace(event.target.value)}
+						onChange={(event) => {
+							const chosen = workspaces.find(
+								({ id }) => id === event.target.value,
+							);
+							if (chosen !== undefined) onSwitchWorkspace(chosen.id);
+						}}
 						className="h-8 rounded-md border border-input bg-background px-2"
 					>
 						{workspaces.map(({ id, name }) => (

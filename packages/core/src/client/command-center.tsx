@@ -1,15 +1,7 @@
 import { type Shortcut, shortcutOf } from "@workbench/sdk";
-import type { CommandContext } from "@workbench/sdk/client";
+import type { CommandContext, WorkspaceId } from "@workbench/sdk/client";
 import { Button, useMessages } from "@workbench/ui";
-import {
-	type RefObject,
-	useCallback,
-	useEffect,
-	useEffectEvent,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { CommandName } from "../command-name.ts";
 import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 import type { ShellCommand } from "./client-plugins.ts";
@@ -17,6 +9,7 @@ import { CommandPalette } from "./command-palette.tsx";
 import {
 	byTitle,
 	CHANGE_SHORTCUTS_COMMAND,
+	type CommandOutcome,
 	offeredCommands,
 	type PersonalShortcuts,
 	resolveShortcuts,
@@ -30,31 +23,59 @@ import {
 	listShortcuts,
 	type ShortcutChange,
 } from "./commands-api.ts";
-import { latestRequest } from "./latest-request.ts";
+import { useHeld } from "./held-value.ts";
 import { LinksDialog } from "./links-dialog.tsx";
-import { SHELL_MESSAGES } from "./messages.ts";
-import { reportDefect, type Session } from "./session.ts";
+import { Loadable, loadablesByKey, useLoadable } from "./loadable.ts";
+import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
+import type { Session } from "./session.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
+import { useWindowKeyDown } from "./use-window-key-down.ts";
 
 export type CommandCenterProps = {
 	readonly session: Session;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly commands: readonly ShellCommand[];
 	readonly shell: CommandContext;
 };
 
 const NO_OPERATIONS: ReadonlySet<string> = new Set();
 
-type ExecutableOperations = {
-	readonly workspace: string | null;
-	readonly operations: ReadonlySet<string>;
-};
-
 const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
 	new Map();
 
-function withCommand(text: string, command: string): string {
-	return text.replace("{command}", () => command);
+type Announcement =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "command_run";
+			readonly title: string;
+			readonly outcome: CommandOutcome;
+	  }
+	| { readonly kind: "shortcuts_not_loaded" };
+
+const NOTHING_ANNOUNCED: Announcement = { kind: "none" };
+
+const SHORTCUTS_NOT_LOADED: Announcement = { kind: "shortcuts_not_loaded" };
+
+const COMMAND_RUN_TEXTS: Readonly<Record<CommandOutcome, keyof ShellMessages>> =
+	{
+		done: "commandDone",
+		failed: "commandFailed",
+	};
+
+function announcementText(
+	messages: ShellMessages,
+	announcement: Announcement,
+): string {
+	switch (announcement.kind) {
+		case "none":
+			return "";
+		case "command_run":
+			return filled(messages[COMMAND_RUN_TEXTS[announcement.outcome]], {
+				command: announcement.title,
+			});
+		case "shortcuts_not_loaded":
+			return messages.shortcutsLoadFailed;
+	}
 }
 
 export class NoWorkspaceShownError extends Error {
@@ -100,22 +121,34 @@ export function CommandCenter({
 	const { ref: palette, show: showPalette } = useModalDialog();
 	const { ref: shortcutsDialog, show: showShortcutsDialog } = useModalDialog();
 	const { ref: linksDialog, show: showLinksDialog } = useModalDialog();
-	const [outcome, setOutcome] = useState("");
-	const {
-		operations: executableHere,
-		isKnown: isExecutableKnown,
-		refresh: refreshExecutable,
-	} = useExecutableOperations(workspace);
-	const { personal, refresh: refreshPersonal } = usePersonalShortcuts(
-		session,
-		messages.shortcutsLoadFailed,
-		setOutcome,
+	const [announcement, setAnnouncement] =
+		useState<Announcement>(NOTHING_ANNOUNCED);
+	const [executableIn] = useState(() =>
+		loadablesByKey(listExecutableOperations, reportError),
+	);
+	const executable = workspace === null ? null : executableIn(workspace);
+	const listedExecutable = useLoadable(executable);
+	const executableHere =
+		listedExecutable?.kind === "loaded"
+			? listedExecutable.value
+			: NO_OPERATIONS;
+	const listedShortcuts = useHeld(
+		[session],
+		(session) => new Loadable(() => listShortcuts(session), reportError),
+	);
+	const listed = useLoadable(listedShortcuts);
+	const personal = useMemo(
+		(): PersonalShortcuts =>
+			listed.kind === "loaded"
+				? { kind: "loaded", shortcuts: listed.value }
+				: listed,
+		[listed],
 	);
 
 	const openPalette = useCallback(() => {
-		refreshExecutable();
+		void executable?.invalidate();
 		showPalette();
-	}, [refreshExecutable, showPalette]);
+	}, [executable, showPalette]);
 
 	const allCommands = useMemo(
 		(): readonly ShellCommand[] => [
@@ -168,15 +201,10 @@ export function CommandCenter({
 				},
 				reportError,
 			}).then((outcome) =>
-				setOutcome(
-					withCommand(
-						outcome === "done" ? messages.commandDone : messages.commandFailed,
-						command.title,
-					),
-				),
+				setAnnouncement({ kind: "command_run", title: command.title, outcome }),
 			);
 		},
-		[messages, shell, session, workspace],
+		[shell, session, workspace],
 	);
 
 	useWindowKeyDown((event) => {
@@ -203,7 +231,7 @@ export function CommandCenter({
 	);
 	const change = async (shortcutChange: ShortcutChange) => {
 		const answer = await changeShortcut(session, shortcutChange);
-		await refreshPersonal();
+		await listedShortcuts.invalidate();
 		return answer;
 	};
 
@@ -236,11 +264,18 @@ export function CommandCenter({
 					{messages.links}
 				</Button>
 			)}
-			<p role="status">{outcome}</p>
+			<p role="status">
+				{announcementText(
+					messages,
+					announcement.kind === "none" && personal.kind === "failed"
+						? SHORTCUTS_NOT_LOADED
+						: announcement,
+				)}
+			</p>
 			<CommandPalette
 				dialog={palette}
 				commands={offered}
-				isLoading={!isExecutableKnown}
+				isLoading={listedExecutable?.kind === "loading"}
 				shortcuts={shortcuts}
 				onRun={run}
 			/>
@@ -262,100 +297,6 @@ export function CommandCenter({
 			)}
 		</>
 	);
-}
-
-/**
- * Asks the instance which operations the user may execute in the shown
- * workspace, on mount, whenever the workspace changes and on `refresh()`.
- * Until the answer for the shown workspace arrives, `isKnown` is false and
- * `operations` is empty; without a workspace there is nothing to ask.
- */
-function useExecutableOperations(workspace: string | null): {
-	readonly operations: ReadonlySet<string>;
-	readonly isKnown: boolean;
-	readonly refresh: () => void;
-} {
-	const [executable, setExecutable] = useState<ExecutableOperations>({
-		workspace: null,
-		operations: NO_OPERATIONS,
-	});
-	const [requests] = useState(latestRequest);
-
-	const refresh = useCallback(() => {
-		const isLatest = requests.start();
-		if (workspace === null) return;
-		listExecutableOperations(workspace).then(
-			(operations) => {
-				if (isLatest()) setExecutable({ workspace, operations });
-			},
-			(error) => {
-				reportDefect(error, reportError);
-				if (isLatest()) setExecutable({ workspace, operations: NO_OPERATIONS });
-			},
-		);
-	}, [workspace, requests]);
-	useEffect(refresh, [refresh]);
-
-	return {
-		operations:
-			executable.workspace === workspace
-				? executable.operations
-				: NO_OPERATIONS,
-		isKnown: workspace === null || executable.workspace === workspace,
-		refresh,
-	};
-}
-
-/**
- * Loads the personal shortcuts of the session's user on mount, whenever the
- * session or the failure notice changes and on `refresh()`. A failed load
- * hands `loadFailedNotice` to `announce`.
- */
-function usePersonalShortcuts(
-	session: Session,
-	loadFailedNotice: string,
-	announce: (notice: string) => void,
-): {
-	readonly personal: PersonalShortcuts;
-	readonly refresh: () => Promise<void>;
-} {
-	const [personal, setPersonal] = useState<PersonalShortcuts>({
-		kind: "loading",
-	});
-	const [requests] = useState(latestRequest);
-
-	const refresh = useCallback(() => {
-		const isLatest = requests.start();
-		return listShortcuts(session).then(
-			(shortcuts) => {
-				if (isLatest()) setPersonal({ kind: "loaded", shortcuts });
-			},
-			(error) => {
-				reportDefect(error, reportError);
-				if (!isLatest()) return;
-				setPersonal({ kind: "failed" });
-				announce(loadFailedNotice);
-			},
-		);
-	}, [session, loadFailedNotice, announce, requests]);
-	useEffect(() => {
-		void refresh();
-	}, [refresh]);
-
-	return { personal, refresh };
-}
-
-/**
- * Hands every key pressed anywhere in the window to the `onKeyDown` of the
- * latest render, without re-registering the listener when it changes.
- */
-function useWindowKeyDown(onKeyDown: (event: KeyboardEvent) => void): void {
-	const handleKeyDown = useEffectEvent(onKeyDown);
-	useEffect(() => {
-		const listener = (event: KeyboardEvent) => handleKeyDown(event);
-		window.addEventListener("keydown", listener);
-		return () => window.removeEventListener("keydown", listener);
-	}, []);
 }
 
 /**

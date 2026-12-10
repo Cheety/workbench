@@ -1,24 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { createLogger, type Logger } from "./logger.ts";
-import {
-	createPluginPackage,
-	PluginIdTakenError,
-	PluginPackageExistsError,
-	ReservedPublisherError,
-} from "./plugin-generator.ts";
-import { InvalidPluginIdError } from "./plugin-id.ts";
+import { createLogger } from "./logger.ts";
+import { createPluginPackage } from "./plugin-generator.ts";
 
 const USAGE = "usage: create-plugin --name <publisher>/<name>";
-
-type Refusal = new (...args: never[]) => Error;
-
-const REFUSAL_REASONS: readonly (readonly [Refusal, string])[] = [
-	[InvalidPluginIdError, "invalid_plugin_id"],
-	[ReservedPublisherError, "reserved_publisher"],
-	[PluginIdTakenError, "plugin_id_taken"],
-	[PluginPackageExistsError, "package_exists"],
-];
 
 const REPOSITORY_DIRECTORY = fileURLToPath(
 	new URL("../../../", import.meta.url),
@@ -41,14 +26,6 @@ function readPluginId(args: readonly string[]): string | undefined {
 	}
 }
 
-function abort(logger: Logger, reason: string, error: Error): never {
-	logger.error("plugin package not created", {
-		reason,
-		problem: error.message,
-	});
-	process.exit(1);
-}
-
 const logger = createLogger({
 	level: "info",
 	now: () => new Date(),
@@ -64,11 +41,14 @@ if (pluginId === undefined) {
 const created = await createPluginPackage({
 	packagesDirectory: PACKAGES_DIRECTORY,
 	pluginId,
-}).catch((error: unknown) => {
-	for (const [refusal, reason] of REFUSAL_REASONS)
-		if (error instanceof refusal) abort(logger, reason, error);
-	throw error;
 });
+if (created.kind === "refused") {
+	logger.error("plugin package not created", {
+		reason: created.reason,
+		problem: created.problem,
+	});
+	process.exit(1);
+}
 logger.info("plugin package created", {
 	package: created.packageName,
 	directory: created.directory,

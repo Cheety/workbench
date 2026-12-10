@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { PresenceState } from "@workbench/sdk";
+import {
+	type ActorId,
+	type PresenceState,
+	type WorkspaceId,
+	workspaceId,
+} from "@workbench/sdk";
 import { SQL } from "bun";
 import * as Y from "yjs";
 import { z } from "zod";
@@ -39,7 +44,7 @@ import { recordingLogger } from "./testing/recording-logger.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const CHANNEL = "acme/ledger.entries";
 
@@ -60,9 +65,9 @@ const MAX_PRESENCE_STATE_BYTES = 512;
 const PRESENCE_INTERVAL_MS = 50;
 
 const REVOKED_WORKSPACES = [
-	"00000000-0000-4000-8000-00000000bbb1",
-	"00000000-0000-4000-8000-00000000bbb2",
-	"00000000-0000-4000-8000-00000000bbb3",
+	workspaceId("00000000-0000-4000-8000-00000000bbb1"),
+	workspaceId("00000000-0000-4000-8000-00000000bbb2"),
+	workspaceId("00000000-0000-4000-8000-00000000bbb3"),
 ];
 
 const OBJECT = {
@@ -217,7 +222,7 @@ class ManualTimers {
 type TimedHub = {
 	readonly hub: RealtimeHub;
 	readonly timers: ManualTimers;
-	readonly member: string;
+	readonly member: ActorId;
 	readonly database: FreshDatabase;
 };
 
@@ -239,7 +244,7 @@ async function startTimedHub(): Promise<TimedHub> {
 }
 
 function presenceOf(
-	member: string,
+	member: ActorId,
 	states: readonly PresenceState[],
 ): ServerFrame {
 	return {
@@ -255,8 +260,8 @@ function presenceOf(
 
 async function memberOf(
 	database: FreshDatabase,
-	workspaces: readonly string[],
-): Promise<string> {
+	workspaces: readonly WorkspaceId[],
+): Promise<ActorId> {
 	for (const workspace of workspaces)
 		await createWorkspace(database.sql, {
 			id: workspace,
@@ -268,16 +273,16 @@ async function memberOf(
 
 async function joinedMemberOf(
 	database: FreshDatabase,
-	workspaces: readonly string[],
-): Promise<string> {
+	workspaces: readonly WorkspaceId[],
+): Promise<ActorId> {
 	return await joinedInRoleOf(database, workspaces, "viewer");
 }
 
 async function joinedInRoleOf(
 	database: FreshDatabase,
-	workspaces: readonly string[],
+	workspaces: readonly WorkspaceId[],
 	role: string,
-): Promise<string> {
+): Promise<ActorId> {
 	const { serviceAccountId } = await createServiceAccount(
 		database.sql,
 		{ name: "agent", validDays: 30 },
@@ -1058,7 +1063,7 @@ describe("presence in the realtime hub", () => {
 
 function connectRecording(
 	hub: RealtimeHub,
-	serviceAccount: string,
+	serviceAccount: ActorId,
 	frames: ServerFrame[],
 ): RealtimeConnection {
 	const { logger } = recordingLogger();
@@ -1074,7 +1079,7 @@ function connectRecording(
 
 function connectAs(
 	hub: RealtimeHub,
-	serviceAccount: string,
+	serviceAccount: ActorId,
 	frames: ReceivedFrames<ServerFrame>,
 ): RealtimeConnection {
 	const { logger } = recordingLogger();

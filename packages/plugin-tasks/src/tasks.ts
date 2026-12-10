@@ -3,6 +3,7 @@ import {
 	defineEventSubscription,
 	defineOperation,
 	defineRight,
+	isWorkspaceId,
 	workspaceDeleted,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -73,7 +74,9 @@ export const createTask = defineOperation({
 	},
 });
 
-const removedTaskRow = z.object({ workspace_id: z.string() });
+const removedTaskRow = z.object({
+	workspace_id: z.string().refine(isWorkspaceId),
+});
 
 export const removeTask = defineOperation({
 	name: "removeTask",

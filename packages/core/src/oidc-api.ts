@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
+import type { ApiRequest } from "./api-request.ts";
 import { OIDC_CALLBACK_PATH, OIDC_LOGIN_PATH } from "./config.ts";
-import type { ApiRequest } from "./http-api.ts";
 import type {
 	OidcLoginChecks,
 	OidcProvider,

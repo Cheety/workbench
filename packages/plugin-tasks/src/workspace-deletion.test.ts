@@ -6,13 +6,17 @@ import {
 	startOperationHarness,
 } from "@workbench/core/testing";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const DELETED_AT = new Date("2026-11-26T08:00:00.000Z");

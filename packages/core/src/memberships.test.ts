@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type Actor, defineOperation, definePlugin } from "@workbench/sdk";
+import {
+	type Actor,
+	actorId,
+	defineOperation,
+	definePlugin,
+	workspaceId,
+} from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -7,10 +13,10 @@ import { setSystemTimer } from "./hook-timeout.ts";
 import { isInstanceAdminOf } from "./instance-admins.ts";
 import { type PluginPackage, startPlugins } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
+import type { OperationResult } from "./operation-call.ts";
 import {
 	createOperationPipeline,
 	type OperationPipeline,
-	type OperationResult,
 } from "./operation-pipeline.ts";
 import { roleName } from "./role-name.ts";
 import {
@@ -28,12 +34,15 @@ import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NOT_STOPPED = new AbortController().signal;
 

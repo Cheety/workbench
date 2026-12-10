@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	defineEvent,
 	defineEventSubscription,
 	defineJob,
@@ -9,17 +10,28 @@ import {
 	eventSubscriptionCapability,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const CHECKED_OPERATIONS = [
+	"core.deleteWorkspace",
+	"core.restoreWorkspace",
+	"core.listWorkspaces",
+	"core.listInstanceAuditEntries",
+];
+
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
 const DELETED_AT = new Date("2026-11-26T08:00:00.000Z");
@@ -71,7 +83,7 @@ async function startLedger(clock: Clock): Promise<OperationHarness> {
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 function deleteWorkspace(
@@ -558,7 +570,7 @@ async function startJournal(
 	});
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 async function recordEntryIn(

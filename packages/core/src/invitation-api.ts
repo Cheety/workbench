@@ -1,6 +1,6 @@
 import { z } from "zod";
+import type { ApiRequest } from "./api-request.ts";
 import { Secret } from "./config.ts";
-import type { ApiRequest } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import {
 	type Problem,

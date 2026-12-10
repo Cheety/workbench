@@ -2,22 +2,25 @@ import {
 	ACTOR_KINDS,
 	type Actor,
 	type JsonValue,
+	MAX_REALTIME_MESSAGE_BYTES,
 	type ObjectPresence,
 	type ObjectRef,
 	type OperationKind,
 	type Realtime,
+	RealtimeMessageTooLargeError,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import { objectKey } from "./object-register.ts";
 import { isPluginId, PLUGIN_ID_PATTERN } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 export const MESSAGE_NOTIFICATIONS = "workbench_realtime_messages";
 
 export const REVOCATION_NOTIFICATIONS = "workbench_realtime_revocations";
-
-const MAX_NOTIFICATION_BYTES = 7_999;
 
 const MAX_CHANNEL_NAME_LENGTH = 100;
 
@@ -37,15 +40,6 @@ export class InvalidChannelNameError extends Error {
 			`the channel ${quote(channel)} must consist of lowercase letters and digits with single hyphens, dots or underscores between them, at most ${MAX_CHANNEL_NAME_LENGTH} characters`,
 		);
 		this.name = "InvalidChannelNameError";
-	}
-}
-
-export class RealtimeMessageTooLargeError extends Error {
-	constructor(channel: string, bytes: number) {
-		super(
-			`the message on the channel ${quote(channel)} has ${bytes} bytes as JSON, at most ${MAX_NOTIFICATION_BYTES} fit`,
-		);
-		this.name = "RealtimeMessageTooLargeError";
 	}
 }
 
@@ -79,20 +73,20 @@ export function isValidObjectRef(object: ObjectRef): boolean {
 }
 
 export const committedMessageSchema = z.object({
-	workspace: z.string(),
+	workspace: workspaceIdSchema,
 	channel: z.string(),
 	payload: z.json(),
 });
 
 export type CommittedMessage = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly channel: string;
 	readonly payload: JsonValue;
 };
 
 export type RealtimeCall = {
 	readonly plugin: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly operation: string;
 	readonly kind: OperationKind;
 };
@@ -103,7 +97,7 @@ const CAN_PUBLISH: Record<OperationKind, boolean> = {
 };
 
 export type PresenceLookup = (
-	workspace: string,
+	workspace: WorkspaceId,
 	object: ObjectRef,
 ) => readonly ObjectPresence[];
 
@@ -130,7 +124,7 @@ export function realtimeOf(
 			};
 			const notification = JSON.stringify(message);
 			const bytes = Buffer.byteLength(notification);
-			if (bytes > MAX_NOTIFICATION_BYTES)
+			if (bytes > MAX_REALTIME_MESSAGE_BYTES)
 				throw new RealtimeMessageTooLargeError(message.channel, bytes);
 			await sql`SELECT pg_notify(${MESSAGE_NOTIFICATIONS}, ${notification})`;
 		},
@@ -140,21 +134,21 @@ export function realtimeOf(
 export type Revocation =
 	| {
 			readonly kind: "membership";
-			readonly workspace: string;
+			readonly workspace: WorkspaceId;
 			readonly actor: Actor;
 	  }
-	| { readonly kind: "workspace"; readonly workspace: string }
+	| { readonly kind: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly kind: "actor"; readonly actor: Actor };
 
-const actorSchema = z.object({ kind: z.enum(ACTOR_KINDS), id: z.string() });
+const actorSchema = z.object({ kind: z.enum(ACTOR_KINDS), id: actorIdSchema });
 
 export const revocationSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("membership"),
-		workspace: z.string(),
+		workspace: workspaceIdSchema,
 		actor: actorSchema,
 	}),
-	z.object({ kind: z.literal("workspace"), workspace: z.string() }),
+	z.object({ kind: z.literal("workspace"), workspace: workspaceIdSchema }),
 	z.object({ kind: z.literal("actor"), actor: actorSchema }),
 ]) satisfies z.ZodType<Revocation>;
 

@@ -1,23 +1,29 @@
 import {
 	ACTOR_KINDS,
 	type Actor,
+	actorId,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { isUuidActorId, type NamedActor } from "./actor-id.ts";
 import { defineInstanceAdminWorkspaceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { revokeChannelAccess } from "./realtime.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
-import { holdActiveServiceAccount } from "./service-accounts.ts";
-import { holdActiveUser } from "./users.ts";
-import { isWorkspaceId } from "./workspaces.ts";
+import {
+	activeServiceAccountErrors,
+	holdActiveServiceAccount,
+} from "./service-accounts.ts";
+import { activeUserErrors, holdActiveUser } from "./users.ts";
 
 export type NewMembership = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly actor: Actor;
 	readonly role: RoleName;
 	readonly createdAt: Date;
@@ -47,11 +53,10 @@ export async function grantMembership(
 
 export async function findMembership(
 	sql: SQL,
-	workspace: string,
+	workspace: WorkspaceId,
 	actor: Actor,
 	lock: MembershipLock,
 ): Promise<FoundMembership> {
-	if (!isWorkspaceId(workspace)) return { kind: "no_workspace" };
 	if (!(await isWorkspaceVisible(sql, workspace, lock)))
 		return { kind: "no_workspace" };
 	const membership = await membershipOf(sql, workspace, actor, lock);
@@ -62,7 +67,7 @@ export async function findMembership(
 
 async function isWorkspaceVisible(
 	sql: SQL,
-	workspace: string,
+	workspace: WorkspaceId,
 	lock: MembershipLock,
 ): Promise<boolean> {
 	const rows = z
@@ -86,7 +91,7 @@ function onlyMembershipOf(rows: readonly unknown[]): MembershipRow | undefined {
 
 async function membershipOf(
 	sql: SQL,
-	workspace: string,
+	workspace: WorkspaceId,
 	actor: Actor,
 	lock: MembershipLock,
 ): Promise<MembershipRow | undefined> {
@@ -122,14 +127,21 @@ const memberActor = z.object({
 	id: z.string().min(1).max(MAX_ACTOR_ID_LENGTH),
 });
 
-async function requireGrantee(sql: Sql, actor: Actor): Promise<void> {
-	switch (actor.kind) {
+const grantedMemberActor = z.object({
+	kind: z.enum(ACTOR_KINDS),
+	id: z.string().min(1).max(MAX_ACTOR_ID_LENGTH).refine(isUuidActorId),
+});
+
+async function holdGrantee(sql: Sql, named: NamedActor): Promise<Actor> {
+	switch (named.kind) {
 		case "service_account":
-			await holdActiveServiceAccount(sql, actor.id);
-			return;
+			await holdActiveServiceAccount(sql, named.id);
+			break;
 		case "user":
-			await holdActiveUser(sql, actor.id);
+			await holdActiveUser(sql, named.id);
 	}
+	// Held, so a user or service account has this ID and it is an actor ID.
+	return { kind: named.kind, id: actorId(named.id) };
 }
 
 export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
@@ -140,8 +152,16 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 	input: z.object({ actor: memberActor, role: roleNameSchema }),
 	output: z.object({
 		workspace: z.string(),
-		actor: memberActor,
+		actor: grantedMemberActor,
 		role: roleNameSchema,
+	}),
+	errors: defineOperationErrors({
+		unknown_role: {
+			kind: "not_found",
+			description: "no role has this name",
+		},
+		...activeServiceAccountErrors,
+		...activeUserErrors,
 	}),
 	execute: async ({ actor, role }, ctx) => {
 		if ((await shareRole(ctx.sql, role)) === "no_role")
@@ -150,14 +170,14 @@ export const grantMembershipOperation = defineInstanceAdminWorkspaceOperation({
 				"unknown_role",
 				`no role is named ${quote(role)}`,
 			);
-		await requireGrantee(ctx.sql, actor);
+		const grantee = await holdGrantee(ctx.sql, actor);
 		await ctx.sql`
 			INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at)
-			VALUES (${ctx.workspace}, ${actor.kind}, ${actor.id}, ${role}, ${ctx.now()})
+			VALUES (${ctx.workspace}, ${grantee.kind}, ${grantee.id}, ${role}, ${ctx.now()})
 			ON CONFLICT (workspace_id, actor_kind, actor_id) DO UPDATE SET role = EXCLUDED.role`;
-		return { workspace: ctx.workspace, actor, role };
+		return { workspace: ctx.workspace, actor: grantee, role };
 	},
-	auditSubject: ({ actor, role }) => ({
+	auditSubject: (_input, { actor, role }) => ({
 		workspace: null,
 		member: actor,
 		role,
@@ -179,6 +199,7 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 	right: membershipManage.name,
 	input: z.object({ actor: memberActor }),
 	output: z.object({ revoked: z.boolean(), role: roleNameSchema.nullable() }),
+	errors: defineOperationErrors({}),
 	execute: async ({ actor }, ctx) => {
 		const revoked = onlyMembershipOf(
 			await ctx.sql`
@@ -186,18 +207,21 @@ export const revokeMembershipOperation = defineInstanceAdminWorkspaceOperation({
 				WHERE workspace_id = ${ctx.workspace} AND actor_kind = ${actor.kind} AND actor_id = ${actor.id}
 				RETURNING role`,
 		);
-		await revokeChannelAccess(ctx.sql, {
-			kind: "membership",
-			workspace: ctx.workspace,
-			actor,
-		});
+		// An ID that is no UUID actor ID belongs to no caller, so no channel
+		// access ends with it.
+		if (isUuidActorId(actor.id))
+			await revokeChannelAccess(ctx.sql, {
+				kind: "membership",
+				workspace: ctx.workspace,
+				actor: { kind: actor.kind, id: actor.id },
+			});
 		return revoked === undefined
 			? { revoked: false, role: null }
 			: { revoked: true, role: revoked.role };
 	},
 	auditSubject: ({ actor }, { role }) => ({
 		workspace: null,
-		member: actor,
+		member: isUuidActorId(actor.id) ? { kind: actor.kind, id: actor.id } : null,
 		role,
 		rights: null,
 		apiToken: null,

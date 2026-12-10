@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	type CronJobDefinition,
 	DATABASE_CAPABILITY,
 	type DueCronJob,
@@ -10,13 +11,14 @@ import {
 	definePlugin,
 	type EnqueuedJob,
 	type JobDefinition,
+	workspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { Secret } from "./config.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import { composeInstance } from "./instance-composition.ts";
 import { grantMembership } from "./memberships.ts";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
 import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -39,7 +41,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 type DeliverInvoice = JobDefinition<{ invoiceId: string }>;
@@ -291,7 +293,7 @@ afterEach(async () => {
 
 const NOT_STOPPED = new AbortController().signal;
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NEVER_FIRING_TIMER: SetTimer = () => () => {};
 

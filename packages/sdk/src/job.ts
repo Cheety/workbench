@@ -1,4 +1,7 @@
-import type { OperationInvoker, Schema, Sql } from "./operation.ts";
+import type { OperationInvoker } from "./operation-invoker.ts";
+import type { Schema } from "./schema.ts";
+import type { Sql } from "./sql.ts";
+import type { WorkspaceId } from "./workspace-id.ts";
 
 export type JobContext = OperationInvoker & {
 	readonly sql: Sql;
@@ -15,7 +18,7 @@ export type JobAttempt = {
 
 export type EnqueuedJob<Payload> = JobAttempt & {
 	readonly enqueuedAt: Date;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly payload: Payload;
 };
 

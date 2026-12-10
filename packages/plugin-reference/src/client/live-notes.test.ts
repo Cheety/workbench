@@ -6,14 +6,16 @@ import {
 	NOTES_CHANNEL,
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
-import type {
-	ChannelListener,
-	DocumentStatus,
-	ObjectPresence,
-	ObjectRef,
-	PresenceListener,
-	PresenceState,
-	ShellWorkspace,
+import {
+	actorId,
+	type ChannelSubscriber,
+	type DocumentStatus,
+	type ObjectPresence,
+	type ObjectRef,
+	type PresenceObserver,
+	type PresenceState,
+	type ShellWorkspace,
+	workspaceId,
 } from "@workbench/sdk/client";
 import * as Y from "yjs";
 import {
@@ -25,7 +27,7 @@ import {
 	watchNotes,
 } from "./live-notes.ts";
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NOTES = `${REFERENCE_PLUGIN}.${NOTES_CHANNEL}`;
 
@@ -36,7 +38,7 @@ type PresenceFrame =
 type HeldObject = {
 	state: PresenceState | null;
 	present: readonly ObjectPresence[] | null;
-	readonly views: Set<PresenceListener>;
+	readonly views: Set<PresenceObserver>;
 };
 
 function keyOf({ plugin, type, id }: ObjectRef): string {
@@ -61,7 +63,7 @@ class FakeWorkspace {
 	readonly calls: Call[] = [];
 	readonly documents: OpenedDocument[] = [];
 	heldOpenWith: string | null = null;
-	readonly listeners = new Map<string, ChannelListener>();
+	readonly listeners = new Map<string, ChannelSubscriber>();
 	readonly sent: PresenceFrame[] = [];
 	readonly held = new Map<string, HeldObject>();
 
@@ -92,7 +94,7 @@ class FakeWorkspace {
 			const held = this.held.get(key) ?? {
 				state: null,
 				present: null,
-				views: new Set<PresenceListener>(),
+				views: new Set<PresenceObserver>(),
 			};
 			this.held.set(key, held);
 			held.views.add(onPresence);
@@ -148,7 +150,7 @@ class FakeWorkspace {
 		for (const view of held.views) view(present);
 	}
 
-	get notes(): ChannelListener {
+	get notes(): ChannelSubscriber {
 		const listener = this.listeners.get(NOTES);
 		if (listener === undefined) throw new Error("no view holds the channel");
 		return listener;
@@ -289,7 +291,10 @@ describe("the presence in a note", () => {
 
 	const ALICE_PRESENT: readonly ObjectPresence[] = [
 		{
-			actor: { kind: "user", id: "alice" },
+			actor: {
+				kind: "user",
+				id: actorId("00000000-0000-4000-9000-00000000a11c"),
+			},
 			cursor: 3,
 			selection: { start: 1, end: 3 },
 		},
@@ -446,12 +451,33 @@ describe("the body of a note in the reference view", () => {
 	});
 
 	test.each([
-		["typed after it", "Hel", 3, "lo", "Hel w", "Hello w"],
-		["deleted before it", "abc", 3, "X", "ab", "abX"],
-		["typed before it", "abc", 0, "X", "abcd", "Xabcd"],
-	] as const)(
-		"keeps a change of another member that arrived after the view showed the body it was edited from (%s)",
-		(_case, shown, index, inserted, edited, expected) => {
+		{
+			case: "typed after it",
+			shown: "Hel",
+			index: 3,
+			inserted: "lo",
+			edited: "Hel w",
+			expected: "Hello w",
+		},
+		{
+			case: "deleted before it",
+			shown: "abc",
+			index: 3,
+			inserted: "X",
+			edited: "ab",
+			expected: "abX",
+		},
+		{
+			case: "typed before it",
+			shown: "abc",
+			index: 0,
+			inserted: "X",
+			edited: "abcd",
+			expected: "Xabcd",
+		},
+	])(
+		"keeps a change of another member that arrived after the view showed the body it was edited from ($case)",
+		({ shown, index, inserted, edited, expected }) => {
 			const fake = new FakeWorkspace();
 			const { editor } = editedBody(fake);
 			const body = openedWith(fake, shown);

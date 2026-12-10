@@ -1,4 +1,4 @@
-import type { Schema } from "./operation.ts";
+import type { Schema } from "./schema.ts";
 
 export const SETTING_LEVELS = ["instance", "workspace", "user"] as const;
 export type SettingLevel = (typeof SETTING_LEVELS)[number];

@@ -1,4 +1,5 @@
 import type { AcceptedContribution, ExtensionPoint } from "@workbench/sdk";
+import { CAMEL_CASE } from "./camel-case.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import { isRecord } from "./is-record.ts";
@@ -10,8 +11,6 @@ import {
 	type Validator,
 	validatorOf,
 } from "./schema-validation.ts";
-
-const EXTENSION_POINT_KEY = /^[a-z][a-zA-Z0-9]*$/;
 
 const MAX_EXTENSION_POINT_KEY_LENGTH = 64;
 
@@ -92,7 +91,7 @@ export function readExtensionPoints(
 			);
 			continue;
 		}
-		const name = `${plugin}.${key}`;
+		const name = extensionPointName(plugin, key);
 		if (value.some((extensionPoint) => extensionPoint.name === name)) {
 			problems.push(
 				`extension point ${quote(name)} is declared more than once`,
@@ -133,18 +132,22 @@ export function readContributions(declared: unknown): ContributionsRead {
 		}
 		value.push({
 			declaringPlugin: extensionPoint.plugin,
-			extensionPoint: `${extensionPoint.plugin}.${key}`,
+			extensionPoint: extensionPointName(extensionPoint.plugin, key),
 			value: candidate.value,
 		});
 	}
 	return { value, problems };
 }
 
+function extensionPointName(plugin: string, key: string): string {
+	return `${plugin}.${key}`;
+}
+
 function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
 	const { name } = extensionPoint;
 	return typeof name === "string" &&
 		name.length <= MAX_EXTENSION_POINT_KEY_LENGTH &&
-		EXTENSION_POINT_KEY.test(name)
+		CAMEL_CASE.test(name)
 		? name
 		: undefined;
 }
@@ -203,7 +206,10 @@ export async function acceptContributions(
 		Object.freeze(contributions);
 	const registry: ContributionRegistry = {
 		contributionsTo: async (plugin, extensionPoint) => {
-			const name = `${extensionPoint.plugin}.${extensionPoint.name}`;
+			const name = extensionPointName(
+				extensionPoint.plugin,
+				extensionPoint.name,
+			);
 			const contributions = accepted.get(name);
 			if (
 				extensionPoint.plugin !== plugin ||
@@ -233,7 +239,7 @@ export const NO_CONTRIBUTIONS: ContributionRegistry = {
 	contributionsTo: async (plugin, extensionPoint) => {
 		throw new UndeclaredExtensionPointError(
 			plugin,
-			`${extensionPoint.plugin}.${extensionPoint.name}`,
+			extensionPointName(extensionPoint.plugin, extensionPoint.name),
 		);
 	},
 };

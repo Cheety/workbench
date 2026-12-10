@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import { authenticateToken, UNLIMITED_TOKEN_SCOPE } from "./api-tokens.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
@@ -84,7 +85,7 @@ describe("creating a service account by command", () => {
 			),
 		).toEqual({
 			authenticated: true,
-			actor: { kind: "service_account", id: serviceAccount },
+			actor: { kind: "service_account", id: actorId(serviceAccount) },
 			apiToken: {
 				id: expect.any(String),
 				expiresAt: new Date(expiresAt),

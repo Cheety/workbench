@@ -123,12 +123,16 @@ Was ein aktives Plugin der Instanz bekannt macht: View, Command, Operation, Exte
 _Avoid_: Erweiterung, Hook
 
 **Contract**:
-Der öffentliche Teil eines Plugins (Service-Contracts, Extension Points, Event-Definitionen, Schemas, Werte-Typen), den andere Plugins als einziges importieren dürfen.
+Der öffentliche Teil eines Plugins (Service-Contracts, Operation-Contracts, Extension Points, Event-Definitionen, Schemas, Werte-Typen), den andere Plugins als einziges importieren dürfen.
 _Avoid_: Interface-Paket, API-Typen
 
 **Service-Contract**:
 Der im Contract eines Plugins benannte Typ eines Services, benannt mit der Plugin-ID und einem Namen in PascalCase, etwa `workbench/reference.NoteTitles`; ihn können mehrere Plugins zugleich implementieren, etwa einen `IssueProvider` je Forge.
 _Avoid_: Service-Interface, Schnittstelle, Port
+
+**Operation-Contract**:
+Name und Ein- und Ausgabe-Schema einer Operation, mit denen ein Job oder Event-Handler sie über `ctx.invoke` aufruft und Eingabe und Ausgabe typisiert erhält; ein Plugin stellt ihn in seinen Contract, wenn andere Plugins die Operation aufrufen sollen. Im Code `OperationContract`.
+_Avoid_: Operation-Referenz, Operation-Token, Operation-Interface
 
 **Service**:
 Die Implementierung eines Service-Contracts, die ein Plugin in seiner Plugin-Definition anbietet; eine Operation eines Plugins ruft über den Service-Contract alle Services der aktiven Plugins zu ihm ab, jeden mit der Plugin-ID seines Plugins.

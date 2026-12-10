@@ -1,23 +1,30 @@
 import {
+	type ActorId,
 	defineCronJob,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { Secret } from "./config.ts";
+import { DAY_MS } from "./day.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
+import { MINUTE_MS } from "./minute.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
 import { expiryAfter } from "./valid-days.ts";
+import { workspaceIdInputSchema, workspaceIdSchema } from "./workspace-id.ts";
 
 export const INVITATION_TOKEN_PREFIX = "wbi_";
 
@@ -27,9 +34,9 @@ export const MAX_INVITATION_VALID_DAYS = 30;
 
 export const MOST_REDEMPTION_ATTEMPTS = 5;
 
-export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
+export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * MINUTE_MS;
 
-const RETENTION_MS = 30 * 86_400_000;
+const RETENTION_MS = 30 * DAY_MS;
 
 const MOST_REMOVED_PER_RUN = 1000;
 
@@ -46,7 +53,7 @@ export type InvitationRefusal =
 
 export type RedeemableInvitation = {
 	readonly id: string;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly role: RoleName;
 };
 
@@ -58,13 +65,13 @@ export type InvitationLock = "update" | "none";
 
 export type InvitationRedemption = {
 	readonly invitation: string;
-	readonly user: string;
+	readonly user: ActorId;
 	readonly redeemedAt: Date;
 };
 
 const storedInvitationRow = z.object({
 	id: z.string(),
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	role: roleNameSchema,
 	expires_at: z.date(),
 	revoked_at: z.date().nullable(),
@@ -94,16 +101,26 @@ export const createInvitationOperation = defineInstanceOperation({
 	kind: "mutation",
 	right: invitationManage.name,
 	input: z.object({
-		workspace: z.uuid(),
+		workspace: workspaceIdInputSchema,
 		role: roleNameSchema,
 		validDays: z.number().int().min(1).max(MAX_INVITATION_VALID_DAYS),
 	}),
 	output: z.object({
 		id: z.string(),
 		token: z.string(),
-		workspace: z.string(),
+		workspace: workspaceIdSchema,
 		role: roleNameSchema,
 		expiresAt: z.iso.datetime(),
+	}),
+	errors: defineOperationErrors({
+		workspace_not_found: {
+			kind: "not_found",
+			description: "no workspace has this id",
+		},
+		unknown_role: {
+			kind: "not_found",
+			description: "no role has this name",
+		},
 	}),
 	execute: async ({ workspace, role, validDays }, ctx) => {
 		const workspaces = await ctx.sql`
@@ -145,7 +162,7 @@ export const createInvitationOperation = defineInstanceOperation({
 });
 
 const revokedRow = z.object({
-	workspace_id: z.string(),
+	workspace_id: workspaceIdSchema,
 	role: roleNameSchema,
 	revoked_at: z.date(),
 });
@@ -165,9 +182,19 @@ export const revokeInvitationOperation = defineInstanceOperation({
 	input: z.object({ id: z.uuid() }),
 	output: z.object({
 		id: z.string(),
-		workspace: z.string(),
+		workspace: workspaceIdSchema,
 		role: roleNameSchema,
 		revokedAt: z.iso.datetime(),
+	}),
+	errors: defineOperationErrors({
+		invitation_not_found: {
+			kind: "not_found",
+			description: "no invitation has this id",
+		},
+		invitation_redeemed: {
+			kind: "rejected",
+			description: "the invitation was redeemed already and cannot be revoked",
+		},
 	}),
 	execute: async ({ id }, ctx) => {
 		const visible = await ctx.sql`
@@ -243,6 +270,7 @@ export const listInvitationsOperation = defineInstanceOperation({
 		),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedInvitations, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;

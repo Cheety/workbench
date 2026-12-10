@@ -1,4 +1,5 @@
 import {
+	defineOperationErrors,
 	defineRight,
 	isShortcut,
 	MAX_SHORTCUT_LENGTH,
@@ -44,12 +45,17 @@ const storedShortcut = z.object({
 
 const takenBy = z.object({ command: z.string() });
 
+export const listedShortcuts = z.object({
+	shortcuts: z.array(personalShortcut),
+});
+
 export const listShortcutsOperation = defineInstanceOperation({
 	name: "listShortcuts",
 	kind: "query",
 	right: shortcutChoose.name,
 	input: z.object({}),
-	output: z.object({ shortcuts: z.array(personalShortcut) }),
+	output: listedShortcuts,
+	errors: defineOperationErrors({}),
 	execute: async (_input, ctx) => {
 		const rows = await ctx.sql`
 			SELECT command, shortcut FROM core.shortcuts
@@ -66,6 +72,22 @@ export const setShortcutOperation = defineInstanceOperation({
 	right: shortcutChoose.name,
 	input: personalShortcut,
 	output: personalShortcut,
+	errors: defineOperationErrors({
+		shortcut_reserved: {
+			kind: "rejected",
+			description:
+				"the shortcut opens the command palette and cannot be assigned to a command",
+		},
+		shortcut_taken: {
+			kind: "conflict",
+			description: "the shortcut is already assigned to another command",
+		},
+		too_many_shortcuts: {
+			kind: "rejected",
+			description:
+				"an actor gives as many commands a shortcut of their own as it may",
+		},
+	}),
 	execute: async (chosen, ctx) => {
 		const { kind, id } = ctx.actor;
 		if (chosen.shortcut === PALETTE_SHORTCUT)
@@ -123,6 +145,7 @@ export const clearShortcutOperation = defineInstanceOperation({
 	right: shortcutChoose.name,
 	input: z.object({ command }),
 	output: z.object({ command: z.string() }),
+	errors: defineOperationErrors({}),
 	execute: async (cleared, ctx) => {
 		await ctx.sql`
 			DELETE FROM core.shortcuts

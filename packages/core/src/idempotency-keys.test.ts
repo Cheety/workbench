@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	DATABASE_CAPABILITY,
 	defineOperation,
 	definePlugin,
 	OperationError,
+	workspaceId,
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
@@ -48,12 +50,12 @@ import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-00000000a11c",
+	id: actorId("00000000-0000-4000-f000-00000000a11c"),
 };
 
 const BOB: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-f000-000000000b0b",
+	id: actorId("00000000-0000-4000-f000-000000000b0b"),
 };
 
 const ALICE_AS_SERVICE_ACCOUNT: Actor = {
@@ -447,7 +449,7 @@ afterEach(async () => {
 
 const NOT_STOPPED = new AbortController().signal;
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const CONCURRENT_CALLS = 3;
 
@@ -808,7 +810,10 @@ describe("the table of idempotency keys", () => {
 	);
 });
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const SOURCE_FILE = "workbench-source.json";
 

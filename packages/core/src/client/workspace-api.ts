@@ -1,10 +1,15 @@
-import type { ShellWorkspace } from "@workbench/sdk/client";
+import {
+	isWorkspaceId,
+	type ShellWorkspace,
+	type WorkspaceId,
+} from "@workbench/sdk/client";
 import { z } from "zod";
 import type { RealtimeChannels } from "./realtime-channels.ts";
 import {
 	callOperation,
 	type Session,
 	UnexpectedResponseError,
+	workspaceOperationPath,
 } from "./session.ts";
 
 const WORKSPACE_PAGE_SIZE = 100;
@@ -15,8 +20,13 @@ const NOT_FOUND_STATUS = 404;
 
 const FORBIDDEN_STATUS = 403;
 
-const workspaceListSchema = z.object({
-	workspaces: z.array(z.object({ id: z.string(), name: z.string() })),
+const workspaceSchema = z.object({
+	id: z.string().refine(isWorkspaceId),
+	name: z.string(),
+});
+
+export const workspaceListSchema = z.object({
+	workspaces: z.array(workspaceSchema),
 });
 
 const savedLayoutSchema = z.object({
@@ -24,27 +34,26 @@ const savedLayoutSchema = z.object({
 	regions: z.record(z.string(), z.unknown()),
 });
 
-const foundLayoutSchema = z.object({ layout: savedLayoutSchema.nullable() });
+export const foundLayoutSchema = z.object({
+	layout: savedLayoutSchema.nullable(),
+});
 
-const workspaceLayoutSummarySchema = z.object({
+export const workspaceLayoutSummarySchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	layoutPlugin: z.string(),
 	publishedAt: z.string(),
 });
 
-const workspaceLayoutListSchema = z.object({
+export const workspaceLayoutListSchema = z.object({
 	workspaceLayouts: z.array(workspaceLayoutSummarySchema),
 });
 
-const openedWorkspaceLayoutSchema = workspaceLayoutSummarySchema.extend(
+export const openedWorkspaceLayoutSchema = workspaceLayoutSummarySchema.extend(
 	savedLayoutSchema.shape,
 );
 
-export type Workspace = {
-	readonly id: string;
-	readonly name: string;
-};
+export type Workspace = z.infer<typeof workspaceSchema>;
 
 export type SavedLayout = z.infer<typeof savedLayoutSchema>;
 
@@ -59,7 +68,7 @@ export type OpenedWorkspaceLayout = z.infer<typeof openedWorkspaceLayoutSchema>;
  * operation on a workspace layout runs on that workspace.
  */
 export type WorkspaceLayoutKey = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly workspaceLayout: string;
 };
 
@@ -70,13 +79,9 @@ export type WorkspaceLayoutPublication =
 	  }
 	| { readonly kind: "forbidden" };
 
-function workspaceOperationPath(workspace: string, operation: string): string {
-	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
-}
-
 export function shellWorkspaceOf(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	channels: RealtimeChannels,
 ): ShellWorkspace {
 	return {
@@ -113,7 +118,7 @@ export async function listWorkspaces(
 
 export async function findLayout(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<SavedLayout | null> {
 	const output = await callOperation(
 		session,
@@ -125,7 +130,7 @@ export async function findLayout(
 
 export async function saveLayout(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	layout: SavedLayout,
 ): Promise<void> {
 	await callOperation(
@@ -137,7 +142,7 @@ export async function saveLayout(
 
 export async function listWorkspaceLayouts(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<readonly WorkspaceLayoutSummary[]> {
 	const output = await callOperation(
 		session,
@@ -183,7 +188,7 @@ export async function adoptWorkspaceLayout(
 /** Publishes the layout, or answers `forbidden` when the role lacks the right. */
 export async function publishLayout(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	name: string,
 	layout: SavedLayout,
 ): Promise<WorkspaceLayoutPublication> {

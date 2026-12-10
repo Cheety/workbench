@@ -1,0 +1,16 @@
+language js(typescript, jsx)
+
+or {
+	JsImport() as $import where {
+		$import <: r"(?s)import\s+(?:type\s+)?(?:\*\s*as\s+[\w$]+|[\w$]+\s*(?:,\s*\{[^}]*\})?)\s+from\s+[\"']react[\"'].*",
+		register_diagnostic(span=$import, message="Import the hooks of React by name. A namespace or default import of react reaches useEffect past the restriction on named imports.", severity="error")
+	},
+	JsStaticMemberExpression() as $member where {
+		$member <: r"(?s).*\.\s*use(?:Layout|Insertion)?Effect",
+		register_diagnostic(span=$member, message="An effect reached through a member access bypasses the restriction on effects. Import the hook by name in a file that may use effects.", severity="error")
+	},
+	`import($source)` as $dynamic where {
+		$source <: r"[\"']react[\"']",
+		register_diagnostic(span=$dynamic, message="A dynamic import of react reaches useEffect past the restriction on named imports.", severity="error")
+	}
+}

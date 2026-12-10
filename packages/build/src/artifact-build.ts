@@ -50,6 +50,13 @@ export class ArtifactBuildError extends Error {
 		this.name = "ArtifactBuildError";
 		this.problems = problems;
 	}
+
+	/** The error for the one `problem` that `cause` gave away. */
+	static causedBy(problem: string, cause: unknown): ArtifactBuildError {
+		const error = new ArtifactBuildError([problem]);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
 export type ArtifactBuildOptions = {
@@ -66,7 +73,7 @@ export async function buildArtifacts(
 	const publisher = publisherOf(plugins);
 	const staging = await mkdtemp(join(tmpdir(), "workbench-artifacts-"));
 	try {
-		const artifacts = [];
+		const artifacts: BuiltArtifact[] = [];
 		for (const plugin of plugins)
 			artifacts.push(
 				await buildArtifact(plugin, join(staging, plugin.pluginId)),
@@ -139,9 +146,10 @@ async function writing<Result>(
 	try {
 		return await write();
 	} catch (error) {
-		throw new ArtifactBuildError([
+		throw ArtifactBuildError.causedBy(
 			`${path} cannot be written: ${error instanceof Error ? error.message : String(error)}`,
-		]);
+			error,
+		);
 	}
 }
 
@@ -297,7 +305,7 @@ async function writeMigrations(
 	{ migrations }: CheckedPluginPackage,
 	directory: string,
 ): Promise<readonly string[]> {
-	const paths = [];
+	const paths: string[] = [];
 	for (const { name, sql } of migrations) {
 		const path = `${MIGRATIONS_DIRECTORY}/${name}`;
 		await Bun.write(join(directory, path), sql);

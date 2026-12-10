@@ -3,20 +3,19 @@ import {
 	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
-import { readMigrations } from "./migration-files.ts";
+import { type Migration, readMigrations } from "./migration-files.ts";
 import {
 	importDefault,
 	type PluginDeclaration,
 	readPluginDeclaration,
 } from "./plugin-discovery.ts";
-import { pluginId, pluginIdParts } from "./plugin-id.ts";
+import { pluginIdParts } from "./plugin-id.ts";
 import {
 	BUILT_IN_CAPABILITIES,
 	type ValidPlugin,
 	validatePlugin,
 } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
 
 export type CheckedPluginPackage = {
 	readonly root: string;
@@ -61,7 +60,7 @@ export async function checkPluginPackage(
 				publisher:
 					read.pluginId === null
 						? null
-						: pluginIdParts(pluginId(read.pluginId)).publisher,
+						: pluginIdParts(read.pluginId).publisher,
 				problems: [`${root}: ${read.problem}`],
 			};
 		case "declared":
@@ -80,7 +79,7 @@ async function checkDeclaredPlugin(
 		...migrations.problems,
 		...client.problems,
 	];
-	const { publisher } = pluginIdParts(pluginId(declaration.pluginId));
+	const { publisher } = pluginIdParts(declaration.pluginId);
 	if (manifest.plugin === undefined || problems.length > 0)
 		return { kind: "invalid", publisher, problems };
 	return {

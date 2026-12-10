@@ -1,11 +1,8 @@
 import { parseArgs } from "node:util";
 import { SQL } from "bun";
 import { z } from "zod";
-import {
-	type Config,
-	InvalidConfigError,
-	loadConfigFromEnvironment,
-} from "./config.ts";
+import { actorIdInputSchema } from "./actor-id.ts";
+import { loadConfigFromEnvironment } from "./config.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import { linkOidcIdentity, oidcSubjectSchema } from "./oidc-identities.ts";
@@ -30,7 +27,7 @@ const randomBytes = (length: number): Uint8Array =>
 	crypto.getRandomValues(new Uint8Array(length));
 
 const linkArguments = z.object({
-	user: z.uuid(),
+	user: actorIdInputSchema,
 	subject: oidcSubjectSchema,
 });
 
@@ -73,15 +70,12 @@ if (given === undefined) {
 	process.exit(1);
 }
 
-let config: Config;
-try {
-	config = loadConfigFromEnvironment(randomBytes);
-} catch (error) {
-	if (!(error instanceof InvalidConfigError)) throw error;
+const loaded = loadConfigFromEnvironment(randomBytes);
+if (!loaded.valid)
 	abort(logger, "invalid configuration, not linking an oidc identity", {
-		issues: error.issues,
+		issues: loaded.issues,
 	});
-}
+const { config } = loaded;
 if (config.oidc === null)
 	abort(logger, NOT_LINKED, { reason: "oidc_not_configured" });
 const issuer = config.oidc.issuer;

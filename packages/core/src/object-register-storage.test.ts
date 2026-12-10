@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { OperationContext, Sql } from "@workbench/sdk";
+import {
+	actorId,
+	type OperationContext,
+	type Sql,
+	type WorkspaceId,
+	workspaceId,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
@@ -44,7 +50,7 @@ async function migratedDatabase(): Promise<SQL> {
 	return database.sql;
 }
 
-async function seedRegister(sql: SQL): Promise<string> {
+async function seedRegister(sql: SQL): Promise<WorkspaceId> {
 	await sql`
 		INSERT INTO core.workspaces (id, name, created_at)
 		SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'Workspace ' || n, now()
@@ -56,7 +62,7 @@ async function seedRegister(sql: SQL): Promise<string> {
 			'Volume ' || lpad(o::text, 4, '0')
 		FROM generate_series(1, ${WORKSPACES}) AS w, generate_series(1, ${OBJECTS_PER_WORKSPACE}) AS o`;
 	await sql`ANALYZE core.objects`;
-	return "00000000-0000-4000-8000-000000000007";
+	return workspaceId("00000000-0000-4000-8000-000000000007");
 }
 
 const CUSTOM_PLANS_BEFORE_A_GENERIC_ONE = 5;
@@ -116,12 +122,15 @@ function preparedOnOneConnection(transaction: SQL, plan: string[]): Sql {
 	};
 }
 
-function searchContext(sql: Sql, workspace: string): OperationContext {
+function searchContext(sql: Sql, workspace: WorkspaceId): OperationContext {
 	const unused = (): never => {
 		throw new Error("the search of the object register does not use this");
 	};
 	return {
-		actor: { kind: "user", id: "00000000-0000-4000-9000-00000000a11c" },
+		actor: {
+			kind: "user",
+			id: actorId("00000000-0000-4000-9000-00000000a11c"),
+		},
 		workspace,
 		auth: { requireAccess: unused },
 		sql,

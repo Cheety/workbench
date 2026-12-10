@@ -1,6 +1,8 @@
 import type { Logger } from "./logger.ts";
 
-export type ShutdownSignal = "SIGTERM" | "SIGINT";
+const SHUTDOWN_SIGNALS = ["SIGTERM", "SIGINT"] as const;
+
+export type ShutdownSignal = (typeof SHUTDOWN_SIGNALS)[number];
 
 export type ShutdownCause =
 	| { readonly signal: ShutdownSignal }
@@ -37,5 +39,3 @@ export function shutDownOnce(triggers: ShutdownTriggers): void {
 		if (!isShuttingDown) shutDown({ reason: "restart" });
 	});
 }
-
-const SHUTDOWN_SIGNALS: readonly ShutdownSignal[] = ["SIGTERM", "SIGINT"];

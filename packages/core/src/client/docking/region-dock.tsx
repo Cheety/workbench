@@ -7,7 +7,6 @@ import type {
 import { Button, useLocale, useMessages } from "@workbench/ui";
 import { ViewLayoutProvider } from "@workbench/ui/shell";
 import {
-	type DockviewApi,
 	DockviewDefaultTab,
 	DockviewReact,
 	type IDockviewHeaderActionsProps,
@@ -20,13 +19,13 @@ import {
 	type ReactNode,
 	useCallback,
 	useContext,
-	useEffect,
 	useId,
 	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { useHeld } from "../held-value.ts";
 import { regionName, SHELL_MESSAGES, type ShellMessages } from "../messages.ts";
 import { RegionContributionBar } from "../region-contributions.tsx";
 import { isCompactSize } from "./compact.ts";
@@ -39,6 +38,8 @@ import {
 	VIEW_COMPONENT,
 } from "./docking-layout.ts";
 import { POPOUT_PATH } from "./popout.ts";
+import { useDockingReporting } from "./use-docking-reporting.ts";
+import { useRegionAttachment } from "./use-region-attachment.ts";
 
 const DockingContext = createContext<DockingLayout | null>(null);
 
@@ -78,24 +79,27 @@ export function useDockingLayout({
 	readonly layout: LayoutApi;
 } {
 	const locale = useLocale();
-	const arranged = useMemo(() => {
-		const docking = new DockingLayout({ views, locale, saved, onChange });
-		return {
-			docking,
-			layout: {
-				Region: RegionDock,
-				openView: (viewId: string) => docking.open(viewId),
-			},
-		};
-	}, [views, locale, saved, onChange]);
-	useReportingOnceRegionsAttached(arranged.docking);
+	const arranged = useHeld(
+		[views, locale, saved, onChange],
+		(views, locale, saved, onChange) => {
+			const docking = new DockingLayout({
+				views,
+				locale,
+				saved,
+				onChange,
+				reportError,
+			});
+			return {
+				docking,
+				layout: {
+					Region: RegionDock,
+					openView: (viewId: string) => docking.open(viewId),
+				},
+			};
+		},
+	);
+	useDockingReporting(arranged.docking);
 	return arranged;
-}
-
-function useReportingOnceRegionsAttached(docking: DockingLayout): void {
-	// The effects of the regions below run first, so every region the layout
-	// renders at once is attached when the docking layout starts reporting.
-	useEffect(() => docking.startReporting(), [docking]);
 }
 
 export function DockingProvider({
@@ -111,7 +115,7 @@ export function DockingProvider({
 const COMPONENTS = { [VIEW_COMPONENT]: DockedView };
 
 function RegionDock({ region }: RegionProps) {
-	const attach = useRegionAttachment(region);
+	const attach = useRegionAttachment(useDocking(), region);
 	return (
 		<RegionContext value={region}>
 			<div className="flex h-full w-full flex-col">
@@ -136,23 +140,6 @@ function RegionDock({ region }: RegionProps) {
 			</div>
 		</RegionContext>
 	);
-}
-
-function useRegionAttachment(region: Region): (api: DockviewApi) => void {
-	const docking = useDocking();
-	const ready = useRef<DockviewApi | null>(null);
-	useEffect(() => {
-		// DockviewReact calls onReady in its own effect, which runs before this
-		// one; StrictMode replays this effect, so it attaches again after the
-		// detach of its cleanup.
-		const api = ready.current;
-		if (api === null) return;
-		docking.attach(region, api);
-		return () => docking.detach(region, api);
-	}, [docking, region]);
-	return (api) => {
-		ready.current = api;
-	};
 }
 
 const STACKING_LEVEL = "aria-level";

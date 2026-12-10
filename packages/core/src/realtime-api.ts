@@ -1,11 +1,8 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
+import type { ApiRequest } from "./api-request.ts";
 import { UNLIMITED_TOKEN_SCOPE } from "./api-tokens.ts";
 import { describeThrown } from "./failure-reason.ts";
-import {
-	type ApiRequest,
-	authenticateCaller,
-	type HttpApi,
-} from "./http-api.ts";
+import { authenticateCaller, type HttpApi } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import type { Logger } from "./logger.ts";
 import {

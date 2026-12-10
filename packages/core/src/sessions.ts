@@ -1,6 +1,12 @@
-import { type Actor, defineCronJob } from "@workbench/sdk";
+import {
+	type Actor,
+	type ActorId,
+	actorId,
+	defineCronJob,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import {
 	type LoginFailure,
 	type LoginOutcome,
@@ -67,7 +73,7 @@ export type Credentials = {
 };
 
 export type SessionUser = {
-	readonly id: string;
+	readonly id: ActorId;
 	readonly name: string;
 };
 
@@ -187,7 +193,7 @@ export type SessionsOptions = {
 };
 
 const sessionRow = z.object({
-	user_id: z.string(),
+	user_id: actorIdSchema,
 	name: z.string(),
 	expires_at: z.date(),
 	deactivated_at: z.date().nullable(),
@@ -253,7 +259,7 @@ export async function createSessionsWithPasswordChecks(
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });
 	const recordFailedLogin = async (
-		user: string | null,
+		user: ActorId | null,
 		reason: LoggedLoginFailure,
 		logger: Logger,
 	): Promise<void> => {
@@ -268,7 +274,7 @@ export async function createSessionsWithPasswordChecks(
 		});
 	};
 	const refuseCredentials = async (
-		user: string | null,
+		user: ActorId | null,
 		reason: "unknown_user" | "wrong_password" | "deactivated_user",
 		logger: Logger,
 	): Promise<LogInResult> => {
@@ -326,7 +332,7 @@ export async function createSessionsWithPasswordChecks(
 				const creation = await createUserForOidcIdentity(transaction, {
 					identity,
 					name,
-					id: options.newId(),
+					id: actorId(options.newId()),
 					createdAt,
 				});
 				if (creation.outcome === "user_name_taken") return creation.outcome;
@@ -397,7 +403,7 @@ export async function createSessionsWithPasswordChecks(
 		},
 		logInWithOidcIdentity: async (identity, profile, logger) => {
 			const user = await findUserByOidcIdentity(options.sql, identity);
-			if (user?.isDeactivated) {
+			if (user?.isDeactivated === true) {
 				await recordFailedLogin(user.id, "deactivated_user", logger);
 				return { loggedIn: false, reason: "deactivated_user" };
 			}
@@ -465,7 +471,7 @@ export async function createSessionsWithPasswordChecks(
 					);
 					if (!locked.redeemable) return locked.reason;
 					const { invitation } = locked;
-					const user = { id: options.newId(), name: invited.name };
+					const user = { id: actorId(options.newId()), name: invited.name };
 					const creation = await insertHashedUser(transaction, {
 						...user,
 						passwordHash,

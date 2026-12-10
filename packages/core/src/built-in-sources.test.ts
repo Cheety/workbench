@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import type { ArtifactDescription } from "./artifact-format.ts";
+import type { ArtifactDescription, SourcePlugin } from "./artifact-format.ts";
 import {
 	readBuiltInSources,
 	removeEndedStagingDirectories,
@@ -105,7 +105,7 @@ async function writeSource(
 ): Promise<string> {
 	const directory = join(sourcesDirectory, publisher);
 	await mkdir(directory, { recursive: true });
-	const plugins = [];
+	const plugins: SourcePlugin[] = [];
 	for (const artifact of artifacts) {
 		const version = artifact.version ?? "1.2.0";
 		const fileName =

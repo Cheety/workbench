@@ -1,25 +1,32 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type Actor,
+	actorId,
 	defineOperation,
 	definePlugin,
 	defineRight,
 	OperationError,
 } from "@workbench/sdk";
 import { z } from "zod";
-import type { OperationResult } from "./operation-pipeline.ts";
+import type { OperationResult } from "./operation-call.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import {
 	type OperationHarness,
 	type PluginPackage,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
 
+const CHECKED_OPERATIONS = ["core.searchObjects"];
+
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
-const BOB: Actor = { kind: "user", id: "00000000-0000-4000-9000-000000000b0b" };
+const BOB: Actor = {
+	kind: "user",
+	id: actorId("00000000-0000-4000-9000-000000000b0b"),
+};
 
 const UNKNOWN_WORKSPACE = "00000000-0000-4000-8000-0000000000ff";
 
@@ -121,7 +128,7 @@ async function startInstance(): Promise<OperationHarness> {
 	harnesses.push(harness);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	await harness.createUser({ id: BOB.id, name: "bob" });
-	return harness;
+	return expectingDeclaredErrors(harness, CHECKED_OPERATIONS);
 }
 
 async function succeeded(

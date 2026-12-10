@@ -17,7 +17,16 @@ import {
 	queuePluginDataDeletion,
 	withdrawPluginDataDeletion,
 } from "./plugin-data-deletions.ts";
-import { isPluginId, pluginId, pluginIdParts } from "./plugin-id.ts";
+import {
+	isPluginId,
+	ownedNamePrefix,
+	type PluginId,
+	pluginIdParts,
+} from "./plugin-id.ts";
+import {
+	previewPluginUninstallationErrors,
+	uninstallPluginErrors,
+} from "./plugin-problems.ts";
 import { quote } from "./quote.ts";
 import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
 
@@ -40,7 +49,7 @@ const requestedUninstallation = z.object({
 
 type RequestedUninstallation = z.infer<typeof requestedUninstallation>;
 
-const uninstalledPlugin = z.object({
+export const uninstalledPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
@@ -49,7 +58,7 @@ const uninstalledPlugin = z.object({
 	isRestartPending: z.boolean(),
 });
 
-const uninstallationPreview = z.object({
+export const uninstallationPreview = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
@@ -75,7 +84,7 @@ const previewedRow = z.object({
 type Uninstalled = z.infer<typeof uninstalledPlugin>;
 
 function stillRequired(
-	plugin: string,
+	plugin: PluginId,
 	requiring: readonly string[],
 ): OperationError {
 	return new OperationError(
@@ -109,9 +118,10 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: z.object({ plugin: pluginInput }),
 			output: uninstallationPreview,
+			errors: previewPluginUninstallationErrors,
 			execute: async ({ plugin }, ctx) => {
-				const { publisher, name } = pluginIdParts(pluginId(plugin));
-				const prefix = `${plugin}.`;
+				const { publisher, name } = pluginIdParts(plugin);
+				const prefix = ownedNamePrefix(plugin);
 				const [previewed] = z
 					.array(previewedRow)
 					.max(1)
@@ -145,6 +155,7 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 			right: pluginManage.name,
 			input: requestedUninstallation,
 			output: uninstalledPlugin,
+			errors: uninstallPluginErrors,
 			auditSubject: uninstallationAudit,
 			execute: async ({ plugin, data }, ctx) => {
 				const removed = await removeInstallation(ctx.sql, plugin);
@@ -167,10 +178,10 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 
 async function removeInstallation(
 	sql: Sql,
-	plugin: string,
+	plugin: PluginId,
 ): Promise<RemovedRow> {
 	await sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
-	const { publisher, name } = pluginIdParts(pluginId(plugin));
+	const { publisher, name } = pluginIdParts(plugin);
 	const [removed] = z
 		.array(removedRow)
 		.max(1)
@@ -189,7 +200,7 @@ async function removeInstallation(
 
 async function chooseData(
 	sql: Sql,
-	plugin: string,
+	plugin: PluginId,
 	data: DataChoice,
 	now: Date,
 ): Promise<void> {

@@ -10,8 +10,6 @@ import {
 	type Ref,
 	Suspense,
 	useCallback,
-	useEffect,
-	useEffectEvent,
 	useImperativeHandle,
 	useMemo,
 	useRef,
@@ -34,8 +32,9 @@ import type {
 	SavedRegions,
 } from "./docking/docking-layout.ts";
 import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
-import { latestRequest } from "./latest-request.ts";
+import { useHeld } from "./held-value.ts";
 import { LayoutBar } from "./layout-bar.tsx";
+import { Loadable } from "./loadable.ts";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
@@ -50,7 +49,6 @@ import { PluginStylesheets } from "./plugin-stylesheets.ts";
 import type { OpenChannels, RealtimeChannels } from "./realtime-channels.ts";
 import { RegionContributionsProvider } from "./region-contributions.tsx";
 import {
-	findSession,
 	listActivePlugins,
 	logOut,
 	reportDefect,
@@ -59,34 +57,21 @@ import {
 import { type ListedSetting, listPersonalSettings } from "./settings-api.ts";
 import { SettingsDialog } from "./settings-dialog.tsx";
 import {
-	addressShowing,
 	isPluginAdministrationAddress,
 	PLUGIN_ADMINISTRATION_ADDRESS,
-	readAddress,
-	type ShownAddress,
 } from "./shell-address.ts";
 import {
 	showDefaultTheme,
-	showTheme,
 	THEME_SETTING_ID,
 	themeHintsOf,
-	themeOf,
 	themeSettingLabels,
 } from "./theme.ts";
-import {
-	adoptWorkspaceLayout,
-	findLayout,
-	findWorkspaceLayout,
-	listWorkspaceLayouts,
-	listWorkspaces,
-	publishLayout,
-	saveLayout,
-	shellWorkspaceOf,
-} from "./workspace-api.ts";
-import {
-	WorkspaceLayout,
-	type WorkspaceLayoutState,
-} from "./workspace-layout.ts";
+import { useChannelReconnects } from "./use-channel-reconnects.ts";
+import { useSessionCheck } from "./use-session-check.ts";
+import { useTheme } from "./use-theme.ts";
+import { useWindowOnline } from "./use-window-online.ts";
+import { useWorkspaceLayout } from "./use-workspace-layout.ts";
+import { shellWorkspaceOf } from "./workspace-api.ts";
 
 type ShellState =
 	| { readonly kind: "checking_session" }
@@ -102,7 +87,9 @@ type ShellState =
 	| { readonly kind: "failed"; readonly session: Session | null };
 
 export type ShellProps = {
+	/** Read once, when the shell mounts. */
 	readonly loadChunk: LoadChunk;
+	/** Read once, when the shell mounts. */
 	readonly requestChunkStatus: RequestChunkStatus;
 	readonly openChannels: OpenChannels;
 	readonly locale: Locale;
@@ -123,8 +110,8 @@ function ShellContent({
 	locale,
 }: ShellProps) {
 	const messages = useMessages(SHELL_MESSAGES);
-	const stylesheets = useMemo(() => new PluginStylesheets(document), []);
-	const chunks = useMemo(
+	const [stylesheets] = useState(() => new PluginStylesheets(document));
+	const [chunks] = useState(
 		() =>
 			new PluginChunks(
 				async (chunk) => {
@@ -137,16 +124,14 @@ function ShellContent({
 				requestChunkStatus,
 				reloadShell,
 			),
-		[loadChunk, requestChunkStatus, stylesheets],
 	);
 	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
 	const isOnline = useIsOnline();
-	const [wasOnline, setWasOnline] = useState(isOnline);
-	if (isOnline !== wasOnline) {
-		setWasOnline(isOnline);
-		if (isOnline && state.kind === "failed")
-			setState({ kind: "checking_session" });
-	}
+	useWindowOnline(() =>
+		setState((current) =>
+			current.kind === "failed" ? { kind: "checking_session" } : current,
+		),
+	);
 
 	const showLoggedOut = () => {
 		showDefaultTheme(document, themeHintsOf(window));
@@ -175,14 +160,18 @@ function ShellContent({
 			locale,
 		).then(
 			(plugins) => setState({ kind: "ready", session, active, plugins }),
-			() => setState({ kind: "failed", session }),
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setState({ kind: "failed", session });
+			},
 		);
 	};
 	const showFailed = useCallback(
 		(session: Session) => setState({ kind: "failed", session }),
 		[],
 	);
-	useSessionCheck(state.kind === "checking_session", {
+	useSessionCheck({
+		isChecking: state.kind === "checking_session",
 		onChecked: (session) =>
 			session === null ? showLoggedOut() : openSession(session),
 		onFailed: () => setState({ kind: "failed", session: null }),
@@ -233,122 +222,8 @@ function ShellContent({
 	}
 }
 
-type SessionCheck = {
-	readonly onChecked: (session: Session | null) => void;
-	readonly onFailed: () => void;
-};
-
-/**
- * Asks the instance for the session of the browser each time `isChecking`
- * turns true, and reports the session found, or null without one.
- */
-function useSessionCheck(isChecking: boolean, check: SessionCheck): void {
-	const onChecked = useEffectEvent(check.onChecked);
-	const onFailed = useEffectEvent(check.onFailed);
-	useEffect(() => {
-		if (!isChecking) return;
-		findSession().then(
-			(session) => onChecked(session),
-			() => onFailed(),
-		);
-	}, [isChecking]);
-}
-
 function reloadShell(): void {
 	window.location.reload();
-}
-
-function showInAddress(shown: ShownAddress): void {
-	window.history.replaceState(
-		null,
-		"",
-		addressShowing(new URL(window.location.href), shown),
-	);
-}
-
-/**
- * Shows the workspace layout the address names and keeps the address naming
- * the workspace and the workspace layout shown; reports a layout that cannot
- * be loaded through `onFailed`.
- */
-function useWorkspaceLayout(
-	session: Session,
-	layouts: readonly LayoutPlugin[],
-	onFailed: (session: Session) => void,
-): {
-	readonly state: WorkspaceLayoutState;
-	readonly workspaceLayout: WorkspaceLayout;
-} {
-	const [state, setState] = useState<WorkspaceLayoutState>({
-		kind: "loading",
-	});
-	const workspaceLayout = useMemo(
-		() =>
-			new WorkspaceLayout({
-				api: {
-					listWorkspaces: () => listWorkspaces(session),
-					findLayout: (workspace) => findLayout(session, workspace),
-					saveLayout: (workspace, layout) =>
-						saveLayout(session, workspace, layout),
-					listWorkspaceLayouts: (workspace) =>
-						listWorkspaceLayouts(session, workspace),
-					findWorkspaceLayout: (key) => findWorkspaceLayout(session, key),
-					adoptWorkspaceLayout: (key) => adoptWorkspaceLayout(session, key),
-					publishLayout: (workspace, name, layout) =>
-						publishLayout(session, workspace, name, layout),
-				},
-				layouts,
-				onChange: (changed) => {
-					setState(changed);
-					if (changed.kind === "shown" && changed.workspace !== null)
-						showInAddress({
-							workspace: changed.workspace,
-							workspaceLayout: changed.opened?.id ?? null,
-						});
-					if (changed.kind === "failed") onFailed(session);
-				},
-			}),
-		[session, layouts, onFailed],
-	);
-	useEffect(
-		() => workspaceLayout.start(readAddress(window.location.search)),
-		[workspaceLayout],
-	);
-	return { state, workspaceLayout };
-}
-
-/**
- * Shows the theme the user's settings name, and again each time the settings
- * dialog lists them, keeping it as the hint for the next page load; shows
- * light and drops the hint once the shell for the user closes. Returns the
- * function that shows the theme among the listed settings and drops any
- * listing still pending.
- */
-function useTheme(
-	session: Session,
-): (settings: readonly ListedSetting[]) => void {
-	const [latest] = useState(latestRequest);
-	const hints = useMemo(() => themeHintsOf(window), []);
-	useEffect(() => {
-		const isLatest = latest.start();
-		listPersonalSettings(session).then(
-			(settings) => {
-				if (isLatest()) showTheme(document, hints, themeOf(settings));
-			},
-			(error: unknown) => reportDefect(error, reportError),
-		);
-		return () => {
-			latest.start();
-			showDefaultTheme(document, hints);
-		};
-	}, [latest, session, hints]);
-	return useCallback(
-		(settings: readonly ListedSetting[]) => {
-			latest.start();
-			showTheme(document, hints, themeOf(settings));
-		},
-		[latest, hints],
-	);
 }
 
 type RealtimeConnection = {
@@ -386,24 +261,30 @@ function useReloadOnOtherPlugins(
 	channels: RealtimeChannels | null,
 	loaded: readonly ActivePlugin[],
 ): void {
-	useEffect(
-		() =>
-			channels?.watchReconnects(() => {
-				listActivePlugins().then(
-					(active) => {
-						if (!isSamePluginSet(loaded, active)) window.location.reload();
-					},
-					(error: unknown) => reportDefect(error, reportError),
-				);
-			}),
-		[channels, loaded],
-	);
+	useChannelReconnects(channels, () => {
+		listActivePlugins().then(
+			(active) => {
+				if (!isSamePluginSet(loaded, active)) window.location.reload();
+			},
+			(error: unknown) => reportDefect(error, reportError),
+		);
+	});
 }
 
 function useReloadOnReconnect(channels: RealtimeChannels | null): void {
-	useEffect(
-		() => channels?.watchReconnects(() => window.location.reload()),
-		[channels],
+	useChannelReconnects(channels, () => window.location.reload());
+}
+
+/**
+ * The personal settings of the session's user, loaded once for everything in
+ * the shell that shows them.
+ */
+function usePersonalSettings(
+	session: Session,
+): Loadable<readonly ListedSetting[]> {
+	return useHeld(
+		[session],
+		(session) => new Loadable(() => listPersonalSettings(session), reportError),
 	);
 }
 
@@ -414,7 +295,7 @@ function AdministeringPlugins({
 	readonly session: Session;
 	readonly openChannels: OpenChannels;
 }) {
-	useTheme(session);
+	useTheme(usePersonalSettings(session));
 	const channels = useChannels(openChannels);
 	return channels === null ? null : (
 		<PluginAdministrationPage session={session} channels={channels} />
@@ -469,7 +350,8 @@ function ReadyShell({
 		plugins.layouts,
 		onFailed,
 	);
-	const showListedTheme = useTheme(session);
+	const personalSettings = usePersonalSettings(session);
+	useTheme(personalSettings);
 	const settingLabels = useMemo(
 		() =>
 			new Map([
@@ -569,7 +451,7 @@ function ReadyShell({
 							session={session}
 							workspace={state.workspace}
 							labels={settingLabels}
-							onSettingsListed={showListedTheme}
+							personalSettings={personalSettings}
 						/>
 						<CommandCenter
 							session={session}
@@ -614,7 +496,10 @@ function ArrangedLayout({
 				user={session.user}
 				layout={layout}
 				logOut={() => {
-					logOut(session).then(onLoggedOut, onFailed);
+					logOut(session).then(onLoggedOut, (error: unknown) => {
+						reportDefect(error, reportError);
+						onFailed();
+					});
 				}}
 			/>
 		</DockingProvider>

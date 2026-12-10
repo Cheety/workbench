@@ -17,6 +17,10 @@ const listedOverrideSchema = z.object({
 	isApproved: z.boolean(),
 });
 
+export const overrideListSchema = z.object({
+	overrides: z.array(listedOverrideSchema),
+});
+
 export type ListedOverride = z.infer<typeof listedOverrideSchema>;
 
 export async function listOverrides(
@@ -28,8 +32,7 @@ export async function listOverrides(
 }
 
 export function listedOverridesOf(output: unknown): readonly ListedOverride[] {
-	return z.object({ overrides: z.array(listedOverrideSchema) }).parse(output)
-		.overrides;
+	return overrideListSchema.parse(output).overrides;
 }
 
 export type ShellPluginSources = {

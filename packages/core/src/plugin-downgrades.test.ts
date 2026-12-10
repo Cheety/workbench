@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
+import { actorId } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type FakeSource,
@@ -19,11 +21,24 @@ import {
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
 
-const ADMIN: Actor = { kind: "service_account", id: "admin" };
+const CHECKED_OPERATIONS = [
+	"core.addSource",
+	"core.installPlugin",
+	"core.activatePlugin",
+	"core.checkForUpdates",
+	"core.updatePlugin",
+	"core.uninstallPlugin",
+	"core.downgradePlugin",
+];
+
+const ADMIN: Actor = {
+	kind: "service_account",
+	id: actorId("00000000-0000-4000-a000-0000000ad312"),
+};
 
 const ALICE: Actor = {
 	kind: "user",
-	id: "00000000-0000-4000-9000-00000000a11c",
+	id: actorId("00000000-0000-4000-9000-00000000a11c"),
 };
 
 const SOURCE_FILE = "workbench-source.json";
@@ -152,7 +167,7 @@ async function installAndActivate(
 async function startWithGalleryUpdatedBeforeItsSnapshot(): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
-	const harness = await startOperationHarness({
+	const rawHarness = await startOperationHarness({
 		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
@@ -163,7 +178,8 @@ async function startWithGalleryUpdatedBeforeItsSnapshot(): Promise<Instance> {
 			maxArtifactBytes: 64 * 1024,
 		}),
 	});
-	stops.push(harness.stop);
+	stops.push(rawHarness.stop);
+	const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	const instance = { harness, source };
 	offer(instance, [

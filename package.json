@@ -7,7 +7,7 @@
 	],
 	"scripts": {
 		"check": "bun run style && bun run typecheck && bun run test",
-		"style": "biome ci .",
+		"style": "biome ci --error-on-warnings .",
 		"format": "biome check --write .",
 		"typecheck": "tsc --noEmit && tsc --noEmit --project tsconfig.client.json",
 		"test": "bun test",

@@ -8,7 +8,8 @@ import {
 	pluginNotInstalled,
 } from "./plugin-administration.ts";
 import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
-import { isPluginId, pluginId, pluginIdParts } from "./plugin-id.ts";
+import { isPluginId, type PluginId, pluginIdParts } from "./plugin-id.ts";
+import { downgradePluginErrors } from "./plugin-problems.ts";
 import { migrationsToRestore } from "./plugin-snapshot-restores.ts";
 import { failOnBrokenDependents } from "./plugin-updates.ts";
 import { quote } from "./quote.ts";
@@ -23,7 +24,7 @@ const confirmedDowngrade = z.object({
 
 type ConfirmedDowngrade = z.infer<typeof confirmedDowngrade>;
 
-const downgradedPlugin = z.object({
+export const downgradedPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
@@ -50,7 +51,7 @@ const downgradeAudit = (
 	plugin: { plugin, version, digest },
 });
 
-function notOlder(plugin: string, version: string, installed: string) {
+function notOlder(plugin: PluginId, version: string, installed: string) {
 	return new OperationError(
 		"conflict",
 		"plugin_downgrade_not_older",
@@ -58,7 +59,7 @@ function notOlder(plugin: string, version: string, installed: string) {
 	);
 }
 
-function dataDeletionPending(plugin: string) {
+function dataDeletionPending(plugin: PluginId) {
 	return new OperationError(
 		"conflict",
 		"plugin_data_deletion_pending",
@@ -66,7 +67,7 @@ function dataDeletionPending(plugin: string) {
 	);
 }
 
-function snapshotNotFound(plugin: string, version: string) {
+function snapshotNotFound(plugin: PluginId, version: string) {
 	return new OperationError(
 		"not_found",
 		"plugin_snapshot_not_found",
@@ -75,7 +76,7 @@ function snapshotNotFound(plugin: string, version: string) {
 }
 
 function snapshotNotRestorable(
-	plugin: string,
+	plugin: PluginId,
 	version: string,
 	missing: readonly string[],
 ) {
@@ -93,11 +94,12 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 		right: pluginManage.name,
 		input: confirmedDowngrade,
 		output: downgradedPlugin,
+		errors: downgradePluginErrors,
 		auditSubject: downgradeAudit,
 		execute: async ({ plugin, version }, ctx) => {
 			await waitForMigrationLock(ctx.sql);
 			await ctx.sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
-			const { publisher, name } = pluginIdParts(pluginId(plugin));
+			const { publisher, name } = pluginIdParts(plugin);
 			const [installed] = z
 				.array(installedRow)
 				.max(1)

@@ -1,5 +1,7 @@
 import { SETTING_LEVELS, type SettingLevel } from "@workbench/sdk";
 import { z } from "zod";
+import { CAMEL_CASE } from "./camel-case.ts";
+import type { EffectiveLevel } from "./effective-level.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { isRecord } from "./is-record.ts";
 import { findJsonSchemaReaderOf, type JsonSchema } from "./json-schema.ts";
@@ -56,8 +58,6 @@ function compareNames(left: string, right: string): number {
 	return left < right ? -1 : 1;
 }
 
-const SETTING_KEY = /^[a-z][a-zA-Z0-9]*$/;
-
 const MAX_SETTING_KEY_LENGTH = 64;
 
 export type SettingsRead = {
@@ -109,7 +109,7 @@ async function readSetting(
 	if (
 		typeof key !== "string" ||
 		key.length > MAX_SETTING_KEY_LENGTH ||
-		!SETTING_KEY.test(key)
+		!CAMEL_CASE.test(key)
 	)
 		return {
 			valid: false,
@@ -198,15 +198,12 @@ export type SettingValue = {
 };
 
 export type EffectiveValue = {
-	readonly level: SettingLevel | "default";
+	readonly level: EffectiveLevel;
 	readonly value: JsonValue;
 };
 
-const OVERRIDING_FIRST: readonly SettingLevel[] = [
-	"user",
-	"workspace",
-	"instance",
-];
+/** `SETTING_LEVELS` runs from instance to user; a later level overrides an earlier one. */
+const OVERRIDING_FIRST: readonly SettingLevel[] = SETTING_LEVELS.toReversed();
 
 /**
  * The values of a setting that count: those on a level the setting allows
@@ -233,7 +230,7 @@ export async function countingValues(
 export function effectiveValue(
 	setting: DeclaredSetting,
 	counting: readonly SettingValue[],
-	isLocked: boolean,
+	{ isLocked }: { readonly isLocked: boolean },
 ): EffectiveValue {
 	const levels: readonly SettingLevel[] = isLocked
 		? ["instance"]

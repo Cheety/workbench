@@ -1,5 +1,7 @@
+import type { ActorId } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdSchema } from "./actor-id.ts";
 import { type StoredUser, userNameSchema } from "./users.ts";
 
 const MAX_SUBJECT_LENGTH = 255;
@@ -19,7 +21,7 @@ export type OidcProfile = {
 export type NewOidcUser = {
 	readonly identity: OidcIdentity;
 	readonly name: string;
-	readonly id: string;
+	readonly id: ActorId;
 	readonly createdAt: Date;
 };
 
@@ -33,7 +35,7 @@ export type OidcUserCreation =
 
 export type NewOidcIdentityLink = {
 	readonly identity: OidcIdentity;
-	readonly user: string;
+	readonly user: ActorId;
 	readonly createdAt: Date;
 };
 
@@ -48,7 +50,7 @@ export type OidcIdentityLinkResult =
 
 const linkedUser = z
 	.object({
-		id: z.string(),
+		id: actorIdSchema,
 		name: z.string(),
 		deactivated_at: z.date().nullable(),
 	})
@@ -61,7 +63,7 @@ const linkedUser = z
 	);
 
 const createdUser = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	linked: z.boolean(),
 });

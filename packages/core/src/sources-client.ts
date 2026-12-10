@@ -2,12 +2,9 @@ import { z } from "zod";
 import { SOURCE_FORMAT } from "./artifact-format.ts";
 import type { Secret } from "./config.ts";
 import type { SetTimer } from "./hook-timeout.ts";
-import {
-	isPluginId,
-	PUBLISHER_PATTERN,
-	pluginId,
-	pluginIdParts,
-} from "./plugin-id.ts";
+import { type JsonText, parseJsonText } from "./json-text.ts";
+import { isPluginId, PUBLISHER_PATTERN, pluginIdParts } from "./plugin-id.ts";
+import { sha256Digest } from "./sha256-digest.ts";
 import { systemFailureReason } from "./system-error.ts";
 
 export const SOURCE_LIMITS = {
@@ -89,7 +86,7 @@ const sourceSchema = z
 				optional: z.record(z.string(), z.string()).optional(),
 				artifact: z.object({
 					url: z.url({ protocol: /^https?$/ }),
-					sha256: z.string().regex(/^[0-9a-f]{64}$/),
+					sha256: sha256Digest,
 				}),
 			}),
 		),
@@ -97,9 +94,7 @@ const sourceSchema = z
 	})
 	.refine(
 		({ publisher, plugins }) =>
-			plugins.every(
-				({ id }) => pluginIdParts(pluginId(id)).publisher === publisher,
-			),
+			plugins.every(({ id }) => pluginIdParts(id).publisher === publisher),
 		"Every plugin of a source must belong to its publisher",
 	);
 
@@ -322,14 +317,23 @@ async function readLimited(
 	return bytes;
 }
 
-function parsed(url: URL, bytes: Uint8Array): SourceFetch {
-	let json: unknown;
+function utf8JsonOf(bytes: Uint8Array): JsonText {
 	try {
-		json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-	} catch {
-		return failed("invalid", `the source at ${url.href} is not UTF-8 JSON`);
+		return parseJsonText(
+			new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+		);
+	} catch (error) {
+		// A fatal decoder reports bytes that are no UTF-8 as a TypeError.
+		if (error instanceof TypeError) return { parsed: false };
+		throw error;
 	}
-	const source = sourceSchema.safeParse(json);
+}
+
+function parsed(url: URL, bytes: Uint8Array): SourceFetch {
+	const json = utf8JsonOf(bytes);
+	if (!json.parsed)
+		return failed("invalid", `the source at ${url.href} is not UTF-8 JSON`);
+	const source = sourceSchema.safeParse(json.value);
 	if (!source.success)
 		return failed(
 			"invalid",

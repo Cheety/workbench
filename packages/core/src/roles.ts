@@ -1,4 +1,5 @@
 import {
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
@@ -76,6 +77,18 @@ export const defineRoleOperation = defineInstanceOperation({
 			}),
 	}),
 	output: z.object({ name: roleNameSchema, rights: z.array(z.string()) }),
+	errors: defineOperationErrors({
+		start_role_not_definable: {
+			kind: "rejected",
+			description:
+				"a start role takes its rights from the plugins and cannot be defined",
+		},
+		unknown_right: {
+			kind: "rejected",
+			description:
+				"no active plugin and not the core grants a named right through a role",
+		},
+	}),
 	execute: async ({ name, rights }, ctx) => {
 		if (isStartRole(name))
 			throw new OperationError(

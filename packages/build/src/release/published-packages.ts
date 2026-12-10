@@ -99,11 +99,23 @@ export class PackError extends Error {
 		super(message);
 		this.name = "PackError";
 	}
+
+	static causedBy(message: string, cause: unknown): PackError {
+		const error = new PackError(message);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
 
-export async function releaseOfTag(
+/** The release a tag names, checked against the packages of this repository. */
+export function releaseOfTag(tag: string): Promise<PackageRelease> {
+	return releaseOfTagIn(tag, PACKAGES_DIRECTORY);
+}
+
+/** As `releaseOfTag`, checked against the packages under `packagesDirectory`. */
+export async function releaseOfTagIn(
 	tag: string,
-	packagesDirectory: string = PACKAGES_DIRECTORY,
+	packagesDirectory: string,
 ): Promise<PackageRelease> {
 	const match = RELEASE_TAG.exec(tag);
 	const [, name, version] = match ?? [];
@@ -212,8 +224,9 @@ async function offeredVersionsOf(
 		});
 	} catch (error) {
 		if (error instanceof DOMException && error.name === "TimeoutError")
-			throw new PackError(
+			throw PackError.causedBy(
 				`${registry.url} did not answer within ${registry.timeoutMs} ms for ${dependency}`,
+				error,
 			);
 		throw error;
 	}

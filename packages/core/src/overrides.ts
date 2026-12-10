@@ -1,4 +1,5 @@
 import {
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	OVERRIDE_KINDS,
@@ -6,7 +7,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
-import { CAMEL_CASE } from "./command-name.ts";
+import { CAMEL_CASE, CAMEL_CASE_PATTERN } from "./camel-case.ts";
 import { isRecord } from "./is-record.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import {
@@ -24,7 +25,7 @@ const MAX_OVERRIDE_TARGET_LENGTH =
 	MAX_PLUGIN_ID_LENGTH + 1 + MAX_OVERRIDE_ID_LENGTH;
 
 const OVERRIDE_TARGET = new RegExp(
-	`^(${PLUGIN_ID_PATTERN})\\.[a-z][a-zA-Z0-9]*$`,
+	`^(${PLUGIN_ID_PATTERN})\\.${CAMEL_CASE_PATTERN}$`,
 );
 
 export type DeclaredOverride = {
@@ -149,7 +150,10 @@ const namedOverride = z.object({
 	plugin: z
 		.string()
 		.max(MAX_PLUGIN_ID_LENGTH)
-		.refine(isPluginId, "Not a plugin ID such as workbench/reference"),
+		.refine(
+			(plugin): boolean => isPluginId(plugin),
+			"Not a plugin ID such as workbench/reference",
+		),
 	kind: overrideKind,
 	target: z
 		.string()
@@ -164,7 +168,7 @@ type NamedOverride = z.infer<typeof namedOverride>;
 
 const approvalState = namedOverride.extend({ isApproved: z.boolean() });
 
-const listedOverrides = z.object({
+export const listedOverrides = z.object({
 	overrides: z.array(
 		z.object({
 			plugin: z.string(),
@@ -225,6 +229,7 @@ export function overrideOperationsOf(overrides: DeclaredOverrides) {
 		right: overrideRead.name,
 		input: z.object({}),
 		output: listedOverrides,
+		errors: defineOperationErrors({}),
 		execute: async (_input, ctx) => {
 			const approvals = z.array(approvalRow).parse(
 				await ctx.sql`
@@ -248,6 +253,16 @@ export function overrideOperationsOf(overrides: DeclaredOverrides) {
 		right: overrideAdminister.name,
 		input: namedOverride,
 		output: approvalState,
+		errors: defineOperationErrors({
+			override_not_found: {
+				kind: "not_found",
+				description: "no active plugin declares this override",
+			},
+			override_taken: {
+				kind: "conflict",
+				description: "another plugin already overrides the view or command",
+			},
+		}),
 		execute: async (named, ctx) => {
 			const { plugin, kind, target } = getOverride(overrides, named);
 			await ctx.sql`
@@ -279,6 +294,7 @@ export function overrideOperationsOf(overrides: DeclaredOverrides) {
 		right: overrideAdminister.name,
 		input: namedOverride,
 		output: approvalState,
+		errors: defineOperationErrors({}),
 		execute: async (named, ctx) => {
 			await ctx.sql`
 				DELETE FROM core.override_approvals

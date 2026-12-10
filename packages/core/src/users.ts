@@ -1,15 +1,21 @@
 import {
 	type Actor,
+	type ActorId,
+	actorId,
+	defineOperationErrors,
 	defineRight,
 	OperationError,
 	type Sql,
 	userDeactivated,
+	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { actorIdInputSchema, actorIdSchema } from "./actor-id.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
 import {
+	invalidCursorErrors,
 	newestFirstKeyset,
 	newestFirstPageRequest,
 	PAST_THE_NEWEST,
@@ -20,6 +26,7 @@ import {
 	type InstanceContext,
 } from "./operation-registry.ts";
 import { revokeChannelAccess } from "./realtime.ts";
+import { workspaceIdSchema } from "./workspace-id.ts";
 
 const MAX_USER_NAME_LENGTH = 200;
 
@@ -50,13 +57,6 @@ export class InvalidPasswordError extends Error {
 	constructor() {
 		super(PASSWORD_RULE);
 		this.name = "InvalidPasswordError";
-	}
-}
-
-export class UserNameTakenError extends Error {
-	constructor() {
-		super("another user has the name already");
-		this.name = "UserNameTakenError";
 	}
 }
 
@@ -100,25 +100,30 @@ export async function insertHashedUser(
 	return created.length === 0 ? "user_name_taken" : "created";
 }
 
+export type UserCreation =
+	| { readonly created: true; readonly id: ActorId }
+	| { readonly created: false; readonly reason: "user_name_taken" };
+
 export async function createUser(
 	sql: SQL,
 	user: NewUser,
 	sources: UserSources,
-): Promise<string> {
+): Promise<UserCreation> {
 	checkPassword(user.password);
-	const id = sources.newId();
+	const id = actorId(sources.newId());
 	const creation = await insertHashedUser(sql, {
 		id,
 		name: user.name,
 		passwordHash: await hashPassword(user.password.reveal()),
 		createdAt: sources.now(),
 	});
-	if (creation === "user_name_taken") throw new UserNameTakenError();
-	return id;
+	if (creation === "user_name_taken")
+		return { created: false, reason: creation };
+	return { created: true, id };
 }
 
 export type StoredUser = {
-	readonly id: string;
+	readonly id: ActorId;
 	readonly name: string;
 	readonly passwordHash: string | null;
 	readonly isDeactivated: boolean;
@@ -126,7 +131,7 @@ export type StoredUser = {
 
 const storedUserRow = z
 	.object({
-		id: z.string(),
+		id: actorIdSchema,
 		name: z.string(),
 		password_hash: z.string().nullable(),
 		deactivated_at: z.date().nullable(),
@@ -165,7 +170,7 @@ async function findHeldDeactivation(
 
 export async function isDeactivatedOrMissingUser(
 	sql: Sql,
-	id: string,
+	id: ActorId,
 ): Promise<boolean> {
 	if (!userId.safeParse(id).success) return true;
 	const found = await findHeldDeactivation(sql, id);
@@ -199,7 +204,7 @@ export const userManage = defineRight({
 });
 
 const describedUser = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	createdAt: z.iso.datetime(),
 	deactivatedAt: z.iso.datetime().nullable(),
@@ -208,7 +213,7 @@ const describedUser = z.object({
 type DescribedUser = z.infer<typeof describedUser>;
 
 const managedUserRow = z.object({
-	id: z.string(),
+	id: actorIdSchema,
 	name: z.string(),
 	created_at: z.date(),
 	deactivated_at: z.date().nullable(),
@@ -238,7 +243,7 @@ function onlyUserOf(rows: readonly unknown[]): ManagedUserRow | undefined {
 	return found;
 }
 
-async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+async function getUser(sql: Sql, id: ActorId): Promise<ManagedUserRow> {
 	const found = onlyUserOf(
 		await sql`
 			SELECT id, name, created_at, deactivated_at
@@ -249,7 +254,7 @@ async function getUser(sql: Sql, id: string): Promise<ManagedUserRow> {
 	return found;
 }
 
-async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
+async function holdUser(sql: Sql, id: ActorId): Promise<ManagedUserRow> {
 	const found = onlyUserOf(
 		await sql`
 			SELECT id, name, created_at, deactivated_at
@@ -261,9 +266,12 @@ async function holdUser(sql: Sql, id: string): Promise<ManagedUserRow> {
 	return found;
 }
 
-const memberWorkspaceRow = z.object({ workspace_id: z.string() });
+const memberWorkspaceRow = z.object({ workspace_id: workspaceIdSchema });
 
-async function workspacesOfMember(sql: Sql, member: Actor): Promise<string[]> {
+async function workspacesOfMember(
+	sql: Sql,
+	member: Actor,
+): Promise<WorkspaceId[]> {
 	return z
 		.array(memberWorkspaceRow)
 		.parse(
@@ -275,7 +283,7 @@ async function workspacesOfMember(sql: Sql, member: Actor): Promise<string[]> {
 		.map(({ workspace_id }) => workspace_id);
 }
 
-function manageableUser(ctx: InstanceContext, user: string): Actor {
+function manageableUser(ctx: InstanceContext, user: ActorId): Actor {
 	const member: Actor = { kind: "user", id: user };
 	if (ctx.isInstanceAdmin(member)) ctx.deny("instance_admin_user", member);
 	return member;
@@ -283,18 +291,45 @@ function manageableUser(ctx: InstanceContext, user: string): Actor {
 
 const affectedUser = (
 	_input: unknown,
-	{ id }: { readonly id: string },
+	{ id }: { readonly id: ActorId },
 ): AuditSubject => ({
 	...NO_AUDIT_SUBJECT,
 	member: { kind: "user", id },
+});
+
+const userNotFoundErrors = defineOperationErrors({
+	user_not_found: {
+		kind: "not_found",
+		description: "no user has this id",
+	},
+});
+
+export const activeUserErrors = defineOperationErrors({
+	...userNotFoundErrors,
+	user_deactivated: {
+		kind: "rejected",
+		description: "the user is deactivated and gets no further membership",
+	},
+});
+
+const instanceAdminUserErrors = defineOperationErrors({
+	instance_admin_user: {
+		kind: "rejected",
+		description:
+			"a user that is an instance admin is not deactivated or deleted",
+	},
 });
 
 export const deactivateUserOperation = defineInstanceOperation({
 	name: "deactivateUser",
 	kind: "mutation",
 	right: userManage.name,
-	input: z.object({ user: z.uuid() }),
+	input: z.object({ user: actorIdInputSchema }),
 	output: describedUser,
+	errors: defineOperationErrors({
+		...instanceAdminUserErrors,
+		...userNotFoundErrors,
+	}),
 	execute: async ({ user }, ctx) => {
 		const member = manageableUser(ctx, user);
 		const deactivated = onlyUserOf(
@@ -323,8 +358,16 @@ export const deleteUserOperation = defineInstanceOperation({
 	name: "deleteUser",
 	kind: "mutation",
 	right: userManage.name,
-	input: z.object({ user: z.uuid() }),
+	input: z.object({ user: actorIdInputSchema }),
 	output: deletedUser,
+	errors: defineOperationErrors({
+		...instanceAdminUserErrors,
+		...userNotFoundErrors,
+		user_not_deactivated: {
+			kind: "rejected",
+			description: "only a deactivated user is deleted",
+		},
+	}),
 	execute: async ({ user }, ctx) => {
 		manageableUser(ctx, user);
 		const held = await holdUser(ctx.sql, user);
@@ -379,6 +422,7 @@ export const listUsersOperation = defineInstanceOperation({
 		users: z.array(describedUser),
 		nextCursor: z.string().nullable(),
 	}),
+	errors: invalidCursorErrors,
 	execute: async (request, ctx) => {
 		const page = await pageOf(listedUsers, request, (after, upTo) => {
 			const { at, id } = after ?? PAST_THE_NEWEST;

@@ -1,6 +1,8 @@
 import {
 	isPluginId,
 	PLUGIN_ID_PATTERN,
+	type PluginId,
+	pluginId,
 	pluginSchemaName,
 } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
@@ -8,7 +10,7 @@ import { CORE_SCHEMA, type SchemaName } from "./schema-name.ts";
 
 export type Owner =
 	| { readonly kind: "core" }
-	| { readonly kind: "plugin"; readonly name: string };
+	| { readonly kind: "plugin"; readonly name: PluginId };
 
 export const CORE_OWNER: Owner = { kind: "core" };
 
@@ -20,8 +22,9 @@ export function isOwnerName(value: unknown): value is string {
 	return value === CORE_OWNER_NAME || isPluginId(value);
 }
 
+/** The owner a plugin is; throws `InvalidPluginIdError` when `name` is no plugin ID. */
 export function pluginOwner(name: string): Owner {
-	return { kind: "plugin", name };
+	return { kind: "plugin", name: pluginId(name) };
 }
 
 export function ownerName(owner: Owner): string {

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
-import { type Browser, chromium, type Page } from "playwright";
+import { type Browser, chromium, type Page, type Route } from "playwright";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
@@ -131,6 +131,12 @@ const PLUGIN_ADMINISTRATION = "?page=plugins";
 const PLUGIN_FILES = /\/plugins\//;
 
 const PLUGIN_LIST = /\/api\/plugins$/;
+
+const UPDATES_CHECK = "**/api/operations/core.checkForUpdates";
+
+const PLUGIN_DEACTIVATION = "**/api/operations/core.deactivatePlugin";
+
+const INSTALLED_PLUGINS = "**/api/operations/core.listInstalledPlugins";
 
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -1116,6 +1122,37 @@ describe("the plugin administration in a browser", () => {
 					SELECT setting FROM core.instance_setting_values
 					WHERE starts_with(setting, 'acme/gallery.')`,
 			}).toEqual({ violations: [], isGalleryListed: false, settings: [] });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps saying that a plugin could not be changed when an earlier check for updates is answered afterwards",
+		async () => {
+			const instance = await startInstance([LAYOUT, REFERENCE]);
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			const heldCheck = Promise.withResolvers<Route>();
+			await page.route(UPDATES_CHECK, (route) => heldCheck.resolve(route));
+			await page.route(PLUGIN_DEACTIVATION, (route) => route.abort());
+			const status = page.getByRole("status");
+			await page.getByRole("button", { name: "Check for updates" }).click();
+			const check = await heldCheck.promise;
+			await page
+				.getByRole("button", { name: `Deactivate ${REFERENCE}` })
+				.click();
+			await status
+				.getByText(`The plugin ${REFERENCE} could not be changed.`)
+				.waitFor();
+			const listedAfterTheCheck = page.waitForResponse(INSTALLED_PLUGINS);
+
+			await check.continue();
+
+			await (await listedAfterTheCheck).finished();
+			expect(await status.textContent()).toContain(
+				`The plugin ${REFERENCE} could not be changed.`,
+			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

@@ -1,0 +1,11 @@
+language js(typescript, jsx)
+
+or {
+	JsCatchClause() as $clause where {
+		$clause <: r"(?s)catch\s*\{.*",
+		register_diagnostic(span=$clause, message="A catch without a binding drops the cause. Bind the error and narrow, log, or pass it on as `cause`.", severity="error")
+	},
+	`$promise.catch(() => {})` as $call where {
+		register_diagnostic(span=$call, message="This rejection is dropped. Report it or handle the error it expects.", severity="error")
+	}
+}

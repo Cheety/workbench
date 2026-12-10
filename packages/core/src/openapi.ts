@@ -23,6 +23,7 @@ import { denialsOf } from "./operation-pipeline.ts";
 import {
 	byOperationName,
 	type OperationScope,
+	problemCodeOf,
 	type RegisteredOperation,
 } from "./operation-registry.ts";
 import { declaredOverridesOf } from "./overrides.ts";
@@ -750,7 +751,7 @@ function describeOperation(operation: RegisteredOperation): OpenApiOperation {
 				},
 			},
 			"401": UNAUTHENTICATED_RESPONSE,
-			...deniedResponsesOf(operation),
+			...refusedResponsesOf(operation),
 			default: {
 				description: "the operation failed",
 				headers: RESPONSE_HEADERS,
@@ -760,28 +761,72 @@ function describeOperation(operation: RegisteredOperation): OpenApiOperation {
 	};
 }
 
-function deniedResponsesOf(operation: RegisteredOperation): Responses {
-	const refusals: readonly Pick<Problem, "code" | "kind">[] = [
+type DocumentedProblem = Pick<Problem, "code" | "kind">;
+
+type DeclaredProblem = DocumentedProblem & { readonly description: string };
+
+function declaredProblemsOf(
+	operation: RegisteredOperation,
+): readonly DeclaredProblem[] {
+	return [...(operation.declaredErrors ?? [])].map(
+		([code, { kind, description }]) => ({
+			code: problemCodeOf(operation.owner, code),
+			kind,
+			description,
+		}),
+	);
+}
+
+function describeRefusals(
+	denials: readonly DocumentedProblem[],
+	declared: readonly DeclaredProblem[],
+): string {
+	return [
+		...(denials.length > 0
+			? [`the call was denied: ${denials.map(({ code }) => code).join(", ")}`]
+			: []),
+		...(declared.length > 0
+			? [
+					`the operation failed: ${declared.map(({ code, description }) => `${code} (${description})`).join(", ")}`,
+				]
+			: []),
+	].join("; ");
+}
+
+function refusedResponsesOf(operation: RegisteredOperation): Responses {
+	const denials: readonly DocumentedProblem[] = [
 		...denialsOf(operation),
 		REQUEST_PROBLEMS.invalid_csrf_token,
 	];
-	const codesByStatus = Map.groupBy(refusals, (failure) =>
-		String(statusOf(failure.kind)),
-	);
+	const declared = declaredProblemsOf(operation);
+	const statusOfProblem = ({ kind }: DocumentedProblem) => statusOf(kind);
+	const denialsByStatus = Map.groupBy(denials, statusOfProblem);
+	const declaredByStatus = Map.groupBy(declared, statusOfProblem);
+	const statuses = new Set([
+		...denialsByStatus.keys(),
+		...declaredByStatus.keys(),
+	]);
 	return Object.fromEntries(
-		[...codesByStatus].map(([status, failures]) => {
-			const codes = failures.map((failure) => failure.code);
+		[...statuses].map((status) => {
+			const denied = denialsByStatus.get(status) ?? [];
+			const failed = declaredByStatus.get(status) ?? [];
 			return [
-				status,
+				String(status),
 				{
-					description: `the call was denied: ${codes.join(", ")}`,
+					description: describeRefusals(denied, failed),
 					headers: RESPONSE_HEADERS,
 					content: {
 						[PROBLEM_CONTENT_TYPE]: {
 							schema: {
 								allOf: [
 									{ $ref: PROBLEM_DETAILS_REF },
-									{ properties: { code: { enum: codes } } },
+									{
+										properties: {
+											code: {
+												enum: [...denied, ...failed].map(({ code }) => code),
+											},
+										},
+									},
 								],
 							},
 						},

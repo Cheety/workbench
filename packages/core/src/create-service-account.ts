@@ -2,11 +2,7 @@ import { parseArgs } from "node:util";
 import { SQL } from "bun";
 import { z } from "zod";
 import { newApiToken } from "./api-tokens.ts";
-import {
-	type Config,
-	InvalidConfigError,
-	loadConfigFromEnvironment,
-} from "./config.ts";
+import { loadConfigFromEnvironment } from "./config.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
@@ -92,15 +88,12 @@ if (wanted === undefined) {
 	process.exit(1);
 }
 
-let config: Config;
-try {
-	config = loadConfigFromEnvironment(randomBytes);
-} catch (error) {
-	if (!(error instanceof InvalidConfigError)) throw error;
+const loaded = loadConfigFromEnvironment(randomBytes);
+if (!loaded.valid)
 	abort(logger, "invalid configuration, not creating a service account", {
-		issues: error.issues,
+		issues: loaded.issues,
 	});
-}
+const { config } = loaded;
 
 const migrated = await migrateCoreSchema(
 	{

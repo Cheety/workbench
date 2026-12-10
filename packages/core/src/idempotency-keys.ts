@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
-import { type Actor, defineCronJob, type OperationKind } from "@workbench/sdk";
+import {
+	type Actor,
+	defineCronJob,
+	type OperationKind,
+	type WorkspaceId,
+} from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { DAY_MS } from "./day.ts";
 import { isRecord } from "./is-record.ts";
 
 declare const idempotencyKeyBrand: unique symbol;
@@ -15,7 +21,7 @@ export const IDEMPOTENCY_KEY_RULE =
 
 const IDEMPOTENCY_KEY = new RegExp(IDEMPOTENCY_KEY_PATTERN);
 
-const RETENTION_MS = 86_400_000;
+const RETENTION_MS = DAY_MS;
 
 const MOST_REMOVED_PER_RUN = 10_000;
 
@@ -29,15 +35,19 @@ export type ParsedIdempotencyKey =
 	| { readonly valid: false };
 
 export function parseIdempotencyKey(value: string): ParsedIdempotencyKey {
-	if (!IDEMPOTENCY_KEY.test(value)) return { valid: false };
-	return { valid: true, key: value as IdempotencyKey };
+	if (!isIdempotencyKey(value)) return { valid: false };
+	return { valid: true, key: value };
+}
+
+function isIdempotencyKey(value: string): value is IdempotencyKey {
+	return IDEMPOTENCY_KEY.test(value);
 }
 
 export type IdempotentCall = {
 	readonly actor: Actor;
 	readonly key: IdempotencyKey;
 	readonly operation: string;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly input: unknown;
 	readonly calledAt: Date;
 };

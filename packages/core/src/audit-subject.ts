@@ -1,4 +1,4 @@
-import type { Actor, OverrideKind } from "@workbench/sdk";
+import type { Actor, OverrideKind, WorkspaceId } from "@workbench/sdk";
 import type { RoleName } from "./role-name.ts";
 
 export type AuditedApiTokenLimits = {
@@ -29,7 +29,7 @@ export const AUDITED_PLUGIN_DATA = ["kept", "deleted"] as const;
 export type AuditedPluginData = (typeof AUDITED_PLUGIN_DATA)[number];
 
 export type AuditSubject = {
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly member: Actor | null;
 	readonly role: RoleName | null;
 	readonly rights: readonly string[] | null;

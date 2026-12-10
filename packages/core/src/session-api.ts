@@ -1,9 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
+import type { ApiRequest } from "./api-request.ts";
 import { Secret } from "./config.ts";
-import type { ApiRequest, HttpApi } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
+import {
+	REFUSED_LOGIN_CODES,
+	UNREADABLE_CREDENTIALS_CODE,
+} from "./login-problems.ts";
 import {
 	type Problem,
 	problemResponse,
@@ -42,12 +46,6 @@ const NO_VALID_SESSION: Problem = {
 
 type RefusedLogin = Extract<LogInResult, { readonly loggedIn: false }>;
 
-const REFUSED_LOGINS: Record<RefusedLogin["reason"], Problem> = {
-	invalid_credentials: REQUEST_PROBLEMS.invalid_credentials,
-	throttled: REQUEST_PROBLEMS.login_throttled,
-	too_many_password_checks: REQUEST_PROBLEMS.too_many_password_checks,
-};
-
 export const credentialsSchema = z.object({
 	name: userNameSchema,
 	password: loginPasswordSchema,
@@ -64,7 +62,10 @@ export const openedSessionSchema = z.object({
 	expiresAt: z.iso.datetime(),
 });
 
-export type SessionAnswering = Pick<HttpApi, "sessions" | "isInstanceAdmin">;
+export type SessionAnswering = {
+	readonly sessions: Sessions;
+	readonly isInstanceAdmin: (actor: Actor) => boolean;
+};
 
 export type SessionRequest = Omit<ApiRequest, "path">;
 
@@ -227,7 +228,10 @@ async function logIn(
 		json.parsed ? json.value : undefined,
 	);
 	if (!given.success)
-		return problemResponse(REQUEST_PROBLEMS.invalid_input, correlationId);
+		return problemResponse(
+			REQUEST_PROBLEMS[UNREADABLE_CREDENTIALS_CODE],
+			correlationId,
+		);
 	const result = await sessions.logIn(
 		{ name: given.data.name, password: new Secret(given.data.password) },
 		logger,
@@ -240,7 +244,7 @@ async function logIn(
 
 function refusedLogin(result: RefusedLogin, correlationId: string): Response {
 	const response = problemResponse(
-		REFUSED_LOGINS[result.reason],
+		REQUEST_PROBLEMS[REFUSED_LOGIN_CODES[result.reason]],
 		correlationId,
 	);
 	return "retryAfterMs" in result

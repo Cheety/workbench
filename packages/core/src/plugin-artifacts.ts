@@ -21,14 +21,14 @@ import {
 	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
 import type { PluginDiscovery, PluginPackage } from "./discovered-plugins.ts";
+import { parseJsonText } from "./json-text.ts";
 import type { LoadFailure } from "./load-failures.ts";
-import { migrationsInOrder } from "./migration-files.ts";
+import { type Migration, migrationsInOrder } from "./migration-files.ts";
 import type { ArtifactCache } from "./plugin-cache.ts";
 import { importDefault } from "./plugin-discovery.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { isSemVerRange } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
-import type { Migration } from "./schema-migrations.ts";
 import { servedDirectoryClaims, servedPathOf } from "./served-plugin-files.ts";
 
 const CLIENT_DIRECTORY = `${ARTIFACT_CLIENT_DIRECTORY}/`;
@@ -47,7 +47,7 @@ export type LoadedPlugins = {
 };
 
 export type VerifiedArtifact = {
-	readonly description: ArtifactDescription;
+	readonly description: VerifiedDescription;
 	readonly archive: ReadonlyMap<string, Uint8Array>;
 	readonly catalog: ValidClientCatalog | undefined;
 };
@@ -74,6 +74,9 @@ const descriptionSchema = z.object({
 		.object({ entry: z.string(), stylesheet: z.string(), catalog: z.string() })
 		.nullable(),
 }) satisfies z.ZodType<ArtifactDescription>;
+
+/** An ArtifactDescription whose plugin IDs and ranges verifyArtifact has checked. */
+export type VerifiedDescription = z.infer<typeof descriptionSchema>;
 
 export function sha256Of(bytes: Uint8Array): string {
 	return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -189,6 +192,7 @@ async function extractArtifact(
 	if (actual !== digest)
 		throw new InvalidArtifactError(
 			`its SHA-256 digest ${actual} is not the ${digest} recorded when it was installed`,
+			"malformed",
 		);
 	const { description, archive, catalog } = verifyArtifact(bytes, {
 		pluginId,
@@ -228,6 +232,7 @@ function collisionFailure({
 }): LoadFailure {
 	const error = new InvalidArtifactError(
 		`its client files would lie below ${quote(directory)}, where those of ${quote(holder.pluginPackage.pluginId)} lie`,
+		"malformed",
 	);
 	return {
 		plugin: artifact.pluginPackage.pluginId,
@@ -239,13 +244,14 @@ function collisionFailure({
 function describedArtifact(
 	archive: ReadonlyMap<string, Uint8Array>,
 	expected: { readonly pluginId: string; readonly version: string },
-): ArtifactDescription {
+): VerifiedDescription {
 	const parsed = descriptionSchema.safeParse(
 		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE, "malformed"),
 	);
 	if (!parsed.success)
 		throw new InvalidArtifactError(
 			`${ARTIFACT_DESCRIPTION_FILE} is no valid description: ${z.prettifyError(parsed.error)}`,
+			"malformed",
 		);
 	const description = parsed.data;
 	const mismatch = `${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(expected.pluginId)} ${expected.version}`;
@@ -269,6 +275,7 @@ function describedArtifact(
 		if (!archive.has(path))
 			throw new InvalidArtifactError(
 				`${ARTIFACT_DESCRIPTION_FILE} names ${quote(path)}, which the archive lacks`,
+				"malformed",
 			);
 	}
 	const privateFiles = [
@@ -280,16 +287,19 @@ function describedArtifact(
 	if (served !== undefined)
 		throw new InvalidArtifactError(
 			`${quote(served)} lies inside ${CLIENT_DIRECTORY}, which the browser can fetch`,
+			"malformed",
 		);
 	if (description.client === null) return description;
 	const { entry, stylesheet } = description.client;
 	if (!entry.startsWith(CLIENT_DIRECTORY))
 		throw new InvalidArtifactError(
 			`the client entry ${quote(entry)} lies outside ${CLIENT_DIRECTORY}`,
+			"malformed",
 		);
 	if (!stylesheet.startsWith(CLIENT_DIRECTORY))
 		throw new InvalidArtifactError(
 			`the stylesheet ${quote(stylesheet)} lies outside ${CLIENT_DIRECTORY}`,
+			"malformed",
 		);
 	return description;
 }
@@ -349,11 +359,10 @@ function jsonIn(
 	const bytes = archive.get(path);
 	if (bytes === undefined)
 		throw new InvalidArtifactError(`the archive lacks ${quote(path)}`, problem);
-	try {
-		return JSON.parse(decoder.decode(bytes));
-	} catch {
+	const json = parseJsonText(decoder.decode(bytes));
+	if (!json.parsed)
 		throw new InvalidArtifactError(`${quote(path)} is not valid JSON`, problem);
-	}
+	return json.value;
 }
 
 function migrationsOf(

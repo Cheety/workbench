@@ -1,8 +1,10 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { z } from "zod";
 import {
 	callOperation,
 	type Session,
 	UnexpectedResponseError,
+	workspaceOperationPath,
 } from "./session.ts";
 
 const FOUND_OBJECTS_PAGE_SIZE = 20;
@@ -18,14 +20,16 @@ const foundObjectSchema = z.object({
 	title: z.string(),
 });
 
-const foundObjectsSchema = z.object({ objects: z.array(foundObjectSchema) });
+export const foundObjectsSchema = z.object({
+	objects: z.array(foundObjectSchema),
+});
 
 const linkedObjectSchema = z.object({
 	type: z.string(),
 	object: foundObjectSchema,
 });
 
-const linkPageSchema = z.object({
+export const linkPageSchema = z.object({
 	links: z.array(linkedObjectSchema),
 	nextCursor: z.string().nullable(),
 });
@@ -59,13 +63,9 @@ type LinkPageQuery = {
 
 export type LinkPageRequest = LinkPageQuery & { readonly cursor: string };
 
-function workspaceOperationPath(workspace: string, operation: string): string {
-	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;
-}
-
 export async function searchObjects(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	query: string,
 ): Promise<readonly FoundObject[]> {
 	const output = await callOperation(
@@ -78,7 +78,7 @@ export async function searchObjects(
 
 async function listLinkPage(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	{ object, direction, cursor }: LinkPageQuery,
 ): Promise<LinkPage> {
 	const key = { plugin: object.plugin, type: object.type, id: object.id };
@@ -109,7 +109,7 @@ function isObjectNotFound(error: unknown): boolean {
 
 export async function findObjectLinks(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	object: FoundObject,
 ): Promise<ObjectLinks> {
 	try {
@@ -134,7 +134,7 @@ export async function findObjectLinks(
 
 export async function findMoreLinks(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	request: LinkPageRequest,
 ): Promise<MoreLinks> {
 	try {

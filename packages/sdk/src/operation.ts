@@ -1,3 +1,4 @@
+import type { Actor } from "./actor.ts";
 import type { Collab } from "./collab.ts";
 import type { EventDefinition } from "./event.ts";
 import type { ExecOptions, ExecResult } from "./exec.ts";
@@ -8,44 +9,18 @@ import type {
 import type { JobDefinition } from "./job.ts";
 import type { ObjectRegister } from "./object.ts";
 import type { Realtime } from "./realtime.ts";
+import type { Schema } from "./schema.ts";
 import type { SecretScope, SecretValue } from "./secret.ts";
 import type { ProvidedService, ServiceContract } from "./service.ts";
 import type { SettingDefinition } from "./setting.ts";
+import type { Sql } from "./sql.ts";
+import type { WorkspaceId } from "./workspace-id.ts";
 
 export const OPERATION_KINDS = ["query", "mutation"] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
 export const OPERATION_TARGETS = ["object", "workspace"] as const;
 export type OperationTarget = (typeof OPERATION_TARGETS)[number];
-
-export type SchemaIssue = {
-	readonly message: string;
-	readonly path?:
-		| ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>
-		| undefined;
-};
-
-export type SchemaResult<Value> =
-	| { readonly value: Value; readonly issues?: undefined }
-	| { readonly issues: ReadonlyArray<SchemaIssue> };
-
-export type Schema<Value> = {
-	readonly "~standard": {
-		readonly version: 1;
-		readonly vendor: string;
-		readonly validate: (
-			value: unknown,
-		) => SchemaResult<Value> | Promise<SchemaResult<Value>>;
-	};
-};
-
-export const ACTOR_KINDS = ["user", "service_account"] as const;
-export type ActorKind = (typeof ACTOR_KINDS)[number];
-
-export type Actor = {
-	readonly kind: ActorKind;
-	readonly id: string;
-};
 
 export const START_ROLES = ["owner", "editor", "viewer"] as const;
 export type StartRole = (typeof START_ROLES)[number];
@@ -60,33 +35,50 @@ export function defineRight(definition: RightDefinition): RightDefinition {
 }
 
 export type AccessedObject = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly holder: Actor | null;
 };
 
 export type OperationAuth = {
+	/**
+	 * The object, once the actor may access it. Throws, failing the call with
+	 * `object_not_found` for `undefined` and for an object of another
+	 * workspace, and with `not_object_holder` for an object held by another
+	 * actor. The error is the pipeline's own and not exported: an operation
+	 * lets it pass. A denial it catches still fails the call once `execute`
+	 * returns.
+	 */
 	requireAccess<Accessed extends AccessedObject>(
 		object: Accessed | undefined,
 	): Accessed;
 };
 
-export type Sql = (
-	strings: TemplateStringsArray,
-	...values: readonly unknown[]
-) => Promise<readonly unknown[]>;
-
 export type OperationContext = {
 	readonly actor: Actor;
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly auth: OperationAuth;
 	readonly sql: Sql;
 	now(): Date;
 	newId(): string;
 	random(): number;
+	/**
+	 * Publishes the event with the mutation: handlers see it only after the
+	 * commit, never after a rollback. Throws if a query calls it, if the
+	 * calling plugin does not declare the event, or if the payload does not
+	 * match the event's schema. These are defects of the plugin, their errors
+	 * are not exported; uncaught, the call fails with `internal_error`.
+	 */
 	publish<Payload>(
 		event: EventDefinition<Payload>,
 		payload: Payload,
 	): Promise<void>;
+	/**
+	 * Enqueues the job with the mutation: it runs only after the commit, never
+	 * after a rollback. Throws if a query calls it, if the calling plugin does
+	 * not declare the job, or if the payload does not match the job's schema.
+	 * These are defects of the plugin, their errors are not exported;
+	 * uncaught, the call fails with `internal_error`.
+	 */
 	enqueue<Payload>(
 		job: JobDefinition<Payload>,
 		payload: Payload,
@@ -104,10 +96,33 @@ export type OperationContext = {
 	services<Service>(
 		contract: ServiceContract<Service>,
 	): readonly ProvidedService<Service>[];
+	/**
+	 * The contributions the instance accepted at its start for an extension
+	 * point of the calling plugin, by contributing plugin and then in the
+	 * order it declared them. Throws if the calling plugin does not declare
+	 * the extension point, also for a copy of the same name; the error is not
+	 * exported, and the call fails with `internal_error`.
+	 */
 	contributionsTo<Contribution>(
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
+	/**
+	 * The secret of the calling plugin in the scope, `null` if none is stored
+	 * there. Throws `UndeclaredCapabilityError` if the plugin does not declare
+	 * the capability `secrets`, and `UnopenableSecretError` if another key
+	 * than the instance's encrypted the secret.
+	 */
 	findSecret(scope: SecretScope, name: string): Promise<SecretValue | null>;
+	/**
+	 * Runs the binary without a shell and resolves with its exit code and
+	 * output, also for an exit code other than zero. Throws
+	 * `UndeclaredCapabilityError` if the plugin does not declare the binary,
+	 * `InvalidExecTimeoutError` for a timeout outside 1 to
+	 * `MAX_EXEC_TIMEOUT_MS`, both before a process starts;
+	 * `BinaryNotFoundError` if the binary is not on the PATH of the instance,
+	 * `ExecTimedOutError` and `ExecOutputTooLargeError` after the process was
+	 * killed.
+	 */
 	exec(
 		binary: string,
 		args: readonly string[],
@@ -122,6 +137,17 @@ export type OperationDefinition<Input, Output> = {
 	readonly right: string;
 	readonly input: Schema<Input>;
 	readonly output: Schema<Output>;
+	/**
+	 * The domain errors `execute` answers with, each under the code it throws
+	 * as an `OperationError`. Without the field the operation says nothing
+	 * about its errors. With it, the HTTP API description names each code
+	 * under the status of its kind, and an `OperationError` whose code is
+	 * missing here, or declared under another kind, is still answered as
+	 * thrown and logged as a warning. The instance does not load a plugin
+	 * whose declaration is not a record from a valid error code to a kind and
+	 * a description.
+	 */
+	readonly errors?: OperationErrors;
 	execute(input: Input, ctx: OperationContext): Promise<Output>;
 };
 
@@ -130,15 +156,6 @@ export function defineOperation<Input, Output>(
 ): OperationDefinition<Input, Output> {
 	return definition;
 }
-
-export type OperationInvocation = {
-	readonly workspace: string;
-	readonly input: unknown;
-};
-
-export type OperationInvoker = {
-	invoke(operation: string, invocation: OperationInvocation): Promise<unknown>;
-};
 
 export type OperationFailureKind =
 	| OperationErrorKind
@@ -168,9 +185,48 @@ export class InvokedOperationFailedError extends Error {
 	}
 }
 
-export type OperationErrorKind = "not_found" | "conflict" | "rejected";
+export const OPERATION_ERROR_KINDS = [
+	"not_found",
+	"conflict",
+	"rejected",
+] as const;
+export type OperationErrorKind = (typeof OPERATION_ERROR_KINDS)[number];
 
 const ERROR_CODE = /^[a-z][a-z0-9_]*$/;
+
+/** Whether an `OperationError` accepts the code: lowercase letters, digits and underscores, starting with a letter. */
+export function isOperationErrorCode(code: string): boolean {
+	return ERROR_CODE.test(code);
+}
+
+export type DeclaredOperationError = {
+	readonly kind: OperationErrorKind;
+	/** What went wrong, for the reader of the API description: a short English phrase. */
+	readonly description: string;
+};
+
+/** The domain errors of an operation by the code it throws, without the prefix of its plugin. */
+export type OperationErrors = Readonly<Record<string, DeclaredOperationError>>;
+
+/**
+ * Keeps the codes of the declaration as literal types, so that
+ * `OperationProblemCode` can name them.
+ */
+export function defineOperationErrors<const Errors extends OperationErrors>(
+	errors: Errors,
+): Errors {
+	return errors;
+}
+
+/**
+ * The codes a caller of the operation reads in `code` of the problem details
+ * for the declared errors: `<owner>.<code>`, the owner being the plugin ID or
+ * `core`. A `Record` over it makes a client decide on every declared code.
+ */
+export type OperationProblemCode<
+	Owner extends string,
+	Errors extends OperationErrors,
+> = `${Owner}.${keyof Errors & string}`;
 
 export class InvalidErrorCodeError extends Error {
 	constructor(code: string) {
@@ -186,10 +242,26 @@ export class OperationError extends Error {
 	readonly code: string;
 
 	constructor(kind: OperationErrorKind, code: string, detail: string) {
-		if (!ERROR_CODE.test(code)) throw new InvalidErrorCodeError(code);
+		if (!isOperationErrorCode(code)) throw new InvalidErrorCodeError(code);
 		super(detail);
 		this.name = "OperationError";
 		this.kind = kind;
 		this.code = code;
+	}
+
+	/**
+	 * The error that answers for `cause`, which the caller caught. The caller
+	 * of the operation gets kind, code and detail as from the constructor and
+	 * never the cause.
+	 */
+	static causedBy(
+		kind: OperationErrorKind,
+		code: string,
+		detail: string,
+		cause: unknown,
+	): OperationError {
+		const error = new OperationError(kind, code, detail);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
 	}
 }

@@ -4,6 +4,7 @@ import {
 	defineJob,
 	type JobDefinition,
 	type SchemaResult,
+	workspaceId,
 } from "@workbench/sdk";
 import { SQL } from "bun";
 import { z } from "zod";
@@ -36,7 +37,7 @@ import { createWorkspace } from "./workspaces.ts";
 
 const NOW = new Date("2026-11-27T09:00:00.000Z");
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const JOB = "00000000-0000-4000-b000-000000000001";
 

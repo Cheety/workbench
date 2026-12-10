@@ -1,11 +1,6 @@
 import { parseArgs } from "node:util";
 import { SQL } from "bun";
-import {
-	type Config,
-	InvalidConfigError,
-	loadConfigFromEnvironment,
-	Secret,
-} from "./config.ts";
+import { loadConfigFromEnvironment, Secret } from "./config.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
@@ -17,7 +12,6 @@ import {
 	createUser,
 	InvalidPasswordError,
 	PASSWORD_RULE,
-	UserNameTakenError,
 	userNameSchema,
 } from "./users.ts";
 
@@ -84,15 +78,12 @@ try {
 	exitWith(PASSWORD_RULE);
 }
 
-let config: Config;
-try {
-	config = loadConfigFromEnvironment(randomBytes);
-} catch (error) {
-	if (!(error instanceof InvalidConfigError)) throw error;
+const loaded = loadConfigFromEnvironment(randomBytes);
+if (!loaded.valid)
 	abort(logger, "invalid configuration, not creating a user", {
-		issues: error.issues,
+		issues: loaded.issues,
 	});
-}
+const { config } = loaded;
 
 const migrated = await migrateCoreSchema(
 	{
@@ -117,18 +108,18 @@ const sql = new SQL(config.databaseUrl.reveal(), {
 	connectionTimeout: CONNECTION_TIMEOUT_MS / 1000,
 	connection: { statement_timeout: STATEMENT_TIMEOUT_MS },
 });
-const user = await createUser(
+const creation = await createUser(
 	sql,
 	{ name, password },
 	{ now, newId: () => crypto.randomUUID() },
 )
 	.finally(() => sql.close())
-	.catch((error: unknown) => {
-		if (error instanceof UserNameTakenError)
-			abort(logger, "user not created", { reason: "name_taken" });
-		return abort(logger, "user not created", {
+	.catch((error: unknown) =>
+		abort(logger, "user not created", {
 			reason: "database_failed",
 			error: describeThrown(error),
-		});
-	});
-process.stdout.write(`${JSON.stringify({ user })}\n`);
+		}),
+	);
+if (!creation.created)
+	abort(logger, "user not created", { reason: "name_taken" });
+process.stdout.write(`${JSON.stringify({ user: creation.id })}\n`);

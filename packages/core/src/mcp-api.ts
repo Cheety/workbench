@@ -6,14 +6,14 @@ import {
 	ListToolsRequestSchema,
 	type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { OperationKind } from "@workbench/sdk";
-import type { AuthenticatedToken } from "./api-tokens.ts";
 import {
-	API_VERSION,
-	type ApiRequest,
-	authenticateRequest,
-	type HttpApi,
-} from "./http-api.ts";
+	isWorkspaceId,
+	type OperationKind,
+	type WorkspaceId,
+} from "@workbench/sdk";
+import type { ApiRequest } from "./api-request.ts";
+import type { AuthenticatedToken } from "./api-tokens.ts";
+import { API_VERSION, authenticateRequest, type HttpApi } from "./http-api.ts";
 import { IDEMPOTENCY_KEY_PATTERN } from "./idempotency-keys.ts";
 import {
 	INVALID_IDEMPOTENCY_KEY,
@@ -33,7 +33,6 @@ import {
 	toProblemDetails,
 } from "./problem-details.ts";
 import { quote } from "./quote.ts";
-import { isWorkspaceId } from "./workspaces.ts";
 
 export const MCP_PATH = "/api/mcp";
 
@@ -181,7 +180,7 @@ async function callTool(
 }
 
 type WorkspaceArgument =
-	| { readonly valid: true; readonly workspace: string | null }
+	| { readonly valid: true; readonly workspace: WorkspaceId | null }
 	| { readonly valid: false; readonly problem: Problem };
 
 function workspaceArgumentOf(
@@ -194,7 +193,7 @@ function workspaceArgumentOf(
 				? { valid: true, workspace: null }
 				: { valid: false, problem: WORKSPACE_NOT_EXPECTED };
 		case "workspace":
-			return typeof argument === "string" && isWorkspaceId(argument)
+			return isWorkspaceId(argument)
 				? { valid: true, workspace: argument }
 				: { valid: false, problem: INVALID_WORKSPACE_ARGUMENT };
 	}

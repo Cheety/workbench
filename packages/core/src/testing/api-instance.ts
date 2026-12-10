@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Actor } from "@workbench/sdk";
+import { type Actor, type ActorId, workspaceId } from "@workbench/sdk";
 import { SQL } from "bun";
 import { authenticateToken } from "../api-tokens.ts";
 import type { PluginClient } from "../client/client-catalog.ts";
@@ -17,6 +17,7 @@ import {
 	createOperationPipeline,
 	type OperationPipeline,
 } from "../operation-pipeline.ts";
+import { quote } from "../quote.ts";
 import { createRealtimeHub } from "../realtime-hub.ts";
 import { roleName } from "../role-name.ts";
 import {
@@ -49,7 +50,9 @@ import {
 	testSecretsKey,
 } from "./secrets-key.ts";
 
-export const API_INSTANCE_WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+export const API_INSTANCE_WORKSPACE = workspaceId(
+	"00000000-0000-4000-8000-00000000aaaa",
+);
 
 const NOW = new Date("2026-11-26T08:00:00.000Z");
 
@@ -76,7 +79,7 @@ export class OidcIdentityNotLinkedError extends Error {
 
 export type IdentifiedToken = {
 	readonly token: string;
-	readonly serviceAccountId: string;
+	readonly serviceAccountId: ActorId;
 	readonly apiTokenId: string;
 };
 
@@ -98,9 +101,9 @@ export type ApiInstance = {
 	issueToken(role: string): Promise<string>;
 	issueIdentifiedToken(role: string): Promise<IdentifiedToken>;
 	issueInstanceAdminToken(): Promise<IdentifiedToken>;
-	createUser(name: string, password: string): Promise<string>;
-	createInstanceAdminUser(name: string, password: string): Promise<string>;
-	linkOidcIdentity(user: string, subject: string): Promise<void>;
+	createUser(name: string, password: string): Promise<ActorId>;
+	createInstanceAdminUser(name: string, password: string): Promise<ActorId>;
+	linkOidcIdentity(user: ActorId, subject: string): Promise<void>;
 	setClock(now: Date): void;
 	post(
 		path: string,
@@ -324,12 +327,19 @@ async function startedApiInstance(
 		});
 		return issued;
 	};
-	const createTestUser = (name: string, password: string): Promise<string> =>
-		createUser(
+	const createTestUser = async (
+		name: string,
+		password: string,
+	): Promise<ActorId> => {
+		const creation = await createUser(
 			database.sql,
 			{ name, password: new Secret(password) },
 			{ now: () => clock, newId },
 		);
+		if (!creation.created)
+			throw new Error(`another user has the name ${quote(name)} already`);
+		return creation.id;
+	};
 	return {
 		url,
 		database,
@@ -349,7 +359,7 @@ async function startedApiInstance(
 		createUser: createTestUser,
 		createInstanceAdminUser: async (name, password) => {
 			const id = await createTestUser(name, password);
-			const config = loadConfig({
+			const loaded = loadConfig({
 				env: {
 					DATABASE_URL: database.url,
 					SECRETS_KEY: TEST_SECRETS_KEY,
@@ -358,7 +368,11 @@ async function startedApiInstance(
 				readSecretFile: (path) => readFileSync(path, "utf8"),
 				randomBytes: countingRandomBytes(),
 			});
-			instanceAdmins.push(...config.instanceAdmins);
+			if (!loaded.valid)
+				throw new Error(
+					`the configuration naming the user ${quote(id)} as instance admin is invalid`,
+				);
+			instanceAdmins.push(...loaded.config.instanceAdmins);
 			return id;
 		},
 		linkOidcIdentity: async (user, subject) => {

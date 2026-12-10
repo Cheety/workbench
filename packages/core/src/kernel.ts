@@ -1,4 +1,5 @@
 import {
+	type Capabilities,
 	DATABASE_CAPABILITY,
 	type DatabaseCapability,
 	type EventSubscriptionCapability,
@@ -25,7 +26,6 @@ import {
 	describeThrown,
 	summarize,
 	type ThrownError,
-	UNKNOWN_FAILURE_REASON,
 } from "./failure-reason.ts";
 import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import { type JobRegistry, registerJobs } from "./job-registry.ts";
@@ -52,7 +52,7 @@ import type { SecretsKey } from "./secrets-key.ts";
 import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { type DeclaredSettings, declaredSettingsOf } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
-import { systemFailureReason } from "./system-error.ts";
+import { describeSystemFailure } from "./system-error.ts";
 
 export type {
 	PluginDiscovery,
@@ -332,12 +332,9 @@ async function discoverPackages(
 		});
 		return { packages, rejected };
 	} catch (error) {
-		const reason = systemFailureReason(error);
 		options.logger.error(
 			"plugin discovery failed",
-			reason === UNKNOWN_FAILURE_REASON
-				? { reason, error: describeThrown(error) }
-				: { reason },
+			describeSystemFailure(error),
 		);
 		return { packages: [], rejected: [] };
 	}
@@ -412,16 +409,20 @@ function provideContext(
 			};
 		}
 	}
+	// The overloads state what `provide` builds under each name; the compiler
+	// takes that pairing on trust here, the kernel tests hold it.
+	function capability<Name extends keyof Capabilities>(
+		name: Name,
+	): Capabilities[Name];
+	function capability(name: string): unknown;
+	function capability(name: string): unknown {
+		if (!granted.has(name))
+			throw new UndeclaredCapabilityError(plugin.name, name);
+		return granted.get(name);
+	}
 	return {
 		provided: true,
-		context: {
-			capability: (name) => {
-				if (!granted.has(name))
-					throw new UndeclaredCapabilityError(plugin.name, name);
-				return granted.get(name);
-			},
-			activeOptionalDependencies,
-		},
+		context: { capability, activeOptionalDependencies },
 	};
 }
 

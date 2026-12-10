@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { ObjectPresence, ObjectRef } from "@workbench/sdk";
-import type { ChannelListener, PresenceSession } from "@workbench/sdk/client";
+import {
+	actorId,
+	type ChannelSubscriber,
+	type ObjectPresence,
+	type ObjectRef,
+	type PresenceSession,
+	workspaceId,
+} from "@workbench/sdk/client";
 import * as Y from "yjs";
 import { z } from "zod";
 import { isRecord } from "../is-record.ts";
@@ -16,7 +22,7 @@ import {
 	type SocketEvents,
 } from "./realtime-channels.ts";
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NOTES = "workbench/reference.notes";
 
@@ -50,7 +56,7 @@ const TOO_LARGE_PRESENCE = {
 };
 
 const ALICE_PRESENCE: ObjectPresence = {
-	actor: { kind: "user", id: "alice" },
+	actor: { kind: "user", id: actorId("00000000-0000-4000-9000-00000000a11c") },
 	...INITIAL_PRESENCE,
 };
 
@@ -104,7 +110,8 @@ class FakeServer {
 	}[] = [];
 
 	open = (events: SocketEvents): ChannelSocket => {
-		const socket = { events, sent: [] as unknown[], isClosed: false };
+		const sent: unknown[] = [];
+		const socket = { events, sent, isClosed: false };
 		this.sockets.push(socket);
 		return {
 			send: (text) => socket.sent.push(JSON.parse(text)),
@@ -135,7 +142,7 @@ class FakeServer {
 
 type Heard = { subscribed: number; messages: unknown[] };
 
-function listener(): ChannelListener & { readonly heard: Heard } {
+function listener(): ChannelSubscriber & { readonly heard: Heard } {
 	const heard: Heard = { subscribed: 0, messages: [] };
 	return {
 		heard,
@@ -446,7 +453,10 @@ describe("the object presence of the shell", () => {
 		server.answer(presenceFrame([ALICE_PRESENCE]));
 		session.update(UPDATED_PRESENCE);
 		const updatedPresent: ObjectPresence = {
-			actor: { kind: "user", id: "alice" },
+			actor: {
+				kind: "user",
+				id: actorId("00000000-0000-4000-9000-00000000a11c"),
+			},
 			...UPDATED_PRESENCE,
 		};
 		server.answer(presenceFrame([updatedPresent]));

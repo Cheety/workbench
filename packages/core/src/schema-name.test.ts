@@ -13,6 +13,6 @@ describe("schema names", () => {
 	test("accept a name of 63 characters", () => {
 		const longest = `plugin_${"a".repeat(56)}`;
 
-		expect(String(schemaName(longest))).toBe(longest);
+		expect<string>(schemaName(longest)).toBe(longest);
 	});
 });
