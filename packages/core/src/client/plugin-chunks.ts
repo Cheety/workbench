@@ -123,8 +123,12 @@ export class PluginChunks {
 	async #isMissing(chunk: string): Promise<boolean> {
 		try {
 			return (await this.#requestStatus(chunk)) === NOT_FOUND;
-		} catch {
-			return false;
+		} catch (error) {
+			// The check asks a second time for a chunk whose load already failed.
+			// Failing as well (offline, aborted) it tells nothing about the chunk,
+			// which then counts as failed with the error of its load.
+			if (error instanceof Error) return false;
+			throw error;
 		}
 	}
 }
