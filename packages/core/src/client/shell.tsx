@@ -32,7 +32,9 @@ import type {
 	SavedRegions,
 } from "./docking/docking-layout.ts";
 import { DockingProvider, useDockingLayout } from "./docking/region-dock.tsx";
+import { useHeld } from "./held-value.ts";
 import { LayoutBar } from "./layout-bar.tsx";
+import { Loadable } from "./loadable.ts";
 import { LoginForm } from "./login-form.tsx";
 import { SHELL_MESSAGES } from "./messages.ts";
 import { Notice } from "./notice.tsx";
@@ -52,6 +54,7 @@ import {
 	reportDefect,
 	type Session,
 } from "./session.ts";
+import { type ListedSetting, listPersonalSettings } from "./settings-api.ts";
 import { SettingsDialog } from "./settings-dialog.tsx";
 import {
 	isPluginAdministrationAddress,
@@ -272,6 +275,19 @@ function useReloadOnReconnect(channels: RealtimeChannels | null): void {
 	useChannelReconnects(channels, () => window.location.reload());
 }
 
+/**
+ * The personal settings of the session's user, loaded once for everything in
+ * the shell that shows them.
+ */
+function usePersonalSettings(
+	session: Session,
+): Loadable<readonly ListedSetting[]> {
+	return useHeld(
+		[session],
+		(session) => new Loadable(() => listPersonalSettings(session), reportError),
+	);
+}
+
 function AdministeringPlugins({
 	session,
 	openChannels,
@@ -279,7 +295,7 @@ function AdministeringPlugins({
 	readonly session: Session;
 	readonly openChannels: OpenChannels;
 }) {
-	useTheme(session);
+	useTheme(usePersonalSettings(session));
 	const channels = useChannels(openChannels);
 	return channels === null ? null : (
 		<PluginAdministrationPage session={session} channels={channels} />
@@ -334,7 +350,8 @@ function ReadyShell({
 		plugins.layouts,
 		onFailed,
 	);
-	const showListedTheme = useTheme(session);
+	const personalSettings = usePersonalSettings(session);
+	useTheme(personalSettings);
 	const settingLabels = useMemo(
 		() =>
 			new Map([
@@ -434,7 +451,7 @@ function ReadyShell({
 							session={session}
 							workspace={state.workspace}
 							labels={settingLabels}
-							onSettingsListed={showListedTheme}
+							personalSettings={personalSettings}
 						/>
 						<CommandCenter
 							session={session}
