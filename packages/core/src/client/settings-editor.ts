@@ -51,7 +51,7 @@ export type SettingsState = {
 };
 
 /** The settings before the user first opens them. */
-export const UNOPENED_SETTINGS: SettingsState = {
+const UNOPENED_SETTINGS: SettingsState = {
 	workspace: { kind: "none" },
 	personal: { kind: "none" },
 	instance: { kind: "hidden" },
@@ -60,7 +60,6 @@ export const UNOPENED_SETTINGS: SettingsState = {
 
 type Options = {
 	readonly api: SettingsApi;
-	readonly onChange: (state: SettingsState) => void;
 	/** Receives any failure but a refused call, such as an answer of the wrong form. */
 	readonly reportError: (error: unknown) => void;
 };
@@ -70,20 +69,32 @@ type Options = {
  * without one the personal settings, and, once asked for, the instance values
  * and locks of the instance admin.
  * Sends one change at a time and lists the settings again after each.
+ * React reads it through `useSyncExternalStore(subscribe, getSnapshot)`.
  */
 export class SettingsEditor {
 	readonly #api: SettingsApi;
-	readonly #onChange: (state: SettingsState) => void;
+	readonly #subscribers = new Set<{ readonly onChange: () => void }>();
 	readonly #reportError: (error: unknown) => void;
 	#workspace: string | null = null;
 	#generation = 0;
 	#state: SettingsState = UNOPENED_SETTINGS;
 
-	constructor({ api, onChange, reportError }: Options) {
+	constructor({ api, reportError }: Options) {
 		this.#api = api;
-		this.#onChange = onChange;
 		this.#reportError = reportError;
 	}
+
+	/** Calls `onChange` after each change of the state, until the returned function is called. */
+	readonly subscribe = (onChange: () => void): (() => void) => {
+		const subscriber = { onChange };
+		this.#subscribers.add(subscriber);
+		return () => {
+			this.#subscribers.delete(subscriber);
+		};
+	};
+
+	/** The settings shown: the same object until they change. */
+	readonly getSnapshot = (): SettingsState => this.#state;
 
 	open(workspace: string | null): void {
 		this.#workspace = workspace;
@@ -222,7 +233,7 @@ export class SettingsEditor {
 
 	#update(changed: Partial<SettingsState>): void {
 		this.#state = { ...this.#state, ...changed };
-		this.#onChange(this.#state);
+		for (const { onChange } of [...this.#subscribers]) onChange();
 	}
 }
 

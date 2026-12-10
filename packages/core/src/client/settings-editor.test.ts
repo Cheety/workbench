@@ -91,15 +91,16 @@ function instanceApi({
 }
 
 function editorOn(api: SettingsApi) {
-	const states: SettingsState[] = [];
 	const reported: unknown[] = [];
 	const editor = new SettingsEditor({
 		api,
-		onChange: (state) => states.push(state),
 		reportError: (error) => reported.push(error),
 	});
-	const latest = (): SettingsState | undefined => states.at(-1);
-	return { editor, states, latest, reported };
+	let latest: SettingsState | undefined;
+	editor.subscribe(() => {
+		latest = editor.getSnapshot();
+	});
+	return { editor, latest: () => latest, reported };
 }
 
 const BAD_GATEWAY = new UnexpectedResponseError(

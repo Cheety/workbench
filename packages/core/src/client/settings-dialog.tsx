@@ -1,5 +1,5 @@
 import { Button, useMessages } from "@workbench/ui";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useSyncExternalStore } from "react";
 import type { SettingLabelsByName } from "./client-plugins.ts";
 import { useHeld } from "./held-value.ts";
 import type { Loadable } from "./loadable.ts";
@@ -12,11 +12,7 @@ import {
 	listPersonalSettings,
 	listSettings,
 } from "./settings-api.ts";
-import {
-	SettingsEditor,
-	type SettingsState,
-	UNOPENED_SETTINGS,
-} from "./settings-editor.ts";
+import { SettingsEditor } from "./settings-editor.ts";
 import { SettingsPanel } from "./settings-panel.tsx";
 
 export type SettingsDialogProps = {
@@ -40,7 +36,6 @@ export function SettingsDialog({
 	const messages = useMessages(SHELL_MESSAGES);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const headingId = useId();
-	const [state, setState] = useState<SettingsState>(UNOPENED_SETTINGS);
 	const editor = useHeld(
 		[session, personalSettings],
 		(session, personalSettings) =>
@@ -55,9 +50,13 @@ export function SettingsDialog({
 						return answer;
 					},
 				},
-				onChange: setState,
 				reportError,
 			}),
+	);
+	const state = useSyncExternalStore(
+		editor.subscribe,
+		editor.getSnapshot,
+		editor.getSnapshot,
 	);
 	return (
 		<>
