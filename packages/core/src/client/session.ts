@@ -84,7 +84,14 @@ export function reportDefect(
 		reportError(error);
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+/**
+ * Asks the instance. A request that gets no answer rejects with
+ * `UnreachableInstanceError`; any answer, also one outside 2xx, resolves.
+ */
+export async function requestInstance(
+	path: string,
+	init?: RequestInit,
+): Promise<Response> {
 	try {
 		return await fetch(path, init);
 	} catch (error) {
@@ -93,7 +100,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
 }
 
 export async function findSession(): Promise<Session | null> {
-	const response = await request(SESSION_PATH);
+	const response = await requestInstance(SESSION_PATH);
 	if (response.status === UNAUTHENTICATED_STATUS) return null;
 	if (!response.ok)
 		throw new UnexpectedResponseError(SESSION_PATH, response.status, null);
@@ -104,7 +111,7 @@ export async function logIn(
 	name: string,
 	password: string,
 ): Promise<LoginResult> {
-	const response = await request(SESSION_PATH, {
+	const response = await requestInstance(SESSION_PATH, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ name, password }),
@@ -139,7 +146,7 @@ async function jsonOrUndefined(response: Response): Promise<unknown> {
 }
 
 export async function logOut(session: Session): Promise<void> {
-	const response = await request(SESSION_PATH, {
+	const response = await requestInstance(SESSION_PATH, {
 		method: "DELETE",
 		headers: { [CSRF_TOKEN_HEADER]: session.csrfToken },
 	});
@@ -168,7 +175,7 @@ export async function callOperation(
 	path: string,
 	input: unknown,
 ): Promise<unknown> {
-	const response = await request(path, {
+	const response = await requestInstance(path, {
 		method: "POST",
 		headers: {
 			"Content-Type": "application/json",
@@ -186,7 +193,7 @@ export async function callOperation(
 }
 
 export async function listActivePlugins(): Promise<readonly ActivePlugin[]> {
-	const response = await request(PLUGIN_LIST_PATH);
+	const response = await requestInstance(PLUGIN_LIST_PATH);
 	if (!response.ok)
 		throw new UnexpectedResponseError(PLUGIN_LIST_PATH, response.status, null);
 	return pluginListSchema

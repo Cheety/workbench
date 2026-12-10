@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { listExecutableOperations } from "./commands-api.ts";
 import {
 	callOperation,
 	findSession,
@@ -24,6 +25,7 @@ const REQUESTS: readonly (readonly [string, () => Promise<unknown>])[] = [
 		() => callOperation(SESSION, "/api/operations/core.listSources", {}),
 	],
 	["listing the active plugins", () => listActivePlugins()],
+	["listing the executable operations", () => listExecutableOperations("acme")],
 ];
 
 async function defectsOf(request: () => Promise<unknown>): Promise<unknown[]> {

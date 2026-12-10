@@ -7,6 +7,7 @@ import {
 } from "../command-name.ts";
 import {
 	callOperation,
+	requestInstance,
 	type Session,
 	UnexpectedResponseError,
 } from "./session.ts";
@@ -34,7 +35,7 @@ export async function listExecutableOperations(
 	workspace: string,
 ): Promise<ReadonlySet<string>> {
 	const path = `${workspacePath(workspace)}/operations`;
-	const response = await fetch(path);
+	const response = await requestInstance(path);
 	if (!response.ok)
 		throw new UnexpectedResponseError(path, response.status, null);
 	return new Set(
