@@ -211,8 +211,16 @@ Die Zeit, nach der der Core einen begonnenen Versuch, der weder gelang noch sche
 _Avoid_: Lease, Lock-Timeout, Visibility-Timeout
 
 **Worker-Prozess**:
-Ein Prozess aus demselben Image wie der Hauptprozess, der nur Jobs bestimmter Klassen oder Plugins aus der Job-Queue ausführt, nur Jobs der Plugin-Version nimmt, die er geladen hat, nie migriert und sich geordnet beendet, sobald sich die installierten Plugins ändern. Er verteilt Last, isoliert aber nicht.
+Ein Prozess aus demselben Image wie der Hauptprozess (`PROCESS_ROLE=worker`), der nur Jobs bestimmter Job-Klassen oder Plugins aus der Job-Queue ausführt, nur Jobs der Plugin-Version nimmt, die er geladen hat, nie migriert, keine Snapshots nimmt und sich geordnet beendet, sobald sich die aktiven Plugins ändern. Er verteilt Last, isoliert aber nicht.
 _Avoid_: Worker (allein), Hintergrunddienst, Sidecar
+
+**Job-Klasse**:
+Ein Name, den ein Plugin im Manifest (`jobClass`) für alle seine Jobs und Cron-Jobs angibt, etwa `heavy`; der Betreiber weist eine Job-Klasse mit `WORKER_JOB_CLASSES` den Worker-Prozessen zu, ohne die Plugins einzeln zu nennen.
+_Avoid_: Queue, Kanal, Priorität
+
+**Job-Anteil**:
+Die Jobs, die ein Prozess aus der Job-Queue nimmt: seine Rolle (`main` oder `worker`) und die Job-Klassen und Plugins der Worker-Prozesse; im Code `JobShare`, im Log von `worker started` das Feld `jobShare`. Der Hauptprozess nimmt alle Jobs außer denen der Worker-Prozesse, ein Worker-Prozess nur diese.
+_Avoid_: Filter, Zuständigkeit
 
 ## Inhalte
 

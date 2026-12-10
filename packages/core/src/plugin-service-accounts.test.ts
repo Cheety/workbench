@@ -39,6 +39,7 @@ import {
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { EVERY_JOB } from "./worker-jobs.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ADMIN: Actor = {
@@ -1407,6 +1408,7 @@ function jobQueueOf(database: FreshDatabase, plugins: RunningPlugins) {
 	return createJobQueue({
 		...sources,
 		cancellation: database.cancellation,
+		share: EVERY_JOB,
 		jobs: plugins.jobs,
 		hasCoreSchema: () => true,
 		newJobId: () => crypto.randomUUID(),

@@ -7,6 +7,8 @@ import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
+	checkSchemas,
+	isCoreSchemaMigrated,
 	type MigrationRunner,
 	migrateCoreSchema,
 	migrateSchemas,
@@ -613,4 +615,83 @@ describe("core schema migrations", () => {
 
 		expect(outcome).toBe("stopped");
 	});
+});
+
+describe("checking the migrations a Worker-Prozess needs", () => {
+	test("report a schema whose migrations the main process applied as migrated", async () => {
+		const database = await freshDatabase();
+		await migrateSchemas(
+			runnerFor(database.url, recordingLogger().logger),
+			[NOTES],
+			NOT_STOPPED,
+		);
+
+		const run = await checkSchemas(database.sql, [NOTES]);
+
+		expect(run).toEqual({
+			stopped: false,
+			outcomes: [
+				{ schema: schemaName("plugin_notes"), migrated: true, applied: [] },
+			],
+		});
+	});
+
+	test("report a schema with a migration not yet applied as not migrated, and apply nothing", async () => {
+		const database = await freshDatabase();
+		await migrateSchemas(
+			runnerFor(database.url, recordingLogger().logger),
+			[],
+			NOT_STOPPED,
+		);
+
+		const run = await checkSchemas(database.sql, [NOTES]);
+
+		expect(run).toEqual({
+			stopped: false,
+			outcomes: [
+				{
+					schema: schemaName("plugin_notes"),
+					migrated: false,
+					applied: [],
+					detail:
+						'migration "0001_create_notes.sql" of schema "plugin_notes" is not applied; only the main process migrates',
+				},
+			],
+		});
+		expect([
+			...(await database.sql`SELECT FROM information_schema.schemata WHERE schema_name = 'plugin_notes'`),
+		]).toEqual([]);
+	});
+
+	test.each([
+		["holds no core schema yet", {}, false],
+		[
+			"lacks a core migration",
+			{ "0002_create_tags.sql": "CREATE TABLE tags (id bigint);" },
+			false,
+		],
+		["holds every core migration", {}, true],
+	] as const)(
+		"report whether the core schema is migrated when the database %s",
+		async (situation, addedLater, isMigrated) => {
+			const database = await freshDatabase();
+			const applied = {
+				"0001_create_settings.sql":
+					"CREATE TABLE settings (key text PRIMARY KEY, value text NOT NULL);",
+			};
+			if (situation !== "holds no core schema yet")
+				await migrateCoreSchema(
+					runnerFor(database.url, recordingLogger().logger),
+					await coreMigrations(applied),
+					NOT_STOPPED,
+				);
+
+			const outcome = await isCoreSchemaMigrated(
+				database.sql,
+				await coreMigrations({ ...applied, ...addedLater }),
+			);
+
+			expect(outcome).toBe(isMigrated);
+		},
+	);
 });

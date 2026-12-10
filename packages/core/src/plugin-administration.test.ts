@@ -12,6 +12,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
+import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type OperationHarness,
 	type OperationResult,
@@ -355,6 +356,21 @@ describe("deactivating a plugin", () => {
 		});
 
 		expect(result).toMatchObject({ ok: true });
+	});
+});
+
+describe.each([
+	{ operation: "core.activatePlugin", plugin: "acme/weather" },
+	{ operation: "core.deactivatePlugin", plugin: "acme/kanban" },
+])("$operation", ({ operation, plugin }) => {
+	test("tells the Worker-Prozesse that the active plugins changed", async () => {
+		const harness = await startInstance();
+		const change = await listenForActivePluginsChange(harness.sql);
+
+		await succeeded(call(harness, ADMIN, operation, { plugin }));
+
+		await change.notified;
+		await change.stop();
 	});
 });
 

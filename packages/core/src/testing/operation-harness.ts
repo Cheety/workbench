@@ -55,6 +55,7 @@ export type {
 	OperationResult,
 } from "../operation-pipeline.ts";
 
+import { EVERY_JOB } from "../worker-jobs.ts";
 import { testSecretsKey } from "./secrets-key.ts";
 
 export type {
@@ -72,6 +73,7 @@ export {
 	OFFLINE_SOURCES,
 	startFakeSource,
 } from "./fake-source.ts";
+
 export { type ManualTimer, manualTimer } from "./manual-timer.ts";
 
 export type OperationHarnessOptions = {
@@ -329,6 +331,7 @@ function harnessOf(
 	const jobQueue = createJobQueue({
 		sql: database.sql,
 		cancellation: database.cancellation,
+		share: EVERY_JOB,
 		jobs: plugins.jobs,
 		hasCoreSchema: () => true,
 		now,

@@ -30,10 +30,22 @@ export type RegisteredCronJob = {
 
 export type RegisteredJob = RegisteredEnqueuedJob | RegisteredCronJob;
 
+/**
+ * The plugin that declares a job, as the instance loaded it: its ID, its
+ * version and the Job-Klasse its manifest suggests (`null` without one).
+ */
+export type JobPlugin = {
+	readonly name: string;
+	readonly version: string;
+	readonly jobClass: string | null;
+};
+
 export type JobRegistry = {
 	find(name: string): RegisteredJob | undefined;
 	names(): readonly string[];
 	cronJobs(): readonly RegisteredCronJob[];
+	/** The loaded plugin that declares the job; `null` for a job of the core or of no loaded plugin. */
+	pluginOf(name: string): JobPlugin | null;
 };
 
 export class JobNotRegisteredError extends Error {
@@ -206,13 +218,24 @@ function invalid(problem: string): { valid: false; problem: string } {
 	return { valid: false, problem };
 }
 
-export function registerJobs(jobs: readonly RegisteredJob[]): JobRegistry {
+export function registerJobs(
+	jobs: readonly RegisteredJob[],
+	plugins: readonly JobPlugin[],
+): JobRegistry {
 	const byName = new Map(jobs.map((job) => [job.name, job] as const));
+	const pluginsByName = new Map(
+		plugins.map((plugin) => [plugin.name, plugin] as const),
+	);
 	const names = [...byName.keys()];
 	const cronJobs = jobs.filter((job) => job.kind === "cron");
 	return {
 		find: (name) => byName.get(name),
 		names: () => names,
 		cronJobs: () => cronJobs,
+		pluginOf: (name) => {
+			const owner = byName.get(name)?.owner;
+			if (owner?.kind !== "plugin") return null;
+			return pluginsByName.get(owner.name) ?? null;
+		},
 	};
 }

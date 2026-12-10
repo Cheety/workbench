@@ -147,15 +147,22 @@ export async function startPlugins(
 		]),
 		settings,
 		events,
-		jobs: registerJobs([
-			...active.flatMap((plugin) => plugin.jobs),
-			...coreJobs(
-				events,
-				{ sources: options.sources, secretsKey: options.secretsKey },
-				options.hookTimeout,
-				logger,
-			),
-		]),
+		jobs: registerJobs(
+			[
+				...active.flatMap((plugin) => plugin.jobs),
+				...coreJobs(
+					events,
+					{ sources: options.sources, secretsKey: options.secretsKey },
+					options.hookTimeout,
+					logger,
+				),
+			],
+			active.map(({ name, version, jobClass }) => ({
+				name,
+				version,
+				jobClass,
+			})),
+		),
 		services: registerServices(active.flatMap((plugin) => plugin.services)),
 		contributions,
 		deactivate: () => {

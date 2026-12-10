@@ -52,6 +52,7 @@ import type {
 	SourcesClient,
 	SourceToken,
 } from "./sources-client.ts";
+import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
 
 export type SourceReading = {
 	readonly sources: SourcesClient;
@@ -527,6 +528,7 @@ export function updatePluginOperationOf(
 					AND source_id = ${source.id}
 				RETURNING 1`;
 			if (updated === undefined) throw installationChanged(input.plugin);
+			await notifyInstalledPluginsChanged(ctx.sql);
 			return {
 				plugin: input.plugin,
 				version: input.version,

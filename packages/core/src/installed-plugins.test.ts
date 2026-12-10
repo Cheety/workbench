@@ -486,6 +486,24 @@ describe("loading the active plugins", () => {
 		);
 	});
 
+	test("names the version and digest of each plugin it loads", async () => {
+		const sources = await temporaryDirectory("workbench-sources-");
+		const cache = await startedCache();
+		await writeSource(sources, "acme", [
+			{ id: "acme/layout", essential: true },
+		]);
+		await installBuiltInPluginsOnFirstStart(
+			database.sql,
+			installing(sources).installation,
+		);
+		const [installed] =
+			await database.sql`SELECT version, digest FROM core.plugins`;
+
+		const { loaded } = await loadActivePlugins(database.sql, cache);
+
+		expect(loaded).toEqual([{ plugin: "acme/layout", ...installed }]);
+	});
+
 	test("keeps the plugin of an instance started before loadable after a later start no longer marks it active", async () => {
 		const sources = await temporaryDirectory("workbench-sources-");
 		const sharedCache = await temporaryDirectory("workbench-cache-");

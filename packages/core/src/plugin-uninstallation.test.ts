@@ -7,6 +7,7 @@ import {
 	deleteDataOfUninstalledPlugins,
 	pluginsWithDataDeletion,
 } from "./plugin-data-deletions.ts";
+import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
 	type FakeSource,
 	manualTimer,
@@ -356,6 +357,16 @@ describe("uninstalling a plugin with its data", () => {
 		expect(await installedPluginIds(instance.harness)).toEqual([]);
 		expect(await schemaOfGallery(instance.harness)).toEqual(NO_SCHEMA);
 		expect(await rowsOf(instance.harness, GALLERY)).toEqual(NO_ROWS);
+	});
+
+	test("tells the Worker-Prozesse that the installed plugins changed", async () => {
+		const instance = await startInstance();
+		const change = await listenForActivePluginsChange(instance.harness.sql);
+
+		await succeeded(uninstall(instance, "delete"));
+
+		await change.notified;
+		await change.stop();
 	});
 
 	test("leaves the data of other plugins", async () => {
