@@ -34,48 +34,20 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 
 export type UnreadyStartupStatus = "starting" | "failed";
 
-type RequestProblemCode =
-	| "route_not_found"
-	| "method_not_allowed"
-	| "unauthenticated"
-	| "invalid_credentials"
-	| "invalid_csrf_token"
-	| "foreign_origin"
-	| "websocket_required"
-	| "login_throttled"
-	| "too_many_password_checks"
-	| "invalid_oidc_response"
-	| "oidc_user_name_taken"
-	| "oidc_user_name_missing"
-	| "user_deactivated"
-	| "oidc_provider_failed"
-	| "invalid_invitation"
-	| "user_name_taken"
-	| "redemption_throttled"
-	| "unsupported_media_type"
-	| "malformed_path"
-	| "invalid_workspace_id"
-	| "invalid_input"
-	| "body_too_large"
-	| "instance_not_ready"
-	| "internal_error";
+type RequestProblem<C> = Problem & { readonly code: C };
 
-type RequestProblem<C extends RequestProblemCode> = Problem & {
-	readonly code: C;
+/** Every problem stands under its own code; one that depends on the startup status stands there once per status. */
+type KeyedByCode<T> = {
+	readonly [C in keyof T]:
+		| RequestProblem<C>
+		| Readonly<Record<UnreadyStartupStatus, RequestProblem<C>>>;
 };
 
-type RequestProblemTypes = {
-	readonly [C in Exclude<
-		RequestProblemCode,
-		"instance_not_ready"
-	>]: RequestProblem<C>;
-} & {
-	readonly instance_not_ready: Readonly<
-		Record<UnreadyStartupStatus, RequestProblem<"instance_not_ready">>
-	>;
-};
+function keyedByCode<const T extends KeyedByCode<T>>(problems: T): T {
+	return problems;
+}
 
-function requestProblem<C extends RequestProblemCode>(
+function requestProblem<C extends string>(
 	code: C,
 	kind: ProblemKind,
 	detail: string,
@@ -83,7 +55,7 @@ function requestProblem<C extends RequestProblemCode>(
 	return { code, kind, detail, issues: [] };
 }
 
-export const REQUEST_PROBLEMS = {
+export const REQUEST_PROBLEMS = keyedByCode({
 	route_not_found: requestProblem(
 		"route_not_found",
 		"not_found",
@@ -211,7 +183,9 @@ export const REQUEST_PROBLEMS = {
 		"internal",
 		"the request failed for an internal reason",
 	),
-} as const satisfies RequestProblemTypes;
+});
+
+export type RequestProblemCode = keyof typeof REQUEST_PROBLEMS;
 
 const PROBLEM_TYPE_PREFIX = "urn:workbench:problem:";
 
