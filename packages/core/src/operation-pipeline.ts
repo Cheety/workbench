@@ -45,10 +45,11 @@ import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
 import { objectRegisterOf } from "./object-register.ts";
-import type {
-	OperationCall,
-	OperationFailure,
-	OperationResult,
+import {
+	type OperationCall,
+	type OperationFailure,
+	type OperationResult,
+	WORKSPACE_NOT_FOUND,
 } from "./operation-call.ts";
 import type {
 	NestedPipeline,
@@ -79,7 +80,6 @@ import type { SettingLookup } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
-import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 type CallInScope = OperationCall & { readonly workspace: WorkspaceId | null };
 
