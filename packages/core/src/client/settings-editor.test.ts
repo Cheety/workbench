@@ -67,6 +67,11 @@ type Instance = {
 	readonly answer?: () => Promise<SettingChangeAnswer>;
 };
 
+/** What the editor asks the instance, and the request of the shell for the personal settings. */
+type InstanceApi = SettingsApi & {
+	readonly listPersonalSettings: () => Promise<readonly ListedSetting[]>;
+};
+
 function instanceApi({
 	settings,
 	personalSettings,
@@ -75,7 +80,7 @@ function instanceApi({
 }: Instance) {
 	const listed: string[] = [];
 	const changes: SettingChange[] = [];
-	const api: SettingsApi = {
+	const api: InstanceApi = {
 		listSettings: (workspace) => {
 			listed.push(workspace);
 			return settings();
@@ -91,21 +96,22 @@ function instanceApi({
 	return { api, listed, changes };
 }
 
-function editorOn(api: SettingsApi) {
+function editorOn(api: InstanceApi) {
 	const reported: unknown[] = [];
+	const personalSettings = new Loadable(
+		() => api.listPersonalSettings(),
+		(error) => reported.push(error),
+	);
 	const editor = new SettingsEditor({
 		api,
-		personalSettings: new Loadable(
-			() => api.listPersonalSettings(),
-			(error) => reported.push(error),
-		),
+		personalSettings,
 		reportError: (error) => reported.push(error),
 	});
 	let latest: SettingsState | undefined;
 	editor.subscribe(() => {
 		latest = editor.getSnapshot();
 	});
-	return { editor, latest: () => latest, reported };
+	return { editor, personalSettings, latest: () => latest, reported };
 }
 
 const BAD_GATEWAY = new UnexpectedResponseError(
@@ -209,6 +215,41 @@ describe("the settings of the shell", () => {
 				outcome: { kind: "changed" },
 			},
 		]);
+	});
+
+	test("hands out the same state until the settings shown change", async () => {
+		const { api } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			personalSettings: async () => [THEME],
+		});
+		const { editor } = editorOn(api);
+		editor.open(null);
+		await settled();
+
+		const shown = editor.getSnapshot();
+
+		expect(editor.getSnapshot()).toBe(shown);
+	});
+
+	test("asks for the personal settings once after a change, for the dialog and for what else shows them", async () => {
+		let requests = 0;
+		const { api } = instanceApi({
+			settings: async () => [NOTE_ORDER],
+			personalSettings: async () => {
+				requests += 1;
+				return [THEME];
+			},
+		});
+		const { editor, personalSettings } = editorOn(api);
+		personalSettings.watch(() => {});
+		editor.open(null);
+		await settled();
+		const before = requests;
+
+		editor.set("user", "core.theme", "dark");
+		await settled();
+
+		expect(requests - before).toBe(1);
 	});
 
 	test.each([

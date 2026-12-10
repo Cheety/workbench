@@ -1,5 +1,5 @@
 import type { SettingLevel } from "@workbench/sdk";
-import type { Loadable } from "./loadable.ts";
+import type { Loadable, LoadableState } from "./loadable.ts";
 import { reportDefect } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
 import type {
@@ -12,7 +12,6 @@ import type {
 
 export type SettingsApi = {
 	listSettings(workspace: string): Promise<readonly ListedSetting[]>;
-	listPersonalSettings(): Promise<readonly ListedSetting[]>;
 	listInstanceSettings(): Promise<InstanceSettings>;
 	changeSetting(change: SettingChange): Promise<SettingChangeAnswer>;
 };
@@ -52,18 +51,48 @@ export type SettingsState = {
 };
 
 /** The settings before the user first opens them. */
-const UNOPENED_SETTINGS: SettingsState = {
-	workspace: { kind: "none" },
-	personal: { kind: "none" },
+const NOT_LISTED = { kind: "none" } as const;
+
+const LISTING = { kind: "loading" } as const;
+
+const NOT_LISTABLE = { kind: "failed" } as const;
+
+/** What the editor finds out itself; the personal settings come from the shell. */
+type OwnState = Omit<SettingsState, "personal">;
+
+const UNOPENED_SETTINGS: OwnState = {
+	workspace: NOT_LISTED,
 	instance: { kind: "hidden" },
 	outcome: null,
+};
+
+function listedAs(
+	personal: LoadableState<readonly ListedSetting[]>,
+): ListedSettingsState {
+	switch (personal.kind) {
+		case "loading":
+			return LISTING;
+		case "loaded":
+			return { kind: "shown", settings: personal.value };
+		case "failed":
+			return NOT_LISTABLE;
+	}
+}
+
+/** The state shown, kept with what it was made of, to tell when to make it anew. */
+type Shown = {
+	readonly own: OwnState;
+	readonly personal: LoadableState<readonly ListedSetting[]> | null;
+	readonly state: SettingsState;
 };
 
 type Options = {
 	readonly api: SettingsApi;
 	/**
-	 * The personal settings the shell holds for everything that shows them;
-	 * the editor says that they changed after each change of a setting.
+	 * The personal settings the shell holds for everything that shows them.
+	 * The editor shows them without a workspace, watches them while someone
+	 * subscribes to it, and says that they changed after each change of a
+	 * setting; it never asks the instance for them itself.
 	 */
 	readonly personalSettings: Loadable<readonly ListedSetting[]>;
 	/** Receives any failure but a refused call, such as an answer of the wrong form. */
@@ -83,8 +112,15 @@ export class SettingsEditor {
 	readonly #subscribers = new Set<{ readonly onChange: () => void }>();
 	readonly #reportError: (error: unknown) => void;
 	#workspace: string | null = null;
+	#isShowingPersonal = false;
+	#unwatchPersonal: (() => void) | null = null;
 	#generation = 0;
-	#state: SettingsState = UNOPENED_SETTINGS;
+	#state = UNOPENED_SETTINGS;
+	#shown: Shown = {
+		own: UNOPENED_SETTINGS,
+		personal: null,
+		state: { ...UNOPENED_SETTINGS, personal: NOT_LISTED },
+	};
 
 	constructor({ api, personalSettings, reportError }: Options) {
 		this.#api = api;
@@ -96,19 +132,39 @@ export class SettingsEditor {
 	readonly subscribe = (onChange: () => void): (() => void) => {
 		const subscriber = { onChange };
 		this.#subscribers.add(subscriber);
+		this.#unwatchPersonal ??= this.#personalSettings.watch(this.#notify);
 		return () => {
 			this.#subscribers.delete(subscriber);
+			if (this.#subscribers.size > 0) return;
+			this.#unwatchPersonal?.();
+			this.#unwatchPersonal = null;
 		};
 	};
 
 	/** The settings shown: the same object until they change. */
-	readonly getSnapshot = (): SettingsState => this.#state;
+	readonly getSnapshot = (): SettingsState => {
+		const own = this.#state;
+		const personal = this.#isShowingPersonal
+			? this.#personalSettings.state()
+			: null;
+		if (this.#shown.own !== own || this.#shown.personal !== personal)
+			this.#shown = {
+				own,
+				personal,
+				state: {
+					...own,
+					personal: personal === null ? NOT_LISTED : listedAs(personal),
+				},
+			};
+		return this.#shown.state;
+	};
 
 	open(workspace: string | null): void {
 		this.#workspace = workspace;
+		this.#isShowingPersonal = workspace === null;
 		this.#generation++;
 		this.#update(UNOPENED_SETTINGS);
-		void this.#listOwnSettings();
+		void this.#listWorkspaceSettings();
 	}
 
 	showInstance(): void {
@@ -166,15 +222,14 @@ export class SettingsEditor {
 		this.#update({ outcome: { kind: "changing" } });
 		const outcome = await this.#outcomeOf(change, level);
 		if (generation !== this.#generation) return;
-		if (outcome.kind === "changed") {
-			await this.#personalSettings.invalidate();
+		if (outcome.kind === "changed")
 			await Promise.all([
-				this.#listOwnSettings(),
+				this.#personalSettings.invalidate(),
+				this.#listWorkspaceSettings(),
 				this.#state.instance.kind === "shown"
 					? this.#listInstanceSettings()
 					: undefined,
 			]);
-		}
 		if (generation === this.#generation) this.#update({ outcome });
 	}
 
@@ -198,29 +253,24 @@ export class SettingsEditor {
 		}
 	}
 
-	/** Lists the settings of the workspace open, or without one the personal settings. */
-	async #listOwnSettings(): Promise<void> {
+	/** Lists the settings of the workspace open; without one there are none to list. */
+	async #listWorkspaceSettings(): Promise<void> {
 		const workspace = this.#workspace;
-		if (workspace === null)
-			await this.#list("personal", () => this.#api.listPersonalSettings());
-		else await this.#list("workspace", () => this.#api.listSettings(workspace));
-	}
-
-	async #list(
-		part: OwnSettings,
-		listSettings: () => Promise<readonly ListedSetting[]>,
-	): Promise<void> {
+		if (workspace === null) return;
 		const generation = this.#generation;
-		if (this.#state[part].kind !== "shown")
-			this.#update(listedAs(part, { kind: "loading" }));
+		if (this.#state.workspace.kind !== "shown")
+			this.#update({ workspace: LISTING });
 		let listed: ListedSettingsState;
 		try {
-			listed = { kind: "shown", settings: await listSettings() };
+			listed = {
+				kind: "shown",
+				settings: await this.#api.listSettings(workspace),
+			};
 		} catch (error) {
 			reportDefect(error, this.#reportError);
-			listed = { kind: "failed" };
+			listed = NOT_LISTABLE;
 		}
-		if (generation === this.#generation) this.#update(listedAs(part, listed));
+		if (generation === this.#generation) this.#update({ workspace: listed });
 	}
 
 	async #listInstanceSettings(): Promise<void> {
@@ -241,25 +291,14 @@ export class SettingsEditor {
 		if (generation === this.#generation) this.#update({ instance: listed });
 	}
 
-	#update(changed: Partial<SettingsState>): void {
+	#update(changed: Partial<OwnState>): void {
 		this.#state = { ...this.#state, ...changed };
+		this.#notify();
+	}
+
+	readonly #notify = (): void => {
 		for (const { onChange } of [...this.#subscribers]) onChange();
-	}
-}
-
-/** Which list of the settings the user changes the dialog shows. */
-type OwnSettings = "workspace" | "personal";
-
-function listedAs(
-	part: OwnSettings,
-	listed: ListedSettingsState,
-): Partial<SettingsState> {
-	switch (part) {
-		case "workspace":
-			return { workspace: listed };
-		case "personal":
-			return { personal: listed };
-	}
+	};
 }
 
 /** A value of the workspace was asked for while the settings show no workspace. */

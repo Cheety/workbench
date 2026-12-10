@@ -9,7 +9,6 @@ import {
 	changeSetting,
 	type ListedSetting,
 	listInstanceSettings,
-	listPersonalSettings,
 	listSettings,
 } from "./settings-api.ts";
 import { SettingsEditor } from "./settings-editor.ts";
@@ -42,7 +41,6 @@ export function SettingsDialog({
 			new SettingsEditor({
 				api: {
 					listSettings: (shown) => listSettings(session, shown),
-					listPersonalSettings: () => listPersonalSettings(session),
 					listInstanceSettings: () => listInstanceSettings(session),
 					changeSetting: (change) => changeSetting(session, change),
 				},
