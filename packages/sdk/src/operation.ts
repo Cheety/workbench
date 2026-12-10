@@ -192,4 +192,20 @@ export class OperationError extends Error {
 		this.kind = kind;
 		this.code = code;
 	}
+
+	/**
+	 * The error that answers for `cause`, which the caller caught. The caller
+	 * of the operation gets kind, code and detail as from the constructor and
+	 * never the cause.
+	 */
+	static causedBy(
+		kind: OperationErrorKind,
+		code: string,
+		detail: string,
+		cause: unknown,
+	): OperationError {
+		const error = new OperationError(kind, code, detail);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
+	}
 }
