@@ -1,9 +1,9 @@
 import type { ObjectPresence, ObjectRef, PresenceState } from "@workbench/sdk";
 import type {
-	ChannelListener,
+	ChannelSubscriber,
 	DocumentSession,
 	DocumentStatus,
-	PresenceListener,
+	PresenceObserver,
 	PresenceSession,
 } from "@workbench/sdk/client";
 import { CollabDocumentSync, type DocumentFrame } from "../collab-sync.ts";
@@ -71,7 +71,7 @@ const HOLDS_OBJECT_AFTER: Record<PresenceRefusal, boolean> = {
 type Channel = {
 	readonly workspace: string;
 	readonly channel: string;
-	readonly listeners: Set<ChannelListener>;
+	readonly listeners: Set<ChannelSubscriber>;
 	isSubscribed: boolean;
 };
 
@@ -105,7 +105,7 @@ const STATUS_AFTER_END: Record<RealtimeEnd, DocumentStatus | null> = {
 };
 
 type PresenceEntry = {
-	readonly onPresence: PresenceListener;
+	readonly onPresence: PresenceObserver;
 };
 
 type HeldObject = {
@@ -167,7 +167,7 @@ export class RealtimeChannels {
 	subscribe(
 		workspace: string,
 		channel: string,
-		listener: ChannelListener,
+		listener: ChannelSubscriber,
 	): () => void {
 		const key = channelKeyOf({ workspace, channel });
 		const held = this.#channels.get(key);
@@ -191,7 +191,7 @@ export class RealtimeChannels {
 		workspace: string,
 		object: ObjectRef,
 		initial: PresenceState,
-		onPresence: PresenceListener,
+		onPresence: PresenceObserver,
 	): PresenceSession {
 		const key = objectKeyOf({ workspace, object });
 		const entry: PresenceEntry = { onPresence };
@@ -321,7 +321,7 @@ export class RealtimeChannels {
 		};
 	}
 
-	#leave(key: string, listener: ChannelListener): void {
+	#leave(key: string, listener: ChannelSubscriber): void {
 		const held = this.#channels.get(key);
 		if (held === undefined) return;
 		held.listeners.delete(listener);

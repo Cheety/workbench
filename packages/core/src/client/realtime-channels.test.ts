@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ObjectPresence, ObjectRef } from "@workbench/sdk";
-import type { ChannelListener, PresenceSession } from "@workbench/sdk/client";
+import type { ChannelSubscriber, PresenceSession } from "@workbench/sdk/client";
 import * as Y from "yjs";
 import { z } from "zod";
 import { isRecord } from "../is-record.ts";
@@ -136,7 +136,7 @@ class FakeServer {
 
 type Heard = { subscribed: number; messages: unknown[] };
 
-function listener(): ChannelListener & { readonly heard: Heard } {
+function listener(): ChannelSubscriber & { readonly heard: Heard } {
 	const heard: Heard = { subscribed: 0, messages: [] };
 	return {
 		heard,

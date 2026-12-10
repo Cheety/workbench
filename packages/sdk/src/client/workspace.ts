@@ -7,7 +7,7 @@ export type { CollabDoc } from "../collab.ts";
 export type { ObjectRef } from "../object.ts";
 export type { ObjectPresence, PresenceState } from "../realtime.ts";
 
-export type ChannelListener = {
+export type ChannelSubscriber = {
 	readonly onSubscribed: () => void;
 	readonly onMessage: (payload: unknown) => void;
 };
@@ -17,7 +17,7 @@ export type PresenceSession = {
 	readonly leave: () => void;
 };
 
-export type PresenceListener = (present: readonly ObjectPresence[]) => void;
+export type PresenceObserver = (present: readonly ObjectPresence[]) => void;
 
 export type DocumentStatus =
 	| "opened"
@@ -36,12 +36,12 @@ export type ShellWorkspace = {
 	readonly call: (operation: OperationName, input: unknown) => Promise<unknown>;
 	readonly subscribe: (
 		channel: string,
-		listener: ChannelListener,
+		listener: ChannelSubscriber,
 	) => () => void;
 	readonly enter: (
 		object: ObjectRef,
 		initial: PresenceState,
-		onPresence: PresenceListener,
+		onPresence: PresenceObserver,
 	) => PresenceSession;
 	readonly openDocument: (
 		object: ObjectRef,

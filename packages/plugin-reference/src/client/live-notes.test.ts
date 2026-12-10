@@ -7,11 +7,11 @@ import {
 	REFERENCE_PLUGIN,
 } from "@workbench/plugin-reference/contract";
 import type {
-	ChannelListener,
+	ChannelSubscriber,
 	DocumentStatus,
 	ObjectPresence,
 	ObjectRef,
-	PresenceListener,
+	PresenceObserver,
 	PresenceState,
 	ShellWorkspace,
 } from "@workbench/sdk/client";
@@ -36,7 +36,7 @@ type PresenceFrame =
 type HeldObject = {
 	state: PresenceState | null;
 	present: readonly ObjectPresence[] | null;
-	readonly views: Set<PresenceListener>;
+	readonly views: Set<PresenceObserver>;
 };
 
 function keyOf({ plugin, type, id }: ObjectRef): string {
@@ -61,7 +61,7 @@ class FakeWorkspace {
 	readonly calls: Call[] = [];
 	readonly documents: OpenedDocument[] = [];
 	heldOpenWith: string | null = null;
-	readonly listeners = new Map<string, ChannelListener>();
+	readonly listeners = new Map<string, ChannelSubscriber>();
 	readonly sent: PresenceFrame[] = [];
 	readonly held = new Map<string, HeldObject>();
 
@@ -92,7 +92,7 @@ class FakeWorkspace {
 			const held = this.held.get(key) ?? {
 				state: null,
 				present: null,
-				views: new Set<PresenceListener>(),
+				views: new Set<PresenceObserver>(),
 			};
 			this.held.set(key, held);
 			held.views.add(onPresence);
@@ -148,7 +148,7 @@ class FakeWorkspace {
 		for (const view of held.views) view(present);
 	}
 
-	get notes(): ChannelListener {
+	get notes(): ChannelSubscriber {
 		const listener = this.listeners.get(NOTES);
 		if (listener === undefined) throw new Error("no view holds the channel");
 		return listener;
