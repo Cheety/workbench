@@ -14,7 +14,7 @@ import { Secret } from "./config.ts";
 import { NO_CONTRIBUTIONS } from "./contribution-registry.ts";
 import { CORE_EVENTS } from "./core-events.ts";
 import { registerEvents } from "./event-registry.ts";
-import { setSystemTimer } from "./hook-timeout.ts";
+import { type SetTimer, setSystemTimer } from "./hook-timeout.ts";
 import type { HttpApi } from "./http-api.ts";
 import { registerJobs } from "./job-registry.ts";
 import { createOperationPipeline } from "./operation-pipeline.ts";
@@ -67,6 +67,7 @@ async function startTestServer(
 	startupStatus: StartupStatus = "started",
 	client: ClientAssets | null = null,
 	pluginFiles: PluginFiles = new Map(),
+	stopTimer: SetTimer = setSystemTimer,
 ) {
 	const gate = PostgresGate.create();
 	openGate = gate;
@@ -142,6 +143,7 @@ async function startTestServer(
 		api,
 		client,
 		pluginFiles,
+		stopDeadline: { ms: STOP_DEADLINE_MS, setTimer: stopTimer },
 	});
 	running = server;
 	return {
@@ -158,6 +160,18 @@ async function startTestServer(
 		stop: () => server.stop(),
 		entries,
 	};
+}
+
+const STOP_DEADLINE_MS = 180_000;
+
+function manualTimer() {
+	const pending: { expire: () => void; delayMs: number }[] = [];
+	const setTimer: SetTimer = (expire, delayMs) => {
+		const timer = { expire, delayMs };
+		pending.push(timer);
+		return () => pending.splice(pending.indexOf(timer), 1);
+	};
+	return { setTimer, pending };
 }
 
 async function untilTheCheckConnects(gate: PostgresGate): Promise<void> {
@@ -326,6 +340,50 @@ describe("stopping the server", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ status: "ready" });
+	});
+
+	test("cuts off a request still in flight once the stop deadline passes", async () => {
+		const timer = manualTimer();
+		const { get, gate, stop, entries } = await startTestServer(
+			"started",
+			null,
+			new Map(),
+			timer.setTimer,
+		);
+		gate.forward();
+		gate.holdResponses();
+		const answering = get("/health/ready").then(
+			() => "answered",
+			() => "cut off",
+		);
+		await untilTheCheckConnects(gate);
+		const stopped = stop();
+
+		for (const { expire } of timer.pending) expire();
+		await stopped;
+
+		expect(await answering).toBe("cut off");
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "warn",
+				message: "requests cut off when the server stopped",
+				afterMs: STOP_DEADLINE_MS,
+			}),
+		);
+	});
+
+	test("does not wait for the stop deadline once no request is in flight", async () => {
+		const timer = manualTimer();
+		const { stop } = await startTestServer(
+			"started",
+			null,
+			new Map(),
+			timer.setTimer,
+		);
+
+		await stop();
+
+		expect(timer.pending).toEqual([]);
 	});
 });
 

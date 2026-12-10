@@ -63,6 +63,8 @@ const OPERATION_STATEMENT_TIMEOUT_MS = 60_000;
 
 const DATABASE_CLOSE_TIMEOUT_S = 5;
 
+const SERVER_STOP_DEADLINE_MS = 180_000;
+
 const now = (): Date => new Date();
 
 const randomBytes = (length: number): Uint8Array =>
@@ -272,6 +274,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		api,
 		client,
 		pluginFiles: instance.pluginFiles,
+		stopDeadline: { ms: SERVER_STOP_DEADLINE_MS, setTimer: setSystemTimer },
 	});
 	logger.info("server started", { port: server.port });
 	if (client === null)

@@ -7,6 +7,7 @@ import {
 	pluginFileResponse,
 } from "./client-assets.ts";
 import { describeThrown } from "./failure-reason.ts";
+import type { SetTimer } from "./hook-timeout.ts";
 import { API_PATH_PREFIX, answerApiRequest, type HttpApi } from "./http-api.ts";
 import type { Logger } from "./logger.ts";
 import { answerMcpRequest, MCP_PATH } from "./mcp-api.ts";
@@ -60,6 +61,8 @@ export type ServerOptions = {
 	readonly api: HttpApi;
 	readonly client: ClientAssets | null;
 	readonly pluginFiles: PluginFiles;
+	/** How long `stop()` lets requests in flight finish before cutting them off. */
+	readonly stopDeadline: { readonly ms: number; readonly setTimer: SetTimer };
 };
 
 export type RunningServer = {
@@ -71,6 +74,7 @@ export type RunningServer = {
  * Starts the server on `options.port`. `stop()` stops accepting connections,
  * lets every request in flight complete its response, closes every realtime
  * WebSocket with 1001 (going away) and resolves once no connection is left.
+ * Requests still in flight after `options.stopDeadline` are cut off.
  */
 export function startServer(options: ServerOptions): RunningServer {
 	const sockets = closingWhenStopped(realtimeSocketsOf(options.api.realtime));
@@ -93,7 +97,18 @@ export function startServer(options: ServerOptions): RunningServer {
 			// also for every open WebSocket, which only closing them ends.
 			const stopped = server.stop();
 			sockets.closeAll();
-			await stopped;
+			const { ms, setTimer } = options.stopDeadline;
+			const cancelDeadline = setTimer(() => {
+				options.logger.warn("requests cut off when the server stopped", {
+					afterMs: ms,
+				});
+				void server.stop(true);
+			}, ms);
+			try {
+				await stopped;
+			} finally {
+				cancelDeadline();
+			}
 		},
 	};
 }

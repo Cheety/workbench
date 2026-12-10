@@ -286,6 +286,7 @@ async function startedApiInstance(
 		api,
 		client: null,
 		pluginFiles: new Map(),
+		stopDeadline: { ms: 5_000, setTimer: setSystemTimer },
 	});
 	cleanups.push(() => server.stop());
 	const url = `http://127.0.0.1:${server.port}`;
