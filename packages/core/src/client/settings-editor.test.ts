@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Loadable } from "./loadable.ts";
 import { UnexpectedResponseError } from "./session.ts";
 import type {
 	InstanceSettings,
@@ -94,6 +95,10 @@ function editorOn(api: SettingsApi) {
 	const reported: unknown[] = [];
 	const editor = new SettingsEditor({
 		api,
+		personalSettings: new Loadable(
+			() => api.listPersonalSettings(),
+			(error) => reported.push(error),
+		),
 		reportError: (error) => reported.push(error),
 	});
 	let latest: SettingsState | undefined;

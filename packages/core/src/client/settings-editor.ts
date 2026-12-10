@@ -1,4 +1,5 @@
 import type { SettingLevel } from "@workbench/sdk";
+import type { Loadable } from "./loadable.ts";
 import { reportDefect } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
 import type {
@@ -60,6 +61,11 @@ const UNOPENED_SETTINGS: SettingsState = {
 
 type Options = {
 	readonly api: SettingsApi;
+	/**
+	 * The personal settings the shell holds for everything that shows them;
+	 * the editor says that they changed after each change of a setting.
+	 */
+	readonly personalSettings: Loadable<readonly ListedSetting[]>;
 	/** Receives any failure but a refused call, such as an answer of the wrong form. */
 	readonly reportError: (error: unknown) => void;
 };
@@ -73,14 +79,16 @@ type Options = {
  */
 export class SettingsEditor {
 	readonly #api: SettingsApi;
+	readonly #personalSettings: Loadable<readonly ListedSetting[]>;
 	readonly #subscribers = new Set<{ readonly onChange: () => void }>();
 	readonly #reportError: (error: unknown) => void;
 	#workspace: string | null = null;
 	#generation = 0;
 	#state: SettingsState = UNOPENED_SETTINGS;
 
-	constructor({ api, reportError }: Options) {
+	constructor({ api, personalSettings, reportError }: Options) {
 		this.#api = api;
+		this.#personalSettings = personalSettings;
 		this.#reportError = reportError;
 	}
 
@@ -158,13 +166,15 @@ export class SettingsEditor {
 		this.#update({ outcome: { kind: "changing" } });
 		const outcome = await this.#outcomeOf(change, level);
 		if (generation !== this.#generation) return;
-		if (outcome.kind === "changed")
+		if (outcome.kind === "changed") {
+			await this.#personalSettings.invalidate();
 			await Promise.all([
 				this.#listOwnSettings(),
 				this.#state.instance.kind === "shown"
 					? this.#listInstanceSettings()
 					: undefined,
 			]);
+		}
 		if (generation === this.#generation) this.#update({ outcome });
 	}
 

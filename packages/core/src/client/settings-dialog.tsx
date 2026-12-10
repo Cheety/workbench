@@ -44,12 +44,9 @@ export function SettingsDialog({
 					listSettings: (shown) => listSettings(session, shown),
 					listPersonalSettings: () => listPersonalSettings(session),
 					listInstanceSettings: () => listInstanceSettings(session),
-					changeSetting: async (change) => {
-						const answer = await changeSetting(session, change);
-						if (answer === "changed") await personalSettings.invalidate();
-						return answer;
-					},
+					changeSetting: (change) => changeSetting(session, change),
 				},
+				personalSettings,
 				reportError,
 			}),
 	);
