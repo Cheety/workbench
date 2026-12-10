@@ -23,7 +23,7 @@ export type ServiceImplementation<Service> = {
 
 export function implementService<Service>(
 	contract: ServiceContract<Service>,
-	implementation: Service,
+	implementation: NoInfer<Service>,
 ): ServiceImplementation<Service> {
 	return { contract, implementation };
 }
