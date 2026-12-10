@@ -40,7 +40,7 @@ import {
 	parseIdempotencyKey,
 	runIdempotently,
 } from "./idempotency-keys.ts";
-import { enqueueJob } from "./job-queue.ts";
+import { enqueueJob } from "./job-enqueueing.ts";
 import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";

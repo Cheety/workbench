@@ -10,7 +10,8 @@ import { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
-import { createJobQueue, enqueueJob } from "./job-queue.ts";
+import { enqueueJob } from "./job-enqueueing.ts";
+import { createJobQueue } from "./job-queue.ts";
 import {
 	type JobPlugin,
 	type JobRegistry,
