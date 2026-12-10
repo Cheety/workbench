@@ -26,7 +26,9 @@ export class MalformedWorkflowError extends Error {
 	}
 }
 
-type AccessLevel = "read" | "write" | "none";
+const ACCESS_LEVELS = ["read", "write", "none"] as const;
+
+type AccessLevel = (typeof ACCESS_LEVELS)[number];
 
 type TokenPermissions =
 	| { readonly grant: "default" | "read-all" | "write-all" }
@@ -288,7 +290,7 @@ function grantsNothing(permissions: TokenPermissions): boolean {
 }
 
 function isAccessLevel(level: unknown): level is AccessLevel {
-	return level === "read" || level === "write" || level === "none";
+	return ACCESS_LEVELS.some((known) => known === level);
 }
 
 function isString(value: unknown): value is string {

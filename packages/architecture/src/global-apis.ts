@@ -5,7 +5,10 @@ import {
 	SOURCE_FILES,
 } from "./source-files.ts";
 
-export type GlobalApi = "environment" | "clock" | "randomness" | "timer";
+// In the order in which the uses on one line are reported.
+const GLOBAL_APIS = ["environment", "clock", "randomness", "timer"] as const;
+
+export type GlobalApi = (typeof GLOBAL_APIS)[number];
 
 /** Files, relative to the packages directory, that may use each global API. */
 export type GlobalApiOwners = Readonly<Record<GlobalApi, readonly string[]>>;
@@ -191,13 +194,6 @@ function linesUsing(api: GlobalApi, text: string): ReadonlySet<number> {
 	return lines;
 }
 
-const API_ORDER: readonly GlobalApi[] = [
-	"environment",
-	"clock",
-	"randomness",
-	"timer",
-];
-
 const REMEDIES: Readonly<Record<GlobalApi, string>> = {
 	environment:
 		"reads the environment: read configuration through core/src/config.ts, in tests through core/src/testing/postgres.ts",
@@ -222,7 +218,7 @@ export async function findGlobalApiUses(
 	for await (const file of SOURCE_FILES.scan(packagesDirectory)) {
 		if (isInstalledDependency(file) || isTestFile(file)) continue;
 		const text = await Bun.file(join(packagesDirectory, file)).text();
-		for (const api of API_ORDER) {
+		for (const api of GLOBAL_APIS) {
 			if (owners[api].includes(file)) continue;
 			for (const line of linesUsing(api, text)) uses.push({ file, line, api });
 		}
@@ -231,7 +227,7 @@ export async function findGlobalApiUses(
 		(a, b) =>
 			a.file.localeCompare(b.file) ||
 			a.line - b.line ||
-			API_ORDER.indexOf(a.api) - API_ORDER.indexOf(b.api),
+			GLOBAL_APIS.indexOf(a.api) - GLOBAL_APIS.indexOf(b.api),
 	);
 }
 
