@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Logger } from "./logger.ts";
 import {
 	isPluginId,
+	ownedNamePrefix,
 	type PluginId,
 	pluginIdParts,
 	pluginSchemaName,
@@ -130,7 +131,7 @@ async function keepCoreRows(
 	plugin: PluginId,
 ): Promise<void> {
 	const schema = pluginSchemaName(plugin);
-	const prefix = `${plugin}.`;
+	const prefix = ownedNamePrefix(plugin);
 	await sql`
 		INSERT INTO core.plugin_snapshot_rows (snapshot_id, relation, content)
 		SELECT ${snapshot}::bigint, 'core.migrations', to_jsonb(kept)

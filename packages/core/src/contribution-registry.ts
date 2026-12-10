@@ -92,7 +92,7 @@ export function readExtensionPoints(
 			);
 			continue;
 		}
-		const name = `${plugin}.${key}`;
+		const name = extensionPointName(plugin, key);
 		if (value.some((extensionPoint) => extensionPoint.name === name)) {
 			problems.push(
 				`extension point ${quote(name)} is declared more than once`,
@@ -133,11 +133,15 @@ export function readContributions(declared: unknown): ContributionsRead {
 		}
 		value.push({
 			declaringPlugin: extensionPoint.plugin,
-			extensionPoint: `${extensionPoint.plugin}.${key}`,
+			extensionPoint: extensionPointName(extensionPoint.plugin, key),
 			value: candidate.value,
 		});
 	}
 	return { value, problems };
+}
+
+function extensionPointName(plugin: string, key: string): string {
+	return `${plugin}.${key}`;
 }
 
 function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
@@ -203,7 +207,10 @@ export async function acceptContributions(
 		Object.freeze(contributions);
 	const registry: ContributionRegistry = {
 		contributionsTo: async (plugin, extensionPoint) => {
-			const name = `${extensionPoint.plugin}.${extensionPoint.name}`;
+			const name = extensionPointName(
+				extensionPoint.plugin,
+				extensionPoint.name,
+			);
 			const contributions = accepted.get(name);
 			if (
 				extensionPoint.plugin !== plugin ||
@@ -233,7 +240,7 @@ export const NO_CONTRIBUTIONS: ContributionRegistry = {
 	contributionsTo: async (plugin, extensionPoint) => {
 		throw new UndeclaredExtensionPointError(
 			plugin,
-			`${extensionPoint.plugin}.${extensionPoint.name}`,
+			extensionPointName(extensionPoint.plugin, extensionPoint.name),
 		);
 	},
 };

@@ -2,7 +2,7 @@ import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { Logger } from "./logger.ts";
-import { pluginSchemaName } from "./plugin-id.ts";
+import { ownedNamePrefix, pluginSchemaName } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 
 const queuedPlugin = z.object({ plugin: z.string() });
@@ -76,7 +76,7 @@ export async function deleteDataOfUninstalledPlugins(
 
 async function deletePluginData(sql: SQL, plugin: string): Promise<void> {
 	const schema = pluginSchemaName(plugin);
-	const prefix = `${plugin}.`;
+	const prefix = ownedNamePrefix(plugin);
 	const dependents = await findDependentsOutside(sql, schema);
 	if (dependents.length > 0)
 		throw new PluginSchemaDependedOnError(plugin, dependents);

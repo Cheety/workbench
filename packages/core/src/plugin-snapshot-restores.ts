@@ -6,6 +6,7 @@ import { migrationsInArtifact } from "./plugin-artifacts.ts";
 import { findDependentsOutside } from "./plugin-data-deletions.ts";
 import {
 	isPluginId,
+	ownedNamePrefix,
 	type PluginId,
 	pluginIdParts,
 	pluginSchemaName,
@@ -293,7 +294,7 @@ async function restoreCoreRows(
 	schema: SchemaName,
 	snapshot: string,
 ): Promise<void> {
-	const prefix = `${plugin}.`;
+	const prefix = ownedNamePrefix(plugin);
 	const insert = (statement: string) => sql.unsafe(statement, [snapshot]);
 	await sql`DELETE FROM core.migrations WHERE schema_name = ${schema}`;
 	await insert(`INSERT INTO core.migrations ${keptRows("migrations")}`);

@@ -17,7 +17,12 @@ import {
 	queuePluginDataDeletion,
 	withdrawPluginDataDeletion,
 } from "./plugin-data-deletions.ts";
-import { isPluginId, type PluginId, pluginIdParts } from "./plugin-id.ts";
+import {
+	isPluginId,
+	ownedNamePrefix,
+	type PluginId,
+	pluginIdParts,
+} from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
 
@@ -111,7 +116,7 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 			output: uninstallationPreview,
 			execute: async ({ plugin }, ctx) => {
 				const { publisher, name } = pluginIdParts(plugin);
-				const prefix = `${plugin}.`;
+				const prefix = ownedNamePrefix(plugin);
 				const [previewed] = z
 					.array(previewedRow)
 					.max(1)

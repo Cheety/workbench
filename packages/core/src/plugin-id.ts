@@ -85,6 +85,14 @@ export function isReservedPublisher(publisher: string): boolean {
 	return publisher === BUILT_IN_PUBLISHER;
 }
 
+/**
+ * The prefix `<plugin>.` of every name a plugin owns in a table of the core:
+ * its link types, settings, jobs, rights and shortcuts.
+ */
+export function ownedNamePrefix(plugin: string): string {
+	return `${plugin}.`;
+}
+
 export function pluginSchemaName(plugin: string): SchemaName {
 	const { publisher, name } = pluginIdParts(pluginId(plugin));
 	return schemaName(
