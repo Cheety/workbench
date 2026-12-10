@@ -34,6 +34,7 @@ import {
 import { createFreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
+import { EVERY_JOB } from "./worker-jobs.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const ALICE: Actor = {
@@ -379,6 +380,7 @@ async function startBillingComposedAsInstance() {
 			instanceAdmins: [],
 			oidc: null,
 			secretsKey: testSecretsKey(),
+			jobShare: EVERY_JOB,
 		},
 		now: () => now,
 		newId: ascendingIds(),

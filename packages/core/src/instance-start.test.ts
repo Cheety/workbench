@@ -34,7 +34,7 @@ function pluginsWith(...failures: LoadFailure[]): StartedPlugins {
 		services: NO_SERVICES,
 		contributions: NO_CONTRIBUTIONS,
 		events: registerEvents({ active: [], notActive: [] }),
-		jobs: registerJobs([]),
+		jobs: registerJobs([], []),
 		clients: new Map(),
 		files: new Map(),
 		deactivate: async () => "clean",
@@ -262,7 +262,7 @@ describe("instance start", () => {
 				startPlugins: async () => ({
 					...pluginsWith(),
 					active: ["acme/notes", "board"],
-					jobs: registerJobs([archiveLabels]),
+					jobs: registerJobs([archiveLabels], []),
 				}),
 				providePluginServiceAccounts: (plugins) => {
 					provided.push(plugins);
@@ -536,7 +536,7 @@ const registries: [
 	],
 	[
 		"jobs",
-		{ jobs: registerJobs([archiveLabels]) },
+		{ jobs: registerJobs([archiveLabels], []) },
 		(instance) => ({
 			job: instance.jobs.find("acme/board.archiveLabels")?.name,
 			names: instance.jobs.names(),

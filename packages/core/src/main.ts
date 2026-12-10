@@ -10,14 +10,19 @@ import { fullJitterBackoff, untilDatabaseReachable } from "./database-wait.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import {
+	type ActivePlugins,
 	type BuiltInInstallation,
 	installBuiltInPluginsOnFirstStart,
 	loadActivePlugins,
 	refreshBuiltInPlugins,
 } from "./installed-plugins.ts";
 import { composeInstance } from "./instance-composition.ts";
-import { createInstanceStart } from "./instance-start.ts";
-import { startPlugins } from "./kernel.ts";
+import {
+	createInstanceStart,
+	type InstanceStartSteps,
+	type StartedPlugins,
+} from "./instance-start.ts";
+import { type MigrateSchemas, startPlugins } from "./kernel.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
 	type ArtifactCache,
@@ -32,6 +37,7 @@ import { takePluginSnapshots } from "./plugin-snapshots.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
+	checkSchemas,
 	type MigrationRunner,
 	migrateCoreSchema,
 	migrateSchemas,
@@ -40,14 +46,23 @@ import {
 import {
 	type RunningServer,
 	type ServerOptions,
+	type StartupStatus,
 	startServer,
 } from "./server.ts";
 import { reportFailedStart, shutDownInstance } from "./shutdown.ts";
 import { shutDownOnce } from "./shutdown-trigger.ts";
 import { sourcesClientOf } from "./sources-client.ts";
+import {
+	announceStartedPlugins,
+	type LoadedPlugin,
+	type MainProcessWatch,
+	notifyInstalledPluginsChanged,
+	watchMainProcess,
+} from "./started-plugins.ts";
 import { systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
+import type { ProcessRole } from "./worker-jobs.ts";
 
 const CLOSED_PIPE = "EPIPE";
 
@@ -146,6 +161,181 @@ async function removeCrashedBuildsStaging(
 	}
 }
 
+type ProcessContext = {
+	readonly config: Config;
+	readonly sql: SQL;
+	readonly cache: ArtifactCache;
+	readonly migrationRunner: MigrationRunner;
+	readonly policy: BuiltInPluginsPolicy;
+	readonly logger: Logger;
+	readonly restart: () => void;
+};
+
+type PluginsToStart = {
+	readonly loaded: ActivePlugins;
+	readonly migrateSchemas: MigrateSchemas;
+};
+
+type ProcessRoleStart = {
+	readonly steps: Omit<InstanceStartSteps, "waitForDatabase">;
+	readonly afterStart: (
+		plugins: StartedPlugins,
+		status: StartupStatus,
+	) => Promise<void>;
+	readonly serve: (options: ServerOptions) => Pick<RunningServer, "stop">;
+	readonly stop: () => Promise<void>;
+};
+
+async function startLoadedPlugins(
+	context: ProcessContext,
+	{ loaded, migrateSchemas }: PluginsToStart,
+	stopSignal: AbortSignal,
+): Promise<StartedPlugins> {
+	const { config, logger } = context;
+	const running = await startPlugins({
+		discover: async () => loaded.plugins.discovery,
+		enabledPlugins: loaded.active,
+		capabilityProviders: {},
+		migrateSchemas,
+		hookTimeout: {
+			ms: config.pluginHookTimeoutMs,
+			setTimer: setSystemTimer,
+		},
+		sources: sourcesClientOf({
+			fetch: (url, init) => fetch(url, init),
+			setTimer: setSystemTimer,
+			maxArtifactBytes: config.pluginArtifactMaxBytes,
+		}),
+		secretsKey: config.secretsKey,
+		workbenchVersion: WORKBENCH_VERSION,
+		stopSignal,
+		logger,
+	});
+	return {
+		...running,
+		clients: loaded.plugins.clients,
+		files: loaded.plugins.files,
+	};
+}
+
+function mainProcessStart(context: ProcessContext): ProcessRoleStart {
+	const { sql, cache, migrationRunner, policy, logger } = context;
+	const { sourcesDirectory } = context.config.builtInSources;
+	let loaded: readonly LoadedPlugin[] = [];
+	return {
+		steps: {
+			migrateCoreSchema: (stopSignal) =>
+				migrateCoreSchema(
+					migrationRunner,
+					CORE_MIGRATIONS_DIRECTORY,
+					stopSignal,
+				),
+			startPlugins: async (stopSignal) => {
+				await deleteDataOfUninstalledPlugins(sql, logger);
+				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
+				await notifyInstalledPluginsChanged(sql);
+				const locked = await withMigrationLock(
+					migrationRunner,
+					stopSignal,
+					async (connection) => {
+						await restorePluginSnapshots(connection, logger);
+						await takePluginSnapshots(connection, { now, logger });
+						return loadActivePlugins(sql, cache);
+					},
+				);
+				const active = locked.stopped
+					? await loadActivePlugins(sql, cache)
+					: locked.value;
+				loaded = active.loaded;
+				return startLoadedPlugins(
+					context,
+					{
+						loaded: active,
+						migrateSchemas: (schemas) =>
+							migrateSchemas(migrationRunner, schemas, stopSignal),
+					},
+					stopSignal,
+				);
+			},
+			providePluginServiceAccounts: (plugins) =>
+				providePluginServiceAccounts(sql, plugins, {
+					now,
+					newId: () => crypto.randomUUID(),
+				}),
+		},
+		afterStart: async (plugins, status) => {
+			if (status !== "started") return;
+			try {
+				await announceStartedPlugins(sql, loaded, plugins.jobs);
+			} catch (error) {
+				logger.error("started plugins not announced", {
+					error: describeThrown(error),
+				});
+			}
+		},
+		serve: (options) => {
+			const server = startServerOrExit(options);
+			logger.info("server started", { port: server.port });
+			return server;
+		},
+		stop: async () => {},
+	};
+}
+
+const NO_SERVER: Pick<RunningServer, "stop"> = { stop: async () => {} };
+
+function workerProcessStart(context: ProcessContext): ProcessRoleStart {
+	const { sql, cache, logger } = context;
+	let watch: MainProcessWatch | undefined;
+	let loaded: readonly LoadedPlugin[] = [];
+	return {
+		steps: {
+			migrateCoreSchema: async (stopSignal) => {
+				watch = await watchMainProcess(sql, {
+					coreMigrationsDirectory: CORE_MIGRATIONS_DIRECTORY,
+					logger,
+				});
+				const started = await watch.untilPluginsStarted(stopSignal);
+				return started === "stopped" ? "stopped" : "migrated";
+			},
+			startPlugins: async (stopSignal) => {
+				const active = await loadActivePlugins(sql, cache);
+				loaded = active.loaded;
+				return startLoadedPlugins(
+					context,
+					{
+						loaded: active,
+						migrateSchemas: (schemas) => checkSchemas(sql, schemas),
+					},
+					stopSignal,
+				);
+			},
+			providePluginServiceAccounts: async () => {},
+		},
+		afterStart: async () => {
+			watch?.whenActivePluginsDiffer(loaded, () => {
+				logger.info("active plugins changed, shutting down worker");
+				context.restart();
+			});
+		},
+		serve: () => {
+			logger.info("worker started", { jobShare: context.config.jobShare });
+			return NO_SERVER;
+		},
+		stop: async () => {
+			await watch?.stop();
+		},
+	};
+}
+
+const PROCESS_ROLE_STARTS: Record<
+	ProcessRole,
+	(context: ProcessContext) => ProcessRoleStart
+> = {
+	main: mainProcessStart,
+	worker: workerProcessStart,
+};
+
 export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 	process.stdout.on("error", (error) => {
 		if (systemFailureReason(error) !== CLOSED_PIPE) throw error;
@@ -175,6 +365,20 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		statementTimeoutMs: MIGRATION_STATEMENT_TIMEOUT_MS,
 		logger,
 	};
+	const sql = new SQL(config.databaseUrl.reveal(), {
+		connectionTimeout: OPERATION_CONNECTION_TIMEOUT_S,
+		connection: { statement_timeout: OPERATION_STATEMENT_TIMEOUT_MS },
+	});
+	const restart = Promise.withResolvers<void>();
+	const role = PROCESS_ROLE_STARTS[config.jobShare.role]({
+		config,
+		sql,
+		cache,
+		migrationRunner,
+		policy,
+		logger,
+		restart: () => restart.resolve(),
+	});
 	const instance = createInstanceStart(
 		{
 			waitForDatabase: (stopSignal) =>
@@ -188,67 +392,15 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 					stopSignal,
 					logger,
 				}),
-			migrateCoreSchema: (stopSignal) =>
-				migrateCoreSchema(
-					migrationRunner,
-					CORE_MIGRATIONS_DIRECTORY,
-					stopSignal,
-				),
-			startPlugins: async (stopSignal) => {
-				await deleteDataOfUninstalledPlugins(sql, logger);
-				await BUILT_IN_POLICIES[policy](sql, { sourcesDirectory, now, logger });
-				const locked = await withMigrationLock(
-					migrationRunner,
-					stopSignal,
-					async (connection) => {
-						await restorePluginSnapshots(connection, logger);
-						await takePluginSnapshots(connection, { now, logger });
-						return loadActivePlugins(sql, cache);
-					},
-				);
-				const { active, plugins } = locked.stopped
-					? await loadActivePlugins(sql, cache)
-					: locked.value;
-				const running = await startPlugins({
-					discover: async () => plugins.discovery,
-					enabledPlugins: active,
-					capabilityProviders: {},
-					migrateSchemas: (schemas) =>
-						migrateSchemas(migrationRunner, schemas, stopSignal),
-					hookTimeout: {
-						ms: config.pluginHookTimeoutMs,
-						setTimer: setSystemTimer,
-					},
-					sources: sourcesClientOf({
-						fetch: (url, init) => fetch(url, init),
-						setTimer: setSystemTimer,
-						maxArtifactBytes: config.pluginArtifactMaxBytes,
-					}),
-					secretsKey: config.secretsKey,
-					workbenchVersion: WORKBENCH_VERSION,
-					stopSignal,
-					logger,
-				});
-				return { ...running, clients: plugins.clients, files: plugins.files };
-			},
-			providePluginServiceAccounts: (plugins) =>
-				providePluginServiceAccounts(sql, plugins, {
-					now,
-					newId: () => crypto.randomUUID(),
-				}),
+			...role.steps,
 		},
 		logger,
 	);
-	const sql = new SQL(config.databaseUrl.reveal(), {
-		connectionTimeout: OPERATION_CONNECTION_TIMEOUT_S,
-		connection: { statement_timeout: OPERATION_STATEMENT_TIMEOUT_MS },
-	});
 	const cancellation = openStatementCancellation(
 		config.databaseUrl.reveal(),
 		OPERATION_STATEMENT_TIMEOUT_MS,
 	);
 	const client = await loadClientAssets(config.clientDirectory);
-	const restart = Promise.withResolvers<void>();
 	const { api, eventDelivery, jobQueue, realtime } = await composeInstance({
 		sql,
 		cancellation,
@@ -265,7 +417,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		restartRequested: () => restart.resolve(),
 		logger,
 	});
-	const server = startServerOrExit({
+	const server = role.serve({
 		port: config.port,
 		logger,
 		checkDatabase,
@@ -276,11 +428,16 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 		pluginFiles: instance.pluginFiles,
 		stopDeadline: { ms: SERVER_STOP_DEADLINE_MS, setTimer: setSystemTimer },
 	});
-	logger.info("server started", { port: server.port });
 	if (client === null)
 		logger.warn("client bundle missing", { directory: config.clientDirectory });
 
-	const plugins = reportFailedStart(instance.run(), logger);
+	const plugins = reportFailedStart(
+		instance.run().then(async (started) => {
+			await role.afterStart(started, instance.status());
+			return started;
+		}),
+		logger,
+	);
 
 	shutDownOnce({
 		signals: process,
@@ -297,6 +454,7 @@ export async function runInstance(policy: BuiltInPluginsPolicy): Promise<void> {
 					plugins,
 					database: {
 						close: async () => {
+							await role.stop();
 							await cancellation.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
 							await sql.close({ timeout: DATABASE_CLOSE_TIMEOUT_S });
 						},

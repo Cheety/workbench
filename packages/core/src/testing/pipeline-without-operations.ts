@@ -40,7 +40,7 @@ export function pipelineWithoutOperations({
 		newAuditEntryId: newId,
 		newEventId: newId,
 		eventsCommitted: () => {},
-		jobs: registerJobs([]),
+		jobs: registerJobs([], []),
 		newJobId: newId,
 		jobsCommitted: () => {},
 		restartRequested: () => {},

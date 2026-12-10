@@ -33,6 +33,7 @@ import { readRights } from "./rights.ts";
 import type { Migration } from "./schema-migrations.ts";
 import { type RegisteredService, readServices } from "./service-registry.ts";
 import { type DeclaredSetting, readSettings } from "./settings.ts";
+import { isJobClass, JOB_CLASS_EXPECTATION } from "./worker-jobs.ts";
 
 const SEMVER_VERSION =
 	/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
@@ -56,6 +57,7 @@ export type ValidPlugin = {
 	readonly version: string;
 	readonly essential: boolean;
 	readonly workbench: string | null;
+	readonly jobClass: string | null;
 	readonly requires: ReadonlyMap<string, string>;
 	readonly optional: ReadonlyMap<string, string>;
 	readonly capabilities: readonly string[];
@@ -114,6 +116,7 @@ export async function validatePlugin(
 	}
 	const essential = readEssential(definition.manifest);
 	const workbench = readWorkbench(definition.manifest);
+	const jobClass = readJobClass(definition.manifest);
 	const requires = readPluginRanges(definition.manifest, "requires");
 	const optional = readPluginRanges(definition.manifest, "optional");
 	const capabilities = readCapabilities(
@@ -149,6 +152,7 @@ export async function validatePlugin(
 		...nameProblems(definition.manifest, declaredId),
 		...essential.problems,
 		...workbench.problems,
+		...jobClass.problems,
 		...requires.problems,
 		...optional.problems,
 		...bothRequiredAndOptional(requires.value, optional.value),
@@ -180,6 +184,7 @@ export async function validatePlugin(
 			version,
 			essential: essential.value,
 			workbench: workbench.value,
+			jobClass: jobClass.value,
 			requires: requires.value,
 			optional: optional.value,
 			capabilities: capabilities.value,
@@ -232,6 +237,17 @@ function readEssential(manifest: unknown): Read<boolean> {
 			problems: ["manifest.essential must be true or false"],
 		};
 	return { value: essential, problems: [] };
+}
+
+function readJobClass(manifest: unknown): Read<string | null> {
+	const jobClass = isRecord(manifest) ? manifest.jobClass : undefined;
+	if (jobClass === undefined) return { value: null, problems: [] };
+	if (!isJobClass(jobClass))
+		return {
+			value: null,
+			problems: [`manifest.jobClass must be a name ${JOB_CLASS_EXPECTATION}`],
+		};
+	return { value: jobClass, problems: [] };
 }
 
 function readWorkbench(manifest: unknown): Read<string | null> {

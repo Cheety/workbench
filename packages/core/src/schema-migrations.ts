@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { Sql } from "@workbench/sdk";
 import { type ReservedSQL, SQL } from "bun";
+import { z } from "zod";
 import type { Secret } from "./config.ts";
 import {
 	describeThrown,
@@ -113,6 +114,56 @@ export async function migrateSchemas(
 	);
 	return locked.stopped ? STOPPED : locked.value;
 }
+
+/**
+ * Checks, without migrating, that every migration of `schemas` is applied: a
+ * Worker-Prozess loads plugins only into schemas the main process migrated. A
+ * schema with a migration not yet applied is reported as not migrated.
+ */
+export async function checkSchemas(
+	sql: SQL,
+	schemas: readonly SchemaMigrations[],
+): Promise<MigrationRun> {
+	const outcomes: SchemaMigrationOutcome[] = [];
+	for (const { schema, migrations } of schemas) {
+		const applied = await appliedMigrations(sql, schema);
+		const missing = migrations
+			.map((migration) => migration.name)
+			.filter((name) => !applied.has(name))
+			.toSorted(compareNames)[0];
+		outcomes.push(
+			missing === undefined
+				? { schema, migrated: true, applied: [] }
+				: {
+						schema,
+						migrated: false,
+						applied: [],
+						detail: `migration ${quote(missing)} of schema ${quote(schema)} is not applied; only the main process migrates`,
+					},
+		);
+	}
+	return { stopped: false, outcomes };
+}
+
+/** Whether the main process applied every migration of the core schema in `migrationsDirectory`. */
+export async function isCoreSchemaMigrated(
+	sql: SQL,
+	migrationsDirectory: string,
+): Promise<boolean> {
+	const [{ exists }] = migrationsTable.parse([
+		...(await sql`SELECT to_regclass('core.migrations') IS NOT NULL AS exists`),
+	]);
+	if (!exists) return false;
+	const run = await checkSchemas(sql, [
+		{
+			schema: CORE_SCHEMA,
+			migrations: await readMigrations(migrationsDirectory),
+		},
+	]);
+	return !run.stopped && run.outcomes.every((outcome) => outcome.migrated);
+}
+
+const migrationsTable = z.tuple([z.object({ exists: z.boolean() })]);
 
 export type LockedWork<T> =
 	| { readonly stopped: false; readonly value: T }
@@ -265,7 +316,7 @@ async function migrateSchema(
 }
 
 async function appliedMigrations(
-	connection: ReservedSQL,
+	connection: SQL,
 	schema: SchemaName,
 ): Promise<ReadonlySet<string>> {
 	const rows: { migration: string }[] =

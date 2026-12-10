@@ -18,6 +18,7 @@ import {
 import type { ValidPlugin } from "./plugin-manifest.ts";
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
+import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
 
 type Requirements = Readonly<Record<string, string>>;
 
@@ -224,6 +225,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 					RETURNING version, digest`,
 			);
 		if (marked === undefined) throw pluginNotInstalled(plugin);
+		await notifyInstalledPluginsChanged(sql);
 		return {
 			plugin,
 			...marked,

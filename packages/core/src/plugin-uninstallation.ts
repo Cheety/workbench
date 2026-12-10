@@ -19,6 +19,7 @@ import {
 } from "./plugin-data-deletions.ts";
 import { isPluginId, pluginId, pluginIdParts } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
+import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
 
 const DATA_CHOICES = ["keep", "delete"] as const;
 
@@ -182,6 +183,7 @@ async function removeInstallation(
 					(SELECT url FROM core.plugin_sources WHERE id = plugins.source_id) AS source_url`,
 		);
 	if (removed === undefined) throw pluginNotInstalled(plugin);
+	await notifyInstalledPluginsChanged(sql);
 	return removed;
 }
 
