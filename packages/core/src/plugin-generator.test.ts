@@ -5,11 +5,8 @@ import { join } from "node:path";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
 import {
 	createPluginPackage,
-	PluginIdTakenError,
-	PluginPackageExistsError,
-	ReservedPublisherError,
+	type PluginPackageRequest,
 } from "./plugin-generator.ts";
-import { InvalidPluginIdError } from "./plugin-id.ts";
 import {
 	type OperationHarness,
 	pluginPackageAt,
@@ -42,6 +39,15 @@ async function packagesDirectory(): Promise<string> {
 	return directory;
 }
 
+async function createdPluginPackage(request: PluginPackageRequest) {
+	const creation = await createPluginPackage(request);
+	if (creation.kind === "refused")
+		throw new Error(
+			`expected the plugin package to be created, not refused: ${creation.problem}`,
+		);
+	return creation;
+}
+
 async function filesIn(directory: string): Promise<readonly string[]> {
 	return (await readdir(directory, { recursive: true })).sort();
 }
@@ -50,7 +56,7 @@ describe("generating a plugin package", () => {
 	test("creates a package that the kernel discovers and starts", async () => {
 		const packages = await packagesDirectory();
 
-		const created = await createPluginPackage({
+		const created = await createdPluginPackage({
 			packagesDirectory: packages,
 			pluginId: "acme/time-tracking",
 		});
@@ -69,12 +75,13 @@ describe("generating a plugin package", () => {
 	test("names the package after the plugin and declares entry, migrations, client part, catalog and contract", async () => {
 		const packages = await packagesDirectory();
 
-		const created = await createPluginPackage({
+		const created = await createdPluginPackage({
 			packagesDirectory: packages,
 			pluginId: "acme/time-tracking",
 		});
 
 		expect(created).toEqual({
+			kind: "created",
 			directory: join(packages, "plugin-acme--time-tracking"),
 			packageName: "@acme/plugin-time-tracking",
 		});
@@ -114,7 +121,7 @@ describe("generating a plugin package", () => {
 	test("titles the view of the client part after the plugin", async () => {
 		const packages = await packagesDirectory();
 
-		const created = await createPluginPackage({
+		const created = await createdPluginPackage({
 			packagesDirectory: packages,
 			pluginId: "acme/time-tracking",
 		});
@@ -141,7 +148,7 @@ describe("generating a plugin package", () => {
 		async (pluginId, contract) => {
 			const packages = await packagesDirectory();
 
-			const created = await createPluginPackage({
+			const created = await createdPluginPackage({
 				packagesDirectory: packages,
 				pluginId,
 			});
@@ -161,27 +168,32 @@ describe("generating a plugin package", () => {
 	])("rejects a name %s and writes nothing", async (_, pluginId) => {
 		const packages = await packagesDirectory();
 
-		const creation = createPluginPackage({
+		const creation = await createPluginPackage({
 			packagesDirectory: packages,
 			pluginId,
 		});
 
-		await expect(creation).rejects.toBeInstanceOf(InvalidPluginIdError);
+		expect(creation).toMatchObject({
+			kind: "refused",
+			reason: "invalid_plugin_id",
+		});
 		expect(await readdir(packages)).toEqual(["node_modules"]);
 	});
 
 	test("refuses the publisher workbench, reserved for the built-in plugins, and writes nothing", async () => {
 		const packages = await packagesDirectory();
 
-		const creation = createPluginPackage({
+		const creation = await createPluginPackage({
 			packagesDirectory: packages,
 			pluginId: "workbench/time-tracking",
 		});
 
-		await expect(creation).rejects.toBeInstanceOf(ReservedPublisherError);
-		await expect(creation).rejects.toThrow(
-			'the publisher "workbench" of the plugin "workbench/time-tracking" is reserved for the built-in plugins',
-		);
+		expect(creation).toEqual({
+			kind: "refused",
+			reason: "reserved_publisher",
+			problem:
+				'the publisher "workbench" of the plugin "workbench/time-tracking" is reserved for the built-in plugins',
+		});
 		expect(await readdir(packages)).toEqual(["node_modules"]);
 	});
 });
@@ -194,12 +206,13 @@ describe("generating over an existing package", () => {
 			pluginId: "acme/time-tracking",
 		});
 
-		const created = await createPluginPackage({
+		const created = await createdPluginPackage({
 			packagesDirectory: packages,
 			pluginId: "other/time-tracking",
 		});
 
 		expect(created).toEqual({
+			kind: "created",
 			directory: join(packages, "plugin-other--time-tracking"),
 			packageName: "@other/plugin-time-tracking",
 		});
@@ -214,12 +227,15 @@ describe("generating over an existing package", () => {
 		);
 		await Bun.write(existing, '{"name":"mine"}');
 
-		const creation = createPluginPackage({
+		const creation = await createPluginPackage({
 			packagesDirectory: packages,
 			pluginId: "acme/time-tracking",
 		});
 
-		await expect(creation).rejects.toBeInstanceOf(PluginPackageExistsError);
+		expect(creation).toMatchObject({
+			kind: "refused",
+			reason: "package_exists",
+		});
 		expect(await filesIn(join(packages, "plugin-acme--time-tracking"))).toEqual(
 			["package.json"],
 		);
@@ -238,12 +254,15 @@ describe("generating over an existing package", () => {
 			}),
 		);
 
-		const creation = createPluginPackage({
+		const creation = await createPluginPackage({
 			packagesDirectory: packages,
 			pluginId: "acme/time-tracking",
 		});
 
-		await expect(creation).rejects.toBeInstanceOf(PluginIdTakenError);
+		expect(creation).toMatchObject({
+			kind: "refused",
+			reason: "plugin_id_taken",
+		});
 		const { packages: discovered } = await discoverPluginPackages(packages)();
 		expect(discovered.map(({ packageName }) => packageName)).toEqual([
 			"@workbench/timer",
