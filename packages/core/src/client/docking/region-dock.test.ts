@@ -12,6 +12,10 @@ const PAGE_PATH = "/";
 
 const PAGE_SCRIPT_URL = `${ORIGIN}/page.js`;
 
+const ORIENTATION = '"orientation":"HORIZONTAL"';
+
+const UNKNOWN_ORIENTATION = '"orientation":"DIAGONAL"';
+
 const SETUP_TIMEOUT_MS = 60_000;
 
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
@@ -36,6 +40,7 @@ type DockedMain = {
 	readonly actionsOf: (view: string) => Promise<readonly string[]>;
 	readonly tabsOf: (view: string) => Promise<number>;
 	readonly reports: () => Promise<Reports>;
+	readonly reportedErrors: () => readonly string[];
 };
 
 type Reports = {
@@ -47,6 +52,8 @@ type Reports = {
 async function dockedMain(saved: string | null): Promise<DockedMain> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const page = await browser.newPage();
+	const reportedErrors: string[] = [];
+	page.on("pageerror", (error) => reportedErrors.push(error.message));
 	await page.route(
 		(url) => url.origin === ORIGIN && url.pathname === PAGE_PATH,
 		(route) =>
@@ -76,6 +83,7 @@ async function dockedMain(saved: string | null): Promise<DockedMain> {
 				count: document.documentElement.dataset.layoutReports,
 				layout: document.documentElement.dataset.reportedLayout,
 			})),
+		reportedErrors: () => reportedErrors,
 	};
 }
 
@@ -126,6 +134,30 @@ describe("a region docked under StrictMode", () => {
 				actions: ["Float", "Pop out", "Close view"],
 				tabs: 1,
 				reports: "0",
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"reports a saved layout that cannot be restored and opens its view anew",
+		async () => {
+			const { layout } = await (await dockedMain(null)).reports();
+			if (layout === undefined) throw new Error("no layout was reported");
+			const main = await dockedMain(
+				layout.replace(ORIENTATION, UNKNOWN_ORIENTATION),
+			);
+
+			const actions = await main.actionsOf("Overview");
+
+			expect({
+				actions,
+				tabs: await main.tabsOf("Overview"),
+				isReported: main.reportedErrors().length > 0,
+			}).toEqual({
+				actions: ["Float", "Pop out", "Close view"],
+				tabs: 1,
+				isReported: true,
 			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,

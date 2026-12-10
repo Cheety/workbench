@@ -82,7 +82,13 @@ export function useDockingLayout({
 	const arranged = useHeld(
 		[views, locale, saved, onChange],
 		(views, locale, saved, onChange) => {
-			const docking = new DockingLayout({ views, locale, saved, onChange });
+			const docking = new DockingLayout({
+				views,
+				locale,
+				saved,
+				onChange,
+				reportError,
+			});
 			return {
 				docking,
 				layout: {
