@@ -5,8 +5,8 @@ import { Secret } from "./config.ts";
 import type { ApiRequest, HttpApi } from "./http-api.ts";
 import { parseJsonText } from "./json-text.ts";
 import {
-	REFUSED_LOGIN_PROBLEMS,
-	UNREADABLE_CREDENTIALS,
+	REFUSED_LOGIN_CODES,
+	UNREADABLE_CREDENTIALS_CODE,
 } from "./login-problems.ts";
 import {
 	type Problem,
@@ -45,9 +45,6 @@ const NO_VALID_SESSION: Problem = {
 };
 
 type RefusedLogin = Extract<LogInResult, { readonly loggedIn: false }>;
-
-const REFUSED_LOGINS: Record<RefusedLogin["reason"], Problem> =
-	REFUSED_LOGIN_PROBLEMS;
 
 export const credentialsSchema = z.object({
 	name: userNameSchema,
@@ -228,7 +225,10 @@ async function logIn(
 		json.parsed ? json.value : undefined,
 	);
 	if (!given.success)
-		return problemResponse(UNREADABLE_CREDENTIALS, correlationId);
+		return problemResponse(
+			REQUEST_PROBLEMS[UNREADABLE_CREDENTIALS_CODE],
+			correlationId,
+		);
 	const result = await sessions.logIn(
 		{ name: given.data.name, password: new Secret(given.data.password) },
 		logger,
@@ -241,7 +241,7 @@ async function logIn(
 
 function refusedLogin(result: RefusedLogin, correlationId: string): Response {
 	const response = problemResponse(
-		REFUSED_LOGINS[result.reason],
+		REQUEST_PROBLEMS[REFUSED_LOGIN_CODES[result.reason]],
 		correlationId,
 	);
 	return "retryAfterMs" in result
