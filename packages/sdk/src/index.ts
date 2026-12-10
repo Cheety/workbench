@@ -26,6 +26,7 @@ export * from "./setting.ts";
 export * from "./shortcut.ts";
 export * from "./user-events.ts";
 export * from "./workspace-events.ts";
+export * from "./workspace-id.ts";
 
 export const DATABASE_CAPABILITY = "database";
 
