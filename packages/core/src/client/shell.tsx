@@ -186,7 +186,8 @@ function ShellContent({
 		(session: Session) => setState({ kind: "failed", session }),
 		[],
 	);
-	useSessionCheck(state.kind === "checking_session", {
+	useSessionCheck({
+		isChecking: state.kind === "checking_session",
 		onChecked: (session) =>
 			session === null ? showLoggedOut() : openSession(session),
 		onFailed: () => setState({ kind: "failed", session: null }),
@@ -238,6 +239,7 @@ function ShellContent({
 }
 
 type SessionCheck = {
+	readonly isChecking: boolean;
 	readonly onChecked: (session: Session | null) => void;
 	readonly onFailed: () => void;
 };
@@ -247,7 +249,7 @@ type SessionCheck = {
  * turns true, and reports the session found, or null without one. An answer
  * to a check that another one replaced, or that was dropped, is not reported.
  */
-function useSessionCheck(isChecking: boolean, check: SessionCheck): void {
+function useSessionCheck({ isChecking, ...check }: SessionCheck): void {
 	const [checks] = useState(latestRequest);
 	const onChecked = useEffectEvent(check.onChecked);
 	const onFailed = useEffectEvent(check.onFailed);
