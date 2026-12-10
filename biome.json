@@ -77,7 +77,8 @@
 				"noConditionalExpect": "error",
 				"noIdenticalTestTitle": "error",
 				"noDuplicateTestHooks": "error",
-				"noExportsInTest": "error"
+				"noExportsInTest": "error",
+				"noEvolvingTypes": "error"
 			},
 			"complexity": {
 				"noExcessiveNestedCallbacks": {
