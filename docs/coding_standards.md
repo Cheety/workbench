@@ -35,6 +35,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 - Eine Fallunterscheidung über eine Union nennt jedes Mitglied: als `Record<Union, …>` (wie `EXPECTATIONS` in `config.ts`) oder als `switch` ohne `default`. Ein neues Mitglied, etwa ein neuer Grund eines Ladefehlers, bricht dann `tsc`, bis jede Stelle entschieden hat, statt still im Rückfallzweig zu landen.
 - Conditional Types (`T extends U ? X : Y`) und `infer` stehen nur in `packages/sdk`, das aus der Definition eines Plugins ableitet, was es von ihm verlangt; überall sonst wird ein Typ ausgeschrieben. Ein Architekturtest prüft es (ADR-0009).
 - Optionale Parameter und Felder sind verdächtig: Wer sie weglässt, bekommt still ein Verhalten, das niemand gewählt hat. Ein Parameter ist Pflicht, außer das Weglassen ist fachlich richtig.
+- Ein Boolean-Parameter lässt eine Funktion zwei Dinge tun, und der Aufruf (`mark(sql, plugin, true)`) sagt nicht, welches: Daraus werden zwei Funktionen, eine benannte Union (`"active" | "inactive"`) oder eine benannte Option (`{ isLocked }`); jeden Parameter vom Typ `boolean` lehnt das Biome-Plugin `lint/no-boolean-parameter.grit` ab.
 
 ## Fehler
 

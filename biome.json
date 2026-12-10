@@ -11,6 +11,7 @@
 	"plugins": [
 		"./lint/no-react-effect-bypass.grit",
 		"./lint/no-type-assertion.grit",
+		"./lint/no-boolean-parameter.grit",
 		{
 			"path": "./lint/no-swallowed-rejection.grit",
 			"includes": [
