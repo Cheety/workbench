@@ -20,7 +20,9 @@ function jsonBytes(value: unknown): number {
 }
 
 export const layoutSchema = z.object({
-	layoutPlugin: z.string().refine(isPluginId, "Not a plugin ID"),
+	layoutPlugin: z
+		.string()
+		.refine((plugin): boolean => isPluginId(plugin), "Not a plugin ID"),
 	regions: z
 		.record(z.string().min(1).max(MAX_REGION_NAME_LENGTH), z.json())
 		.refine(

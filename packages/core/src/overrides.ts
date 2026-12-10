@@ -149,7 +149,10 @@ const namedOverride = z.object({
 	plugin: z
 		.string()
 		.max(MAX_PLUGIN_ID_LENGTH)
-		.refine(isPluginId, "Not a plugin ID such as workbench/reference"),
+		.refine(
+			(plugin): boolean => isPluginId(plugin),
+			"Not a plugin ID such as workbench/reference",
+		),
 	kind: overrideKind,
 	target: z
 		.string()

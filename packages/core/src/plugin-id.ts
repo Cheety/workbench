@@ -40,15 +40,22 @@ const PLUGIN_ID_FORMAT = `must be a publisher and a name joined by a slash, such
 
 const PLUGIN_ID_LENGTH = `must be short enough for its schema name to have at most ${MAX_SCHEMA_NAME_LENGTH} bytes, at most ${MAX_SEGMENTS_LENGTH} letters, digits and hyphens in publisher and name together`;
 
-export function pluginIdProblem(value: unknown): string | undefined {
-	if (typeof value !== "string" || !PLUGIN_ID.test(value))
-		return PLUGIN_ID_FORMAT;
-	if (value.length > MAX_PLUGIN_ID_LENGTH) return PLUGIN_ID_LENGTH;
-	return undefined;
+function problemOfInvalid(value: unknown): string {
+	return typeof value === "string" && PLUGIN_ID.test(value)
+		? PLUGIN_ID_LENGTH
+		: PLUGIN_ID_FORMAT;
 }
 
-export function isPluginId(value: unknown): value is string {
-	return pluginIdProblem(value) === undefined;
+export function isPluginId(value: unknown): value is PluginId {
+	return (
+		typeof value === "string" &&
+		PLUGIN_ID.test(value) &&
+		value.length <= MAX_PLUGIN_ID_LENGTH
+	);
+}
+
+export function pluginIdProblem(value: unknown): string | undefined {
+	return isPluginId(value) ? undefined : problemOfInvalid(value);
 }
 
 export class InvalidPluginIdError extends Error {
@@ -59,9 +66,9 @@ export class InvalidPluginIdError extends Error {
 }
 
 export function pluginId(value: string): PluginId {
-	const problem = pluginIdProblem(value);
-	if (problem !== undefined) throw new InvalidPluginIdError(value, problem);
-	return value as PluginId;
+	if (!isPluginId(value))
+		throw new InvalidPluginIdError(value, problemOfInvalid(value));
+	return value;
 }
 
 export function pluginIdParts(id: PluginId): PluginIdParts {
