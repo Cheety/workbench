@@ -4,7 +4,7 @@ import type { Logger } from "./logger.ts";
 import type { PollLoop } from "./poll-loop.ts";
 import type { RealtimeHub } from "./realtime-hub.ts";
 import type { RunningServer } from "./server.ts";
-import { systemFailureReason } from "./system-error.ts";
+import { describeSystemFailure } from "./system-error.ts";
 
 export type ExitCode = 0 | 1;
 
@@ -120,9 +120,7 @@ export async function shutDown(
 		await server.stop();
 		return 0;
 	} catch (error) {
-		logger.error("server failed to stop", {
-			reason: systemFailureReason(error),
-		});
+		logger.error("server failed to stop", describeSystemFailure(error));
 		return 1;
 	}
 }

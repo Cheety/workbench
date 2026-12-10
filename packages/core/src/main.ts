@@ -59,7 +59,7 @@ import {
 	notifyInstalledPluginsChanged,
 	watchMainProcess,
 } from "./started-plugins.ts";
-import { systemFailureReason } from "./system-error.ts";
+import { describeSystemFailure, systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import type { ProcessRole } from "./worker-jobs.ts";
@@ -120,7 +120,7 @@ function startServerOrExit(options: ServerOptions): RunningServer {
 	} catch (error) {
 		options.logger.error("server failed to start", {
 			port: options.port,
-			reason: systemFailureReason(error),
+			...describeSystemFailure(error),
 		});
 		process.exit(1);
 	}
