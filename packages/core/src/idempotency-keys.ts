@@ -29,8 +29,12 @@ export type ParsedIdempotencyKey =
 	| { readonly valid: false };
 
 export function parseIdempotencyKey(value: string): ParsedIdempotencyKey {
-	if (!IDEMPOTENCY_KEY.test(value)) return { valid: false };
-	return { valid: true, key: value as IdempotencyKey };
+	if (!isIdempotencyKey(value)) return { valid: false };
+	return { valid: true, key: value };
+}
+
+function isIdempotencyKey(value: string): value is IdempotencyKey {
+	return IDEMPOTENCY_KEY.test(value);
 }
 
 export type IdempotentCall = {
