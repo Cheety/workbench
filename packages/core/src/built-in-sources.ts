@@ -198,7 +198,10 @@ async function readArtifact(offer: ArtifactOffer): Promise<ArtifactRead> {
 		return rejected(
 			offer,
 			url,
-			new InvalidArtifactError("its URL names a file that cannot be decoded"),
+			new InvalidArtifactError(
+				"its URL names a file that cannot be decoded",
+				"malformed",
+			),
 		);
 	try {
 		return {
@@ -253,6 +256,7 @@ async function offeredArtifact(
 	if (!plugin.id.startsWith(`${source.publisher}/`))
 		throw new InvalidArtifactError(
 			`the source of the publisher ${quote(source.publisher)} offers the plugin ${quote(plugin.id)}`,
+			"malformed",
 		);
 	checkArtifactEntry({ path: fileName, kind: "file" });
 	const bytes = await artifactBytes(join(directory, fileName));
@@ -260,6 +264,7 @@ async function offeredArtifact(
 	if (digest !== plugin.artifact.sha256)
 		throw new InvalidArtifactError(
 			`its SHA-256 digest ${digest} is not the ${plugin.artifact.sha256} the source names`,
+			"malformed",
 		);
 	const { description } = verifyArtifact(bytes, {
 		pluginId: plugin.id,
@@ -282,6 +287,7 @@ async function artifactBytes(file: string): Promise<Uint8Array<ArrayBuffer>> {
 			systemFailureReason(error) === "ENOENT"
 				? "the file is missing in the source directory"
 				: `the file cannot be read (${systemFailureReason(error)})`,
+			"malformed",
 		);
 	}
 }

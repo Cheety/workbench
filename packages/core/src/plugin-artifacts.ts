@@ -201,6 +201,7 @@ async function extractArtifact(
 	if (actual !== digest)
 		throw new InvalidArtifactError(
 			`its SHA-256 digest ${actual} is not the ${digest} recorded when it was installed`,
+			"malformed",
 		);
 	const { description, archive, catalog } = verifyArtifact(bytes, {
 		pluginId,
@@ -240,6 +241,7 @@ function collisionFailure({
 }): LoadFailure {
 	const error = new InvalidArtifactError(
 		`its client files would lie below ${quote(directory)}, where those of ${quote(holder.pluginPackage.pluginId)} lie`,
+		"malformed",
 	);
 	return {
 		plugin: artifact.pluginPackage.pluginId,
@@ -258,6 +260,7 @@ function describedArtifact(
 	if (!parsed.success)
 		throw new InvalidArtifactError(
 			`${ARTIFACT_DESCRIPTION_FILE} is no valid description: ${z.prettifyError(parsed.error)}`,
+			"malformed",
 		);
 	const description = parsed.data;
 	const mismatch = `${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(expected.pluginId)} ${expected.version}`;
@@ -281,6 +284,7 @@ function describedArtifact(
 		if (!archive.has(path))
 			throw new InvalidArtifactError(
 				`${ARTIFACT_DESCRIPTION_FILE} names ${quote(path)}, which the archive lacks`,
+				"malformed",
 			);
 	}
 	const privateFiles = [
@@ -292,16 +296,19 @@ function describedArtifact(
 	if (served !== undefined)
 		throw new InvalidArtifactError(
 			`${quote(served)} lies inside ${CLIENT_DIRECTORY}, which the browser can fetch`,
+			"malformed",
 		);
 	if (description.client === null) return description;
 	const { entry, stylesheet } = description.client;
 	if (!entry.startsWith(CLIENT_DIRECTORY))
 		throw new InvalidArtifactError(
 			`the client entry ${quote(entry)} lies outside ${CLIENT_DIRECTORY}`,
+			"malformed",
 		);
 	if (!stylesheet.startsWith(CLIENT_DIRECTORY))
 		throw new InvalidArtifactError(
 			`the stylesheet ${quote(stylesheet)} lies outside ${CLIENT_DIRECTORY}`,
+			"malformed",
 		);
 	return description;
 }
