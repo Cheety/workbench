@@ -357,7 +357,7 @@ async function startedApiInstance(
 		createUser: createTestUser,
 		createInstanceAdminUser: async (name, password) => {
 			const id = await createTestUser(name, password);
-			const config = loadConfig({
+			const loaded = loadConfig({
 				env: {
 					DATABASE_URL: database.url,
 					SECRETS_KEY: TEST_SECRETS_KEY,
@@ -366,7 +366,11 @@ async function startedApiInstance(
 				readSecretFile: (path) => readFileSync(path, "utf8"),
 				randomBytes: countingRandomBytes(),
 			});
-			instanceAdmins.push(...config.instanceAdmins);
+			if (!loaded.valid)
+				throw new Error(
+					`the configuration naming the user ${quote(id)} as instance admin is invalid`,
+				);
+			instanceAdmins.push(...loaded.config.instanceAdmins);
 			return id;
 		},
 		linkOidcIdentity: async (user, subject) => {

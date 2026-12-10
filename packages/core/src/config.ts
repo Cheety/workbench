@@ -92,17 +92,13 @@ export type ConfigIssue = {
 	readonly problem: string;
 };
 
-export class InvalidConfigError extends Error {
-	readonly issues: readonly ConfigIssue[];
+export type LoadedConfig =
+	| { readonly valid: true; readonly config: Config }
+	| { readonly valid: false; readonly issues: readonly ConfigIssue[] };
 
-	constructor(issues: readonly ConfigIssue[]) {
-		super(
-			`Invalid configuration: ${issues.map((issue) => `${issue.variable} ${issue.problem}`).join("; ")}`,
-		);
-		this.name = "InvalidConfigError";
-		this.issues = issues;
-	}
-}
+export type LoadedClientBuildConfig =
+	| { readonly valid: true; readonly config: ClientBuildConfig }
+	| { readonly valid: false; readonly issues: readonly ConfigIssue[] };
 
 type IntegerRange = { readonly min: number; readonly max: number };
 
@@ -385,7 +381,7 @@ function idleWorkerIssues(
 	return [{ variable: "WORKER_JOB_CLASSES", problem: IDLE_WORKER_PROBLEM }];
 }
 
-export function loadConfig(source: ConfigSource): Config {
+export function loadConfig(source: ConfigSource): LoadedConfig {
 	const variables = resolveVariables(source);
 	const resolved = Object.entries(variables);
 	const parsed = schema.safeParse(
@@ -418,57 +414,62 @@ export function loadConfig(source: ConfigSource): Config {
 		...idleWorkerIssues(parsed.success ? parsed.data : undefined),
 	];
 	if (!parsed.success || allIssues.length > 0)
-		throw new InvalidConfigError(allIssues);
+		return { valid: false, issues: allIssues };
 	const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_REDIRECT_URL } =
 		parsed.data;
 
 	return {
-		databaseUrl: new Secret(parsed.data.DATABASE_URL),
-		secretsKey: SecretsKey.fromBase64(
-			parsed.data.SECRETS_KEY,
-			source.randomBytes,
-		),
-		port: parsed.data.PORT,
-		logLevel: parsed.data.LOG_LEVEL,
-		readinessTimeoutMs: parsed.data.READINESS_TIMEOUT_MS,
-		pluginHookTimeoutMs: parsed.data.PLUGIN_HOOK_TIMEOUT_MS,
-		pluginArtifactMaxBytes: parsed.data.PLUGIN_ARTIFACT_MAX_BYTES,
-		instanceAdmins: [
-			...parsed.data.INSTANCE_ADMIN_SERVICE_ACCOUNTS.map(
-				(id): Actor => ({ kind: "service_account", id }),
+		valid: true,
+		config: {
+			databaseUrl: new Secret(parsed.data.DATABASE_URL),
+			secretsKey: SecretsKey.fromBase64(
+				parsed.data.SECRETS_KEY,
+				source.randomBytes,
 			),
-			...parsed.data.INSTANCE_ADMIN_USERS.map(
-				(id): Actor => ({ kind: "user", id }),
-			),
-		],
-		oidc:
-			OIDC_ISSUER === undefined ||
-			OIDC_CLIENT_ID === undefined ||
-			OIDC_CLIENT_SECRET === undefined ||
-			OIDC_REDIRECT_URL === undefined
-				? null
-				: {
-						issuer: OIDC_ISSUER,
-						clientId: OIDC_CLIENT_ID,
-						clientSecret: new Secret(OIDC_CLIENT_SECRET),
-						redirectUrl: new URL(OIDC_REDIRECT_URL),
-					},
-		clientDirectory: parsed.data.CLIENT_DIRECTORY,
-		builtInSources: {
-			sourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
-			cacheDirectory: parsed.data.PLUGIN_CACHE_DIRECTORY,
-		},
-		jobShare: {
-			role: parsed.data.PROCESS_ROLE,
-			workerJobs: {
-				jobClasses: parsed.data.WORKER_JOB_CLASSES,
-				plugins: parsed.data.WORKER_PLUGINS,
+			port: parsed.data.PORT,
+			logLevel: parsed.data.LOG_LEVEL,
+			readinessTimeoutMs: parsed.data.READINESS_TIMEOUT_MS,
+			pluginHookTimeoutMs: parsed.data.PLUGIN_HOOK_TIMEOUT_MS,
+			pluginArtifactMaxBytes: parsed.data.PLUGIN_ARTIFACT_MAX_BYTES,
+			instanceAdmins: [
+				...parsed.data.INSTANCE_ADMIN_SERVICE_ACCOUNTS.map(
+					(id): Actor => ({ kind: "service_account", id }),
+				),
+				...parsed.data.INSTANCE_ADMIN_USERS.map(
+					(id): Actor => ({ kind: "user", id }),
+				),
+			],
+			oidc:
+				OIDC_ISSUER === undefined ||
+				OIDC_CLIENT_ID === undefined ||
+				OIDC_CLIENT_SECRET === undefined ||
+				OIDC_REDIRECT_URL === undefined
+					? null
+					: {
+							issuer: OIDC_ISSUER,
+							clientId: OIDC_CLIENT_ID,
+							clientSecret: new Secret(OIDC_CLIENT_SECRET),
+							redirectUrl: new URL(OIDC_REDIRECT_URL),
+						},
+			clientDirectory: parsed.data.CLIENT_DIRECTORY,
+			builtInSources: {
+				sourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
+				cacheDirectory: parsed.data.PLUGIN_CACHE_DIRECTORY,
+			},
+			jobShare: {
+				role: parsed.data.PROCESS_ROLE,
+				workerJobs: {
+					jobClasses: parsed.data.WORKER_JOB_CLASSES,
+					plugins: parsed.data.WORKER_PLUGINS,
+				},
 			},
 		},
 	};
 }
 
-export function loadConfigFromEnvironment(randomBytes: RandomBytes): Config {
+export function loadConfigFromEnvironment(
+	randomBytes: RandomBytes,
+): LoadedConfig {
 	return loadConfig({
 		env: process.env,
 		readSecretFile: (path) => readFileSync(path, "utf8"),
@@ -483,7 +484,7 @@ const CLIENT_BUILD_VARIABLES = [
 
 export function loadClientBuildConfig(
 	source: Pick<ConfigSource, "env">,
-): ClientBuildConfig {
+): LoadedClientBuildConfig {
 	const parsed = z
 		.object({
 			CLIENT_DIRECTORY: clientDirectory,
@@ -498,19 +499,23 @@ export function loadClientBuildConfig(
 		});
 	if (!parsed.success) {
 		const invalid = new Set(parsed.error.issues.map(({ path }) => path[0]));
-		throw new InvalidConfigError(
-			CLIENT_BUILD_VARIABLES.filter((variable) => invalid.has(variable)).map(
-				(variable) => ({ variable, problem: EXPECTATIONS[variable] }),
-			),
-		);
+		return {
+			valid: false,
+			issues: CLIENT_BUILD_VARIABLES.filter((variable) =>
+				invalid.has(variable),
+			).map((variable) => ({ variable, problem: EXPECTATIONS[variable] })),
+		};
 	}
 	return {
-		clientDirectory: parsed.data.CLIENT_DIRECTORY,
-		builtInSourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
+		valid: true,
+		config: {
+			clientDirectory: parsed.data.CLIENT_DIRECTORY,
+			builtInSourcesDirectory: parsed.data.BUILT_IN_SOURCES_DIRECTORY,
+		},
 	};
 }
 
-export function loadClientBuildConfigFromEnvironment(): ClientBuildConfig {
+export function loadClientBuildConfigFromEnvironment(): LoadedClientBuildConfig {
 	return loadClientBuildConfig({ env: process.env });
 }
 
@@ -534,17 +539,9 @@ export type CliConfigIssue = {
 	readonly problem: string;
 };
 
-export class InvalidCliConfigError extends Error {
-	readonly issues: readonly CliConfigIssue[];
-
-	constructor(issues: readonly CliConfigIssue[]) {
-		super(
-			`Invalid configuration of the command line: ${issues.map((issue) => `${issue.subject} ${issue.problem}`).join("; ")}`,
-		);
-		this.name = "InvalidCliConfigError";
-		this.issues = issues;
-	}
-}
+export type LoadedCliConfig =
+	| { readonly valid: true; readonly config: CliConfig }
+	| { readonly valid: false; readonly issues: readonly CliConfigIssue[] };
 
 const CLI_CONFIG_FILE = join("workbench", "cli.json");
 
@@ -690,9 +687,9 @@ function tokenOf(resolved: Resolved<CliValue>): Resolved<Secret> {
 	return { ok: true, value: new Secret(value) };
 }
 
-export function loadCliConfig(source: CliConfigSource): CliConfig {
+export function loadCliConfig(source: CliConfigSource): LoadedCliConfig {
 	const configFile = readCliConfigFile(source);
-	if (!configFile.read) throw new InvalidCliConfigError([configFile.issue]);
+	if (!configFile.read) return { valid: false, issues: [configFile.issue] };
 	const { file } = configFile;
 	const instanceUrl = instanceUrlOf(
 		resolveCliValue(source, "WORKBENCH_URL", file, "url"),
@@ -701,15 +698,19 @@ export function loadCliConfig(source: CliConfigSource): CliConfig {
 		resolveCliValue(source, "WORKBENCH_TOKEN", file, "token"),
 	);
 	if (!instanceUrl.ok || !token.ok)
-		throw new InvalidCliConfigError(
-			[instanceUrl, token].flatMap((resolved) =>
+		return {
+			valid: false,
+			issues: [instanceUrl, token].flatMap((resolved) =>
 				resolved.ok ? [] : [resolved.issue],
 			),
-		);
-	return { instanceUrl: instanceUrl.value, token: token.value };
+		};
+	return {
+		valid: true,
+		config: { instanceUrl: instanceUrl.value, token: token.value },
+	};
 }
 
-export function loadCliConfigFromEnvironment(): CliConfig {
+export function loadCliConfigFromEnvironment(): LoadedCliConfig {
 	return loadCliConfig({ env: process.env, readFile: readCliConfigFileText });
 }
 

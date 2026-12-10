@@ -1,11 +1,6 @@
 import { parseArgs } from "node:util";
 import { SQL } from "bun";
-import {
-	type Config,
-	InvalidConfigError,
-	loadConfigFromEnvironment,
-	Secret,
-} from "./config.ts";
+import { loadConfigFromEnvironment, Secret } from "./config.ts";
 import { describeThrown } from "./failure-reason.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import {
@@ -83,15 +78,12 @@ try {
 	exitWith(PASSWORD_RULE);
 }
 
-let config: Config;
-try {
-	config = loadConfigFromEnvironment(randomBytes);
-} catch (error) {
-	if (!(error instanceof InvalidConfigError)) throw error;
+const loaded = loadConfigFromEnvironment(randomBytes);
+if (!loaded.valid)
 	abort(logger, "invalid configuration, not creating a user", {
-		issues: error.issues,
+		issues: loaded.issues,
 	});
-}
+const { config } = loaded;
 
 const migrated = await migrateCoreSchema(
 	{

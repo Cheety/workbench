@@ -6,7 +6,6 @@ import {
 import { buildClient, ClientBuildError } from "./client-build.ts";
 import {
 	type ClientBuildConfig,
-	InvalidConfigError,
 	loadClientBuildConfigFromEnvironment,
 } from "./config.ts";
 import { createLogger } from "./logger.ts";
@@ -20,15 +19,12 @@ const logger = createLogger({
 });
 
 function loadConfigOrExit(): ClientBuildConfig {
-	try {
-		return loadClientBuildConfigFromEnvironment();
-	} catch (error) {
-		if (!(error instanceof InvalidConfigError)) throw error;
-		logger.error("invalid configuration, not building", {
-			issues: error.issues,
-		});
-		process.exit(1);
-	}
+	const loaded = loadClientBuildConfigFromEnvironment();
+	if (loaded.valid) return loaded.config;
+	logger.error("invalid configuration, not building", {
+		issues: loaded.issues,
+	});
+	process.exit(1);
 }
 
 const { clientDirectory, builtInSourcesDirectory } = loadConfigOrExit();

@@ -182,8 +182,11 @@ async function runCliInProcess(
 	const exitCode = await runCommandLine({
 		args,
 		loadConfig: () => ({
-			instanceUrl: new URL(instanceUrl),
-			token: new Secret("wbt_never-issued"),
+			valid: true,
+			config: {
+				instanceUrl: new URL(instanceUrl),
+				token: new Secret("wbt_never-issued"),
+			},
 		}),
 		output: {
 			writeOutput: (text) => {
@@ -1039,8 +1042,11 @@ describe("a request that fetch refuses to send", () => {
 		const running = runCommandLine({
 			args: ["operations"],
 			loadConfig: () => ({
-				instanceUrl: new URL("http://127.0.0.1:1"),
-				token: new Secret("wbt_refused\r\nX-Forged: yes"),
+				valid: true,
+				config: {
+					instanceUrl: new URL("http://127.0.0.1:1"),
+					token: new Secret("wbt_refused\r\nX-Forged: yes"),
+				},
 			}),
 			output: {
 				writeOutput: (text) => written.push(text),

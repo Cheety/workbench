@@ -3,10 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	type CliConfig,
+	type CliConfigIssue,
 	type CliConfigSource,
+	type ClientBuildConfig,
 	type Config,
-	InvalidCliConfigError,
-	InvalidConfigError,
+	type ConfigIssue,
+	type ConfigSource,
 	loadCliConfig,
 	loadClientBuildConfig,
 	loadConfig,
@@ -68,22 +71,34 @@ function secretFilesOf(
 	};
 }
 
+type InvalidConfig = { readonly issues: readonly ConfigIssue[] };
+
 function captureInvalidConfig(
 	env: Record<string, string | undefined>,
 	readSecretFile: (path: string) => string = noSecretFiles,
-): InvalidConfigError {
-	try {
-		loadConfig({ env, readSecretFile, randomBytes: countingRandomBytes() });
-	} catch (error) {
-		if (error instanceof InvalidConfigError) return error;
-		throw error;
-	}
-	throw new Error("expected loadConfig to reject the environment");
+): InvalidConfig {
+	const loaded = loadConfig({
+		env,
+		readSecretFile,
+		randomBytes: countingRandomBytes(),
+	});
+	if (loaded.valid)
+		throw new Error("expected loadConfig to reject the environment");
+	return loaded;
+}
+
+function validConfig(source: ConfigSource): Config {
+	const loaded = loadConfig(source);
+	if (!loaded.valid)
+		throw new Error(
+			`expected loadConfig to accept the environment, not to report ${JSON.stringify(loaded.issues)}`,
+		);
+	return loaded.config;
 }
 
 describe("loadConfig", () => {
 	test("returns a typed config with defaults when only the required variable is set", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -102,7 +117,7 @@ describe("loadConfig", () => {
 	])(
 		"reads PORT %s as %d and READINESS_TIMEOUT_MS %s as %d",
 		(port, expectedPort, timeout, expectedTimeoutMs) => {
-			const config = loadConfig({
+			const config = validConfig({
 				env: {
 					DATABASE_URL,
 					SECRETS_KEY,
@@ -125,7 +140,6 @@ describe("loadConfig", () => {
 			"DATABASE_URL",
 			"SECRETS_KEY",
 		]);
-		expect(error.message).toContain("DATABASE_URL");
 	});
 
 	test.each([
@@ -151,8 +165,7 @@ describe("loadConfig", () => {
 			});
 
 			expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
-			expect(error.message).toContain(variable);
-			expect(JSON.stringify(error.issues) + error.message).not.toContain(value);
+			expect(JSON.stringify(error.issues)).not.toContain(value);
 		},
 	);
 
@@ -168,7 +181,6 @@ describe("loadConfig", () => {
 		});
 
 		expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
-		expect(error.message).toContain(variable);
 	});
 
 	test.each([
@@ -184,10 +196,7 @@ describe("loadConfig", () => {
 			expect(error.issues.map((issue) => issue.variable)).toEqual([
 				"DATABASE_URL",
 			]);
-			expect(error.message).toContain("DATABASE_URL");
-			expect(JSON.stringify(error.issues) + error.message).not.toContain(
-				"s3cr3t-pass",
-			);
+			expect(JSON.stringify(error.issues)).not.toContain("s3cr3t-pass");
 		},
 	);
 
@@ -203,7 +212,7 @@ describe("loadConfig", () => {
 	});
 
 	test("treats an empty variable as unset", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PORT: "", LOG_LEVEL: "" },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -214,7 +223,7 @@ describe("loadConfig", () => {
 	});
 
 	test("reads a secret from the file named by its _FILE variable", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL_FILE: "/run/secrets/database_url",
 				SECRETS_KEY,
@@ -251,9 +260,12 @@ describe("loadConfig", () => {
 			},
 		);
 
-		expect(error.message).toContain(
-			"DATABASE_URL_FILE names a file that cannot be read",
-		);
+		expect(error.issues).toEqual([
+			{
+				variable: "DATABASE_URL_FILE",
+				problem: expect.stringContaining("names a file that cannot be read"),
+			},
+		]);
 	});
 
 	test.each(["ENOENT", "EACCES"])(
@@ -286,13 +298,18 @@ describe("loadConfig", () => {
 				() => content,
 			);
 
-			expect(error.message).toContain(`DATABASE_URL_FILE ${problem}`);
-			expect(error.message).not.toContain("s3cr3t-pass");
+			expect(error.issues).toEqual([
+				{
+					variable: "DATABASE_URL_FILE",
+					problem: expect.stringContaining(problem),
+				},
+			]);
+			expect(JSON.stringify(error.issues)).not.toContain("s3cr3t-pass");
 		},
 	);
 
 	test("never exposes a secret through serialization or inspection", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -308,7 +325,7 @@ describe("loadConfig", () => {
 	});
 
 	test("gives a plugin ten seconds to activate or deactivate unless told otherwise", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -321,7 +338,7 @@ describe("loadConfig", () => {
 		["1", 1],
 		["600000", 600_000],
 	])("reads PLUGIN_HOOK_TIMEOUT_MS %s", (value, expected) => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PLUGIN_HOOK_TIMEOUT_MS: value },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -349,7 +366,7 @@ describe("loadConfig", () => {
 	);
 
 	test("accepts artifacts up to 32 MiB unless told otherwise", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -362,7 +379,7 @@ describe("loadConfig", () => {
 		["1", 1],
 		["134217728", 128 * 1024 * 1024],
 	])("reads PLUGIN_ARTIFACT_MAX_BYTES %s", (value, expected) => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PLUGIN_ARTIFACT_MAX_BYTES: value },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -390,7 +407,7 @@ describe("loadConfig", () => {
 	);
 
 	test("reads the client bundle from dist/client in the repository when CLIENT_DIRECTORY is not set", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -402,7 +419,7 @@ describe("loadConfig", () => {
 	});
 
 	test("reads the client bundle from the absolute path in CLIENT_DIRECTORY", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL,
 				SECRETS_KEY,
@@ -431,7 +448,7 @@ describe("loadConfig", () => {
 	);
 
 	test("loads the built-in sources from dist/sources and unpacks them into dist/plugin-cache in the repository when the directories are not set", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -458,7 +475,7 @@ describe("loadConfig", () => {
 	});
 
 	test("reads the built-in sources and the plugin cache from the absolute paths in BUILT_IN_SOURCES_DIRECTORY and PLUGIN_CACHE_DIRECTORY", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL,
 				SECRETS_KEY,
@@ -491,7 +508,7 @@ describe("loadConfig", () => {
 	);
 
 	test("ignores PLUGINS, since the database marks which plugins are active", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY, PLUGINS: "workbench/reference,,Acme" },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -501,7 +518,7 @@ describe("loadConfig", () => {
 	});
 
 	test("names no instance admin when INSTANCE_ADMIN_SERVICE_ACCOUNTS is not set", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -516,7 +533,7 @@ describe("loadConfig", () => {
 	])(
 		"names no instance admin when INSTANCE_ADMIN_SERVICE_ACCOUNTS is %s",
 		(_case, value) => {
-			const config = loadConfig({
+			const config = validConfig({
 				env: {
 					DATABASE_URL,
 					SECRETS_KEY,
@@ -531,7 +548,7 @@ describe("loadConfig", () => {
 	);
 
 	test("reads INSTANCE_ADMIN_SERVICE_ACCOUNTS as service accounts that are instance admins", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL,
 				SECRETS_KEY,
@@ -568,7 +585,7 @@ describe("loadConfig", () => {
 	});
 
 	test("reads INSTANCE_ADMIN_USERS as users that are instance admins, next to the service accounts", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL,
 				SECRETS_KEY,
@@ -603,7 +620,7 @@ describe("loadConfig", () => {
 
 describe("loadConfig with Worker-Prozesse", () => {
 	test("runs every job in the main process unless told otherwise", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			readSecretFile: noSecretFiles,
 			randomBytes: countingRandomBytes(),
@@ -616,7 +633,7 @@ describe("loadConfig with Worker-Prozesse", () => {
 	});
 
 	test("reads the role of the process and the jobs of the Worker-Prozesse", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL,
 				SECRETS_KEY,
@@ -650,7 +667,7 @@ describe("loadConfig with Worker-Prozesse", () => {
 	});
 
 	test("accepts a Job-Klasse of the maximum length", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL,
 				SECRETS_KEY,
@@ -707,17 +724,17 @@ describe("loadConfig with the secrets key", () => {
 						"must be 32 random bytes in base64, such as the output of openssl rand -base64 32",
 				},
 			]);
-			expect(error.message).not.toContain(value);
+			expect(JSON.stringify(error.issues)).not.toContain(value);
 		},
 	);
 
 	test("reads the key from the file named by SECRETS_KEY_FILE", () => {
-		const fromVariable = loadConfig({
+		const fromVariable = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
 		});
-		const fromFile = loadConfig({
+		const fromFile = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY_FILE: "/run/secrets/secrets_key" },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: secretFilesOf({
@@ -744,7 +761,7 @@ describe("loadConfig with the secrets key", () => {
 		["JSON", (key: unknown) => JSON.stringify(key), '"[redacted]"'],
 		["a string", (key: unknown) => String(key), "[redacted]"],
 	])("renders the key as redacted in %s", (_case, render, expected) => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -758,7 +775,7 @@ describe("loadConfig with the secrets key", () => {
 	test.each(INSPECTION_LEAKS)(
 		"never shows the key as %s when inspecting the %s",
 		(_form, _subject, inspect, leak) => {
-			const config = loadConfig({
+			const config = validConfig({
 				env: { DATABASE_URL, SECRETS_KEY },
 				randomBytes: countingRandomBytes(),
 				readSecretFile: noSecretFiles,
@@ -780,7 +797,7 @@ const OIDC = {
 
 describe("loadConfig with OIDC", () => {
 	test("leaves only the local login when no OIDC variable is set", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -790,7 +807,7 @@ describe("loadConfig with OIDC", () => {
 	});
 
 	test("reads the provider, client and redirect URL when every OIDC variable is set", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY, ...OIDC },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -807,7 +824,7 @@ describe("loadConfig with OIDC", () => {
 	test("reads the client secret from the file named by OIDC_CLIENT_SECRET_FILE", () => {
 		const { OIDC_CLIENT_SECRET: _, ...withoutSecret } = OIDC;
 
-		const config = loadConfig({
+		const config = validConfig({
 			env: {
 				DATABASE_URL,
 				SECRETS_KEY,
@@ -878,7 +895,7 @@ describe("loadConfig with OIDC", () => {
 			});
 
 			expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
-			expect(error.message).not.toContain(value);
+			expect(JSON.stringify(error.issues)).not.toContain(value);
 		},
 	);
 
@@ -902,7 +919,7 @@ describe("loadConfig with OIDC", () => {
 	test("accepts an issuer of 2048 characters", () => {
 		const issuer = `https://idp.example/${"a".repeat(2028)}`;
 
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY, ...OIDC, OIDC_ISSUER: issuer },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -912,7 +929,7 @@ describe("loadConfig with OIDC", () => {
 	});
 
 	test("never exposes the client secret through the config", () => {
-		const config = loadConfig({
+		const config = validConfig({
 			env: { DATABASE_URL, SECRETS_KEY, ...OIDC },
 			randomBytes: countingRandomBytes(),
 			readSecretFile: noSecretFiles,
@@ -933,21 +950,38 @@ function filesOf(
 	};
 }
 
-function captureInvalidCliConfig(
-	source: CliConfigSource,
-): InvalidCliConfigError {
-	try {
-		loadCliConfig(source);
-	} catch (error) {
-		if (error instanceof InvalidCliConfigError) return error;
-		throw error;
-	}
-	throw new Error("expected loadCliConfig to reject the configuration");
+type InvalidCliConfig = { readonly issues: readonly CliConfigIssue[] };
+
+function captureInvalidCliConfig(source: CliConfigSource): InvalidCliConfig {
+	const loaded = loadCliConfig(source);
+	if (loaded.valid)
+		throw new Error("expected loadCliConfig to reject the configuration");
+	return loaded;
+}
+
+function validCliConfig(source: CliConfigSource): CliConfig {
+	const loaded = loadCliConfig(source);
+	if (!loaded.valid)
+		throw new Error(
+			`expected loadCliConfig to accept the configuration, not to report ${JSON.stringify(loaded.issues)}`,
+		);
+	return loaded.config;
+}
+
+function validClientBuildConfig(
+	source: Pick<ConfigSource, "env">,
+): ClientBuildConfig {
+	const loaded = loadClientBuildConfig(source);
+	if (!loaded.valid)
+		throw new Error(
+			`expected loadClientBuildConfig to accept the environment, not to report ${JSON.stringify(loaded.issues)}`,
+		);
+	return loaded.config;
 }
 
 describe("loadClientBuildConfig", () => {
 	test("builds the client into CLIENT_DIRECTORY without needing DATABASE_URL", () => {
-		const config = loadClientBuildConfig({
+		const config = validClientBuildConfig({
 			env: { CLIENT_DIRECTORY: "/srv/workbench/client" },
 		});
 
@@ -955,7 +989,7 @@ describe("loadClientBuildConfig", () => {
 	});
 
 	test("builds the client into dist/client in the repository when CLIENT_DIRECTORY is not set", () => {
-		const config = loadClientBuildConfig({ env: {} });
+		const config = validClientBuildConfig({ env: {} });
 
 		expect(config.clientDirectory).toBe(
 			join(import.meta.dir, "..", "..", "..", "dist", "client"),
@@ -963,7 +997,7 @@ describe("loadClientBuildConfig", () => {
 	});
 
 	test("builds the built-in source into BUILT_IN_SOURCES_DIRECTORY", () => {
-		const config = loadClientBuildConfig({
+		const config = validClientBuildConfig({
 			env: { BUILT_IN_SOURCES_DIRECTORY: "/srv/workbench/sources" },
 		});
 
@@ -971,7 +1005,7 @@ describe("loadClientBuildConfig", () => {
 	});
 
 	test("builds the built-in source into dist/sources in the repository when BUILT_IN_SOURCES_DIRECTORY is not set", () => {
-		const config = loadClientBuildConfig({ env: {} });
+		const config = validClientBuildConfig({ env: {} });
 
 		expect(config.builtInSourcesDirectory).toBe(
 			join(import.meta.dir, "..", "..", "..", "dist", "sources"),
@@ -979,17 +1013,12 @@ describe("loadClientBuildConfig", () => {
 	});
 
 	test("rejects a relative BUILT_IN_SOURCES_DIRECTORY and names it", () => {
-		let thrown: unknown;
-		try {
-			loadClientBuildConfig({
-				env: { BUILT_IN_SOURCES_DIRECTORY: "dist/sources" },
-			});
-		} catch (error) {
-			thrown = error;
-		}
+		const loaded = loadClientBuildConfig({
+			env: { BUILT_IN_SOURCES_DIRECTORY: "dist/sources" },
+		});
 
-		expect(thrown).toBeInstanceOf(InvalidConfigError);
-		expect(thrown).toMatchObject({
+		expect(loaded).toEqual({
+			valid: false,
 			issues: [
 				{
 					variable: "BUILT_IN_SOURCES_DIRECTORY",
@@ -1000,15 +1029,12 @@ describe("loadClientBuildConfig", () => {
 	});
 
 	test("rejects a relative CLIENT_DIRECTORY and names it", () => {
-		let thrown: unknown;
-		try {
-			loadClientBuildConfig({ env: { CLIENT_DIRECTORY: "dist/client" } });
-		} catch (error) {
-			thrown = error;
-		}
+		const loaded = loadClientBuildConfig({
+			env: { CLIENT_DIRECTORY: "dist/client" },
+		});
 
-		expect(thrown).toBeInstanceOf(InvalidConfigError);
-		expect(thrown).toMatchObject({
+		expect(loaded).toEqual({
+			valid: false,
 			issues: [
 				{ variable: "CLIENT_DIRECTORY", problem: "must be an absolute path" },
 			],
@@ -1018,7 +1044,7 @@ describe("loadClientBuildConfig", () => {
 
 describe("loadCliConfig", () => {
 	test("reads the configuration file under XDG_CONFIG_HOME before the one under HOME", () => {
-		const config = loadCliConfig({
+		const config = validCliConfig({
 			env: { XDG_CONFIG_HOME: "/config", HOME: "/home/ada" },
 			readFile: filesOf({
 				"/config/workbench/cli.json": JSON.stringify({
@@ -1055,7 +1081,7 @@ describe("loadCliConfig", () => {
 						"must be a JSON object with no other fields than the strings url and token",
 				},
 			]);
-			expect(error.message).not.toContain(TOKEN);
+			expect(JSON.stringify(error.issues)).not.toContain(TOKEN);
 		},
 	);
 
@@ -1116,7 +1142,7 @@ describe("loadCliConfig", () => {
 					problem: "must consist of visible ASCII characters only",
 				},
 			]);
-			expect(error.message).not.toContain(TOKEN);
+			expect(JSON.stringify(error.issues)).not.toContain(TOKEN);
 		},
 	);
 
@@ -1130,7 +1156,7 @@ describe("loadCliConfig", () => {
 	});
 
 	test("keeps the token out of its text", () => {
-		const config = loadCliConfig({
+		const config = validCliConfig({
 			env: { WORKBENCH_URL: "http://127.0.0.1:3000", WORKBENCH_TOKEN: TOKEN },
 			readFile: filesOf({}),
 		});
@@ -1142,14 +1168,15 @@ describe("loadCliConfig", () => {
 const CONFIG_MODULE = new URL("./config.ts", import.meta.url).pathname;
 
 const LOADING_FROM_THE_ENVIRONMENT = `
-import { InvalidCliConfigError, loadCliConfigFromEnvironment } from ${JSON.stringify(CONFIG_MODULE)};
-try {
-	const config = loadCliConfigFromEnvironment();
-	console.log(JSON.stringify({ instanceUrl: config.instanceUrl.href, token: config.token.reveal() }));
-} catch (error) {
-	if (!(error instanceof InvalidCliConfigError)) throw error;
-	console.log(JSON.stringify({ issues: error.issues }));
-}
+import { loadCliConfigFromEnvironment } from ${JSON.stringify(CONFIG_MODULE)};
+const loaded = loadCliConfigFromEnvironment();
+console.log(
+	JSON.stringify(
+		loaded.valid
+			? { instanceUrl: loaded.config.instanceUrl.href, token: loaded.config.token.reveal() }
+			: { issues: loaded.issues },
+	),
+);
 `;
 
 const directories: string[] = [];
