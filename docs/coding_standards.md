@@ -41,7 +41,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 - Geworfen wird ein `Error` oder eine Unterklasse mit eigenem `name` (`InvalidSchemaNameError`), nie ein String oder Objekt; sonst fehlen Stacktrace und `instanceof`.
 - Jedes Promise wird mit `await` erwartet, per `.catch` behandelt oder bewusst mit `void` als Fire-and-forget markiert (`void shutDownInstance(…)` im Signal-Handler). Eine `async`-Funktion geht nie an eine Stelle, die einen `void`-Callback erwartet (`forEach`, Event-Listener), weil dort niemand ihre Ablehnung fängt.
-- Ein `catch` übersetzt den Fehler in ein Ergebnis (`{ reachable: false, reason }`, einen Ladefehler), loggt ihn mit `describeThrown()` oder wirft ihn weiter. Er fängt nur, was er erwartet, und wirft den Rest unverändert weiter (`main.ts`).
+- Ein `catch` übersetzt den Fehler in ein Ergebnis (`{ reachable: false, reason }`, einen Ladefehler), loggt ihn mit `describeThrown()` oder wirft ihn weiter. Er fängt nur, was er erwartet, und wirft den Rest unverändert weiter (`main.ts`). Wirft er einen anderen Fehler, gibt er den gefangenen als `cause` mit: `new UnreachableInstanceError(path, { cause: error })`, oder über `causedBy` der Klasse (`OperationError.causedBy(…, error)`), wenn sie auch ohne gefangenen Fehler geworfen wird. Biome lehnt das `throw new` ohne `{ cause }` als zweites Argument ab (`useErrorCause`).
 
 ## Globale APIs
 

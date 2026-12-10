@@ -32,6 +32,7 @@
 			"style": {
 				"noNonNullAssertion": "error",
 				"useThrowOnlyError": "error",
+				"useErrorCause": "error",
 				"noEnum": "error",
 				"noParameterAssign": "error",
 				"useFilenamingConvention": {
