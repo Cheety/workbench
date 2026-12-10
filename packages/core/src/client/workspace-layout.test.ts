@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type WorkspaceId, workspaceId } from "@workbench/sdk/client";
 import { UnexpectedResponseError } from "./session.ts";
 import type {
 	OpenedWorkspaceLayout,
@@ -21,12 +22,12 @@ const DEFAULT = { plugin: "workbench/default-layout", component: () => null };
 const BOARD = { plugin: "acme/board-layout", component: () => null };
 
 const ACCOUNTS: Workspace = {
-	id: "00000000-0000-4000-8000-00000000acc0",
+	id: workspaceId("00000000-0000-4000-8000-00000000acc0"),
 	name: "Accounts",
 };
 
 const TRAVEL: Workspace = {
-	id: "00000000-0000-4000-8000-0000000074a1",
+	id: workspaceId("00000000-0000-4000-8000-0000000074a1"),
 	name: "Travel",
 };
 
@@ -88,7 +89,7 @@ type Instance = {
 };
 
 type Published = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly name: string;
 	readonly layout: SavedLayout;
 };
@@ -100,7 +101,7 @@ function instanceApi({
 	workspaceLayouts = {},
 	publishing,
 }: Instance) {
-	const saved: { workspace: string; layout: SavedLayout }[] = [];
+	const saved: { workspace: WorkspaceId; layout: SavedLayout }[] = [];
 	const adopted: WorkspaceLayoutKey[] = [];
 	const published: Published[] = [];
 	const api: WorkspaceLayoutApi = {
@@ -813,6 +814,37 @@ describe("the workspace layouts of the shown workspace", () => {
 			opened: null,
 			isWorkspaceLayoutMissing: true,
 		});
+	});
+
+	test("shows the first workspace and reports the workspace layout missing without asking the instance when the address workspace is not a UUID", async () => {
+		let asked = 0;
+		const { api } = instanceApi({ workspaces: [ACCOUNTS], layouts: {} });
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				findWorkspaceLayout: async (key) => {
+					asked += 1;
+					return api.findWorkspaceLayout(key);
+				},
+			},
+			layouts: [DEFAULT, BOARD],
+			reportError: () => {},
+		});
+
+		workspaceLayout.start({
+			workspace: "not-a-uuid",
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+
+		expect([asked, workspaceLayout.getSnapshot()]).toMatchObject([
+			0,
+			{
+				workspace: ACCOUNTS.id,
+				opened: null,
+				isWorkspaceLayoutMissing: true,
+			},
+		]);
 	});
 
 	test("forgets the opened workspace layout on a switch of the workspace", async () => {

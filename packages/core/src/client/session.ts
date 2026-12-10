@@ -1,3 +1,4 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { z } from "zod";
 import type { LoginProblemCode } from "../login-problems.ts";
 import { pluginClientSchema } from "./client-catalog.ts";
@@ -159,7 +160,7 @@ export function instanceOperationPath(operation: string): string {
 }
 
 export function workspaceOperationPath(
-	workspace: string,
+	workspace: WorkspaceId,
 	operation: string,
 ): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}/operations/${operation}`;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type WorkspaceId, workspaceId } from "@workbench/sdk/client";
 import { Loadable } from "./loadable.ts";
 import { UnexpectedResponseError } from "./session.ts";
 import type {
@@ -13,7 +14,7 @@ import {
 	type SettingsState,
 } from "./settings-editor.ts";
 
-const TRAVEL = "00000000-0000-4000-8000-0000000074a1";
+const TRAVEL = workspaceId("00000000-0000-4000-8000-0000000074a1");
 
 const NOTE_ORDER: ListedSetting = {
 	setting: "workbench/reference.noteOrder",
@@ -78,7 +79,7 @@ function instanceApi({
 	instanceSettings,
 	answer,
 }: Instance) {
-	const listed: string[] = [];
+	const listed: WorkspaceId[] = [];
 	const changes: SettingChange[] = [];
 	const api: InstanceApi = {
 		listSettings: (workspace) => {

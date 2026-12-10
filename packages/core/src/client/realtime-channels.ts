@@ -5,6 +5,7 @@ import type {
 	DocumentStatus,
 	PresenceObserver,
 	PresenceSession,
+	WorkspaceId,
 } from "@workbench/sdk/client";
 import { CollabDocumentSync, type DocumentFrame } from "../collab-sync.ts";
 import type { SetTimer } from "../hook-timeout.ts";
@@ -69,7 +70,7 @@ const HOLDS_OBJECT_AFTER: Record<PresenceRefusal, boolean> = {
 };
 
 type Channel = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly channel: string;
 	readonly listeners: Set<ChannelSubscriber>;
 	isSubscribed: boolean;
@@ -109,7 +110,7 @@ type PresenceEntry = {
 };
 
 type HeldObject = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly object: ObjectRef;
 	state: PresenceState;
 	present: readonly ObjectPresence[] | null;
@@ -165,7 +166,7 @@ export class RealtimeChannels {
 	}
 
 	subscribe(
-		workspace: string,
+		workspace: WorkspaceId,
 		channel: string,
 		listener: ChannelSubscriber,
 	): () => void {
@@ -188,7 +189,7 @@ export class RealtimeChannels {
 	}
 
 	enter(
-		workspace: string,
+		workspace: WorkspaceId,
 		object: ObjectRef,
 		initial: PresenceState,
 		onPresence: PresenceObserver,
@@ -220,7 +221,7 @@ export class RealtimeChannels {
 	}
 
 	openDocument(
-		workspace: string,
+		workspace: WorkspaceId,
 		object: ObjectRef,
 		onStatus: (status: DocumentStatus) => void,
 	): DocumentSession {

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { ObjectPresence, ObjectRef } from "@workbench/sdk";
-import { actorId } from "@workbench/sdk";
-import type { ChannelSubscriber, PresenceSession } from "@workbench/sdk/client";
+import {
+	actorId,
+	type ChannelSubscriber,
+	type ObjectPresence,
+	type ObjectRef,
+	type PresenceSession,
+	workspaceId,
+} from "@workbench/sdk/client";
 import * as Y from "yjs";
 import { z } from "zod";
 import { isRecord } from "../is-record.ts";
@@ -17,7 +22,7 @@ import {
 	type SocketEvents,
 } from "./realtime-channels.ts";
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000aaaa";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
 const NOTES = "workbench/reference.notes";
 

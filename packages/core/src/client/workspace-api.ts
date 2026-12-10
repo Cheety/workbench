@@ -1,4 +1,8 @@
-import type { ShellWorkspace } from "@workbench/sdk/client";
+import {
+	isWorkspaceId,
+	type ShellWorkspace,
+	type WorkspaceId,
+} from "@workbench/sdk/client";
 import { z } from "zod";
 import type { RealtimeChannels } from "./realtime-channels.ts";
 import {
@@ -16,7 +20,10 @@ const NOT_FOUND_STATUS = 404;
 
 const FORBIDDEN_STATUS = 403;
 
-const workspaceSchema = z.object({ id: z.string(), name: z.string() });
+const workspaceSchema = z.object({
+	id: z.string().refine(isWorkspaceId),
+	name: z.string(),
+});
 
 export const workspaceListSchema = z.object({
 	workspaces: z.array(workspaceSchema),
@@ -61,7 +68,7 @@ export type OpenedWorkspaceLayout = z.infer<typeof openedWorkspaceLayoutSchema>;
  * operation on a workspace layout runs on that workspace.
  */
 export type WorkspaceLayoutKey = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly workspaceLayout: string;
 };
 
@@ -74,7 +81,7 @@ export type WorkspaceLayoutPublication =
 
 export function shellWorkspaceOf(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	channels: RealtimeChannels,
 ): ShellWorkspace {
 	return {
@@ -111,7 +118,7 @@ export async function listWorkspaces(
 
 export async function findLayout(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<SavedLayout | null> {
 	const output = await callOperation(
 		session,
@@ -123,7 +130,7 @@ export async function findLayout(
 
 export async function saveLayout(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	layout: SavedLayout,
 ): Promise<void> {
 	await callOperation(
@@ -135,7 +142,7 @@ export async function saveLayout(
 
 export async function listWorkspaceLayouts(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<readonly WorkspaceLayoutSummary[]> {
 	const output = await callOperation(
 		session,
@@ -181,7 +188,7 @@ export async function adoptWorkspaceLayout(
 /** Publishes the layout, or answers `forbidden` when the role lacks the right. */
 export async function publishLayout(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	name: string,
 	layout: SavedLayout,
 ): Promise<WorkspaceLayoutPublication> {

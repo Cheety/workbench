@@ -1,4 +1,5 @@
 import { isShortcut, type Shortcut, shortcut } from "@workbench/sdk";
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { z } from "zod";
 import {
 	type CommandName,
@@ -27,12 +28,12 @@ export const personalShortcutsSchema = z.object({
 
 const CONFLICT_STATUS = 409;
 
-function workspacePath(workspace: string): string {
+function workspacePath(workspace: WorkspaceId): string {
 	return `/api/workspaces/${encodeURIComponent(workspace)}`;
 }
 
 export async function listExecutableOperations(
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<ReadonlySet<string>> {
 	const path = `${workspacePath(workspace)}/operations`;
 	const response = await requestInstance(path, { method: "GET" });
@@ -47,7 +48,7 @@ export async function listExecutableOperations(
 
 export async function callOnWorkspace(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	operation: string,
 	input: unknown,
 ): Promise<void> {

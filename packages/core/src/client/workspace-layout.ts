@@ -1,3 +1,4 @@
+import { isWorkspaceId, type WorkspaceId } from "@workbench/sdk/client";
 import type { LayoutPlugin } from "./client-plugins.ts";
 import type { SavedRegions } from "./docking/docking-layout.ts";
 import { latestRequest } from "./latest-request.ts";
@@ -15,20 +16,20 @@ import type {
 
 export type WorkspaceLayoutApi = {
 	readonly listWorkspaces: () => Promise<readonly Workspace[]>;
-	readonly findLayout: (workspace: string) => Promise<SavedLayout | null>;
+	readonly findLayout: (workspace: WorkspaceId) => Promise<SavedLayout | null>;
 	readonly saveLayout: (
-		workspace: string,
+		workspace: WorkspaceId,
 		layout: SavedLayout,
 	) => Promise<void>;
 	readonly listWorkspaceLayouts: (
-		workspace: string,
+		workspace: WorkspaceId,
 	) => Promise<readonly WorkspaceLayoutSummary[]>;
 	readonly findWorkspaceLayout: (
 		key: WorkspaceLayoutKey,
 	) => Promise<OpenedWorkspaceLayout | null>;
 	readonly adoptWorkspaceLayout: (key: WorkspaceLayoutKey) => Promise<void>;
 	readonly publishLayout: (
-		workspace: string,
+		workspace: WorkspaceId,
 		name: string,
 		layout: SavedLayout,
 	) => Promise<WorkspaceLayoutPublication>;
@@ -58,7 +59,7 @@ export type ShownLayout = {
 	readonly kind: "shown";
 	readonly arrangement: number;
 	readonly workspaces: readonly Workspace[];
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly layout: LayoutPlugin;
 	readonly replacingPlugin: string | null;
 	readonly saved: SavedRegions | null;
@@ -135,7 +136,7 @@ type Loading = Progress & { readonly kind: "loading" };
 /** `regions` is the arrangement on screen, null until the layout reports one. */
 type Arranged = Progress & {
 	readonly kind: "arranged";
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly preferredPlugin: string | null;
 	readonly saved: SavedRegions | null;
 	readonly regions: SavedRegions | null;
@@ -163,7 +164,7 @@ type LayoutEvent =
 	| {
 			readonly kind: "layoutLoaded";
 			readonly showing: number;
-			readonly workspace: string | null;
+			readonly workspace: WorkspaceId | null;
 			readonly layout: SavedLayout | null;
 			readonly workspaceLayouts: readonly WorkspaceLayoutSummary[];
 			readonly opening: Opening;
@@ -171,8 +172,8 @@ type LayoutEvent =
 	| { readonly kind: "loadFailed"; readonly showing: number }
 	| { readonly kind: "regionsArranged"; readonly regions: SavedRegions }
 	| { readonly kind: "layoutReset" }
-	| { readonly kind: "layoutSaved"; readonly workspace: string }
-	| { readonly kind: "saveFailed"; readonly workspace: string }
+	| { readonly kind: "layoutSaved"; readonly workspace: WorkspaceId }
+	| { readonly kind: "saveFailed"; readonly workspace: WorkspaceId }
 	| { readonly kind: "adoptionRequested" }
 	| { readonly kind: "layoutAdopted"; readonly showing: number }
 	| { readonly kind: "adoptionFailed"; readonly showing: number }
@@ -352,7 +353,7 @@ function changedSinceOpened(state: LayoutState): SavedRegions | null {
 }
 
 type WorkspaceArrangement = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly layout: SavedLayout;
 };
 
@@ -439,6 +440,10 @@ export class WorkspaceLayout {
 				this.#show(workspaces, chosen, { kind: "none" });
 				return;
 			}
+			if (!isWorkspaceId(workspace)) {
+				this.#show(workspaces, chosen, { kind: "missing" });
+				return;
+			}
 			this.#api
 				.findWorkspaceLayout({ workspace, workspaceLayout })
 				.then((found) => {
@@ -457,7 +462,7 @@ export class WorkspaceLayout {
 		};
 	}
 
-	switchWorkspace(workspace: string | null): void {
+	switchWorkspace(workspace: WorkspaceId | null): void {
 		if (this.#state.kind === "failed") return;
 		this.#show(this.#state.workspaces, workspace, { kind: "none" });
 	}
@@ -559,7 +564,7 @@ export class WorkspaceLayout {
 	 */
 	#show(
 		workspaces: readonly Workspace[],
-		workspace: string | null,
+		workspace: WorkspaceId | null,
 		found: Found,
 	): void {
 		const state = this.#dispatch({ kind: "workspaceChosen", workspaces });

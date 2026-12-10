@@ -1,3 +1,4 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { z } from "zod";
 import {
 	callOperation,
@@ -64,7 +65,7 @@ export type LinkPageRequest = LinkPageQuery & { readonly cursor: string };
 
 export async function searchObjects(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	query: string,
 ): Promise<readonly FoundObject[]> {
 	const output = await callOperation(
@@ -77,7 +78,7 @@ export async function searchObjects(
 
 async function listLinkPage(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	{ object, direction, cursor }: LinkPageQuery,
 ): Promise<LinkPage> {
 	const key = { plugin: object.plugin, type: object.type, id: object.id };
@@ -108,7 +109,7 @@ function isObjectNotFound(error: unknown): boolean {
 
 export async function findObjectLinks(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	object: FoundObject,
 ): Promise<ObjectLinks> {
 	try {
@@ -133,7 +134,7 @@ export async function findObjectLinks(
 
 export async function findMoreLinks(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 	request: LinkPageRequest,
 ): Promise<MoreLinks> {
 	try {

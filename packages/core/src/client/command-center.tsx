@@ -1,5 +1,5 @@
 import { type Shortcut, shortcutOf } from "@workbench/sdk";
-import type { CommandContext } from "@workbench/sdk/client";
+import type { CommandContext, WorkspaceId } from "@workbench/sdk/client";
 import { Button, useMessages } from "@workbench/ui";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { CommandName } from "../command-name.ts";
@@ -33,7 +33,7 @@ import { useWindowKeyDown } from "./use-window-key-down.ts";
 
 export type CommandCenterProps = {
 	readonly session: Session;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly commands: readonly ShellCommand[];
 	readonly shell: CommandContext;
 };

@@ -1,4 +1,5 @@
 import type { SettingLevel } from "@workbench/sdk";
+import type { WorkspaceId } from "@workbench/sdk/client";
 import type { Loadable, LoadableState } from "./loadable.ts";
 import { reportDefect } from "./session.ts";
 import type { JsonValue } from "./setting-field.ts";
@@ -11,7 +12,7 @@ import type {
 } from "./settings-api.ts";
 
 export type SettingsApi = {
-	listSettings(workspace: string): Promise<readonly ListedSetting[]>;
+	listSettings(workspace: WorkspaceId): Promise<readonly ListedSetting[]>;
 	listInstanceSettings(): Promise<InstanceSettings>;
 	changeSetting(change: SettingChange): Promise<SettingChangeAnswer>;
 };
@@ -111,7 +112,7 @@ export class SettingsEditor {
 	readonly #personalSettings: Loadable<readonly ListedSetting[]>;
 	readonly #subscribers = new Set<{ readonly onChange: () => void }>();
 	readonly #reportError: (error: unknown) => void;
-	#workspace: string | null = null;
+	#workspace: WorkspaceId | null = null;
 	#isShowingPersonal = false;
 	#unwatchPersonal: (() => void) | null = null;
 	#generation = 0;
@@ -159,7 +160,7 @@ export class SettingsEditor {
 		return this.#shown.state;
 	};
 
-	open(workspace: string | null): void {
+	open(workspace: WorkspaceId | null): void {
 		this.#workspace = workspace;
 		this.#isShowingPersonal = workspace === null;
 		this.#generation++;

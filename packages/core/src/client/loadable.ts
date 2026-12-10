@@ -89,11 +89,11 @@ export class Loadable<Value> {
  * One loadable per key, such as per workspace, each made on first use and
  * kept, so that everyone who asks for a key shares its load and its value.
  */
-export function loadablesByKey<Value>(
-	load: (key: string) => Promise<Value>,
+export function loadablesByKey<Key extends string, Value>(
+	load: (key: Key) => Promise<Value>,
 	reportError: (error: unknown) => void,
-): (key: string) => Loadable<Value> {
-	const loadables = new Map<string, Loadable<Value>>();
+): (key: Key) => Loadable<Value> {
+	const loadables = new Map<Key, Loadable<Value>>();
 	return (key) => {
 		const known = loadables.get(key);
 		if (known !== undefined) return known;

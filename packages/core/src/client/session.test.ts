@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { workspaceId } from "@workbench/sdk/client";
 import { listExecutableOperations } from "./commands-api.ts";
 import {
 	callOperation,
@@ -25,7 +26,13 @@ const REQUESTS: readonly (readonly [string, () => Promise<unknown>])[] = [
 		() => callOperation(SESSION, "/api/operations/core.listSources", {}),
 	],
 	["listing the active plugins", () => listActivePlugins()],
-	["listing the executable operations", () => listExecutableOperations("acme")],
+	[
+		"listing the executable operations",
+		() =>
+			listExecutableOperations(
+				workspaceId("00000000-0000-4000-8000-000000000001"),
+			),
+	],
 ];
 
 async function defectsOf(request: () => Promise<unknown>): Promise<unknown[]> {

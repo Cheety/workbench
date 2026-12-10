@@ -1,3 +1,4 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { Button, useMessages } from "@workbench/ui";
 import { useId, useRef, useSyncExternalStore } from "react";
 import type { SettingLabelsByName } from "./client-plugins.ts";
@@ -16,7 +17,7 @@ import { SettingsPanel } from "./settings-panel.tsx";
 
 export type SettingsDialogProps = {
 	readonly session: Session;
-	readonly workspace: string | null;
+	readonly workspace: WorkspaceId | null;
 	readonly labels: SettingLabelsByName;
 	/** Loaded anew after each change of a setting, before the dialog shows it. */
 	readonly personalSettings: Loadable<readonly ListedSetting[]>;

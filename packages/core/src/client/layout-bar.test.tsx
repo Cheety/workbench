@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { workspaceId } from "@workbench/sdk/client";
 import { LocaleProvider } from "@workbench/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LayoutBar, type LayoutBarProps, nameIn } from "./layout-bar.tsx";
 
 const ACCOUNTS = {
-	id: "00000000-0000-4000-8000-00000000acc0",
+	id: workspaceId("00000000-0000-4000-8000-00000000acc0"),
 	name: "Accounts",
 };
 
-const TRAVEL = { id: "00000000-0000-4000-8000-0000000074a1", name: "Travel" };
+const TRAVEL = {
+	id: workspaceId("00000000-0000-4000-8000-0000000074a1"),
+	name: "Travel",
+};
 
 const REVIEW = {
 	id: "00000000-0000-4000-8000-0000000e0001",

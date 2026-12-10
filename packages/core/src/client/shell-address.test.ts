@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { workspaceId } from "@workbench/sdk/client";
 import {
 	addressShowing,
 	isPluginAdministrationAddress,
@@ -7,7 +8,7 @@ import {
 	workspaceLayoutAddress,
 } from "./shell-address.ts";
 
-const WORKSPACE = "00000000-0000-4000-8000-00000000acc0";
+const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000acc0");
 
 const WORKSPACE_LAYOUT = "00000000-0000-4000-8000-0000000e0001";
 

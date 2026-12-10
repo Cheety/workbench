@@ -1,4 +1,5 @@
 import { SETTING_LEVELS, type SettingLevel } from "@workbench/sdk";
+import type { WorkspaceId } from "@workbench/sdk/client";
 import { z } from "zod";
 import { EFFECTIVE_LEVELS } from "../effective-level.ts";
 import {
@@ -52,7 +53,7 @@ export async function everyPageOf(
 /** Where a value of a setting is set or cleared. */
 export type SettingTarget =
 	| { readonly level: "instance" }
-	| { readonly level: "workspace"; readonly workspace: string }
+	| { readonly level: "workspace"; readonly workspace: WorkspaceId }
 	| { readonly level: "user" };
 
 export type SettingChange =
@@ -138,7 +139,7 @@ function inputOf(change: SettingChange): unknown {
 /** The settings of the active plugins for the user in the workspace. */
 export async function listSettings(
 	session: Session,
-	workspace: string,
+	workspace: WorkspaceId,
 ): Promise<readonly ListedSetting[]> {
 	return everyPageOf(async (cursor) =>
 		listedSettingsSchema.parse(

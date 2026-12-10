@@ -1,9 +1,10 @@
+import type { WorkspaceId } from "@workbench/sdk/client";
 import type { WorkspaceLayoutKey } from "./workspace-api.ts";
 import type { Address } from "./workspace-layout.ts";
 
 /** The workspace the shell shows and the workspace layout open in it, if any. */
 export type ShownAddress = {
-	readonly workspace: string;
+	readonly workspace: WorkspaceId;
 	readonly workspaceLayout: string | null;
 };
 
