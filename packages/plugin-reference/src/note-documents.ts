@@ -1,9 +1,12 @@
-import { defineJob, defineOperation, defineRight } from "@workbench/sdk";
+import {
+	defineJob,
+	defineOperation,
+	defineOperationContract,
+	defineRight,
+} from "@workbench/sdk";
 import { z } from "zod";
 import { NOTE_OBJECT_TYPE, REFERENCE_PLUGIN } from "./contract/index.ts";
 import { noteEdit, noteRead } from "./notes.ts";
-
-const BIND_NOTE_DOCUMENTS = "bindNoteDocuments";
 
 const NOTES_PER_BATCH = 100;
 
@@ -23,15 +26,15 @@ export const bindRemainingNoteDocuments = defineJob({
 	payload: z.object({}),
 	maxAttempts: 3,
 	run: async (job, ctx) => {
-		await ctx.invoke(`${REFERENCE_PLUGIN}.${BIND_NOTE_DOCUMENTS}`, {
-			workspace: job.workspace,
-			input: {},
-		});
+		await ctx.invoke(
+			defineOperationContract(REFERENCE_PLUGIN, bindNoteDocuments),
+			{ workspace: job.workspace, input: {} },
+		);
 	},
 });
 
 export const bindNoteDocuments = defineOperation({
-	name: BIND_NOTE_DOCUMENTS,
+	name: "bindNoteDocuments",
 	kind: "mutation",
 	target: "workspace",
 	right: noteDocumentBind.name,
