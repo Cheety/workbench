@@ -26,11 +26,7 @@ const pluginListSchema = z.object({
 	),
 });
 
-export type Session = {
-	readonly user: { readonly name: string };
-	readonly isInstanceAdmin: boolean;
-	readonly csrfToken: string;
-};
+export type Session = z.infer<typeof sessionSchema>;
 
 export type RefusedLogin =
 	| "invalid_input"
