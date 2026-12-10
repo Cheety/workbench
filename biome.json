@@ -20,6 +20,7 @@
 				"noNonNullAssertion": "error",
 				"useThrowOnlyError": "error",
 				"noEnum": "error",
+				"noParameterAssign": "error",
 				"useFilenamingConvention": {
 					"level": "error",
 					"options": {
@@ -59,9 +60,29 @@
 				"noFocusedTests": "error",
 				"noSkippedTests": "error",
 				"noImportCycles": "error",
-				"noExplicitAny": "error"
+				"noExplicitAny": "error",
+				"noNestedPromises": "error"
+			},
+			"complexity": {
+				"noExcessiveNestedCallbacks": {
+					"level": "error",
+					"options": {
+						"max": 5
+					}
+				},
+				"noImplicitCoercions": "error"
 			},
 			"nursery": {
+				"noExcessiveNestedBlocks": {
+					"level": "error",
+					"options": {
+						"max": 4
+					}
+				},
+				"noUnsafePlusOperands": "error",
+				"noUnsafeUnaryMinus": "error",
+				"noDuplicateTypeConstituents": "error",
+				"noRedundantTypeConstituents": "error",
 				"noFloatingPromises": "error",
 				"noMisusedPromises": "error",
 				"useExhaustiveSwitchCases": "error",
