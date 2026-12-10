@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AUDITED_PLUGIN_DATA } from "../audit-subject.ts";
 import { callOperation, type Session } from "./session.ts";
 
 const installedPluginsSchema = z.object({
@@ -76,7 +77,7 @@ export type DataChoice = "keep" | "delete";
 
 const uninstalledSchema = z.object({
 	plugin: z.string(),
-	data: z.enum(["kept", "deleted"]),
+	data: z.enum(AUDITED_PLUGIN_DATA),
 });
 
 export type Uninstalled = z.infer<typeof uninstalledSchema>;
