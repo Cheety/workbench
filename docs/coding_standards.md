@@ -11,7 +11,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 ## Namen
 
-- Begriffe kommen aus [GLOSSARY.md](../GLOSSARY.md), in Code, Tests, Logs, Issues und Commits gleich. Ein Wort unter _Avoid_ ist ein Synonym, das der Begriff ersetzt: Plugin statt Modul, Capability statt Permission, Instanz statt Server. Ein Begriff, der fehlt, wird zuerst im Glossar geklärt (Skill `domain-modeling`), dann benutzt.
+- Begriffe kommen aus [GLOSSARY.md](../GLOSSARY.md), in Code, Tests, Logs, Issues und Commits gleich. Ein Wort unter _Avoid_ ist ein Synonym, das der Begriff ersetzt: Plugin statt Modul, Capability statt Permission, Instanz statt Server. Ein Begriff, der fehlt, wird zuerst im Glossar geklärt (Skill `domain-modeling`), dann benutzt. Zwei Wörter für dasselbe liest der Nächste als zwei Dinge, und eine Suche nach dem Begriff findet nur die Hälfte der Stellen.
 - Bezeichner sind englisch, Doku, ADRs und Glossar deutsch. Dateinamen stehen in kebab-case (`plugin-id.ts`); Biome lehnt andere ab.
 - Eine Datei und ein Verzeichnis heißen nach dem einen Konzept, das sie enthalten, nie `utils`, `helpers`, `common`, `shared` oder `misc`; ein Architekturtest prüft die Pfade unter `packages/` (ADR-0009).
 - Tests heißen nach dem Verhalten, als englischer Satz, den `describe` und `test` zusammen bilden: `describe("imports between plugins")` + `test("rejects an import from the inside of a foreign plugin")`.
@@ -43,12 +43,14 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 ## Globale APIs
 
-- Jede globale API hat einen Besitzer: `process.env` liest nur `config.ts` (in Tests `testing/postgres.ts`), Uhr (`new Date()`, `Date.now()`) und Zufall (`Math.random`, auch IDs aus `crypto.randomUUID()` und Bytes aus `crypto.getRandomValues()` oder `randomBytes` aus `node:crypto`) erzeugt ein Einstiegspunkt wie `main.ts` und reicht sie als Parameter hinein, eine Frist, deren Ablauf ein Test steuern muss, kommt als `SetTimer` aus `hook-timeout.ts` herein, und statt `console` schreibt jeder über den `Logger`. So steuert ein Test Zeit, Zufall und Fristen, statt auf sie zu warten. Umgebung, Uhr, Zufall und Timer (`setTimeout`, `setInterval`) prüft ein Architekturtest; die Besitzer nennt `packages/architecture/src/global-apis.ts`, geduldete Ausnahmen mit Grund sein Test.
+- Jede globale API hat einen Besitzer: `process.env` liest in der Instanz nur `config.ts` (in Tests `testing/postgres.ts`; außerhalb jeder Instanz die Prüfungen des Release-Workflows `packages/build/src/release/check-dependencies.ts` und `check-install.ts`), Uhr (`new Date()`, `Date.now()`) und Zufall (`Math.random`, auch IDs aus `crypto.randomUUID()` und Bytes aus `crypto.getRandomValues()` oder `randomBytes` aus `node:crypto`) erzeugt ein Einstiegspunkt wie `main.ts` und reicht sie als Parameter hinein, eine Frist, deren Ablauf ein Test steuern muss, kommt als `SetTimer` aus `hook-timeout.ts` herein, und statt `console` schreibt jeder über den `Logger`. So steuert ein Test Zeit, Zufall und Fristen, statt auf sie zu warten. Umgebung, Uhr, Zufall und Timer (`setTimeout`, `setInterval`) prüft ein Architekturtest; die Besitzer nennt `packages/architecture/src/global-apis.ts`, geduldete Ausnahmen mit Grund sein Test.
 
 ## Client
 
-- Ein Effect (`useEffect`, `useLayoutEffect`) synchronisiert nur mit einem externen System: einem Abo, einer Sitzung, einem DOM-Listener. Abgeleitete Werte entstehen im Render, Folgen einer Nutzeraktion im Event-Handler, ein externer Store kommt über `useSyncExternalStore`, ein Dialog öffnet aus seinem Event. Ein nötiger Effect steckt in einem Hook, der nach dem System heißt, mit dem er synchronisiert (`useLiveNotes`, `useWindowKeyDown`). Biome verbietet den Import außerhalb der in `biome.json` genannten Dateien; die Liste wächst nur nach Rückfrage. Den Umweg über einen Namespace-, Default- oder dynamischen Import von `react` lehnt `lint/no-react-effect-bypass.grit` überall ab.
+- Ein Effect (`useEffect`, `useLayoutEffect`) synchronisiert nur mit einem externen System: einem Abo, einer Sitzung, einem DOM-Listener. Abgeleitete Werte entstehen im Render, Folgen einer Nutzeraktion im Event-Handler, ein externer Store kommt über `useSyncExternalStore`, ein Dialog öffnet aus seinem Event. Ein nötiger Effect steckt in einem Hook, der nach dem System heißt, mit dem er synchronisiert (`useWindowKeyDown` in `client/use-window-key-down.ts`, `useChannelReconnects` in `client/use-channel-reconnects.ts`). Biome verbietet den Import außerhalb der Dateien, die der zweite `overrides`-Block von `biome.json` nennt: je Datei ein Hook, dessen Name sagt, womit er synchronisiert (Tasten und Online-Meldung des Fensters, Reconnects der Realtime-Verbindung, Sitzung, Layout, Theme, Kürzel und ausführbare Operationen aus der Instanz, Chunk eines Layouts, Meldung an `reportError`, Regionen des Dockings, Liste der Plugins); die Liste wächst nur nach Rückfrage. Den Umweg über einen Namespace-, Default- oder dynamischen Import von `react` lehnt `lint/no-react-effect-bypass.grit` überall ab.
 - Der Client-Code besteht `nursery/useReactCompiler`: keine Refs im Render lesen oder schreiben, kein `setState` synchron im Effect, `useMemo` nur mit Inline-Callback.
+- Ein Reducer bekommt Ereignisse, die nach dem heißen, was geschehen ist (`layoutLoaded`, `saveFailed`, `recordingStarted`), nicht Befehle wie `setStatus`: Was daraus folgt, entscheidet dann allein der Reducer, und sein Test liest sich als Ablauf. Vorbilder sind `LayoutEvent` in `client/workspace-layout.ts` und `ShortcutsDialogEvent` in `client/shortcuts-dialog.tsx`.
+- Ein Ablehnungs-Callback im Client ruft zuerst `reportDefect(error, reportError)` aus `client/session.ts` und wechselt erst dann den Zustand (`client/use-session-check.ts`). `reportDefect` meldet alles außer den erwarteten Fehlern, einer Antwort außerhalb von 2xx und einem Chunk, den die Instanz nicht mehr hat; ohne den Aufruf zeigt die Oberfläche nur „fehlgeschlagen“, und der Programmierfehler dahinter erreicht weder Konsole noch Fehlersammler. `lint/no-swallowed-rejection.grit` fängt davon nur das `catch` ohne Bindung und `.catch(() => {})`.
 
 ## Kommentare
 
@@ -56,14 +58,18 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 
 ## Tests
 
-- Zuerst der Test, der aus dem erwarteten Grund rot wird, dann der Code.
+- Zuerst der Test, der aus dem erwarteten Grund rot wird, dann der Code. Ein Test, der nie rot war, hat nicht gezeigt, dass er den Fehler bemerkt; scheitert er aus einem anderen Grund, etwa an einem Tippfehler im Import, prüft er noch nichts.
 - Ein Test prüft, was ein Aufrufer sieht: Rückgabe, HTTP-Antwort, Log-Eintrag, Zustand in Postgres. Er bleibt grün, wenn sich nur die Implementierung ändert. Eigener Code läuft im Test echt, ersetzt wird nur ein fremdes System, durch einen Fake seines Contracts; `mock` und `spyOn` aus `bun:test` lehnt Biome ab.
 - Postgres läuft echt, in der Hauptversion der Produktion: `createFreshDatabase()` lehnt einen Server anderer Hauptversion mit `UnsupportedPostgresVersionError` ab. Jeder Test, der eine Datenbank braucht, holt sich mit `createFreshDatabase()` aus `packages/core/src/testing/postgres.ts` eine eigene und räumt sie mit `drop()` ab. Brauchen mehrere Tests einer Datei dieselben teuren Daten, füllt `createDatabaseTemplate()` sie einmal, und jeder Test holt sich mit `createDatabase()` eine eigene Kopie davon. Ausfälle der Datenbank (verweigert, stumm, wieder da) stellt `PostgresGate` aus derselben Datei her, nicht ein Mock.
-- Log-Einträge prüft `recordingLogger()` aus `packages/core/src/testing/recording-logger.ts`, mit fester Uhr.
+- Log-Einträge prüft `recordingLogger()` aus `packages/core/src/testing/recording-logger.ts`, mit fester Uhr: Er schreibt über den echten `Logger` und liefert die Einträge als Objekte, sodass ein Test Felder vergleicht, statt Zeilen der Standardausgabe zu durchsuchen, und `time` ist in jedem Lauf gleich.
 - Jeder Test kann an einem plausiblen Fehler scheitern, den ein Aufrufer oder Betreiber bemerken würde. Lässt sich dieser Fehler nicht benennen, entfällt der Test.
 - Tests verbinden sich nur mit Datenbanken aus `packages/core/src/testing/postgres.ts` (`TEST_DATABASE_URL` oder `createFreshDatabase()`), nie mit `DATABASE_URL`.
 - Ein Test wartet auf einen Zustand, den er sehen kann (eine Antwort, einen Log-Eintrag, eine Zeile), nie eine Dauer ab. Ein Test, der nur mit mehr Zeit grün wird, zeigt einen Fehler im Code.
 - Fixture-Plugins in Tests dürfen eigene Fachlichkeit haben; die Architekturtests nehmen Tests aus.
+
+## Plugins
+
+- Ein neues Plugin beginnt mit `bun run create-plugin --name <herausgeber>/<name>` und folgt im Aufbau `packages/plugin-reference` (Contract, Migrationen, `plugin.ts`, Client-Teil, Tests); so stimmen Paketname, Schema und Manifest von Anfang an überein.
 
 ## Betrieb
 
