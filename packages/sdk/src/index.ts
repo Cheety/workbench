@@ -54,7 +54,7 @@ export type PluginManifest = {
 	readonly workbench?: string;
 	readonly requires?: Readonly<Record<string, string>>;
 	readonly optional?: Readonly<Record<string, string>>;
-	readonly capabilities?: readonly string[];
+	readonly capabilities?: readonly CapabilityName[];
 	/**
 	 * The Job-Klasse the plugin suggests for its jobs, such as `"heavy"`: lowercase
 	 * letters and digits, single hyphens between them, at most 63 characters.
@@ -79,6 +79,9 @@ export type Capabilities = {
 	]: EventSubscriptionCapability;
 };
 
+/** The name of a capability the core offers and a plugin can declare in its manifest. */
+export type CapabilityName = keyof Capabilities;
+
 export type PluginContext = {
 	/**
 	 * The capability the plugin declared under the name in its manifest, of
@@ -86,7 +89,7 @@ export type PluginContext = {
 	 * know, such as one only an instance offers, it is of `unknown`. Throws
 	 * `UndeclaredCapabilityError` if the manifest does not declare the name.
 	 */
-	capability<Name extends keyof Capabilities>(name: Name): Capabilities[Name];
+	capability<Name extends CapabilityName>(name: Name): Capabilities[Name];
 	capability(name: string): unknown;
 	readonly activeOptionalDependencies: ReadonlySet<string>;
 };

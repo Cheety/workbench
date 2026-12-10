@@ -64,7 +64,9 @@ export function isEventDefinitionName(name: unknown): name is string {
 	return typeof name === "string" && EVENT_DEFINITION_NAME.test(name);
 }
 
-export function eventName(event: EventNameParts): string {
+export function eventName(
+	event: EventNameParts,
+): `${string}${typeof EVENT_NAME_SEPARATOR}${string}` {
 	return `${event.plugin}${EVENT_NAME_SEPARATOR}${event.name}`;
 }
 
@@ -80,7 +82,7 @@ export function eventNameParts(name: string): EventNameParts | undefined {
 
 /** The name of the capability under which a plugin declares an event subscription. */
 export type EventSubscriptionCapabilityName =
-	`${typeof EVENT_SUBSCRIPTION_CAPABILITY_PREFIX}${string}`;
+	`${typeof EVENT_SUBSCRIPTION_CAPABILITY_PREFIX}${string}${typeof EVENT_NAME_SEPARATOR}${string}`;
 
 export function eventSubscriptionCapability(
 	event: EventNameParts,

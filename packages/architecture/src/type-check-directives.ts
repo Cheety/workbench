@@ -23,8 +23,9 @@ export const TYPE_TESTS: readonly string[] = [
 	// defineClientPlugin demands the code of every ID the catalog declares, and
 	// a test can show that only with a call that must not compile.
 	"sdk/src/client/catalog.test.ts",
-	// The type of a capability comes from its name alone: that a misspelt name
-	// yields nothing usable shows only in a line that must not compile.
+	// Capabilities are typed by their name alone: that a manifest rejects an
+	// unknown or malformed name, and that a misspelt ctx.capability lookup
+	// yields nothing usable, shows only in lines that must not compile.
 	"sdk/src/capability.test.ts",
 	// invoke takes the input type from the operation contract: that a wrong
 	// input is rejected, and that a call by name stays of unknown, shows only
