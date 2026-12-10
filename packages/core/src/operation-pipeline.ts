@@ -3,73 +3,86 @@ import {
 	isWorkspaceId,
 	type OperationAuth,
 	type OperationContext,
-	OperationError,
 	type OperationKind,
 	type OperationTarget,
 	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
-import { z } from "zod";
 import { isSameActor } from "./actor.ts";
 import {
 	type CallingToken,
 	type TokenScope,
 	UNLIMITED_TOKEN_SCOPE,
 } from "./api-tokens.ts";
-import {
-	type AccessDenialReason,
-	type AuditOutcome,
-	type DenialReason,
-	type NewAuditEntry,
-	recordAuditEntry,
-} from "./audit.ts";
+import type { AccessDenialReason, NewAuditEntry } from "./audit.ts";
 import { binaryStarterOf } from "./binaries.ts";
 import { collabOf } from "./collab-documents.ts";
-import type { Secret } from "./config.ts";
 import type { ContributionRegistry } from "./contribution-registry.ts";
 import { recordEventInWorkspaces } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
-import { describeThrown } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
-import {
-	findStoredAnswer,
-	IDEMPOTENCY_KEY_RULE,
-	type IdempotencyKey,
-	IdempotencyKeyReusedError,
-	type IdempotentCall,
-	parseIdempotencyKey,
-	runIdempotently,
-} from "./idempotency-keys.ts";
 import { enqueueJob } from "./job-enqueueing.ts";
 import type { JobRegistry } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
 import { objectRegisterOf } from "./object-register.ts";
+import {
+	denialBufferOf,
+	newAuditEntryOf,
+	recordDenialInTransaction,
+	recordSucceededOperation,
+} from "./operation-audit.ts";
 import type {
 	OperationCall,
 	OperationFailure,
 	OperationResult,
 } from "./operation-call.ts";
+import {
+	type AuditedDenial,
+	CallFailedError,
+	DENIALS,
+	deniedCall,
+	deniedExecution,
+	executedBy,
+	failed,
+	failedCall,
+	INVALID_IDEMPOTENCY_KEY,
+	logAndMapFailure,
+	OBJECT_NOT_FOUND,
+	ObjectAccessUncheckedError,
+	unknownOperation,
+	validInputOf,
+	validOutputOf,
+	WORKSPACE_NOT_EXPECTED,
+	WORKSPACE_REQUIRED,
+} from "./operation-failures.ts";
+import {
+	type CallIdempotency,
+	callIdempotencyOf,
+} from "./operation-idempotency.ts";
 import type {
 	NestedPipeline,
 	Reauthorization,
 	ReauthorizationResult,
 } from "./operation-invoker.ts";
-import {
-	type ExecutionDenial,
-	type InstanceContext,
-	type InstanceOperation,
-	type OperationRegistry,
-	problemCodeOf,
-	type RegisteredOperation,
-	type WorkspaceOperation,
+import type {
+	InstanceContext,
+	InstanceOperation,
+	OperationRegistry,
+	RegisteredOperation,
+	WorkspaceOperation,
 } from "./operation-registry.ts";
-import { ownerName, schemaOf } from "./owner.ts";
+import {
+	type BeginCall,
+	inOwnTransaction,
+	inSavepointOf,
+} from "./operation-transactions.ts";
+import { ownerName } from "./owner.ts";
 import { quote } from "./quote.ts";
 import { type PresenceLookup, realtimeOf } from "./realtime.ts";
 import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, customRoleRights, isStartRole } from "./roles.ts";
-import type { ValidationIssue } from "./schema-validation.ts";
+import type { Secret } from "./secret.ts";
 import { secretFinderOf } from "./secrets.ts";
 import type { SecretsKey } from "./secrets-key.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
@@ -80,6 +93,12 @@ import type { SourcesClient } from "./sources-client.ts";
 import { statementsIn } from "./transaction-statements.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
 import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
+
+export {
+	denialsOf,
+	INVALID_IDEMPOTENCY_KEY,
+	WORKSPACE_NOT_EXPECTED,
+} from "./operation-failures.ts";
 
 type CallInScope = OperationCall & { readonly workspace: WorkspaceId | null };
 
@@ -117,298 +136,6 @@ export type OperationPipeline = NestedPipeline & {
 	): Promise<ExecutableOperationsResult>;
 };
 
-function unknownOperation(name: string): OperationFailure {
-	return {
-		code: "unknown_operation",
-		kind: "not_found",
-		detail: `no operation is named ${quote(name)}`,
-		issues: [],
-	};
-}
-
-const INTERNAL_ERROR: OperationFailure = {
-	code: "internal_error",
-	kind: "internal",
-	detail: "the operation failed for an internal reason",
-	issues: [],
-};
-
-export const INVALID_IDEMPOTENCY_KEY: OperationFailure = {
-	code: "invalid_idempotency_key",
-	kind: "invalid_input",
-	detail: `the idempotency key must consist of ${IDEMPOTENCY_KEY_RULE}`,
-	issues: [],
-};
-
-const IDEMPOTENCY_KEY_REUSED: OperationFailure = {
-	code: "idempotency_key_reused",
-	kind: "rejected",
-	detail:
-		"the idempotency key was already used with another operation, workspace or input",
-	issues: [],
-};
-
-const WORKSPACE_REQUIRED: OperationFailure = {
-	code: "workspace_required",
-	kind: "invalid_input",
-	detail: "the operation runs on a workspace, but the call names none",
-	issues: [],
-};
-
-export const WORKSPACE_NOT_EXPECTED: OperationFailure = {
-	code: "workspace_not_expected",
-	kind: "invalid_input",
-	detail: "the operation runs on the instance, but the call names a workspace",
-	issues: [],
-};
-
-const NOT_INSTANCE_ADMIN: OperationFailure = {
-	code: "not_instance_admin",
-	kind: "forbidden",
-	detail: "only an instance admin may call the operation",
-	issues: [],
-};
-
-const MISSING_RIGHT: OperationFailure = {
-	code: "missing_right",
-	kind: "forbidden",
-	detail:
-		"the role of the actor in the workspace does not grant the right of the operation",
-	issues: [],
-};
-
-const OBJECT_NOT_FOUND: OperationFailure = {
-	code: "object_not_found",
-	kind: "not_found",
-	detail: "the object does not exist",
-	issues: [],
-};
-
-const NOT_OBJECT_HOLDER: OperationFailure = {
-	code: "not_object_holder",
-	kind: "forbidden",
-	detail: "the object belongs to another actor",
-	issues: [],
-};
-
-const OPERATION_OUTSIDE_TOKEN_SCOPE: OperationFailure = {
-	code: "operation_outside_token_scope",
-	kind: "forbidden",
-	detail: "the API token of the call does not include the operation",
-	issues: [],
-};
-
-const INSTANCE_OUTSIDE_TOKEN_SCOPE: OperationFailure = {
-	code: "instance_outside_token_scope",
-	kind: "forbidden",
-	detail:
-		"the API token of the call is limited to workspaces and cannot call an operation on the instance",
-	issues: [],
-};
-
-const DEACTIVATED_SERVICE_ACCOUNT: OperationFailure = {
-	code: "deactivated_service_account",
-	kind: "forbidden",
-	detail: "the service account is deactivated and no longer acts",
-	issues: [],
-};
-
-const DEACTIVATED_USER: OperationFailure = {
-	code: "deactivated_user",
-	kind: "forbidden",
-	detail: "the user is deactivated and no longer acts",
-	issues: [],
-};
-
-const INSTANCE_ADMIN_SERVICE_ACCOUNT: OperationFailure = {
-	code: "core.instance_admin_service_account",
-	kind: "rejected",
-	detail:
-		"a service account that is an instance admin is not managed through this operation; it creates and revokes its own tokens with core.createApiToken and core.revokeApiToken",
-	issues: [],
-};
-
-const INSTANCE_ADMIN_USER: OperationFailure = {
-	code: "core.instance_admin_user",
-	kind: "rejected",
-	detail:
-		"a user that is an instance admin is not deactivated or deleted; the operator removes it from INSTANCE_ADMIN_USERS first",
-	issues: [],
-};
-
-const TOKEN_SCOPE_EXCEEDED = "core.token_scope_exceeded";
-
-type DeniedExecution = {
-	readonly reason: DenialReason;
-	readonly failure: OperationFailure;
-};
-
-const EXECUTION_DENIALS: Record<ExecutionDenial, DeniedExecution> = {
-	instance_admin_service_account: {
-		reason: "instance_admin_service_account",
-		failure: INSTANCE_ADMIN_SERVICE_ACCOUNT,
-	},
-	instance_admin_user: {
-		reason: "instance_admin_user",
-		failure: INSTANCE_ADMIN_USER,
-	},
-	operations_outside_calling_token: {
-		reason: "token_scope_exceeded",
-		failure: {
-			code: TOKEN_SCOPE_EXCEEDED,
-			kind: "rejected",
-			detail:
-				"a token cannot create a token for operations outside its own scope",
-			issues: [],
-		},
-	},
-	expiry_after_calling_token: {
-		reason: "token_scope_exceeded",
-		failure: {
-			code: TOKEN_SCOPE_EXCEEDED,
-			kind: "rejected",
-			detail: "a token cannot create a token that expires after itself",
-			issues: [],
-		},
-	},
-};
-
-const DENIALS: Record<AccessDenialReason, OperationFailure> = {
-	workspace_not_found: WORKSPACE_NOT_FOUND,
-	missing_right: MISSING_RIGHT,
-	object_not_found: OBJECT_NOT_FOUND,
-	not_object_holder: NOT_OBJECT_HOLDER,
-	not_instance_admin: NOT_INSTANCE_ADMIN,
-	operation_outside_token_scope: OPERATION_OUTSIDE_TOKEN_SCOPE,
-	workspace_outside_token_scope: WORKSPACE_NOT_FOUND,
-	instance_outside_token_scope: INSTANCE_OUTSIDE_TOKEN_SCOPE,
-	deactivated_service_account: DEACTIVATED_SERVICE_ACCOUNT,
-	deactivated_user: DEACTIVATED_USER,
-};
-
-const INSTANCE_DENIALS: Record<
-	InstanceOperation["grant"]["by"],
-	readonly AccessDenialReason[]
-> = {
-	instance_admin: ["not_instance_admin"],
-	every_actor: [],
-};
-
-const WORKSPACE_DENIALS: Record<
-	WorkspaceOperation["grant"]["by"],
-	readonly AccessDenialReason[]
-> = {
-	role: ["workspace_not_found", "missing_right"],
-	instance_admin: ["workspace_not_found", "not_instance_admin"],
-};
-
-const OBJECT_DENIALS: Record<OperationTarget, readonly AccessDenialReason[]> = {
-	workspace: [],
-	object: ["object_not_found", "not_object_holder"],
-};
-
-function accessDenialReasonsOf(
-	operation: RegisteredOperation,
-): readonly AccessDenialReason[] {
-	switch (operation.scope) {
-		case "instance":
-			return [
-				...INSTANCE_DENIALS[operation.grant.by],
-				"instance_outside_token_scope",
-			];
-		case "workspace":
-			return [
-				...WORKSPACE_DENIALS[operation.grant.by],
-				"workspace_outside_token_scope",
-			];
-	}
-}
-
-function objectDenialReasonsOf(
-	operation: RegisteredOperation,
-): readonly AccessDenialReason[] {
-	switch (operation.scope) {
-		case "instance":
-			return [];
-		case "workspace":
-			return OBJECT_DENIALS[operation.target];
-	}
-}
-
-function denialReasonsOf(
-	operation: RegisteredOperation,
-): readonly AccessDenialReason[] {
-	return [
-		...accessDenialReasonsOf(operation),
-		"operation_outside_token_scope",
-		...objectDenialReasonsOf(operation),
-	];
-}
-
-export function denialsOf(
-	operation: RegisteredOperation,
-): readonly OperationFailure[] {
-	const byCode = new Map(
-		denialReasonsOf(operation).map((reason) => [
-			DENIALS[reason].code,
-			DENIALS[reason],
-		]),
-	);
-	return [...byCode.values()];
-}
-
-type AuditedDenial = {
-	readonly reason: DenialReason;
-	readonly member: Actor | null;
-};
-
-class CallFailedError extends Error {
-	readonly failure: OperationFailure;
-	readonly denial: AuditedDenial | null;
-
-	constructor(failure: OperationFailure, denial: AuditedDenial | null) {
-		super(failure.detail);
-		this.name = "CallFailedError";
-		this.failure = failure;
-		this.denial = denial;
-	}
-}
-
-function failedCall(failure: OperationFailure): CallFailedError {
-	return new CallFailedError(failure, null);
-}
-
-function deniedCall(reason: AccessDenialReason): CallFailedError {
-	return new CallFailedError(DENIALS[reason], { reason, member: null });
-}
-
-function deniedExecution(
-	denial: ExecutionDenial,
-	member: Actor | null,
-): CallFailedError {
-	const { failure, reason } = EXECUTION_DENIALS[denial];
-	return new CallFailedError(failure, { reason, member });
-}
-
-function invalidInput(issues: readonly ValidationIssue[]): OperationFailure {
-	return {
-		code: "invalid_input",
-		kind: "invalid_input",
-		detail: "the input does not match the input schema of the operation",
-		issues,
-	};
-}
-
-class InvalidOutputError extends Error {
-	readonly issues: readonly ValidationIssue[];
-
-	constructor(issues: readonly ValidationIssue[]) {
-		super("the output does not match the output schema of the operation");
-		this.name = "InvalidOutputError";
-		this.issues = issues;
-	}
-}
-
 class EventPublishedByQueryError extends Error {
 	constructor(operation: string) {
 		super(
@@ -427,30 +154,10 @@ class JobEnqueuedByQueryError extends Error {
 	}
 }
 
-class ObjectAccessUncheckedError extends Error {
-	constructor(operation: string) {
-		super(
-			`the operation ${quote(operation)} targets an object but never asked ctx.auth for access`,
-		);
-		this.name = "ObjectAccessUncheckedError";
-	}
-}
-
-class ExecuteThrewError extends Error {
-	constructor(message: string, options: { readonly cause: unknown }) {
-		super(message, options);
-		this.name = "ExecuteThrewError";
-	}
-}
-
 export function createOperationPipeline(
 	options: OperationPipelineOptions,
 ): OperationPipeline {
-	const recordNow = async (entry: NewAuditEntry): Promise<void> => {
-		await options.sql.begin((transaction) =>
-			recordAuditEntry(transaction, entry),
-		);
-	};
+	const recordNow = recordDenialInTransaction(options.sql);
 	return {
 		invoke: (call) =>
 			invoke(call, options, {
@@ -461,14 +168,14 @@ export function createOperationPipeline(
 		listExecutableOperations: (request) =>
 			listExecutableOperations(request, options),
 		nestedCalls: () => {
-			const denials: NewAuditEntry[] = [];
+			const denials = denialBufferOf(options.sql);
 			let isRestartRequested = false;
 			return {
 				invokeWithin: (transaction, call) =>
 					invoke(call, options, {
 						begin: inSavepointOf(transaction),
 						recordDenial: async (entry) => {
-							denials.push(entry);
+							denials.bufferDenial(entry);
 						},
 						restartRequested: () => {
 							isRestartRequested = true;
@@ -477,16 +184,9 @@ export function createOperationPipeline(
 				authorizeWithin: (transaction, reauthorization) =>
 					authorizeAgain(transaction, reauthorization, {
 						options,
-						recordDenial: (entry) => denials.push(entry),
+						recordDenial: denials.bufferDenial,
 					}),
-				recordDenials: async () => {
-					const pending = denials.splice(0);
-					if (pending.length === 0) return;
-					await options.sql.begin(async (transaction) => {
-						for (const entry of pending)
-							await recordAuditEntry(transaction, entry);
-					});
-				},
+				recordDenials: denials.recordDenials,
 				committed: () => {
 					if (!isRestartRequested) return;
 					isRestartRequested = false;
@@ -613,19 +313,16 @@ async function invoke(
 	if (!scoped.ok) return failed(scoped.failure);
 	const call: CallInScope = { ...received, workspace: scoped.workspace };
 	const logger = loggerOf(call, operation, options.logger);
-	const key = idempotencyKeyOf(call, operation);
-	if (!key.valid) return failed(INVALID_IDEMPOTENCY_KEY);
 	try {
+		const idempotencyCheck = callIdempotencyOf(call, operation, options.now);
+		if (!idempotencyCheck.valid) return failed(INVALID_IDEMPOTENCY_KEY);
+		const { idempotency } = idempotencyCheck;
 		const publisher = publisherOf(operation, options);
 		const enqueuer = enqueuerOf(operation, options);
 		const restart = restartRequestOf();
-		const idempotent =
-			key.key === null
-				? null
-				: idempotentCallOf(call, operation, key.key, options.now());
 		const admission = await admissionOf(scoped.call, call, {
 			options,
-			idempotent,
+			idempotency,
 		});
 		if (admission.kind === "replayed")
 			return { ok: true, output: admission.answer };
@@ -639,18 +336,15 @@ async function invoke(
 					{ call, transaction },
 					{ options, publisher, enqueuer, restart },
 				);
-				if (IS_AUDITED[operation.kind])
-					await recordAuditEntry(
-						transaction,
-						newAuditEntryOf(call, operation, options, {
-							result: "succeeded",
-							subject: operation.auditSubjectOf(input, executed),
-						}),
-					);
+				await recordSucceededOperation(transaction, call, operation, {
+					input,
+					output: executed,
+					sources: options,
+				});
 				return executed;
 			};
-			if (idempotent === null) return run();
-			return runIdempotently(transaction, idempotent, run);
+			if (idempotency === null) return run();
+			return idempotency.run(transaction, run);
 		});
 		if (publisher.hasPublished()) options.eventsCommitted();
 		if (enqueuer.hasEnqueued()) options.jobsCommitted();
@@ -665,22 +359,6 @@ async function invoke(
 			});
 		return failed(logAndMapFailure(error, logger, operation));
 	}
-}
-
-function idempotentCallOf(
-	call: CallInScope,
-	operation: RegisteredOperation,
-	key: IdempotencyKey,
-	calledAt: Date,
-): IdempotentCall {
-	return {
-		actor: call.actor,
-		key,
-		operation: operation.name,
-		workspace: call.workspace,
-		input: call.input,
-		calledAt,
-	};
 }
 
 type Admission = {
@@ -700,10 +378,10 @@ async function admissionOf(
 	call: OperationCall,
 	{
 		options,
-		idempotent,
+		idempotency,
 	}: {
 		readonly options: OperationPipelineOptions;
-		readonly idempotent: IdempotentCall | null;
+		readonly idempotency: CallIdempotency | null;
 	},
 ): Promise<AdmissionOf> {
 	switch (scoped.scope) {
@@ -714,8 +392,8 @@ async function admissionOf(
 				options.isInstanceAdmin,
 			);
 			const input = await validInputOf(scoped.operation, call.input);
-			if (idempotent !== null) {
-				const stored = await findStoredAnswer(options.sql, idempotent);
+			if (idempotency !== null) {
+				const stored = await idempotency.findReplay(options.sql);
 				if (stored.found) return { kind: "replayed", answer: stored.answer };
 			}
 			const prepared = await executedBy(() =>
@@ -744,15 +422,6 @@ async function admissionOf(
 				},
 			};
 	}
-}
-
-async function validInputOf(
-	operation: RegisteredOperation,
-	value: unknown,
-): Promise<unknown> {
-	const input = await operation.validateInput(value);
-	if (!input.valid) throw failedCall(invalidInput(input.issues));
-	return input.value;
 }
 
 type CallEffects = {
@@ -925,35 +594,9 @@ function loggerOf(
 	});
 }
 
-type IdempotencyKeyOfCall =
-	| { readonly valid: true; readonly key: IdempotencyKey | null }
-	| { readonly valid: false };
-
-function idempotencyKeyOf(
-	call: OperationCall,
-	operation: RegisteredOperation,
-): IdempotencyKeyOfCall {
-	if (call.idempotencyKey === null || !operation.takesIdempotencyKey)
-		return { valid: true, key: null };
-	return parseIdempotencyKey(call.idempotencyKey);
-}
-
-const BEGIN_TRANSACTION: Record<
-	OperationKind,
-	(sql: SQL, body: (transaction: SQL) => Promise<unknown>) => Promise<unknown>
-> = {
-	query: (sql, body) => sql.begin("read only", body),
-	mutation: (sql, body) => sql.begin("isolation level read committed", body),
-};
-
 const MEMBERSHIP_LOCK: Record<OperationKind, MembershipLock> = {
 	query: "none",
 	mutation: "share",
-};
-
-const IS_AUDITED: Record<OperationKind, boolean> = {
-	query: false,
-	mutation: true,
 };
 
 const CAN_PUBLISH: Record<OperationKind, boolean> = {
@@ -965,39 +608,6 @@ const CAN_ENQUEUE: Record<OperationKind, boolean> = {
 	query: false,
 	mutation: true,
 };
-
-type CallBody = (transaction: SQL) => Promise<unknown>;
-
-type BeginCall = (
-	operation: RegisteredOperation,
-	run: CallBody,
-) => Promise<unknown>;
-
-function inSchemaOf(operation: RegisteredOperation, run: CallBody): CallBody {
-	const schema = schemaOf(operation.owner);
-	return async (transaction) => {
-		await transaction.unsafe(`SET LOCAL search_path TO "${schema}"`);
-		return run(transaction);
-	};
-}
-
-function inOwnTransaction(sql: SQL): BeginCall {
-	return (operation, run) =>
-		BEGIN_TRANSACTION[operation.kind](sql, inSchemaOf(operation, run));
-}
-
-const searchPathRow = z.object({ search_path: z.string() });
-
-function inSavepointOf(transaction: TransactionSQL): BeginCall {
-	return async (operation, run) => {
-		const [row]: unknown[] = await transaction`
-			SELECT current_setting('search_path') AS search_path`;
-		const { search_path } = searchPathRow.parse(row);
-		const output = await transaction.savepoint(inSchemaOf(operation, run));
-		await transaction`SELECT set_config('search_path', ${search_path}, true)`;
-		return output;
-	};
-}
 
 type AuthorizedCaller = {
 	readonly actor: Actor;
@@ -1392,32 +1002,6 @@ function enqueuerOf(
 	};
 }
 
-function newAuditEntryOf(
-	call: Pick<CallInScope, "actor" | "apiToken" | "workspace">,
-	operation: RegisteredOperation,
-	sources: Pick<OperationPipelineOptions, "now" | "newAuditEntryId">,
-	outcome: AuditOutcome,
-): NewAuditEntry {
-	return {
-		id: sources.newAuditEntryId(),
-		occurredAt: sources.now(),
-		actor: call.actor,
-		apiTokenId: call.apiToken?.id ?? null,
-		operation: operation.name,
-		workspace: call.workspace ?? auditedWorkspaceOf(outcome),
-		outcome,
-	};
-}
-
-function auditedWorkspaceOf(outcome: AuditOutcome): WorkspaceId | null {
-	switch (outcome.result) {
-		case "succeeded":
-			return outcome.subject.workspace;
-		case "denied":
-			return null;
-	}
-}
-
 async function executeOnWorkspace(
 	operation: WorkspaceOperation,
 	input: unknown,
@@ -1446,75 +1030,4 @@ async function executeOnInstance(
 		operation,
 		await executedBy(() => operation.execute(input, ctx, prepared)),
 	);
-}
-
-async function executedBy(run: () => Promise<unknown>): Promise<unknown> {
-	try {
-		return await run();
-	} catch (error) {
-		if (error instanceof OperationError || error instanceof CallFailedError)
-			throw error;
-		throw new ExecuteThrewError("the execute function of the operation threw", {
-			cause: error,
-		});
-	}
-}
-
-async function validOutputOf(
-	operation: RegisteredOperation,
-	executed: unknown,
-): Promise<unknown> {
-	const output = await operation.validateOutput(executed);
-	if (!output.valid) throw new InvalidOutputError(output.issues);
-	return output.value;
-}
-
-function logAndMapFailure(
-	error: unknown,
-	logger: Logger,
-	operation: Pick<RegisteredOperation, "owner" | "declaredErrors">,
-): OperationFailure {
-	if (error instanceof CallFailedError) return error.failure;
-	if (error instanceof IdempotencyKeyReusedError) return IDEMPOTENCY_KEY_REUSED;
-	if (error instanceof OperationError) {
-		const code = problemCodeOf(operation.owner, error.code);
-		if (!isDeclaredBy(operation, error))
-			logger.warn("operation answered an undeclared error", {
-				code,
-				kind: error.kind,
-			});
-		return { code, kind: error.kind, detail: error.message, issues: [] };
-	}
-	if (error instanceof InvalidOutputError)
-		logger.error("operation failed", {
-			reason: "invalid_output",
-			issues: error.issues,
-		});
-	else if (error instanceof ObjectAccessUncheckedError)
-		logger.error("operation failed", { reason: "object_access_unchecked" });
-	else if (error instanceof ExecuteThrewError)
-		logger.error("operation failed", {
-			reason: "execute_threw",
-			error: describeThrown(error.cause),
-		});
-	else
-		logger.error("operation failed", {
-			reason: "pipeline_failed",
-			error: describeThrown(error),
-		});
-	return INTERNAL_ERROR;
-}
-
-function isDeclaredBy(
-	{ declaredErrors }: Pick<RegisteredOperation, "declaredErrors">,
-	error: OperationError,
-): boolean {
-	return (
-		declaredErrors === null ||
-		declaredErrors.get(error.code)?.kind === error.kind
-	);
-}
-
-function failed(failure: OperationFailure): OperationResult {
-	return { ok: false, failure };
 }
