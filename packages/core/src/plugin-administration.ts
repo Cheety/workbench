@@ -12,7 +12,7 @@ import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
 import {
 	comparePluginIds,
 	isPluginId,
-	pluginId,
+	type PluginId,
 	pluginIdParts,
 } from "./plugin-id.ts";
 import type { ValidPlugin } from "./plugin-manifest.ts";
@@ -60,7 +60,7 @@ export function wasAttempted(
 	);
 }
 
-export function pluginNotInstalled(plugin: string): OperationError {
+export function pluginNotInstalled(plugin: PluginId): OperationError {
 	return new OperationError(
 		"not_found",
 		"plugin_not_installed",
@@ -210,11 +210,11 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 	};
 	const mark = async (
 		sql: Sql,
-		plugin: string,
+		plugin: PluginId,
 		isMarkedActive: boolean,
 	): Promise<MarkedPlugin> => {
 		await sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
-		const { publisher, name } = pluginIdParts(pluginId(plugin));
+		const { publisher, name } = pluginIdParts(plugin);
 		const [marked] = z
 			.array(markedRow)
 			.max(1)
@@ -235,9 +235,9 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 	};
 	const unmetRequirements = async (
 		sql: Sql,
-		plugin: string,
+		plugin: PluginId,
 	): Promise<readonly string[]> => {
-		const { publisher, name } = pluginIdParts(pluginId(plugin));
+		const { publisher, name } = pluginIdParts(plugin);
 		const [target] = z.tuple([artifactRow]).parse([
 			...(await sql`
 				SELECT publisher || '/' || name AS plugin, version, artifact
@@ -420,7 +420,7 @@ type ActiveRequirement = {
 
 export async function activeRequirementsOn(
 	sql: Sql,
-	plugin: string,
+	plugin: PluginId,
 	loaded: readonly LoadedPlugin[],
 ): Promise<readonly ActiveRequirement[]> {
 	const active = z.array(artifactRow).parse(
@@ -439,7 +439,7 @@ export async function activeRequirementsOn(
 
 export async function activePluginsRequiring(
 	sql: Sql,
-	plugin: string,
+	plugin: PluginId,
 	loaded: readonly LoadedPlugin[],
 ): Promise<readonly string[]> {
 	return (await activeRequirementsOn(sql, plugin, loaded)).map(
