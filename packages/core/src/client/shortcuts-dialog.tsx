@@ -4,7 +4,7 @@ import {
 	shortcutOf,
 } from "@workbench/sdk";
 import { Button, useMessages } from "@workbench/ui";
-import { type KeyboardEvent, type RefObject, useId, useState } from "react";
+import { type KeyboardEvent, type RefObject, useId, useReducer } from "react";
 import type { CommandName } from "../command-name.ts";
 import { PALETTE_SHORTCUT } from "../palette-shortcut.ts";
 import type { ShellCommand } from "./client-plugins.ts";
@@ -25,34 +25,115 @@ const NOT_LOADED_TEXTS: Readonly<
 const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
 	new Map();
 
-export type ShortcutNotice =
-	| { readonly kind: "none" }
-	| { readonly kind: "recording"; readonly command: string }
+export type RecordingProblem =
 	| { readonly kind: "needs_modifier" }
 	| {
 			readonly kind: "taken";
 			readonly shortcut: Shortcut;
-			readonly command: string;
+			readonly holder: string;
 	  }
-	| { readonly kind: "reserved"; readonly shortcut: Shortcut }
+	| { readonly kind: "reserved"; readonly shortcut: Shortcut };
+
+/**
+ * What the dialog is doing: nothing, recording the keys of the shortcut of
+ * one command (`title` names it, `problem` is why the keys pressed last were
+ * refused), saving one change, or showing how the change saved last ended.
+ */
+export type ShortcutsDialogState =
+	| { readonly kind: "idle" }
+	| {
+			readonly kind: "recording";
+			readonly command: CommandName;
+			readonly title: string;
+			readonly problem: RecordingProblem | null;
+	  }
+	| { readonly kind: "saving"; readonly change: ShortcutChange }
 	| { readonly kind: "saved" }
 	| { readonly kind: "not_saved" };
 
-function noticeText(messages: ShellMessages, notice: ShortcutNotice): string {
-	switch (notice.kind) {
-		case "none":
-			return "";
-		case "recording":
-			return filled(messages.recordingShortcut, { command: notice.command });
+export type ShortcutsDialogEvent =
+	| {
+			readonly kind: "recordingStarted";
+			readonly command: CommandName;
+			readonly title: string;
+	  }
+	| { readonly kind: "recordingCancelled" }
+	| { readonly kind: "keyRefused"; readonly problem: RecordingProblem }
+	| { readonly kind: "changeRequested"; readonly change: ShortcutChange }
+	| {
+			readonly kind: "changeSettled";
+			readonly change: ShortcutChange;
+			readonly outcome: "saved" | "not_saved";
+	  }
+	| { readonly kind: "dialogClosed" };
+
+export const IDLE_SHORTCUTS_DIALOG: ShortcutsDialogState = { kind: "idle" };
+
+/**
+ * The state of the dialog after `event`. A change counts as settled only
+ * while it is the very one being saved (the same object as in
+ * `changeRequested`): the answer to a change the user has moved on from, by
+ * closing the dialog, recording anew or requesting another change, is
+ * ignored.
+ */
+export function shortcutsDialogAfter(
+	state: ShortcutsDialogState,
+	event: ShortcutsDialogEvent,
+): ShortcutsDialogState {
+	switch (event.kind) {
+		case "recordingStarted":
+			return {
+				kind: "recording",
+				command: event.command,
+				title: event.title,
+				problem: null,
+			};
+		case "recordingCancelled":
+			return state.kind === "recording" ? IDLE_SHORTCUTS_DIALOG : state;
+		case "keyRefused":
+			return state.kind === "recording"
+				? { ...state, problem: event.problem }
+				: state;
+		case "changeRequested":
+			return { kind: "saving", change: event.change };
+		case "changeSettled":
+			return state.kind === "saving" && state.change === event.change
+				? { kind: event.outcome }
+				: state;
+		case "dialogClosed":
+			return IDLE_SHORTCUTS_DIALOG;
+	}
+}
+
+function problemText(
+	messages: ShellMessages,
+	problem: RecordingProblem,
+): string {
+	switch (problem.kind) {
 		case "needs_modifier":
 			return messages.shortcutNeedsModifier;
 		case "taken":
 			return filled(messages.shortcutTaken, {
-				shortcut: notice.shortcut,
-				command: notice.command,
+				shortcut: problem.shortcut,
+				command: problem.holder,
 			});
 		case "reserved":
-			return filled(messages.shortcutReserved, { shortcut: notice.shortcut });
+			return filled(messages.shortcutReserved, { shortcut: problem.shortcut });
+	}
+}
+
+function noticeText(
+	messages: ShellMessages,
+	state: ShortcutsDialogState,
+): string {
+	switch (state.kind) {
+		case "idle":
+		case "saving":
+			return "";
+		case "recording":
+			return state.problem === null
+				? filled(messages.recordingShortcut, { command: state.title })
+				: problemText(messages, state.problem);
 		case "saved":
 			return messages.shortcutSaved;
 		case "not_saved":
@@ -80,8 +161,10 @@ export function ShortcutsDialog({
 	const messages = useMessages(SHELL_MESSAGES);
 	const headingId = useId();
 	const otherHeadingId = useId();
-	const [recording, setRecording] = useState<string | null>(null);
-	const [notice, setNotice] = useState<ShortcutNotice>({ kind: "none" });
+	const [state, dispatch] = useReducer(
+		shortcutsDialogAfter,
+		IDLE_SHORTCUTS_DIALOG,
+	);
 	const personalByCommand =
 		personal.kind === "loaded" ? personal.shortcuts : NO_PERSONAL_SHORTCUTS;
 	const offeredIds = new Set(commands.map(({ id }) => id));
@@ -90,12 +173,21 @@ export function ShortcutsDialog({
 	);
 
 	const change = (shortcutChange: ShortcutChange) => {
+		dispatch({ kind: "changeRequested", change: shortcutChange });
 		onChange(shortcutChange).then(
 			(answer) =>
-				setNotice({ kind: answer === "changed" ? "saved" : "not_saved" }),
+				dispatch({
+					kind: "changeSettled",
+					change: shortcutChange,
+					outcome: answer === "changed" ? "saved" : "not_saved",
+				}),
 			(error: unknown) => {
 				reportDefect(error, reportError);
-				setNotice({ kind: "not_saved" });
+				dispatch({
+					kind: "changeSettled",
+					change: shortcutChange,
+					outcome: "not_saved",
+				});
 			},
 		);
 	};
@@ -104,34 +196,34 @@ export function ShortcutsDialog({
 		command: ShellCommand,
 		event: KeyboardEvent<HTMLButtonElement>,
 	) => {
-		if (recording !== command.id) return;
+		if (state.kind !== "recording" || state.command !== command.id) return;
 		if (event.key === "Tab") {
-			setRecording(null);
-			setNotice({ kind: "none" });
+			dispatch({ kind: "recordingCancelled" });
 			return;
 		}
 		event.preventDefault();
 		if (event.key === "Escape") {
-			setRecording(null);
-			setNotice({ kind: "none" });
+			dispatch({ kind: "recordingCancelled" });
 			return;
 		}
 		const shortcut = shortcutOf(event);
 		if (shortcut === null) {
 			if (!isKeyWithoutShortcut(event.key))
-				setNotice({ kind: "needs_modifier" });
+				dispatch({ kind: "keyRefused", problem: { kind: "needs_modifier" } });
 			return;
 		}
 		if (shortcut === PALETTE_SHORTCUT) {
-			setNotice({ kind: "reserved", shortcut });
+			dispatch({ kind: "keyRefused", problem: { kind: "reserved", shortcut } });
 			return;
 		}
 		const holder = shortcuts.commandAt(shortcut);
 		if (holder !== undefined && holder !== command.id) {
-			setNotice({ kind: "taken", shortcut, command: titleOf(holder) });
+			dispatch({
+				kind: "keyRefused",
+				problem: { kind: "taken", shortcut, holder: titleOf(holder) },
+			});
 			return;
 		}
-		setRecording(null);
 		change({ kind: "own", command: command.id, shortcut });
 	};
 
@@ -140,10 +232,7 @@ export function ShortcutsDialog({
 			ref={dialog}
 			aria-labelledby={headingId}
 			aria-busy={personal.kind === "loading"}
-			onClose={() => {
-				setRecording(null);
-				setNotice({ kind: "none" });
-			}}
+			onClose={() => dispatch({ kind: "dialogClosed" })}
 			className="m-auto max-h-[90vh] w-[min(42rem,95vw)] overflow-y-auto rounded-lg border bg-background p-4 text-foreground text-sm shadow-lg backdrop:bg-black/40"
 		>
 			<h2 id={headingId} className="mb-3 font-semibold">
@@ -169,10 +258,13 @@ export function ShortcutsDialog({
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() => {
-											setRecording(command.id);
-											setNotice({ kind: "recording", command: command.title });
-										}}
+										onClick={() =>
+											dispatch({
+												kind: "recordingStarted",
+												command: command.id,
+												title: command.title,
+											})
+										}
 										onKeyDown={(event) => record(command, event)}
 									>
 										{filled(messages.changeShortcut, values)}
@@ -238,7 +330,7 @@ export function ShortcutsDialog({
 				</section>
 			)}
 			<p role="status" className="mt-3">
-				{noticeText(messages, notice)}
+				{noticeText(messages, state)}
 			</p>
 			<Button
 				className="mt-3"
