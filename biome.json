@@ -15,8 +15,7 @@
 			"includes": [
 				"**",
 				"!packages/core/src/schema-name.ts",
-				"!packages/core/src/plugin-id.ts",
-				"!packages/core/src/idempotency-keys.ts"
+				"!packages/core/src/plugin-id.ts"
 			]
 		}
 	],
