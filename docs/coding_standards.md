@@ -12,7 +12,7 @@ Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `b
 ## Namen
 
 - Begriffe kommen aus [GLOSSARY.md](../GLOSSARY.md), in Code, Tests, Logs, Issues und Commits gleich. Ein Wort unter _Avoid_ ist ein Synonym, das der Begriff ersetzt: Plugin statt Modul, Capability statt Permission, Instanz statt Server. Ein Begriff, der fehlt, wird zuerst im Glossar geklärt (Skill `domain-modeling`), dann benutzt.
-- Bezeichner sind englisch, Doku, ADRs und Glossar deutsch.
+- Bezeichner sind englisch, Doku, ADRs und Glossar deutsch. Dateinamen stehen in kebab-case (`plugin-id.ts`); Biome lehnt andere ab.
 - Eine Datei und ein Verzeichnis heißen nach dem einen Konzept, das sie enthalten, nie `utils`, `helpers`, `common`, `shared` oder `misc`; ein Architekturtest prüft die Pfade unter `packages/` (ADR-0009).
 - Tests heißen nach dem Verhalten, als englischer Satz, den `describe` und `test` zusammen bilden: `describe("imports between plugins")` + `test("rejects an import from the inside of a foreign plugin")`.
 

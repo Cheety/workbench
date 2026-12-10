@@ -20,6 +20,12 @@
 				"noNonNullAssertion": "error",
 				"useThrowOnlyError": "error",
 				"noEnum": "error",
+				"useFilenamingConvention": {
+					"level": "error",
+					"options": {
+						"filenameCases": ["kebab-case"]
+					}
+				},
 				"noRestrictedImports": {
 					"level": "error",
 					"options": {
