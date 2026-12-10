@@ -10,14 +10,7 @@
 	},
 	"plugins": [
 		"./lint/no-react-effect-bypass.grit",
-		{
-			"path": "./lint/no-type-assertion.grit",
-			"includes": [
-				"**",
-				"!packages/core/src/schema-name.ts",
-				"!packages/core/src/plugin-id.ts"
-			]
-		}
+		"./lint/no-type-assertion.grit"
 	],
 	"formatter": {
 		"enabled": true,
