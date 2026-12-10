@@ -87,7 +87,13 @@
 						"max": 5
 					}
 				},
-				"noImplicitCoercions": "error"
+				"noImplicitCoercions": "error",
+				"useMaxParams": {
+					"level": "error",
+					"options": {
+						"max": 4
+					}
+				}
 			},
 			"nursery": {
 				"noExcessiveNestedBlocks": {
