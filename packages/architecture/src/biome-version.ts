@@ -1,3 +1,5 @@
+import { isRecord } from "./record.ts";
+
 /**
  * Why the Biome of the gate is not the one `biome.json` was written for:
  * `@biomejs/biome` missing from the devDependencies of the root package,
@@ -80,8 +82,4 @@ export function describeBiomePinViolation(
 		case "schema_mismatch":
 			return `package.json pins ${BIOME} ${violation.version}, but the $schema in biome.json names ${violation.schemaVersion}: update both together in a commit of its own, run bunx biome migrate --write and check the nursery rules in the changelog (docs/coding_standards.md)`;
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

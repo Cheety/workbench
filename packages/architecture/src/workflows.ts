@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isRecord } from "./record.ts";
 
 export type WorkflowJobRef = { readonly file: string; readonly job: string };
 
@@ -292,8 +293,4 @@ function isAccessLevel(level: unknown): level is AccessLevel {
 
 function isString(value: unknown): value is string {
 	return typeof value === "string";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
