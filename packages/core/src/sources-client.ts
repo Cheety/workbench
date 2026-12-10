@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SOURCE_FORMAT } from "./artifact-format.ts";
 import type { Secret } from "./config.ts";
 import type { SetTimer } from "./hook-timeout.ts";
+import { type JsonText, parseJsonText } from "./json-text.ts";
 import {
 	isPluginId,
 	PUBLISHER_PATTERN,
@@ -322,14 +323,23 @@ async function readLimited(
 	return bytes;
 }
 
-function parsed(url: URL, bytes: Uint8Array): SourceFetch {
-	let json: unknown;
+function utf8JsonOf(bytes: Uint8Array): JsonText {
 	try {
-		json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-	} catch {
-		return failed("invalid", `the source at ${url.href} is not UTF-8 JSON`);
+		return parseJsonText(
+			new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+		);
+	} catch (error) {
+		// A fatal decoder reports bytes that are no UTF-8 as a TypeError.
+		if (error instanceof TypeError) return { parsed: false };
+		throw error;
 	}
-	const source = sourceSchema.safeParse(json);
+}
+
+function parsed(url: URL, bytes: Uint8Array): SourceFetch {
+	const json = utf8JsonOf(bytes);
+	if (!json.parsed)
+		return failed("invalid", `the source at ${url.href} is not UTF-8 JSON`);
+	const source = sourceSchema.safeParse(json.value);
 	if (!source.success)
 		return failed(
 			"invalid",

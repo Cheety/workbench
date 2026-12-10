@@ -26,7 +26,9 @@ export async function shutDownInstance(
 ): Promise<ExitCode> {
 	instance.stopStartingPlugins();
 	const plugins = Promise.resolve(instance.plugins);
-	await plugins.catch(() => {});
+	// Only waits until the start has settled: deactivatePlugins reports a
+	// start that failed.
+	await Promise.allSettled([plugins]);
 	const serverExitCode = await shutDown(instance.server, logger);
 	const eventDeliveryExitCode = await stopRunning(
 		instance.eventDelivery,

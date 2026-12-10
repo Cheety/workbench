@@ -21,6 +21,7 @@ import {
 	type ValidClientCatalog,
 } from "./client/client-catalog.ts";
 import type { PluginDiscovery, PluginPackage } from "./discovered-plugins.ts";
+import { parseJsonText } from "./json-text.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { migrationsInOrder } from "./migration-files.ts";
 import type { ArtifactCache } from "./plugin-cache.ts";
@@ -349,11 +350,10 @@ function jsonIn(
 	const bytes = archive.get(path);
 	if (bytes === undefined)
 		throw new InvalidArtifactError(`the archive lacks ${quote(path)}`, problem);
-	try {
-		return JSON.parse(decoder.decode(bytes));
-	} catch {
+	const json = parseJsonText(decoder.decode(bytes));
+	if (!json.parsed)
 		throw new InvalidArtifactError(`${quote(path)} is not valid JSON`, problem);
-	}
+	return json.value;
 }
 
 function migrationsOf(
