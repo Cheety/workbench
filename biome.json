@@ -73,7 +73,10 @@
 				"noConsole": "error",
 				"noFocusedTests": "error",
 				"noSkippedTests": "error",
-				"noImportCycles": "error",
+				"noImportCycles": {
+					"level": "error",
+					"options": { "ignoreTypes": false }
+				},
 				"noExplicitAny": "error",
 				"noNestedPromises": "error",
 				"noConditionalExpect": "error",
