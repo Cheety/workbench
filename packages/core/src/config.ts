@@ -9,6 +9,7 @@ import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
+import { Secret } from "./secret.ts";
 import {
 	isSecretsKeyText,
 	type RandomBytes,
@@ -23,27 +24,7 @@ import {
 	PROCESS_ROLES,
 } from "./worker-jobs.ts";
 
-const REDACTED = "[redacted]";
-
-export class Secret {
-	readonly #value: string;
-
-	constructor(value: string) {
-		this.#value = value;
-	}
-
-	reveal(): string {
-		return this.#value;
-	}
-
-	toString(): string {
-		return REDACTED;
-	}
-
-	toJSON(): string {
-		return REDACTED;
-	}
-}
+export { Secret } from "./secret.ts";
 
 export type OidcConfig = {
 	readonly issuer: string;
