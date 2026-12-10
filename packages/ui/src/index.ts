@@ -1,4 +1,3 @@
-export { cn } from "./class-names.ts";
 export { Button, type ButtonProps } from "./components/button.tsx";
 export {
 	Card,
