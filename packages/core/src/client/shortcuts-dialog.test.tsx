@@ -82,7 +82,9 @@ function ownChange(): ShortcutChange {
 	return { kind: "own", command: CREATE_NOTE, shortcut: CTRL_ALT_J };
 }
 
-function after(events: readonly ShortcutsDialogEvent[]): ShortcutsDialogState {
+function stateAfter(
+	events: readonly ShortcutsDialogEvent[],
+): ShortcutsDialogState {
 	return events.reduce(shortcutsDialogAfter, IDLE_SHORTCUTS_DIALOG);
 }
 
@@ -101,7 +103,7 @@ const RECORDING: ShortcutsDialogState = {
 
 describe("the state of the dialog of the keyboard shortcuts", () => {
 	test("keeps recording and names the problem when the keys pressed are refused", () => {
-		const state = after([
+		const state = stateAfter([
 			RECORDING_STARTED,
 			{ kind: "keyRefused", problem: { kind: "needs_modifier" } },
 		]);
@@ -113,7 +115,7 @@ describe("the state of the dialog of the keyboard shortcuts", () => {
 	});
 
 	test("forgets the problem of the keys pressed last when recording starts anew", () => {
-		const state = after([
+		const state = stateAfter([
 			RECORDING_STARTED,
 			{ kind: "keyRefused", problem: { kind: "needs_modifier" } },
 			RECORDING_STARTED,
@@ -125,7 +127,7 @@ describe("the state of the dialog of the keyboard shortcuts", () => {
 	test("is saving, no longer recording, once a change is requested", () => {
 		const change = ownChange();
 
-		const state = after([
+		const state = stateAfter([
 			RECORDING_STARTED,
 			{ kind: "changeRequested", change },
 		]);
@@ -138,7 +140,7 @@ describe("the state of the dialog of the keyboard shortcuts", () => {
 		(outcome) => {
 			const change = ownChange();
 
-			const state = after([
+			const state = stateAfter([
 				{ kind: "changeRequested", change },
 				{ kind: "changeSettled", change, outcome },
 			]);
@@ -153,7 +155,7 @@ describe("the state of the dialog of the keyboard shortcuts", () => {
 	])("ignores the answer to a change once %s", (_case, movedOn, expected) => {
 		const change = ownChange();
 
-		const state = after([
+		const state = stateAfter([
 			{ kind: "changeRequested", change },
 			movedOn,
 			{ kind: "changeSettled", change, outcome: "saved" },
@@ -166,7 +168,7 @@ describe("the state of the dialog of the keyboard shortcuts", () => {
 		const earlier = ownChange();
 		const later = ownChange();
 
-		const state = after([
+		const state = stateAfter([
 			{ kind: "changeRequested", change: earlier },
 			{ kind: "changeRequested", change: later },
 			{ kind: "changeSettled", change: earlier, outcome: "not_saved" },
@@ -187,6 +189,6 @@ describe("the state of the dialog of the keyboard shortcuts", () => {
 			{ kind: "idle" },
 		],
 	])("ignores %s while nothing is recorded", (_case, events, expected) => {
-		expect(after(events)).toEqual(expected);
+		expect(stateAfter(events)).toEqual(expected);
 	});
 });
