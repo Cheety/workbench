@@ -505,6 +505,50 @@ describe("saving the arrangement the user makes in a workspace", () => {
 
 		expect(workspaceLayout.state).toMatchObject({ isSaveFailed: true });
 	});
+
+	test("says nothing of a failed save in a workspace the user switched away from", async () => {
+		const { workspaceLayout } = await shownLayout(
+			{ workspaces: [ACCOUNTS, TRAVEL], layouts: {}, isSaveRefused: true },
+			ACCOUNTS.id,
+		);
+		workspaceLayout.save(MOVED_REGIONS);
+		await settled();
+
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: TRAVEL.id,
+			isSaveFailed: false,
+		});
+	});
+
+	test("says nothing of a save that fails after the user switched to another workspace", async () => {
+		const save = pending<void>();
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				listWorkspaces: async () => [ACCOUNTS, TRAVEL],
+				findLayout: async () => null,
+				saveLayout: () => save.promise,
+				...NO_WORKSPACE_LAYOUT_OPERATIONS,
+			},
+			layouts: [DEFAULT],
+			onChange: () => {},
+		});
+		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
+		await settled();
+		workspaceLayout.save(MOVED_REGIONS);
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		save.reject(new Error("the instance refused the layout"));
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: TRAVEL.id,
+			isSaveFailed: false,
+		});
+	});
 });
 
 describe("the workspace layouts of the shown workspace", () => {
@@ -611,6 +655,36 @@ describe("the workspace layouts of the shown workspace", () => {
 			[{ workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id }],
 			[],
 		]);
+	});
+
+	test("says nothing of an adoption that fails after the user switched to another workspace", async () => {
+		const adoption = pending<void>();
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS, TRAVEL],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: { ...api, adoptWorkspaceLayout: () => adoption.promise },
+			layouts: [DEFAULT, BOARD],
+			onChange: () => {},
+		});
+		workspaceLayout.start({
+			workspace: ACCOUNTS.id,
+			workspaceLayout: REVIEW.id,
+		});
+		await settled();
+		workspaceLayout.adopt();
+		workspaceLayout.switchWorkspace(TRAVEL.id);
+		await settled();
+
+		adoption.reject(new Error("unreachable"));
+		await settled();
+
+		expect(workspaceLayout.state).toMatchObject({
+			workspace: TRAVEL.id,
+			isSaveFailed: false,
+		});
 	});
 
 	test("shows the layout of the user and says so when the workspace layout of the address cannot be opened", async () => {

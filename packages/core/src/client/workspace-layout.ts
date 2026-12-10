@@ -138,10 +138,15 @@ export class WorkspaceLayout {
 		this.#onChange = onChange;
 		this.#saving = new LayoutSaving<WorkspaceArrangement>(
 			async ({ workspace, layout }) => {
-				await api.saveLayout(workspace, layout);
-				this.#reportSaveFailed(false);
+				try {
+					await api.saveLayout(workspace, layout);
+				} catch (error) {
+					this.#reportSaveFailed(workspace, true);
+					throw error;
+				}
+				this.#reportSaveFailed(workspace, false);
 			},
-			() => this.#reportSaveFailed(true),
+			() => {},
 		);
 	}
 
@@ -268,7 +273,7 @@ export class WorkspaceLayout {
 					if (this.#isChangedSinceOpened && regions !== null)
 						this.save(regions);
 				},
-				() => this.#reportSaveFailed(true),
+				() => this.#reportSaveFailed(workspace, true),
 			);
 	}
 
@@ -305,6 +310,7 @@ export class WorkspaceLayout {
 		const showing = { workspace };
 		this.#showing = showing;
 		this.#arranged = null;
+		this.#isSaveFailed = false;
 		this.#publication = null;
 		this.#report();
 		if (workspace === null) {
@@ -362,7 +368,8 @@ export class WorkspaceLayout {
 		this.#report();
 	}
 
-	#reportSaveFailed(isSaveFailed: boolean): void {
+	#reportSaveFailed(workspace: string, isSaveFailed: boolean): void {
+		if (this.#arranged?.workspace !== workspace) return;
 		this.#isSaveFailed = isSaveFailed;
 		this.#report();
 	}
