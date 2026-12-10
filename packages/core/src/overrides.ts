@@ -6,7 +6,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
-import { CAMEL_CASE } from "./command-name.ts";
+import { CAMEL_CASE, CAMEL_CASE_PATTERN } from "./camel-case.ts";
 import { isRecord } from "./is-record.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import {
@@ -24,7 +24,7 @@ const MAX_OVERRIDE_TARGET_LENGTH =
 	MAX_PLUGIN_ID_LENGTH + 1 + MAX_OVERRIDE_ID_LENGTH;
 
 const OVERRIDE_TARGET = new RegExp(
-	`^(${PLUGIN_ID_PATTERN})\\.[a-z][a-zA-Z0-9]*$`,
+	`^(${PLUGIN_ID_PATTERN})\\.${CAMEL_CASE_PATTERN}$`,
 );
 
 export type DeclaredOverride = {

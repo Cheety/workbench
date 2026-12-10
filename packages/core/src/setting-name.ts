@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { CAMEL_CASE_PATTERN } from "./camel-case.ts";
 import { OWNER_NAME_PATTERN } from "./owner.ts";
 import { quote } from "./quote.ts";
 
 /** `<plugin>.<key>`, as the CHECK of the setting columns in `core` takes it. */
-const SETTING_NAME = new RegExp(`^${OWNER_NAME_PATTERN}\\.[a-z][a-zA-Z0-9]*$`);
+const SETTING_NAME = new RegExp(
+	`^${OWNER_NAME_PATTERN}\\.${CAMEL_CASE_PATTERN}$`,
+);
 
 export type SettingName = string & z.$brand<"SettingName">;
 

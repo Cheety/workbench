@@ -1,5 +1,6 @@
 import { SETTING_LEVELS, type SettingLevel } from "@workbench/sdk";
 import { z } from "zod";
+import { CAMEL_CASE } from "./camel-case.ts";
 import type { EffectiveLevel } from "./effective-level.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { isRecord } from "./is-record.ts";
@@ -57,8 +58,6 @@ function compareNames(left: string, right: string): number {
 	return left < right ? -1 : 1;
 }
 
-const SETTING_KEY = /^[a-z][a-zA-Z0-9]*$/;
-
 const MAX_SETTING_KEY_LENGTH = 64;
 
 export type SettingsRead = {
@@ -110,7 +109,7 @@ async function readSetting(
 	if (
 		typeof key !== "string" ||
 		key.length > MAX_SETTING_KEY_LENGTH ||
-		!SETTING_KEY.test(key)
+		!CAMEL_CASE.test(key)
 	)
 		return {
 			valid: false,

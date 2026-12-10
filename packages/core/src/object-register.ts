@@ -9,6 +9,7 @@ import {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { CAMEL_CASE } from "./camel-case.ts";
 import { type Keyset, pageOf, pageRequestFields } from "./keyset-pages.ts";
 import { MAX_TITLE_LENGTH } from "./object-title.ts";
 import { MAX_PLUGIN_ID_LENGTH } from "./plugin-id.ts";
@@ -32,10 +33,7 @@ const MAX_CURSOR_BYTES =
 const MAX_CURSOR_LENGTH = Math.ceil((MAX_CURSOR_BYTES * 4) / 3);
 
 export const objectKey = z.object({
-	type: z
-		.string()
-		.max(MAX_TYPE_LENGTH)
-		.regex(/^[a-z][a-zA-Z0-9]*$/),
+	type: z.string().max(MAX_TYPE_LENGTH).regex(CAMEL_CASE),
 	id: z.string().min(1).max(MAX_ID_LENGTH),
 });
 

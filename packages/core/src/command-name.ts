@@ -1,3 +1,4 @@
+import { CAMEL_CASE_PATTERN } from "./camel-case.ts";
 import { OWNER_NAME_PATTERN } from "./owner.ts";
 import { quote } from "./quote.ts";
 
@@ -5,9 +6,7 @@ declare const commandNameBrand: unique symbol;
 
 export type CommandName = string & { readonly [commandNameBrand]: true };
 
-const CAMEL_CASE_PATTERN = "[a-z][a-zA-Z0-9]*";
-
-export const CAMEL_CASE = new RegExp(`^${CAMEL_CASE_PATTERN}$`);
+export { CAMEL_CASE } from "./camel-case.ts";
 
 export const COMMAND_NAME = new RegExp(
 	`^${OWNER_NAME_PATTERN}\\.${CAMEL_CASE_PATTERN}$`,
