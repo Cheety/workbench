@@ -10,7 +10,16 @@
 	},
 	"plugins": [
 		"./lint/no-react-effect-bypass.grit",
-		"./lint/no-type-assertion.grit"
+		"./lint/no-type-assertion.grit",
+		{
+			"path": "./lint/no-swallowed-rejection.grit",
+			"includes": [
+				"**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!packages/core/src/secrets-key.ts"
+			]
+		}
 	],
 	"formatter": {
 		"enabled": true,
