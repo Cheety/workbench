@@ -1,3 +1,4 @@
+import { MINUTE_MS } from "./minute.ts";
 import { quote } from "./quote.ts";
 
 export type CronSchedule = {
@@ -36,8 +37,6 @@ const SUNDAY_AS_SEVEN = 7;
 const ANY = "*";
 
 const FIELD_ITEM = /^(?:\*|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,2}))?$/;
-
-const MINUTE_MS = 60_000;
 
 const DAYS_OF_CALENDAR_CYCLE = 146_097;
 

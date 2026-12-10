@@ -1,4 +1,5 @@
 import type { AcceptedContribution, ExtensionPoint } from "@workbench/sdk";
+import { CAMEL_CASE } from "./camel-case.ts";
 import { describeThrown, summarize } from "./failure-reason.ts";
 import { type HookTimeout, runWithin } from "./hook-timeout.ts";
 import { isRecord } from "./is-record.ts";
@@ -10,8 +11,6 @@ import {
 	type Validator,
 	validatorOf,
 } from "./schema-validation.ts";
-
-const EXTENSION_POINT_KEY = /^[a-z][a-zA-Z0-9]*$/;
 
 const MAX_EXTENSION_POINT_KEY_LENGTH = 64;
 
@@ -148,7 +147,7 @@ function keyOf(extensionPoint: Readonly<Record<string, unknown>>) {
 	const { name } = extensionPoint;
 	return typeof name === "string" &&
 		name.length <= MAX_EXTENSION_POINT_KEY_LENGTH &&
-		EXTENSION_POINT_KEY.test(name)
+		CAMEL_CASE.test(name)
 		? name
 		: undefined;
 }

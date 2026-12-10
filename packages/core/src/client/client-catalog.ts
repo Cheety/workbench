@@ -1,7 +1,7 @@
 import { isShortcut, type Shortcut, shortcut } from "@workbench/sdk";
 import { LOCALES, REGION_PLACES, REGIONS } from "@workbench/sdk/client";
 import { z } from "zod";
-import { CAMEL_CASE } from "../command-name.ts";
+import { CAMEL_CASE } from "../camel-case.ts";
 import { PLUGIN_FILES_PATH_PREFIX } from "./shell-release.ts";
 
 const commandBase = {

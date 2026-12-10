@@ -6,8 +6,6 @@ declare const commandNameBrand: unique symbol;
 
 export type CommandName = string & { readonly [commandNameBrand]: true };
 
-export { CAMEL_CASE } from "./camel-case.ts";
-
 export const COMMAND_NAME = new RegExp(
 	`^${OWNER_NAME_PATTERN}\\.${CAMEL_CASE_PATTERN}$`,
 );
