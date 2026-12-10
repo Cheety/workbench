@@ -7,7 +7,7 @@ import {
 } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { DAY_MS } from "./day.ts";
+import { DAY_MS } from "./durations.ts";
 import { isRecord } from "./is-record.ts";
 
 declare const idempotencyKeyBrand: unique symbol;

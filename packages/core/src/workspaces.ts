@@ -8,7 +8,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
-import { DAY_MS } from "./day.ts";
+import { DAY_MS } from "./durations.ts";
 import {
 	invalidCursorErrors,
 	type Keyset,

@@ -1,5 +1,5 @@
 import { defineCronJob } from "@workbench/sdk";
-import { DAY_MS } from "./day.ts";
+import { DAY_MS } from "./durations.ts";
 
 const RETENTION_MS = 30 * DAY_MS;
 

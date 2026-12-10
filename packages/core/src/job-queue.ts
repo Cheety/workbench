@@ -13,7 +13,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { actorIdSchema } from "./actor-id.ts";
 import { fullJitterBackoff } from "./database-wait.ts";
-import { DAY_MS } from "./day.ts";
+import { DAY_MS } from "./durations.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import {
