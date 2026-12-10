@@ -37,15 +37,19 @@ const DIRECTIVE =
 
 const NAMED_ERROR = /[\w$]/;
 
-function problemOf(
+type Problem = TypeCheckDirective["problem"];
+
+function problemInTypeTest(
 	directive: string,
 	text: string,
-	isTypeTest: boolean,
-): TypeCheckDirective["problem"] | undefined {
+): Problem | undefined {
 	if (directive !== EXPECT_ERROR) return "check_skipped";
-	if (!isTypeTest) return "outside_type_test";
 	const named = text.split("*/", 1)[0] ?? "";
 	return NAMED_ERROR.test(named) ? undefined : "expected_error_unnamed";
+}
+
+function problemOutsideTypeTest(directive: string): Problem {
+	return directive === EXPECT_ERROR ? "outside_type_test" : "check_skipped";
 }
 
 /**
@@ -62,12 +66,14 @@ export async function findTypeCheckDirectives(
 	const found: TypeCheckDirective[] = [];
 	for await (const file of SOURCE_FILES.scan(packagesDirectory)) {
 		if (isInstalledDependency(file)) continue;
-		const isTypeTest = typeTests.includes(file);
+		const problemOf = typeTests.includes(file)
+			? problemInTypeTest
+			: problemOutsideTypeTest;
 		const source = await Bun.file(join(packagesDirectory, file)).text();
 		source.split("\n").forEach((line, index) => {
 			const [, directive, text] = DIRECTIVE.exec(line) ?? [];
 			if (directive === undefined || text === undefined) return;
-			const problem = problemOf(directive, text, isTypeTest);
+			const problem = problemOf(directive, text);
 			if (problem !== undefined) found.push({ file, line: index + 1, problem });
 		});
 	}
