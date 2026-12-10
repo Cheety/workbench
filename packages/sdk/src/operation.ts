@@ -65,6 +65,14 @@ export type AccessedObject = {
 };
 
 export type OperationAuth = {
+	/**
+	 * The object, once the actor may access it. Throws, failing the call with
+	 * `object_not_found` for `undefined` and for an object of another
+	 * workspace, and with `not_object_holder` for an object held by another
+	 * actor. The error is the pipeline's own and not exported: an operation
+	 * lets it pass. A denial it catches still fails the call once `execute`
+	 * returns.
+	 */
 	requireAccess<Accessed extends AccessedObject>(
 		object: Accessed | undefined,
 	): Accessed;
@@ -83,10 +91,24 @@ export type OperationContext = {
 	now(): Date;
 	newId(): string;
 	random(): number;
+	/**
+	 * Publishes the event with the mutation: handlers see it only after the
+	 * commit, never after a rollback. Throws if a query calls it, if the
+	 * calling plugin does not declare the event, or if the payload does not
+	 * match the event's schema. These are defects of the plugin, their errors
+	 * are not exported; uncaught, the call fails with `internal_error`.
+	 */
 	publish<Payload>(
 		event: EventDefinition<Payload>,
 		payload: Payload,
 	): Promise<void>;
+	/**
+	 * Enqueues the job with the mutation: it runs only after the commit, never
+	 * after a rollback. Throws if a query calls it, if the calling plugin does
+	 * not declare the job, or if the payload does not match the job's schema.
+	 * These are defects of the plugin, their errors are not exported;
+	 * uncaught, the call fails with `internal_error`.
+	 */
 	enqueue<Payload>(
 		job: JobDefinition<Payload>,
 		payload: Payload,
@@ -104,10 +126,33 @@ export type OperationContext = {
 	services<Service>(
 		contract: ServiceContract<Service>,
 	): readonly ProvidedService<Service>[];
+	/**
+	 * The contributions the instance accepted at its start for an extension
+	 * point of the calling plugin, by contributing plugin and then in the
+	 * order it declared them. Throws if the calling plugin does not declare
+	 * the extension point, also for a copy of the same name; the error is not
+	 * exported, and the call fails with `internal_error`.
+	 */
 	contributionsTo<Contribution>(
 		extensionPoint: ExtensionPoint<Contribution>,
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
+	/**
+	 * The secret of the calling plugin in the scope, `null` if none is stored
+	 * there. Throws `UndeclaredCapabilityError` if the plugin does not declare
+	 * the capability `secrets`, and `UnopenableSecretError` if another key
+	 * than the instance's encrypted the secret.
+	 */
 	findSecret(scope: SecretScope, name: string): Promise<SecretValue | null>;
+	/**
+	 * Runs the binary without a shell and resolves with its exit code and
+	 * output, also for an exit code other than zero. Throws
+	 * `UndeclaredCapabilityError` if the plugin does not declare the binary,
+	 * `InvalidExecTimeoutError` for a timeout outside 1 to
+	 * `MAX_EXEC_TIMEOUT_MS`, both before a process starts;
+	 * `BinaryNotFoundError` if the binary is not on the PATH of the instance,
+	 * `ExecTimedOutError` and `ExecOutputTooLargeError` after the process was
+	 * killed.
+	 */
 	exec(
 		binary: string,
 		args: readonly string[],
@@ -148,6 +193,17 @@ export type OperationInvocation = {
 };
 
 export type OperationInvoker = {
+	/**
+	 * Calls the operation in the workspace through the pipeline, as the actor
+	 * that triggered the job, or as the service account of the plugin for a
+	 * cron job and an event handler, and resolves with its output. The
+	 * operation runs in a savepoint of the job's or handler's transaction:
+	 * what it wrote commits only with the job or the delivery. Throws
+	 * `InvokedOperationFailedError` with code and kind of the failure if the
+	 * operation is unknown, denied, or fails; what it wrote is then rolled
+	 * back. Also throws, with an error that is not exported, once the
+	 * deadline of the calling job or handler has passed.
+	 */
 	invoke(operation: string, invocation: OperationInvocation): Promise<unknown>;
 };
 

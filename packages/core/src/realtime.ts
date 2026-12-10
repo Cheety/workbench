@@ -2,10 +2,12 @@ import {
 	ACTOR_KINDS,
 	type Actor,
 	type JsonValue,
+	MAX_REALTIME_MESSAGE_BYTES,
 	type ObjectPresence,
 	type ObjectRef,
 	type OperationKind,
 	type Realtime,
+	RealtimeMessageTooLargeError,
 	type Sql,
 } from "@workbench/sdk";
 import { z } from "zod";
@@ -16,8 +18,6 @@ import { quote } from "./quote.ts";
 export const MESSAGE_NOTIFICATIONS = "workbench_realtime_messages";
 
 export const REVOCATION_NOTIFICATIONS = "workbench_realtime_revocations";
-
-const MAX_NOTIFICATION_BYTES = 7_999;
 
 const MAX_CHANNEL_NAME_LENGTH = 100;
 
@@ -37,15 +37,6 @@ export class InvalidChannelNameError extends Error {
 			`the channel ${quote(channel)} must consist of lowercase letters and digits with single hyphens, dots or underscores between them, at most ${MAX_CHANNEL_NAME_LENGTH} characters`,
 		);
 		this.name = "InvalidChannelNameError";
-	}
-}
-
-export class RealtimeMessageTooLargeError extends Error {
-	constructor(channel: string, bytes: number) {
-		super(
-			`the message on the channel ${quote(channel)} has ${bytes} bytes as JSON, at most ${MAX_NOTIFICATION_BYTES} fit`,
-		);
-		this.name = "RealtimeMessageTooLargeError";
 	}
 }
 
@@ -130,7 +121,7 @@ export function realtimeOf(
 			};
 			const notification = JSON.stringify(message);
 			const bytes = Buffer.byteLength(notification);
-			if (bytes > MAX_NOTIFICATION_BYTES)
+			if (bytes > MAX_REALTIME_MESSAGE_BYTES)
 				throw new RealtimeMessageTooLargeError(message.channel, bytes);
 			await sql`SELECT pg_notify(${MESSAGE_NOTIFICATIONS}, ${notification})`;
 		},

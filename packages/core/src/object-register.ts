@@ -1,8 +1,10 @@
 import {
 	defineOperation,
 	defineRight,
+	InvalidObjectRegistrationError,
 	type ObjectKey,
 	type ObjectRegister,
+	ObjectRegisteredInAnotherWorkspaceError,
 	type ObjectRegistration,
 	type OperationKind,
 	type Sql,
@@ -40,22 +42,6 @@ export const objectKey = z.object({
 const objectRegistration = objectKey.extend({
 	title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
 });
-
-export class InvalidObjectRegistrationError extends Error {
-	constructor(problem: string) {
-		super(`the plugin cannot register these objects: ${problem}`);
-		this.name = "InvalidObjectRegistrationError";
-	}
-}
-
-export class ObjectRegisteredInAnotherWorkspaceError extends Error {
-	constructor(plugin: string) {
-		super(
-			`plugin ${quote(plugin)} registered an object that it registered in another workspace`,
-		);
-		this.name = "ObjectRegisteredInAnotherWorkspaceError";
-	}
-}
 
 export class ObjectRegisterChangedByQueryError extends Error {
 	constructor(operation: string) {
