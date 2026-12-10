@@ -189,7 +189,7 @@ async function listSettingsOf(
 			default: setting.default,
 			values: [...values],
 			isLocked,
-			effective: effectiveValue(setting, values, isLocked),
+			effective: effectiveValue(setting, values, { isLocked }),
 		});
 	}
 	return settings;
@@ -394,7 +394,7 @@ export function settingReaderOf(
 		const effective = effectiveValue(
 			setting,
 			await countingValues(setting, stored),
-			locks.length > 0,
+			{ isLocked: locks.length > 0 },
 		);
 		const parsed = await definition.schema["~standard"].validate(
 			effective.value,

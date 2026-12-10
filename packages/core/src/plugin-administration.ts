@@ -156,6 +156,8 @@ const pendingPlugin = z.object({
 
 type PendingPlugin = z.infer<typeof pendingPlugin>;
 
+type Marking = "active" | "inactive";
+
 const restartStatus = z.object({
 	isRestartPending: z.boolean(),
 	pendingPlugins: z.array(pendingPlugin),
@@ -175,7 +177,10 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 		loaded.some((running) => running.plugin === plugin);
 	const findLoadFailure = (plugin: string): LoadFailure | undefined =>
 		rejected.find((failure) => failure.plugin === plugin);
-	const isRestartPending = (plugin: string, isMarkedActive: boolean): boolean =>
+	const isRestartPending = ({
+		plugin,
+		isMarkedActive,
+	}: PendingPlugin): boolean =>
 		isMarkedActive !== wasAttempted(attempted, plugin);
 	const pendingPluginsOf = async (
 		sql: Sql,
@@ -200,7 +205,10 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			...installed
 				.filter(
 					(row) =>
-						isRestartPending(row.plugin, row.active) ||
+						isRestartPending({
+							plugin: row.plugin,
+							isMarkedActive: row.active,
+						}) ||
 						row.is_updated ||
 						dataDeletions.has(row.plugin),
 				)
@@ -211,8 +219,9 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 	const mark = async (
 		sql: Sql,
 		plugin: PluginId,
-		isMarkedActive: boolean,
+		marking: Marking,
 	): Promise<MarkedPlugin> => {
+		const isMarkedActive = marking === "active";
 		await sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
 		const { publisher, name } = pluginIdParts(plugin);
 		const [marked] = z
@@ -230,7 +239,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			plugin,
 			...marked,
 			isMarkedActive,
-			isRestartPending: isRestartPending(plugin, isMarkedActive),
+			isRestartPending: isRestartPending({ plugin, isMarkedActive }),
 		};
 	};
 	const unmetRequirements = async (
@@ -307,7 +316,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 							isMarkedActive: active,
 							isLoaded: isLoaded(plugin),
 							isRestartPending:
-								isRestartPending(plugin, active) ||
+								isRestartPending({ plugin, isMarkedActive: active }) ||
 								row.is_updated ||
 								dataDeletions.has(plugin),
 							loadFailure:
@@ -341,7 +350,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			output: markedPlugin,
 			auditSubject: markedPluginAudit,
 			execute: async ({ plugin }, ctx) => {
-				const marked = await mark(ctx.sql, plugin, true);
+				const marked = await mark(ctx.sql, plugin, "active");
 				const unmet = await unmetRequirements(ctx.sql, plugin);
 				if (unmet.length > 0)
 					throw new OperationError(
@@ -360,7 +369,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			output: markedPlugin,
 			auditSubject: markedPluginAudit,
 			execute: async ({ plugin }, ctx) => {
-				const marked = await mark(ctx.sql, plugin, false);
+				const marked = await mark(ctx.sql, plugin, "inactive");
 				const requiring = await activePluginsRequiring(ctx.sql, plugin, loaded);
 				if (requiring.length > 0)
 					throw new OperationError(

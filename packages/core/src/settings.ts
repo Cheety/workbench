@@ -230,7 +230,7 @@ export async function countingValues(
 export function effectiveValue(
 	setting: DeclaredSetting,
 	counting: readonly SettingValue[],
-	isLocked: boolean,
+	{ isLocked }: { readonly isLocked: boolean },
 ): EffectiveValue {
 	const levels: readonly SettingLevel[] = isLocked
 		? ["instance"]
