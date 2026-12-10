@@ -1608,8 +1608,15 @@ describe("a job queued before migration 0044", () => {
 	});
 });
 
-describe("a job whose triggering user id is no user id at all", () => {
-	test("fails without retry and is audited as denied with deactivated_user", async () => {
+describe("a job whose triggering actor ID is no UUID", () => {
+	test.each([
+		{ label: "a non-UUID user ID", kind: "user", id: "nobody" },
+		{
+			label: "core as a service account ID",
+			kind: "service_account",
+			id: "core",
+		},
+	])("is refused at storage with $label", async ({ kind, id }) => {
 		const database = await createFreshDatabase();
 		cleanups.push(() => database.drop());
 		await migrateCoreSchema(
@@ -1617,51 +1624,17 @@ describe("a job whose triggering user id is no user id at all", () => {
 			CORE_MIGRATIONS_DIRECTORY,
 			NOT_STOPPED,
 		);
-		const plugins = await startInstancePlugins({
-			sql: database.sql,
-			runner: migrationRunnerOf(database),
-			packages: [digests({ workspaces: [] })],
-			now: () => QUEUED_AT,
-			newId: () => "00000000-0000-4000-9000-000000000001",
-			logger: recordingLogger().logger,
-		});
-		cleanups.push(async () => {
-			await plugins.deactivate();
-		});
 		const workspace = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 		await createWorkspace(database.sql, {
 			id: workspace,
 			name: "Team",
 			createdAt: QUEUED_AT,
 		});
-		await database.sql`
-			INSERT INTO core.memberships (workspace_id, actor_kind, actor_id, role, created_at)
-			VALUES (${workspace}, 'user', 'nobody', 'editor', ${QUEUED_AT})`;
-		await database.sql`
+
+		const insert = database.sql`
 			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at, actor_kind, actor_id, operation)
-			VALUES ('00000000-0000-4000-b000-000000000001', 'acme/digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, 'user', 'nobody', 'acme/digests.scheduleDigest')`;
+			VALUES ('00000000-0000-4000-b000-000000000001', 'acme/digests.compileDigest', '{"title":"monthly"}'::jsonb, ${workspace}, ${QUEUED_AT}, ${QUEUED_AT}, ${kind}, ${id}, 'acme/digests.scheduleDigest')`;
 
-		await jobQueueOf(database, plugins).runDue(NOT_STOPPED);
-
-		expect({
-			digests:
-				await database.sql`SELECT title FROM plugin_acme__digests.digests`,
-			jobs: await database.sql`SELECT state, attempts, failure_reason FROM core.jobs WHERE name = 'acme/digests.compileDigest'`,
-			audit:
-				await database.sql`SELECT actor_kind, actor_id, operation, workspace_id, result, reason FROM core.audit_entries`,
-		}).toEqual({
-			digests: [],
-			jobs: [{ state: "dead", attempts: 1, failure_reason: "access_denied" }],
-			audit: [
-				{
-					actor_kind: "user",
-					actor_id: "nobody",
-					operation: "acme/digests.scheduleDigest",
-					workspace_id: workspace,
-					result: "denied",
-					reason: "deactivated_user",
-				},
-			],
-		});
+		await expect(insert).rejects.toThrow("jobs_triggering_actor_check");
 	});
 });
