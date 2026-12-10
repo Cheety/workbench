@@ -161,11 +161,8 @@
 			"includes": [
 				"packages/core/src/client/docking/use-docking-reporting.ts",
 				"packages/core/src/client/docking/use-region-attachment.ts",
-				"packages/core/src/client/plugin-listing.ts",
 				"packages/core/src/client/use-channel-reconnects.ts",
-				"packages/core/src/client/use-executable-operations.ts",
 				"packages/core/src/client/use-layout-chunk-loading.ts",
-				"packages/core/src/client/use-personal-shortcuts.ts",
 				"packages/core/src/client/use-reported-error.ts",
 				"packages/core/src/client/use-session-check.ts",
 				"packages/core/src/client/use-theme.ts",
