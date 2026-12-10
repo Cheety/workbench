@@ -2,6 +2,7 @@ import type { LayoutPlugin } from "./client-plugins.ts";
 import type { SavedRegions } from "./docking/docking-layout.ts";
 import { chooseLayout, DEFAULT_LAYOUT_PLUGIN } from "./layout-choice.ts";
 import { LayoutSaving } from "./layout-saving.ts";
+import { reportDefect } from "./session.ts";
 import type {
 	OpenedWorkspaceLayout,
 	SavedLayout,
@@ -78,6 +79,8 @@ export type WorkspaceLayoutOptions = {
 	readonly api: WorkspaceLayoutApi;
 	readonly layouts: readonly LayoutPlugin[];
 	readonly onChange: (state: WorkspaceLayoutState) => void;
+	/** Receives each failure that is a defect, not a refusal of the instance. */
+	readonly reportError: (error: unknown) => void;
 };
 
 type Arranged = {
@@ -117,6 +120,7 @@ export class WorkspaceLayout {
 	readonly #api: WorkspaceLayoutApi;
 	readonly #layouts: readonly LayoutPlugin[];
 	readonly #onChange: (state: WorkspaceLayoutState) => void;
+	readonly #reportError: (error: unknown) => void;
 	readonly #saving: LayoutSaving<WorkspaceArrangement>;
 	#workspaces: readonly Workspace[] = [];
 	#workspaceLayouts: readonly WorkspaceLayoutSummary[] = [];
@@ -133,10 +137,11 @@ export class WorkspaceLayout {
 	#isStopped = false;
 	#currentStart: object | null = null;
 
-	constructor({ api, layouts, onChange }: WorkspaceLayoutOptions) {
+	constructor({ api, layouts, onChange, reportError }: WorkspaceLayoutOptions) {
 		this.#api = api;
 		this.#layouts = layouts;
 		this.#onChange = onChange;
+		this.#reportError = reportError;
 		this.#saving = new LayoutSaving<WorkspaceArrangement>(
 			async ({ workspace, layout }) => {
 				try {
@@ -147,7 +152,7 @@ export class WorkspaceLayout {
 				}
 				this.#reportSaveFailed(workspace, false);
 			},
-			() => {},
+			(error) => reportDefect(error, reportError),
 		);
 	}
 
@@ -205,12 +210,14 @@ export class WorkspaceLayout {
 						this.#isWorkspaceLayoutMissing = found === null;
 						this.#show(found === null ? chosen : workspace, found);
 					},
-					() => {
+					(error: unknown) => {
+						reportDefect(error, this.#reportError);
 						if (isCurrent()) this.#fail();
 					},
 				);
 			},
-			() => {
+			(error: unknown) => {
+				reportDefect(error, this.#reportError);
 				if (isCurrent()) this.#fail();
 			},
 		);
@@ -276,7 +283,8 @@ export class WorkspaceLayout {
 					if (this.#isChangedSinceOpened && regions !== null)
 						this.save(regions);
 				},
-				() => {
+				(error: unknown) => {
+					reportDefect(error, this.#reportError);
 					if (this.#adopting === arranged) this.#adopting = null;
 					this.#reportSaveFailed(workspace, true);
 				},
@@ -308,7 +316,10 @@ export class WorkspaceLayout {
 			})
 			.then(
 				(publication) => this.#reportPublication(showing, publication),
-				() => this.#reportPublication(showing, { kind: "failed" }),
+				(error: unknown) => {
+					reportDefect(error, this.#reportError);
+					this.#reportPublication(showing, { kind: "failed" });
+				},
 			);
 	}
 
@@ -338,7 +349,8 @@ export class WorkspaceLayout {
 					opened === null ? null : summaryOf(opened),
 				);
 			},
-			() => {
+			(error: unknown) => {
+				reportDefect(error, this.#reportError);
 				if (this.#showing === showing) this.#fail();
 			},
 		);

@@ -175,7 +175,10 @@ function ShellContent({
 			locale,
 		).then(
 			(plugins) => setState({ kind: "ready", session, active, plugins }),
-			() => setState({ kind: "failed", session }),
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				setState({ kind: "failed", session });
+			},
 		);
 	};
 	const showFailed = useCallback(
@@ -249,7 +252,10 @@ function useSessionCheck(isChecking: boolean, check: SessionCheck): void {
 		if (!isChecking) return;
 		findSession().then(
 			(session) => onChecked(session),
-			() => onFailed(),
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				onFailed();
+			},
 		);
 	}, [isChecking]);
 }
@@ -307,6 +313,7 @@ function useWorkspaceLayout(
 						});
 					if (changed.kind === "failed") onFailed(session);
 				},
+				reportError,
 			}),
 		[session, layouts, onFailed],
 	);
@@ -614,7 +621,10 @@ function ArrangedLayout({
 				user={session.user}
 				layout={layout}
 				logOut={() => {
-					logOut(session).then(onLoggedOut, onFailed);
+					logOut(session).then(onLoggedOut, (error: unknown) => {
+						reportDefect(error, reportError);
+						onFailed();
+					});
 				}}
 			/>
 		</DockingProvider>

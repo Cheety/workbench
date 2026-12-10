@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { UnexpectedResponseError } from "./session.ts";
 import type {
 	OpenedWorkspaceLayout,
 	SavedLayout,
@@ -176,6 +177,7 @@ async function shownAddress(
 		api,
 		layouts,
 		onChange: () => {},
+		reportError: () => {},
 	});
 	workspaceLayout.start(address);
 	await settled();
@@ -306,6 +308,7 @@ describe("the layout the shell shows for a workspace", () => {
 			},
 			layouts: [DEFAULT, BOARD],
 			onChange: () => {},
+			reportError: () => {},
 		});
 		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
 		await settled();
@@ -335,6 +338,7 @@ describe("the layout the shell shows for a workspace", () => {
 			},
 			layouts: [DEFAULT, BOARD],
 			onChange: () => {},
+			reportError: () => {},
 		});
 		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
 		await settled();
@@ -360,6 +364,7 @@ describe("the layout the shell shows for a workspace", () => {
 			},
 			layouts: [DEFAULT],
 			onChange: () => {},
+			reportError: () => {},
 		});
 
 		workspaceLayout.start({ workspace: null, workspaceLayout: null });
@@ -375,6 +380,7 @@ describe("the layout the shell shows for a workspace", () => {
 			api,
 			layouts: [DEFAULT],
 			onChange: (state) => reported.push(state.kind),
+			reportError: () => {},
 		});
 
 		workspaceLayout.start({ workspace: null, workspaceLayout: null });
@@ -395,6 +401,7 @@ describe("the layout the shell shows for a workspace", () => {
 			},
 			layouts: [DEFAULT],
 			onChange: (state) => reported.push(state.kind),
+			reportError: () => {},
 		});
 		const stop = workspaceLayout.start({
 			workspace: null,
@@ -424,6 +431,7 @@ describe("the layout the shell shows for a workspace", () => {
 			},
 			layouts: [DEFAULT],
 			onChange: (state) => reported.push(state.kind),
+			reportError: () => {},
 		});
 		const stop = workspaceLayout.start({
 			workspace: null,
@@ -534,6 +542,7 @@ describe("saving the arrangement the user makes in a workspace", () => {
 			},
 			layouts: [DEFAULT],
 			onChange: () => {},
+			reportError: () => {},
 		});
 		workspaceLayout.start({ workspace: ACCOUNTS.id, workspaceLayout: null });
 		await settled();
@@ -675,6 +684,7 @@ describe("the workspace layouts of the shown workspace", () => {
 			},
 			layouts: [DEFAULT, BOARD],
 			onChange: () => {},
+			reportError: () => {},
 		});
 		workspaceLayout.start({
 			workspace: ACCOUNTS.id,
@@ -710,6 +720,7 @@ describe("the workspace layouts of the shown workspace", () => {
 			},
 			layouts: [DEFAULT, BOARD],
 			onChange: () => {},
+			reportError: () => {},
 		});
 		workspaceLayout.start({
 			workspace: ACCOUNTS.id,
@@ -739,6 +750,7 @@ describe("the workspace layouts of the shown workspace", () => {
 			api: { ...api, adoptWorkspaceLayout: () => adoption.promise },
 			layouts: [DEFAULT, BOARD],
 			onChange: () => {},
+			reportError: () => {},
 		});
 		workspaceLayout.start({
 			workspace: ACCOUNTS.id,
@@ -986,5 +998,73 @@ describe("the workspace layouts of the shown workspace", () => {
 			{ canPublish: false, publication: { kind: "publishing" } },
 			[{ name: "Mine" }],
 		]);
+	});
+});
+
+describe("the defects behind a failure of the workspace layout", () => {
+	const DEFECT = new TypeError("the answer of the instance has no workspaces");
+
+	const fails = () => Promise.reject(DEFECT);
+
+	const AT_REVIEW = { workspace: ACCOUNTS.id, workspaceLayout: REVIEW.id };
+
+	const AT_ACCOUNTS = { workspace: ACCOUNTS.id, workspaceLayout: null };
+
+	test.each<[string, Partial<WorkspaceLayoutApi>, Address]>([
+		["listing the workspaces", { listWorkspaces: fails }, AT_REVIEW],
+		[
+			"opening the workspace layout of the address",
+			{ findWorkspaceLayout: fails },
+			AT_REVIEW,
+		],
+		["finding the layout of the user", { findLayout: fails }, AT_ACCOUNTS],
+		["saving an arrangement", { saveLayout: fails }, AT_REVIEW],
+		["adopting a workspace layout", { adoptWorkspaceLayout: fails }, AT_REVIEW],
+		["publishing an arrangement", { publishLayout: fails }, AT_REVIEW],
+	])("reports the defect that fails %s", async (_step, failing, address) => {
+		const reported: unknown[] = [];
+		const { api } = instanceApi({
+			workspaces: [ACCOUNTS],
+			layouts: {},
+			workspaceLayouts: { [ACCOUNTS.id]: [REVIEW] },
+		});
+		const workspaceLayout = new WorkspaceLayout({
+			api: { ...api, ...failing },
+			layouts: [DEFAULT, BOARD],
+			onChange: () => {},
+			reportError: (error) => reported.push(error),
+		});
+		workspaceLayout.start(address);
+		await settled();
+		workspaceLayout.save(MOVED_REGIONS);
+		workspaceLayout.adopt();
+		await settled();
+
+		workspaceLayout.publish("Mine");
+		await settled();
+
+		expect(reported).toEqual([DEFECT]);
+	});
+
+	test("reports no defect when the instance refuses to answer", async () => {
+		const reported: unknown[] = [];
+		const { api } = instanceApi({ workspaces: [ACCOUNTS], layouts: {} });
+		const workspaceLayout = new WorkspaceLayout({
+			api: {
+				...api,
+				listWorkspaces: () =>
+					Promise.reject(
+						new UnexpectedResponseError("/api/workspaces", 503, null),
+					),
+			},
+			layouts: [DEFAULT],
+			onChange: () => {},
+			reportError: (error) => reported.push(error),
+		});
+
+		workspaceLayout.start(AT_ACCOUNTS);
+		await settled();
+
+		expect([workspaceLayout.state, reported]).toEqual([{ kind: "failed" }, []]);
 	});
 });
