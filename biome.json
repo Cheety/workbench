@@ -18,12 +18,7 @@
 		},
 		{
 			"path": "./lint/no-swallowed-rejection.grit",
-			"includes": [
-				"**",
-				"!**/*.test.ts",
-				"!**/*.test.tsx",
-				"!packages/core/src/secrets-key.ts"
-			]
+			"includes": ["**", "!**/*.test.ts", "!**/*.test.tsx"]
 		}
 	],
 	"formatter": {

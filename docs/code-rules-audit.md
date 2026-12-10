@@ -21,7 +21,7 @@ Der Branch `refactor/code-rules-audit` hat die Befunde in vier Gruppen geteilt. 
 | Wissen einer Stelle | DRY-1, DRY-2, DRY-8, DRY-9                                                                            |
 | Struktur und Doku   | STRUCT-12, DOC-2 bis DOC-6                                                                            |
 
-Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed-rejection.grit` gilt außerhalb von Tests und `secrets-key.ts`.
+Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed-rejection.grit` gilt außerhalb von Tests.
 
 ### Teilweise behoben
 
