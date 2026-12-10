@@ -41,6 +41,14 @@ bun test packages/core/src/kernel.test.ts -t "activates required plugins first"
 
 `-t` filtert nach dem Namen aus `describe` und `test`.
 
+Format und Lint einer Datei prüfen und dabei, was Biome sicher beheben kann, gleich beheben:
+
+```sh
+bunx biome check --write packages/core/src/kernel.ts
+```
+
+Claude Code tut das nach jeder Datei, die es schreibt, selbst: Der Hook in `.claude/settings.json` ruft `.claude/hooks/check-edited-file.ts` auf, und was Biome nicht beheben kann, bekommt der Agent sofort als Fehler zurück. Andere Agenten rufen den Befehl oben selbst auf.
+
 ## Server starten
 
 ```sh

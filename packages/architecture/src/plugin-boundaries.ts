@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isRecord } from "./record.ts";
 import {
 	INSTALLED_DEPENDENCIES,
 	isInstalledDependency,
@@ -394,8 +395,4 @@ function isWithin(path: string, directory: string): boolean {
 		!fromDirectory.startsWith(`..${sep}`) &&
 		!isAbsolute(fromDirectory)
 	);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
