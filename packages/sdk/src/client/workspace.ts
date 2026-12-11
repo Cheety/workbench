@@ -21,7 +21,11 @@ export type ChannelSubscriber = {
 };
 
 export type PresenceSession = {
-	/** Sends an updated cursor and selection; ignored once `leave()` was called or presence ended. */
+	/**
+	 * Sends an updated cursor and selection; ignored once `leave()` was called or
+	 * the session ended (by revoked access or by any entry refusal other than an
+	 * oversized state).
+	 */
 	readonly update: (state: PresenceState) => void;
 	/** Leaves the object for this session, notifying the instance once the last session on the connection leaves. */
 	readonly leave: () => void;
@@ -71,9 +75,13 @@ export type ShellWorkspace = {
 	) => () => void;
 	/**
 	 * Enters `object` with `initial` cursor and selection. `onPresence` receives
-	 * every client present in the object, and receives `[]` whenever the shell
-	 * no longer knows the current presence (connection lost, entry refused or
-	 * access ended) until the instance sends it anew.
+	 * every client present in the object; once it has received a presence list,
+	 * it receives `[]` whenever that known presence is cleared (disconnect,
+	 * interruption, an oversized state update, entry refusal or revoked access).
+	 * The shell re-enters across reconnects and interruptions and keeps the
+	 * session active after an oversized state so a smaller `update()` is still
+	 * sent, whereas any other entry refusal or revoked access ends the session
+	 * permanently.
 	 */
 	readonly enter: (
 		object: ObjectRef,
