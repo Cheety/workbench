@@ -2,6 +2,7 @@ import type { Shortcut } from "@workbench/sdk";
 import type { CommandContext } from "@workbench/sdk/client";
 import { type CommandName, commandName } from "../command-name.ts";
 import type { ShellCommand } from "./client-plugins.ts";
+import { MissingChunkError } from "./plugin-chunks.ts";
 import { reportDefect } from "./session.ts";
 
 export const RESET_LAYOUT_COMMAND = commandName("core.resetLayout");
@@ -88,7 +89,7 @@ export type CommandRunner = {
 	readonly reportError: (error: unknown) => void;
 };
 
-export type CommandOutcome = "done" | "failed";
+export type CommandOutcome = "done" | "chunk_missing" | "failed";
 
 export async function runCommand(
 	command: ShellCommand,
@@ -107,6 +108,6 @@ export async function runCommand(
 		return "done";
 	} catch (error) {
 		reportDefect(error, reportError);
-		return "failed";
+		return error instanceof MissingChunkError ? "chunk_missing" : "failed";
 	}
 }

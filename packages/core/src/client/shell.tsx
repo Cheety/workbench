@@ -42,6 +42,7 @@ import { PluginAdministrationPage } from "./plugin-administration-page.tsx";
 import {
 	type LoadChunk,
 	PluginChunks,
+	type ReloadPage,
 	type RequestChunkStatus,
 } from "./plugin-chunks.ts";
 import { PluginStylesheets } from "./plugin-stylesheets.ts";
@@ -228,6 +229,7 @@ function ShellContent({
 						plugins={state.plugins}
 						session={state.session}
 						openChannels={openChannels}
+						reloadPage={chunks.reloadPage}
 						onLoggedOut={showLoggedOut}
 						onFailed={showFailed}
 					/>
@@ -360,7 +362,10 @@ function FailedShell({
 function PluginAdministrationLink({ session }: { readonly session: Session }) {
 	const messages = useMessages(SHELL_MESSAGES);
 	return session.isInstanceAdmin ? (
-		<a href={PLUGIN_ADMINISTRATION_ADDRESS} className="underline">
+		<a
+			href={PLUGIN_ADMINISTRATION_ADDRESS}
+			className="inline-flex min-h-8 items-center underline"
+		>
 			{messages.openPluginAdministration}
 		</a>
 	) : null;
@@ -371,6 +376,7 @@ function ReadyShell({
 	plugins,
 	session,
 	openChannels,
+	reloadPage,
 	onLoggedOut,
 	onFailed,
 }: {
@@ -378,6 +384,7 @@ function ReadyShell({
 	readonly plugins: ClientPlugins;
 	readonly session: Session;
 	readonly openChannels: OpenChannels;
+	readonly reloadPage: ReloadPage;
 	readonly onLoggedOut: () => void;
 	readonly onFailed: (session: Session) => void;
 }) {
@@ -444,7 +451,7 @@ function ReadyShell({
 			);
 		case "shown":
 			return (
-				<div className="grid h-screen grid-rows-[minmax(0,1fr)_auto_auto]">
+				<div className="grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto_auto]">
 					<div className="min-h-0">
 						<ShellWorkspaceProvider value={workspace}>
 							<RegionContributionsProvider
@@ -483,7 +490,10 @@ function ReadyShell({
 						onAdopt={() => workspaceLayout.adopt()}
 						onPublish={(name) => workspaceLayout.publish(name)}
 					/>
-					<div className="flex flex-wrap items-center gap-2 border-t px-4 py-1 text-sm">
+					<section
+						aria-label={messages.shellCommandsAndSettings}
+						className="flex flex-wrap items-center gap-2 border-t px-4 py-2 text-sm"
+					>
 						<SettingsDialog
 							session={session}
 							workspace={state.workspace}
@@ -495,10 +505,11 @@ function ReadyShell({
 							workspace={state.workspace}
 							commands={commands}
 							shell={shell}
+							reloadPage={reloadPage}
 						/>
 						<DevPanelDialog session={session} plugins={plugins} />
 						<PluginAdministrationLink session={session} />
-					</div>
+					</section>
 				</div>
 			);
 	}
