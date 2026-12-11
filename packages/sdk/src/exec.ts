@@ -10,10 +10,21 @@ export const MAX_EXEC_TIMEOUT_MS = 60_000;
  */
 export const MAX_EXEC_OUTPUT_BYTES = 1_048_576;
 
-/** The name of the capability under which a plugin declares a binary. */
+/**
+ * Capability name `exec:<binary>` declared in `manifest.capabilities` to run
+ * `<binary>` with `ctx.exec`. `<binary>` must be a bare filename (no `/`) of 1
+ * to 255 ASCII letters, digits, `_`, `.`, `+`, and `-`, starting with an ASCII
+ * letter, digit, or `_` (not `.`, `+`, or `-`); invalid names fail manifest
+ * validation with `invalid_manifest`.
+ */
 export type ExecCapabilityName = `${typeof EXEC_CAPABILITY_PREFIX}${string}`;
 
-/** The capability name `exec:<binary>` a plugin declares in `manifest.capabilities` to run `binary` with `ctx.exec`. */
+/**
+ * Capability name for `manifest.capabilities` so operations may run `binary`
+ * with `ctx.exec`. Does not validate `binary`; `binary` must be a bare
+ * filename matching `ExecCapabilityName`, or manifest validation fails with
+ * `invalid_manifest`.
+ */
 export function execCapability(binary: string): ExecCapabilityName {
 	return `${EXEC_CAPABILITY_PREFIX}${binary}`;
 }
@@ -30,6 +41,11 @@ export type ExecOptions = {
 	readonly timeoutMs: number;
 };
 
+/**
+ * Result of running a declared binary with `ctx.exec` in an empty environment
+ * (`env: {}`) and with closed `stdin`. Resolves even when `exitCode` is
+ * non-zero; `stdout` and `stderr` are decoded as UTF-8.
+ */
 export type ExecResult = {
 	readonly exitCode: number;
 	readonly stdout: string;
