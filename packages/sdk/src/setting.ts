@@ -19,6 +19,10 @@ export type SettingDefinition<Value> = {
 	/** Key within the plugin in camelCase (at most 64 characters). */
 	readonly key: string;
 	readonly schema: Schema<Value>;
+	/**
+	 * Must list at least one `SettingLevel`, each at most once; otherwise the
+	 * plugin is not loaded (`invalid_manifest`).
+	 */
 	readonly levels: readonly SettingLevel[];
 	readonly default: Value;
 };
