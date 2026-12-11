@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token ändern – Plugins – Workbench</title>
+<style>
+:root{--radius:.625rem;--background:oklch(1 0 0);--foreground:oklch(.145 0 0);--card:oklch(1 0 0);--card-foreground:oklch(.145 0 0);--primary:oklch(.205 0 0);--primary-foreground:oklch(.985 0 0);--secondary:oklch(.97 0 0);--secondary-foreground:oklch(.205 0 0);--muted:oklch(.97 0 0);--muted-foreground:oklch(.46 0 0);--accent:oklch(.97 0 0);--accent-foreground:oklch(.205 0 0);--destructive:oklch(.5 .2 27);--border:oklch(.922 0 0);--input:oklch(.6 0 0);--ring:oklch(.45 .18 260);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--background:oklch(.145 0 0);--foreground:oklch(.985 0 0);--card:oklch(.205 0 0);--card-foreground:oklch(.985 0 0);--primary:oklch(.922 0 0);--primary-foreground:oklch(.205 0 0);--secondary:oklch(.269 0 0);--secondary-foreground:oklch(.985 0 0);--muted:oklch(.269 0 0);--muted-foreground:oklch(.75 0 0);--accent:oklch(.269 0 0);--accent-foreground:oklch(.985 0 0);--destructive:oklch(.75 .16 22);--border:oklch(.32 0 0);--input:oklch(.6 0 0);--ring:oklch(.75 .13 260);color-scheme:dark}}
+[data-theme=dark]{--background:oklch(.145 0 0);--foreground:oklch(.985 0 0);--card:oklch(.205 0 0);--card-foreground:oklch(.985 0 0);--primary:oklch(.922 0 0);--primary-foreground:oklch(.205 0 0);--secondary:oklch(.269 0 0);--secondary-foreground:oklch(.985 0 0);--muted:oklch(.269 0 0);--muted-foreground:oklch(.75 0 0);--accent:oklch(.269 0 0);--accent-foreground:oklch(.985 0 0);--destructive:oklch(.75 .16 22);--border:oklch(.32 0 0);--input:oklch(.6 0 0);--ring:oklch(.75 .13 260);color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box;border:0 solid var(--border)}
+html{-webkit-text-size-adjust:100%;font-family:ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji";line-height:1.5}
+body{margin:0;background:var(--background);color:var(--foreground)}
+h1,h2,h3,p,dl,dd,ul{margin:0;padding:0}
+ul{list-style:none}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+a{color:inherit}
+.underline{text-decoration:underline}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0}
+.skip{position:absolute;left:-999px}.skip:focus{position:fixed;left:.5rem;top:.5rem;z-index:50;background:var(--primary);color:var(--primary-foreground);padding:.5rem 1rem;border-radius:calc(var(--radius) - 2px)}
+/* page: mx-auto grid max-w-4xl gap-4 p-4 text-sm */
+main{margin:0 auto;display:grid;max-width:56rem;gap:1rem;padding:1rem;font-size:.875rem;line-height:1.25rem;hyphens:auto;overflow-wrap:anywhere}
+h1{font-weight:600;font-size:1.125rem;line-height:1.75rem}
+h2{font-weight:600;font-size:.875rem}
+h3{font-weight:600;font-size:.875rem;overflow-wrap:anywhere}
+.grid-3{display:grid;gap:.75rem}
+.muted{color:var(--muted-foreground)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;word-break:break-all;hyphens:none}
+/* Button (cva): inline-flex h-9 px-4 rounded-md font-medium text-sm */
+.btn{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;gap:.5rem;white-space:nowrap;border-radius:calc(var(--radius) - 2px);font:inherit;font-weight:500;font-size:.875rem;line-height:1.25rem;height:2.25rem;padding:.5rem 1rem;cursor:pointer;background:var(--primary);color:var(--primary-foreground);transition:background-color .15s}
+.btn:hover{background:color-mix(in oklab,var(--primary) 90%,transparent)}
+.btn-outline{border:1px solid var(--input);background:var(--background);color:var(--foreground)}
+.btn-outline:hover{background:var(--accent);color:var(--accent-foreground)}
+.btn-sm{height:2rem;gap:.375rem;padding:0 .75rem}
+.btn:disabled{pointer-events:none;opacity:.5}
+.btn[aria-disabled=true]{pointer-events:none;opacity:.7}
+/* Input: h-9 w-full rounded-md border border-input bg-transparent px-3 text-base md:text-sm shadow-xs */
+.input{height:2.25rem;width:100%;min-width:0;border-radius:calc(var(--radius) - 2px);border:1px solid var(--input);background:transparent;color:inherit;padding:.25rem .75rem;font:inherit;font-size:1rem;box-shadow:0 1px 2px rgb(0 0 0/.05)}
+.input[aria-invalid=true]{border-color:var(--destructive)}
+.input:disabled{cursor:not-allowed;opacity:.5}
+@media (min-width:48rem){.input{font-size:.875rem}}
+.label{display:flex;align-items:center;gap:.5rem;font-weight:500;font-size:.875rem;line-height:1}
+.field{display:grid;gap:.25rem;min-width:0}
+.hint{color:var(--muted-foreground);font-size:.8125rem;line-height:1.25rem}
+.field-error{display:flex;gap:.375rem;align-items:flex-start;color:var(--destructive);font-size:.8125rem;line-height:1.25rem}
+.icon{width:1rem;height:1rem;flex-shrink:0;margin-top:.125rem}
+/* notices near the action */
+.notice{display:flex;gap:.5rem;align-items:flex-start;border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);padding:.5rem .75rem;background:var(--muted);color:var(--foreground)}
+.notice-error{border-color:var(--destructive);background:var(--background)}
+.notice-error .icon{color:var(--destructive)}
+.notice:empty{display:none}
+/* add form */
+.add-form{display:grid;gap:.75rem;align-items:start}
+@media (min-width:48rem){.add-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:start}.add-form .btn{margin-top:1.375rem}.add-form .form-wide{grid-column:1/-1}}
+.add-form .btn{justify-self:start}
+/* source list (variant A) */
+.sources{display:grid;gap:.75rem}
+.source{display:grid;gap:.5rem;border:1px solid var(--border);border-radius:var(--radius);padding:.75rem;background:var(--card);color:var(--card-foreground)}
+.source-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem .75rem}
+.access{display:inline-flex;align-items:center;gap:.375rem;color:var(--muted-foreground)}
+.access .icon{margin-top:0}
+.access-private{color:var(--foreground)}
+.source dl{display:grid;gap:.125rem}
+.source dt{color:var(--muted-foreground);font-size:.8125rem}
+.source-actions{display:grid;gap:.5rem}
+.url-form{display:flex;gap:.5rem;min-width:0}
+.url-form .input{flex:1}
+.row-buttons{display:flex;flex-wrap:wrap;gap:.5rem}
+@media (min-width:48rem){.source-actions{grid-template-columns:minmax(0,1fr) auto;align-items:center}}
+/* placeholder for unchanged parts of the page */
+.unchanged{border:1px dashed var(--border);border-radius:var(--radius);padding:.75rem;color:var(--muted-foreground)}
+.unchanged h2{color:var(--foreground)}
+/* skeleton */
+.skel{display:grid;gap:.75rem}
+.skel span{display:block;height:4.5rem;border-radius:var(--radius);background:var(--muted)}
+@media (prefers-reduced-motion:no-preference){.skel span{animation:pulse 1.6s ease-in-out infinite}}
+@keyframes pulse{50%{opacity:.5}}
+.spinner{width:1rem;height:1rem;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;flex-shrink:0}
+@media (prefers-reduced-motion:no-preference){.spinner{animation:spin .8s linear infinite}}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* dialog: m-auto w-[min(36rem,95vw)] rounded-lg border bg-background p-4 text-sm shadow-lg backdrop:bg-black/40 */
+dialog{margin:auto;width:min(36rem,95vw);max-height:calc(100dvh - 2rem);overflow:auto;border-radius:var(--radius);border:1px solid var(--border);background:var(--background);color:var(--foreground);padding:1rem;font-size:.875rem;line-height:1.25rem;box-shadow:0 10px 15px -3px rgb(0 0 0/.1),0 4px 6px -4px rgb(0 0 0/.1);overflow-wrap:anywhere;hyphens:auto}
+dialog::backdrop{background:rgb(0 0 0/.4)}
+dialog form{display:grid;gap:.75rem}
+.dialog-buttons{display:flex;flex-direction:column-reverse;gap:.5rem}
+@media (min-width:40rem){.dialog-buttons{flex-direction:row;flex-wrap:wrap;justify-content:flex-end}}
+/* variant B: table */
+.table-wrap{overflow-x:auto;border-radius:2px}
+table{width:100%;border-collapse:collapse;text-align:left}
+caption{margin-bottom:.5rem;text-align:left;font-weight:600}
+tr{border-bottom:1px solid var(--border)}
+th,td{padding:.25rem 1rem .25rem 0;vertical-align:top}
+th:last-child,td:last-child{padding-right:0}
+td .cell-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.inline-token{display:grid;gap:.5rem;padding:.5rem 0 .75rem}
+@media (min-width:48rem){.inline-token{grid-template-columns:minmax(0,20rem) auto;align-items:end}}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+.check{display:flex;gap:.5rem;align-items:flex-start}
+.check input{width:1.125rem;height:1.125rem;margin:.0625rem 0 0;accent-color:var(--primary)}
+/* prototype chrome */
+.proto{position:fixed;inset:auto 0 0 0;z-index:40;display:flex;flex-wrap:wrap;gap:.25rem .5rem;align-items:center;padding:.375rem .5rem;background:#3b0764;color:#fff;font:12px/1.4 ui-monospace,monospace}
+.proto a{color:#fff;padding:.125rem .375rem;border-radius:4px}
+.proto a[aria-current=page]{background:#fff;color:#3b0764}
+.proto strong{margin-right:.25rem}
+body{padding-bottom:4rem}
+.in-canvas .proto{display:none}.in-canvas body{padding-bottom:0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav class="proto" id="proto-bar" aria-label="Prototyp-Zustand" data-prototype-ui></nav>
+<script>const SCREEN = "token-dialog";
+const ICON = {"lock":"<svg class=\"icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4\" y=\"11\" width=\"16\" height=\"10\" rx=\"2\"/><path d=\"M8 11V7a4 4 0 0 1 8 0v4\"/></svg>","globe":"<svg class=\"icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18\"/></svg>","alert":"<svg class=\"icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v6M12 16.5v.5\"/></svg>","check":"<svg class=\"icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 12 3 3 5-6\"/></svg>"};
+const params = new URLSearchParams(location.search);
+if (params.get("theme")) document.documentElement.dataset.theme = params.get("theme");
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+
+const FEW = [
+  { publisher: "acme", url: "https://git.acme-software.de/api/packages/acme/generic/workbench/1.4.0/workbench-source.json", hasToken: true },
+  { publisher: "mueller-partner", url: "https://plugins.mueller-partner.de/workbench-source.json", hasToken: false },
+  { publisher: "stadtwerke-duesseldorf", url: "https://github.com/stadtwerke-duesseldorf/workbench-plugins/releases/latest/download/workbench-source.json", hasToken: true },
+];
+const MANY = [...FEW,
+  { publisher: "landesamt-fuer-datenverarbeitung-und-statistik", url: "https://forgejo.it.nrw.example/landesamt-fuer-datenverarbeitung-und-statistik/benutzerkontoeinstellungen/releases/download/v2.12.0/workbench-source.json", hasToken: true },
+  { publisher: "kanzlei-schaefer", url: "https://schaefer-recht.de/workbench/workbench-source.json", hasToken: false },
+  { publisher: "bueroservice-koeln", url: "https://git.bueroservice-koeln.de/api/v1/repos/plugins/releases/latest/workbench-source.json", hasToken: true },
+  { publisher: "oeko-energie", url: "https://downloads.oeko-energie.org/workbench-source.json", hasToken: false },
+  { publisher: "zahnarztpraxis-groeger", url: "https://praxis-groeger.de/intern/workbench-source.json", hasToken: true },
+  { publisher: "verein-fuer-buergerbeteiligung", url: "https://codeberg.org/buergerbeteiligung/workbench/raw/branch/main/workbench-source.json", hasToken: false },
+];
+const ADDED = { publisher: "kita-sonnenschein", url: "https://git.kita-sonnenschein.de/api/packages/kita/generic/workbench/latest/workbench-source.json", hasToken: true };
+const NEW_URL = "https://git.kita-sonnenschein.de/api/packages/kita/generic/workbench/latest/workbench-source.json";
+
+const T = {
+  addNotServedToken: "Die Quelle hat mit diesem Token keine workbench-source.json geliefert. Pr\u00FCfe die URL und ob das Token die Quelle lesen darf. Die Quelle ist nicht hinzugef\u00FCgt, das Token nicht gespeichert.",
+  addNotServedNoToken: "Unter dieser URL liefert die Quelle keine workbench-source.json. Ist die Quelle privat, gib zus\u00E4tzlich ihr Token an und f\u00FCge sie erneut hinzu.",
+  tooManySecrets: "Die Instanz hat schon so viele Secrets gespeichert, wie sie darf (100), darunter die Tokens privater Quellen. Entferne eine Quelle oder ein Secret der Instanz, das du nicht mehr brauchst, und versuche es dann erneut.",
+  tokenInvalid: "Das Token darf nur sichtbare ASCII-Zeichen enthalten, keine Leerzeichen, Umlaute oder Zeilenumbr\u00FCche. Kopiere es erneut aus dem Forge.",
+  changeNotServed: "Die Quelle hat das neue Token abgelehnt oder liefert unter ihrer URL keine workbench-source.json. Das bisherige Token bleibt gespeichert. Pr\u00FCfe das Token und versuche es erneut.",
+  changeUrlChanged: "W\u00E4hrend der Pr\u00FCfung wurde die URL der Quelle ge\u00E4ndert. Das neue Token ist nicht gespeichert, das bisherige bleibt. Schlie\u00DFe den Dialog, pr\u00FCfe die neue URL und gib das Token dann erneut ein.",
+};
+
+function access(s) {
+  return s.hasToken
+    ? '<span class="access access-private">' + ICON.lock + 'Privat \u00B7 Token hinterlegt</span>'
+    : '<span class="access">' + ICON.globe + '\u00D6ffentlich \u00B7 ohne Token</span>';
+}
+
+function sourceItemA(s) {
+  const tokenLabel = s.hasToken ? "Token \u00E4ndern" : "Token hinterlegen";
+  return '<li class="source" aria-labelledby="src-' + esc(s.publisher) + '">' +
+    '<div class="source-head"><h3 id="src-' + esc(s.publisher) + '">' + esc(s.publisher) + '</h3>' + access(s) + '</div>' +
+    '<dl><dt>URL</dt><dd class="mono">' + esc(s.url) + '</dd></dl>' +
+    '<div class="source-actions">' +
+      '<form class="url-form" onsubmit="event.preventDefault()"><input class="input" name="url" type="url" required value="' + esc(s.url) + '" aria-label="Neue URL der Quelle ' + esc(s.publisher) + '"><button class="btn btn-outline btn-sm" type="submit" aria-label="URL \u00E4ndern (Quelle ' + esc(s.publisher) + ')">URL \u00E4ndern</button></form>' +
+      '<div class="row-buttons"><button class="btn btn-outline btn-sm" type="button" data-token="' + esc(s.publisher) + '" aria-label="' + tokenLabel + ' (Quelle ' + esc(s.publisher) + ')">' + tokenLabel + '</button>' +
+      '<button class="btn btn-outline btn-sm" type="button" aria-label="Quelle ' + esc(s.publisher) + ' entfernen">Entfernen</button></div>' +
+    '</div></li>';
+}
+
+function addFormA(o) {
+  o = o || {};
+  const pending = o.pending;
+  const tokenErr = o.tokenError;
+  return '<form class="add-form" id="add-form" novalidate>' +
+    '<div class="field"><label class="label" for="src-url">URL einer workbench-source.json</label>' +
+      '<input class="input" id="src-url" name="url" type="url" required inputmode="url" autocomplete="url" value="' + esc(o.url || "") + '"' + (pending ? ' disabled' : '') + '></div>' +
+    '<div class="field"><label class="label" for="src-token">Token (optional)</label>' +
+      '<input class="input" id="src-token" name="token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="4096" aria-describedby="' + (tokenErr ? 'src-token-error ' : '') + 'src-token-hint"' + (tokenErr ? ' aria-invalid="true"' : '') + (o.token ? ' value="\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"' : '') + (pending ? ' disabled' : '') + '>' +
+      (tokenErr ? '<p class="field-error" id="src-token-error">' + ICON.alert + '<span>' + T.tokenInvalid + '</span></p>' : '') +
+      '<p class="hint" id="src-token-hint">Nur f\u00FCr private Quellen, etwa ein Forge-Token mit Leserecht auf die Releases. Die Instanz speichert es verschl\u00FCsselt und zeigt es nie wieder an.</p>' +
+    '</div>' +
+    '<button class="btn btn-outline" type="submit"' + (pending ? ' aria-disabled="true"' : '') + '>' + (pending ? '<span class="spinner" aria-hidden="true"></span>Quelle wird abgerufen\u2026' : 'Quelle hinzuf\u00FCgen') + '</button>' +
+  '</form>';
+}
+
+function notice(kind, text) {
+  if (!text) return '<div class="notice" id="sources-status" role="status" aria-live="polite"></div>';
+  if (kind === "error") return '<div class="notice notice-error" id="sources-status" role="alert">' + ICON.alert + '<p>' + text + '</p></div>';
+  if (kind === "pending") return '<div class="notice" id="sources-status" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><p>' + text + '</p></div>';
+  return '<div class="notice" id="sources-status" role="status" aria-live="polite">' + ICON.check + '<p>' + text + '</p></div>';
+}
+
+function page(inner, topStatus) {
+  return '<a class="skip" href="#quellen">Zu den Quellen springen</a>' +
+  '<main aria-labelledby="page-title">' +
+    '<h1 id="page-title">Plugins</h1>' +
+    '<p><a href="#" class="underline">Zur\u00FCck zur Workbench</a></p>' +
+    '<p>Aktivieren und Deaktivieren eines Plugins wirkt erst, wenn die Instanz neu startet.</p>' +
+    '<div role="status"><p>' + (topStatus || "Kein Neustart steht aus.") + '</p></div>' +
+    '<section class="unchanged" aria-labelledby="inst"><h2 id="inst">Installierte Plugins</h2><p>Unver\u00E4ndert \u2013 hier steht die bestehende Tabelle mit \u201EInstanz neu starten\u201C und \u201ENach Updates suchen\u201C.</p></section>' +
+    inner +
+  '</main>';
+}
+
+function sectionA(o) {
+  const list = o.loading
+    ? '<div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>'
+    : o.sources.length === 0
+      ? '<p class="muted">Noch keine Quelle hinzugef\u00FCgt. F\u00FCge oben die URL der workbench-source.json eines Herausgebers hinzu; f\u00FCr eine private Quelle zus\u00E4tzlich ihr Token.</p>'
+      : '<ul class="sources" aria-label="Hinzugef\u00FCgte Quellen (' + o.sources.length + ')">' + o.sources.map(sourceItemA).join("") + '</ul>';
+  return '<section id="quellen" class="grid-3" aria-labelledby="quellen-h" tabindex="-1">' +
+    '<h2 id="quellen-h">Quellen</h2>' +
+    '<p>Eine Quelle bietet die Plugins eines Herausgebers an. Eine hinzugef\u00FCgte Quelle zeigt ihre Plugins; installiert sind sie damit nicht. Eine private Quelle braucht ein Token.</p>' +
+    (o.loading ? '' : addFormA(o.form)) +
+    (o.loading ? '' : notice(o.noticeKind, o.noticeText)) +
+    list +
+    (o.loading || o.sources.length === 0 ? '' : '<section class="unchanged" aria-labelledby="avail"><h2 id="avail">Verf\u00FCgbare Plugins</h2><p>Unver\u00E4ndert \u2013 hier steht die bestehende Tabelle der verf\u00FCgbaren Plugins.</p></section>') +
+  '</section>';
+}
+
+function tokenDialog(o) {
+  if (!o) return '<dialog id="token-dialog" aria-labelledby="td-h"></dialog>';
+  const s = o.source;
+  const title = s.hasToken ? "Token der Quelle " + s.publisher + " \u00E4ndern" : "Token f\u00FCr die Quelle " + s.publisher + " hinterlegen";
+  const intro = s.hasToken
+    ? "Die Instanz ruft die Quelle mit dem neuen Token ab und speichert es nur, wenn das gelingt. Bis dahin gilt das bisherige Token."
+    : "Die Instanz ruft die Quelle mit dem Token ab und speichert es nur, wenn das gelingt. Danach ist die Quelle privat.";
+  const err = o.error;
+  return '<dialog id="token-dialog" aria-labelledby="td-h" aria-describedby="td-intro">' +
+    '<form method="dialog" id="token-form" novalidate' + (o.pending ? ' aria-busy="true"' : '') + '>' +
+      '<h2 id="td-h">' + esc(title) + '</h2>' +
+      '<p id="td-intro">' + intro + '</p>' +
+      '<dl class="grid-3" style="gap:.125rem"><dt class="muted">URL</dt><dd class="mono">' + esc(s.url) + '</dd></dl>' +
+      '<div class="field"><label class="label" for="td-token">' + (s.hasToken ? "Neues Token" : "Token") + '</label>' +
+        '<input class="input" id="td-token" name="token" type="password" required autofocus autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="4096" aria-describedby="' + (err ? 'td-error ' : '') + 'td-hint"' + (err ? ' aria-invalid="true"' : '') + (o.pending ? ' disabled value="\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"' : '') + '>' +
+        '<p class="hint" id="td-hint">Das gespeicherte Token zeigt die Workbench nie an. F\u00FCge das ' + (s.hasToken ? "neue " : "") + 'Token ein, etwa ein Forge-Token mit Leserecht auf die Releases.</p>' +
+      '</div>' +
+      (err ? '<div class="notice notice-error" id="td-error" role="alert">' + ICON.alert + '<p>' + err + '</p></div>' : '') +
+      (o.pending ? '<p class="notice" role="status">' + '<span class="spinner" aria-hidden="true"></span>Die Quelle wird mit dem Token abgerufen\u2026</p>' : '') +
+      '<div class="dialog-buttons">' +
+        '<button class="btn btn-outline" type="button" value="cancel" data-close>Abbrechen</button>' +
+        '<button class="btn" type="submit"' + (o.pending ? ' aria-disabled="true"' : '') + '>' + (o.pending ? '<span class="spinner" aria-hidden="true"></span>Token wird gepr\u00FCft\u2026' : 'Token pr\u00FCfen und speichern') + '</button>' +
+      '</div>' +
+    '</form></dialog>';
+}
+
+/* ---------- Variant B: table + disclosure ---------- */
+function addFormB(o) {
+  o = o || {};
+  const priv = o.private;
+  return '<form class="add-form" novalidate>' +
+    '<div class="field"><label class="label" for="b-url">URL einer workbench-source.json</label><input class="input" id="b-url" name="url" type="url" required autocomplete="url" value="' + esc(o.url || "") + '"></div>' +
+    '<div class="field form-wide" style="order:3"><div class="check"><input type="checkbox" id="b-private" aria-controls="b-token-field"' + (priv ? ' checked' : '') + ' aria-expanded="' + (priv ? 'true' : 'false') + '"><label for="b-private">Private Quelle \u2013 braucht ein Token</label></div></div>' +
+    (priv ? '<div class="field form-wide" id="b-token-field" style="order:4;max-width:24rem"><label class="label" for="b-token">Token</label><input class="input" id="b-token" type="password" required autocomplete="off" spellcheck="false" aria-describedby="b-token-hint"><p class="hint" id="b-token-hint">Die Instanz speichert es verschl\u00FCsselt und zeigt es nie wieder an.</p></div>' : '<div id="b-token-field" hidden></div>') +
+    '<button class="btn btn-outline" type="submit">' + (priv ? 'Private Quelle hinzuf\u00FCgen' : 'Quelle hinzuf\u00FCgen') + '</button>' +
+  '</form>';
+}
+function sectionB(o) {
+  const rows = o.sources.map((s) => {
+    const open = o.inline === s.publisher;
+    const label = s.hasToken ? "Token \u00E4ndern" : "Token hinterlegen";
+    let r = '<tr><td>' + esc(s.publisher) + '</td><td class="mono" style="min-width:14rem">' + esc(s.url) + '</td><td style="white-space:nowrap">' + (s.hasToken ? '<span class="access access-private">' + ICON.lock + 'Privat</span>' : '<span class="access">' + ICON.globe + '\u00D6ffentlich</span>') + '</td>' +
+      '<td><div class="cell-actions"><button class="btn btn-outline btn-sm" type="button" aria-label="URL \u00E4ndern (Quelle ' + esc(s.publisher) + ')">URL \u00E4ndern</button><button class="btn btn-outline btn-sm" type="button" aria-expanded="' + open + '" aria-controls="inline-' + esc(s.publisher) + '" aria-label="' + label + ' (Quelle ' + esc(s.publisher) + ')">' + label + '</button><button class="btn btn-outline btn-sm" type="button" aria-label="Quelle ' + esc(s.publisher) + ' entfernen">Entfernen</button></div></td></tr>';
+    if (open) r += '<tr id="inline-' + esc(s.publisher) + '"><td colspan="4"><form class="inline-token" novalidate><div class="field"><label class="label" for="b-it">Neues Token f\u00FCr ' + esc(s.publisher) + '</label><input class="input" id="b-it" type="password" required autocomplete="off" spellcheck="false" aria-describedby="' + (o.inlineError ? 'b-it-err ' : '') + 'b-it-hint"' + (o.inlineError ? ' aria-invalid="true"' : '') + '><p class="hint" id="b-it-hint">Bis die Quelle das neue Token annimmt, gilt das bisherige.</p></div><div class="row-buttons"><button class="btn btn-sm" type="submit">Speichern</button><button class="btn btn-outline btn-sm" type="button">Abbrechen</button></div>' + (o.inlineError ? '<p class="field-error form-wide" id="b-it-err" role="alert" style="grid-column:1/-1">' + ICON.alert + '<span>' + T.changeNotServed + '</span></p>' : '') + '</form></td></tr>';
+    return r;
+  }).join("");
+  return '<section id="quellen" class="grid-3" aria-labelledby="quellen-h">' +
+    '<h2 id="quellen-h">Quellen</h2>' +
+    '<p>Eine Quelle bietet die Plugins eines Herausgebers an. Eine hinzugef\u00FCgte Quelle zeigt ihre Plugins; installiert sind sie damit nicht.</p>' +
+    addFormB(o.form) +
+    (o.sources.length === 0 ? '<p>Noch keine Quelle hinzugef\u00FCgt.</p>' :
+    '<div class="table-wrap" role="region" aria-label="Tabelle der Quellen, horizontal scrollbar" tabindex="0"><table><caption id="b-cap">Quellen</caption><thead><tr><th scope="col">Herausgeber</th><th scope="col">URL</th><th scope="col">Zugang</th><th scope="col">Aktion</th></tr></thead><tbody>' + rows + '</tbody></table></div>') +
+  '</section>';
+}
+
+/* ---------- screens and states ---------- */
+const SCREENS = {
+  quellen: {
+    title: "Quellen \u2013 Plugins \u2013 Workbench",
+    states: {
+      "liste-laedt": () => page(sectionA({ loading: true, sources: [] }), "Die installierten Plugins werden geladen\u2026"),
+      "leer": () => page(sectionA({ sources: [] })),
+      "gefuellt": () => page(sectionA({ sources: FEW })),
+      "viele": () => page(sectionA({ sources: MANY })),
+      "hinzufuegen-laedt": () => page(sectionA({ sources: FEW, form: { url: NEW_URL, token: true, pending: true }, noticeKind: "pending", noticeText: "Die Quelle wird mit dem Token abgerufen\u2026" })),
+      "fehler-ohne-token": () => page(sectionA({ sources: FEW, form: { url: NEW_URL }, noticeKind: "error", noticeText: T.addNotServedNoToken })),
+      "fehler-mit-token": () => page(sectionA({ sources: FEW, form: { url: NEW_URL }, noticeKind: "error", noticeText: T.addNotServedToken })),
+      "token-ungueltig": () => page(sectionA({ sources: FEW, form: { url: NEW_URL, token: true, tokenError: true } })),
+      "zu-viele-secrets": () => page(sectionA({ sources: FEW, form: { url: NEW_URL }, noticeKind: "error", noticeText: T.tooManySecrets })),
+      "hinzugefuegt": () => page(sectionA({ sources: [...FEW, ADDED], noticeKind: "ok", noticeText: "Die private Quelle kita-sonnenschein ist hinzugef\u00FCgt; ihre Plugins stehen unter \u201EVerf\u00FCgbare Plugins\u201C." })),
+    },
+  },
+  "token-dialog": {
+    title: "Token \u00E4ndern \u2013 Plugins \u2013 Workbench",
+    states: {
+      "aendern": () => ({ page: page(sectionA({ sources: FEW })), dialog: { source: FEW[0] } }),
+      "hinterlegen": () => ({ page: page(sectionA({ sources: FEW })), dialog: { source: FEW[1] } }),
+      "prueft": () => ({ page: page(sectionA({ sources: FEW })), dialog: { source: FEW[0], pending: true } }),
+      "abgelehnt": () => ({ page: page(sectionA({ sources: FEW })), dialog: { source: FEW[0], error: T.changeNotServed } }),
+      "url-geaendert": () => ({ page: page(sectionA({ sources: FEW })), dialog: { source: FEW[0], error: T.changeUrlChanged } }),
+      "geaendert": () => ({ page: page(sectionA({ sources: FEW, noticeKind: "ok", noticeText: "Das Token der Quelle acme ist ge\u00E4ndert; die Instanz ruft sie ab jetzt damit ab." })), focus: '[data-token="acme"]' }),
+    },
+  },
+  "variante-b": {
+    title: "Quellen (Variante B) \u2013 Plugins \u2013 Workbench",
+    states: {
+      "oeffentlich": () => page(sectionB({ sources: FEW })),
+      "privat-gewaehlt": () => page(sectionB({ sources: FEW, form: { url: NEW_URL, private: true } })),
+      "token-inline": () => page(sectionB({ sources: FEW, inline: "acme" })),
+      "token-inline-fehler": () => page(sectionB({ sources: FEW, inline: "acme", inlineError: true })),
+    },
+  },
+};
+
+if (window !== window.top) document.documentElement.classList.add("in-canvas");
+const screen = SCREENS[SCREEN];
+const names = Object.keys(screen.states);
+let state = params.get("state");
+if (!names.includes(state)) state = names[0];
+
+function render(name) {
+  state = name;
+  const out = screen.states[name]();
+  const html = typeof out === "string" ? out : out.page;
+  const dlg = typeof out === "string" ? null : out.dialog;
+  document.getElementById("app").innerHTML = html + tokenDialog(dlg || null);
+  document.title = screen.title;
+  const bar = document.getElementById("proto-bar");
+  bar.innerHTML = '<strong>Prototyp ' + SCREEN + ':</strong>' + names.map((n) => '<a href="?state=' + n + (params.get("theme") ? '&theme=' + params.get("theme") : '') + '"' + (n === name ? ' aria-current="page"' : '') + '>' + n + '</a>').join("");
+  wire();
+  if (dlg) document.getElementById("token-dialog").showModal();
+  if (out && out.focus) document.querySelector(out.focus)?.focus();
+}
+
+function openTokenDialog(publisher, trigger) {
+  const s = [...MANY, ADDED].find((x) => x.publisher === publisher);
+  const holder = document.getElementById("token-dialog");
+  holder.outerHTML = tokenDialog({ source: s });
+  wire(trigger);
+  document.getElementById("token-dialog").showModal();
+}
+
+function wire(trigger) {
+  document.querySelectorAll("[data-token]").forEach((b) => b.onclick = () => openTokenDialog(b.dataset.token, b));
+  const d = document.getElementById("token-dialog");
+  if (d) {
+    d.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => d.close());
+    const f = d.querySelector("form");
+    if (f) f.onsubmit = (e) => {
+      e.preventDefault();
+      const input = f.querySelector("input[type=password]");
+      const value = input.value.trim();
+      input.value = ""; // the token never stays in the client after submitting
+      if (value === "") { input.setAttribute("aria-invalid", "true"); input.focus(); return; }
+      d.close();
+      if (SCREEN === "quellen") {
+        const st = document.getElementById("sources-status");
+        st.outerHTML = '<div class="notice" id="sources-status" role="status" aria-live="polite">' + ICON.check + '<p>Das Token ist ge\u00E4ndert; die Instanz ruft die Quelle ab jetzt damit ab.</p></div>';
+      }
+    };
+  }
+  const add = document.getElementById("add-form");
+  if (add) add.onsubmit = (e) => {
+    e.preventDefault();
+    const tok = add.querySelector("#src-token");
+    const v = tok.value.trim();
+    tok.value = "";
+    if (v && !/^[\x21-\x7e]+$/.test(v)) return render("token-ungueltig");
+    render("hinzufuegen-laedt");
+    setTimeout(() => render(v === "falsch" ? "fehler-mit-token" : "hinzugefuegt"), 900);
+  };
+}
+
+render(state);
+</script>
+</body>
+</html>
