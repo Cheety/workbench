@@ -4,9 +4,9 @@ import type { Schema } from "./schema.ts";
  * A place a plugin declares in its contract and lists in
  * `PluginDefinition.extensionPoints` so other plugins can contribute values to
  * it. `plugin` is the declaring plugin's ID and `name` is a camelCase key of
- * at most 64 characters (such as `acme/mail.signatures`). The kernel checks
- * each contribution at start against `schema` in the declaring plugin's
- * definition.
+ * at most 64 characters (such as `"signatures"`, addressed together with
+ * `plugin` as `"acme/mail.signatures"`). The kernel checks each contribution
+ * at start against `schema` in the declaring plugin's definition.
  */
 export type ExtensionPoint<Contribution> = {
 	readonly plugin: string;
