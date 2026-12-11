@@ -237,7 +237,7 @@ describe("reading an artifact archive", () => {
 });
 
 describe("scanning an artifact archive", () => {
-	test("skips buffering unselected entries while returning every file path and checking skipped paths", async () => {
+	test("delivers only selected files to their consumers while returning every file path", async () => {
 		const archive = tarball([
 			{ path: "artifact.json", content: '{"format":1}' },
 			{ path: "client/bundle.js", content: "console.log('ignored');" },
@@ -268,7 +268,8 @@ describe("scanning an artifact archive", () => {
 		});
 	});
 
-	test("still rejects duplicate or conflicting skipped entries", async () => {
+	test("still rejects unsafe, duplicate, or conflicting skipped entries without offering unsafe or duplicate entries", async () => {
+		const unsafe = tarball([{ path: "../evil.js", content: "1" }]);
 		const duplicate = tarball([
 			{ path: "client/a.js", content: "1" },
 			{ path: "client/a.js", content: "2" },
@@ -277,19 +278,30 @@ describe("scanning an artifact archive", () => {
 			{ path: "client/a", content: "1" },
 			{ path: "client/a/b.js", content: "2" },
 		]);
+		const offered: string[] = [];
 
-		await expect(scanArtifactArchive(duplicate, () => null)).rejects.toThrow(
-			UnsafeArtifactError,
-		);
+		await expect(
+			scanArtifactArchive(unsafe, ({ path }) => {
+				offered.push(path);
+				return null;
+			}),
+		).rejects.toThrow(UnsafeArtifactError);
+		await expect(
+			scanArtifactArchive(duplicate, ({ path }) => {
+				offered.push(path);
+				return null;
+			}),
+		).rejects.toThrow(UnsafeArtifactError);
 		await expect(scanArtifactArchive(fileAsDir, () => null)).rejects.toThrow(
 			InvalidArtifactError,
 		);
+		expect(offered).toEqual(["client/a.js"]);
 	});
 
 	test("rejects an archive whose tar header claims more bytes than remain without allocating that size", async () => {
 		const archive = tarArchive([{ path: "artifact.json", content: "short" }]);
 		const encoder = new TextEncoder();
-		archive.set(encoder.encode("10000000000\0"), 124);
+		archive.set(encoder.encode("77777777777\0"), 124);
 		archive.set(encoder.encode("        "), 148);
 		const checksum = archive
 			.subarray(0, 512)

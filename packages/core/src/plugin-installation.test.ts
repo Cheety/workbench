@@ -595,7 +595,11 @@ describe("the checks of an artifact", () => {
 
 		expect(result).toMatchObject({
 			ok: false,
-			failure: { kind: "rejected", code: "core.artifact_not_served" },
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_not_served",
+				detail: expect.stringContaining("redirects more than 5 times"),
+			},
 		});
 	});
 
@@ -608,7 +612,11 @@ describe("the checks of an artifact", () => {
 
 		expect(result).toMatchObject({
 			ok: false,
-			failure: { kind: "rejected", code: "core.artifact_not_served" },
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_not_served",
+				detail: expect.stringContaining("not an HTTP or HTTPS URL"),
+			},
 		});
 	});
 
@@ -626,9 +634,14 @@ describe("the checks of an artifact", () => {
 
 		expect(result).toMatchObject({
 			ok: false,
-			failure: { kind: "rejected", code: "core.artifact_not_served" },
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_not_served",
+				detail: expect.stringContaining("redirects to a URL with credentials"),
+			},
 		});
 		expect(JSON.stringify(result)).not.toContain("s3cr3t");
+		expect(instance.source.requestedPaths()).not.toContain("secret-target");
 	});
 
 	test.each<[string, TarEntry]>([

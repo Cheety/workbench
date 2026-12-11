@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { InvalidArtifactError } from "./artifact-archive.ts";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { verifyArtifactDescription } from "./plugin-artifacts.ts";
 import { type TarEntry, tarball } from "./testing/tarballs.ts";
@@ -100,6 +99,12 @@ describe("verifying the description of an artifact without unpacking every file"
 				pluginId: "acme/notes",
 				version: "1.0.0",
 			}),
-		).rejects.toThrow(InvalidArtifactError);
+		).rejects.toThrow(
+			expect.objectContaining({
+				name: "InvalidArtifactError",
+				kind: "malformed",
+				message: expect.stringContaining("lies inside client/"),
+			}),
+		);
 	});
 });

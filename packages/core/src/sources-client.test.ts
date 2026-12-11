@@ -837,15 +837,23 @@ describe("redirects", () => {
 	});
 
 	test("counts the 5 second header timeout across redirects when a redirect target hangs", async () => {
+		const releaseFirstHop = Promise.withResolvers<void>();
+		const gated = clientOver(async (url, init) => {
+			if (url.pathname === "/hop-0") await releaseFirstHop.promise;
+			return source.fetch(url, init);
+		});
 		source.hang("hop-1");
 		source.redirect("hop-0", source.urlOf("hop-1"));
-		const fetching = client.fetchArtifact(source.urlOf("hop-0"), null);
+		const fetching = gated.fetchArtifact(source.urlOf("hop-0"), null);
+		timer.advanceBy(3_000);
+		releaseFirstHop.resolve();
 		await source.requestReceived("hop-1");
-		timer.advanceBy(4_999);
+		timer.advanceBy(1_999);
 		expect(source.isAbandoned()).toBe(false);
 
 		timer.advanceBy(1);
 
+		expect(source.isAbandoned()).toBe(true);
 		expect(await fetching).toMatchObject({
 			kind: "failed",
 			reason: "timed_out",
