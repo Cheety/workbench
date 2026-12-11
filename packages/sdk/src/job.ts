@@ -39,7 +39,12 @@ export type EnqueuedJob<Payload> = JobAttempt & {
  * and `cronJobs`; `maxAttempts` is an integer from `1` to `25`. Before each
  * attempt, the core re-verifies that the triggering actor is still active and
  * holds the triggering operation's right in `job.workspace` (otherwise
- * dead-lettering without retry).
+ * dead-lettering without retry). If `run` throws or exceeds the run timeout,
+ * its database writes roll back and the core retries with backoff up to
+ * `maxAttempts` before dead-lettering, except when an uncaught
+ * `InvokedOperationFailedError` has `kind` `"invalid_input"`, `"conflict"`,
+ * `"rejected"`, or `"not_found"` with a `code` other than
+ * `"workspace_not_found"`, which dead-letters immediately without retry.
  */
 export type JobDefinition<Payload> = {
 	readonly name: string;
@@ -72,7 +77,13 @@ export type DueCronJob = JobAttempt & {
  * due times) as the plugin's service account. `name` is camelCase and unique
  * across the plugin's `jobs` and `cronJobs`, `schedule` is a 5-field UTC cron
  * expression (`minute hour day-of-month month day-of-week`) that falls due at
- * least once, and `maxAttempts` is an integer from `1` to `25`.
+ * least once, and `maxAttempts` is an integer from `1` to `25`. If `run`
+ * throws or exceeds the run timeout, its database writes roll back and the
+ * core retries with backoff up to `maxAttempts` before dead-lettering, except
+ * when an uncaught `InvokedOperationFailedError` has `kind`
+ * `"invalid_input"`, `"conflict"`, `"rejected"`, or `"not_found"` with a
+ * `code` other than `"workspace_not_found"`, which dead-letters immediately
+ * without retry.
  */
 export type CronJobDefinition = {
 	readonly name: string;

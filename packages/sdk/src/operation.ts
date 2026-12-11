@@ -202,6 +202,18 @@ export type InvokedOperationFailure = {
 	readonly detail: string;
 };
 
+/**
+ * Thrown by `ctx.invoke` in a job or event handler when the invoked operation
+ * is unknown, denied, or fails; what that operation wrote has already rolled
+ * back with its savepoint. Left uncaught, the calling attempt's database
+ * writes roll back: in a job or cron job, `kind` `"invalid_input"`,
+ * `"conflict"`, `"rejected"`, or `"not_found"` with a `code` other than
+ * `"workspace_not_found"` dead-letters immediately without retry (while
+ * `"forbidden"`, `"internal"`, and `"workspace_not_found"` retry with backoff
+ * up to `maxAttempts`), whereas in an `EventSubscription` handler every
+ * uncaught `InvokedOperationFailedError` retries with backoff up to 25 attempts
+ * and the 30-day delivery deadline.
+ */
 export class InvokedOperationFailedError extends Error {
 	readonly operation: string;
 	readonly code: string;
