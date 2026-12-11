@@ -1,6 +1,11 @@
 import type { Schema } from "./schema.ts";
 
 export const SETTING_LEVELS = ["instance", "workspace", "user"] as const;
+/**
+ * Levels on which a setting may hold a value, from broadest to narrowest; a
+ * later level overrides an earlier one unless the instance admin locks the
+ * setting.
+ */
 export type SettingLevel = (typeof SETTING_LEVELS)[number];
 
 /**
@@ -11,8 +16,13 @@ export type SettingLevel = (typeof SETTING_LEVELS)[number];
  * value the schema accepts.
  */
 export type SettingDefinition<Value> = {
+	/** Key within the plugin in camelCase (at most 64 characters). */
 	readonly key: string;
 	readonly schema: Schema<Value>;
+	/**
+	 * Must list at least one `SettingLevel`, each at most once; otherwise the
+	 * plugin is not loaded (`invalid_manifest`).
+	 */
 	readonly levels: readonly SettingLevel[];
 	readonly default: Value;
 };

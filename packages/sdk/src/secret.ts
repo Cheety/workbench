@@ -1,3 +1,4 @@
+/** The capability a plugin declares in `manifest.capabilities` to read secrets with `ctx.findSecret`. */
 export const SECRETS_CAPABILITY = "secrets";
 
 export const SECRET_SCOPES = [
@@ -7,8 +8,19 @@ export const SECRET_SCOPES = [
 	"service_account",
 ] as const;
 
+/**
+ * Whom a secret belongs to. `ctx.findSecret` checks only the requested scope
+ * without falling back to another: `"workspace"` is the operation's workspace,
+ * and `"user"` and `"service_account"` refer to the calling actor (returning
+ * `null` when the actor is of the other kind).
+ */
 export type SecretScope = (typeof SECRET_SCOPES)[number];
 
+/**
+ * Thrown by `ctx.findSecret` when a stored secret cannot be decrypted because
+ * the instance's secrets key differs from the one that encrypted it or the
+ * stored row was altered.
+ */
 export class UnopenableSecretError extends Error {
 	constructor() {
 		super(
@@ -30,6 +42,11 @@ export class UnopenableSecretError extends Error {
 
 const REDACTED = "[redacted]";
 
+/**
+ * Holds a secret's plaintext so it is exposed only through `reveal()`;
+ * `toString()` and `toJSON()` return `"[redacted]"`, and object inspection
+ * shows no value.
+ */
 export class SecretValue {
 	readonly #value: string;
 

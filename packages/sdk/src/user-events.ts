@@ -25,6 +25,10 @@ const userDeactivatedPayload: Schema<UserDeactivatedPayload> = {
 	},
 };
 
+/**
+ * Published by the core when a user is deactivated, once in each workspace in
+ * which the user holds a membership, with the user's ID in `payload.user`.
+ */
 export const userDeactivated = defineEvent({
 	plugin: "core",
 	name: "UserDeactivated",
