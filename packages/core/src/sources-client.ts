@@ -86,8 +86,11 @@ const sourceSchema = z
 				optional: z.record(z.string(), z.string()).optional(),
 				artifact: z.object({
 					url: z.url({ protocol: /^https?$/ }).refine((value) => {
-						const parsed = new URL(value);
-						return parsed.username === "" && parsed.password === "";
+						const parsed = URL.parse(value);
+						return (
+							parsed === null ||
+							(parsed.username === "" && parsed.password === "")
+						);
 					}, "An artifact URL may not hold credentials"),
 					sha256: sha256Digest,
 				}),

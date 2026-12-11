@@ -200,6 +200,20 @@ describe("a source the client cannot use", () => {
 				"https://acme:s3cr3t@example.org/acme-notes-1.2.0.tar.gz",
 			),
 		],
+		[
+			"an unparseable artifact URL",
+			ACME_SOURCE.replace(
+				"https://example.org/acme-notes-1.2.0.tar.gz",
+				"not-a-url",
+			),
+		],
+		[
+			"an unparseable artifact URL with credentials",
+			ACME_SOURCE.replace(
+				"https://example.org/acme-notes-1.2.0.tar.gz",
+				"https://acme:s3cr3t@example.org:99999/acme-notes-1.2.0.tar.gz",
+			),
+		],
 		["a later format", ACME_SOURCE.replace('"format":1', '"format":2')],
 	])("reports %s as an invalid source", async (_case, document) => {
 		source.serve(SOURCE_FILE, document);
@@ -207,6 +221,7 @@ describe("a source the client cannot use", () => {
 		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "invalid" });
+		expect(JSON.stringify(fetched)).not.toContain("s3cr3t");
 	});
 
 	test("reports a source no server listens for as unreachable", async () => {
