@@ -16,7 +16,7 @@ import type { LoadFailure } from "./load-failures.ts";
 import {
 	type StoredArtifact,
 	sha256Of,
-	verifyArtifact,
+	verifyArtifactDescription,
 } from "./plugin-artifacts.ts";
 import {
 	hasEnded,
@@ -266,7 +266,7 @@ async function offeredArtifact(
 			`its SHA-256 digest ${digest} is not the ${plugin.artifact.sha256} the source names`,
 			"malformed",
 		);
-	const { description } = verifyArtifact(bytes, {
+	const description = await verifyArtifactDescription(bytes, {
 		pluginId: plugin.id,
 		version: plugin.version,
 	});

@@ -14,7 +14,7 @@ import { pluginManage } from "./plugin-administration.ts";
 import {
 	sha256Of,
 	type VerifiedDescription,
-	verifyArtifact,
+	verifyArtifactDescription,
 } from "./plugin-artifacts.ts";
 import {
 	comparePluginIds,
@@ -86,12 +86,14 @@ const DOWNLOAD_FAILURE_CODES = {
 
 const INVALID_ARTIFACT_CODES = {
 	malformed: "artifact_invalid",
+	too_large: "artifact_too_large",
 	name_mismatch: "artifact_name_mismatch",
 	version_mismatch: "artifact_version_mismatch",
 	catalog_invalid: "artifact_catalog_invalid",
 } as const satisfies Record<
 	InvalidArtifactProblem,
-	keyof typeof invalidArtifactErrors
+	| keyof typeof invalidArtifactErrors
+	| keyof Pick<typeof artifactDownloadErrors, "artifact_too_large">
 >;
 
 type CheckedArtifact = {
@@ -198,12 +200,12 @@ export async function downloaded(
 	return outcome.bytes;
 }
 
-export function installableDescriptionOf(
+export async function installableDescriptionOf(
 	bytes: Uint8Array,
 	offer: SourcePluginOffer,
 	workbenchVersion: string,
-): VerifiedDescription {
-	const description = verifiedDescriptionOf(bytes, offer);
+): Promise<VerifiedDescription> {
+	const description = await verifiedDescriptionOf(bytes, offer);
 	if (description.workbench === undefined) return description;
 	const unmet = unmetWorkbenchRange(description.workbench, workbenchVersion);
 	if (unmet !== undefined)
@@ -215,12 +217,12 @@ export function installableDescriptionOf(
 	return description;
 }
 
-function verifiedDescriptionOf(
+async function verifiedDescriptionOf(
 	bytes: Uint8Array,
 	{ id, version }: SourcePluginOffer,
-): VerifiedDescription {
+): Promise<VerifiedDescription> {
 	try {
-		return verifyArtifact(bytes, { pluginId: id, version }).description;
+		return await verifyArtifactDescription(bytes, { pluginId: id, version });
 	} catch (error) {
 		if (error instanceof UnsafeArtifactError)
 			throw OperationError.causedBy(
@@ -310,8 +312,8 @@ export function installPluginOperationOf(workbenchVersion: string) {
 				sourceUrl: url,
 				bytes,
 				requires:
-					installableDescriptionOf(bytes, offer, workbenchVersion).requires ??
-					{},
+					(await installableDescriptionOf(bytes, offer, workbenchVersion))
+						.requires ?? {},
 				offers: source.plugins,
 			};
 		},

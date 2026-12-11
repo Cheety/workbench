@@ -486,8 +486,8 @@ export function updatePluginOperationOf(
 				sourceUrl: installed.url,
 				bytes,
 				requires:
-					installableDescriptionOf(bytes, offer, workbenchVersion).requires ??
-					{},
+					(await installableDescriptionOf(bytes, offer, workbenchVersion))
+						.requires ?? {},
 				offers,
 			};
 		},

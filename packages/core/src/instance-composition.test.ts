@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { type Actor, actorId } from "@workbench/sdk";
 import { SQL } from "bun";
+import type { ArtifactDescription } from "./artifact-format.ts";
 import {
+	loadConfig,
 	OIDC_CALLBACK_PATH,
 	OIDC_LOGIN_PATH,
 	type OidcConfig,
@@ -22,7 +25,12 @@ import type { OidcFetch } from "./oidc-provider.ts";
 import { registerOperations } from "./operation-registry.ts";
 import { NO_OVERRIDES } from "./overrides.ts";
 import { NO_ATTEMPTED_PLUGINS } from "./plugin-administration.ts";
+import { sha256Of } from "./plugin-artifacts.ts";
 import { NO_REGISTRATIONS } from "./plugin-registrations.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	migrateCoreSchema,
+} from "./schema-migrations.ts";
 import { NO_SERVICES } from "./service-registry.ts";
 import { NO_SETTINGS } from "./settings.ts";
 import {
@@ -31,11 +39,19 @@ import {
 	FAKE_OIDC_ISSUER,
 	startFakeOidcProvider,
 } from "./testing/fake-oidc-provider.ts";
-import { OFFLINE_SOURCE_FETCH } from "./testing/fake-source.ts";
+import {
+	OFFLINE_SOURCE_FETCH,
+	startFakeSource,
+} from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
-import { PostgresGate } from "./testing/postgres.ts";
+import { createFreshDatabase, PostgresGate } from "./testing/postgres.ts";
 import { type LogEntry, recordingLogger } from "./testing/recording-logger.ts";
-import { testSecretsKey } from "./testing/secrets-key.ts";
+import {
+	countingRandomBytes as sharedCountingRandomBytes,
+	TEST_SECRETS_KEY,
+	testSecretsKey,
+} from "./testing/secrets-key.ts";
+import { tarball } from "./testing/tarballs.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import { EVERY_JOB } from "./worker-jobs.ts";
 
@@ -202,5 +218,193 @@ describe("the logins an instance starts through its OIDC provider", () => {
 			]);
 		expect(logins.map((login) => login.status)).toEqual([303, 303]);
 		expect(new Set(checks).size).toBe(6);
+	});
+});
+
+function artifactWithScript(
+	plugin: string,
+	serverScript: string,
+): Uint8Array<ArrayBuffer> {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin,
+		version: "1.0.0",
+		essential: false,
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: serverScript },
+	]);
+}
+
+describe("the artifact size limit of a composed instance", () => {
+	test("enforces PLUGIN_ARTIFACT_MAX_BYTES from the instance config in the sources client", async () => {
+		const database = await createFreshDatabase();
+		cleanups.push(() => database.drop());
+		const { logger } = recordingLogger();
+		const migrated = await migrateCoreSchema(
+			{
+				databaseUrl: new Secret(database.url),
+				connectionTimeoutMs: 5_000,
+				statementTimeoutMs: 10_000,
+				logger,
+			},
+			CORE_MIGRATIONS_DIRECTORY,
+			new AbortController().signal,
+		);
+		expect(migrated).toBe("migrated");
+
+		const fitting = artifactWithScript(
+			"acme/fitting",
+			'export default { manifest: { name: "acme/fitting" } };\n',
+		);
+		const randomBytes = Buffer.from(sharedCountingRandomBytes()(4096)).toString(
+			"hex",
+		);
+		const oversized = artifactWithScript(
+			"acme/oversized",
+			`export default { manifest: { name: "acme/oversized" }, data: "${randomBytes}" };\n`,
+		);
+		expect(oversized.byteLength).toBeGreaterThan(fitting.byteLength);
+
+		const admin: Actor = {
+			kind: "service_account",
+			id: actorId("00000000-0000-4000-a000-0000000ad312"),
+		};
+		const loaded = loadConfig({
+			env: {
+				DATABASE_URL: database.url,
+				SECRETS_KEY: TEST_SECRETS_KEY,
+				INSTANCE_ADMIN_SERVICE_ACCOUNTS: admin.id,
+				PLUGIN_ARTIFACT_MAX_BYTES: String(fitting.byteLength),
+			},
+			randomBytes: sharedCountingRandomBytes(),
+			readSecretFile: () => {
+				throw new Error("no secret files expected");
+			},
+		});
+		if (!loaded.valid)
+			throw new Error(`invalid config: ${JSON.stringify(loaded.issues)}`);
+
+		const source = startFakeSource();
+		cleanups.push(() => source.stop());
+		source.serve("acme-fitting-1.0.0.tar.gz", fitting);
+		source.serve("acme-oversized-1.0.0.tar.gz", oversized);
+		source.serve(
+			"workbench-source.json",
+			JSON.stringify({
+				format: 1,
+				publisher: "acme",
+				plugins: [
+					{
+						id: "acme/fitting",
+						version: "1.0.0",
+						artifact: {
+							url: source.urlOf("acme-fitting-1.0.0.tar.gz").href,
+							sha256: sha256Of(fitting),
+						},
+					},
+					{
+						id: "acme/oversized",
+						version: "1.0.0",
+						artifact: {
+							url: source.urlOf("acme-oversized-1.0.0.tar.gz").href,
+							sha256: sha256Of(oversized),
+						},
+					},
+				],
+				signature: null,
+			}),
+		);
+
+		const pool = new SQL(database.url, { max: 2 });
+		cleanups.push(() => pool.close());
+		let ids = 0;
+		const composed = await composeInstance({
+			sql: pool,
+			cancellation: database.cancellation,
+			instance: {
+				operations: registerOperations(
+					coreOperations({
+						settings: NO_SETTINGS,
+						linkTypes: NO_LINK_TYPES,
+						overrides: NO_OVERRIDES,
+						registrations: NO_REGISTRATIONS,
+						attempted: NO_ATTEMPTED_PLUGINS,
+						workbenchVersion: WORKBENCH_VERSION,
+					}),
+				),
+				settings: NO_SETTINGS,
+				services: NO_SERVICES,
+				contributions: NO_CONTRIBUTIONS,
+				events: registerEvents({ active: [], notActive: [] }),
+				jobs: registerJobs([], []),
+				hasCoreSchema: () => true,
+				activePlugins: () => [],
+			},
+			config: loaded.config,
+			now: () => NOW,
+			newId: () => {
+				ids += 1;
+				return `00000000-0000-4000-a000-${String(ids).padStart(12, "0")}`;
+			},
+			random: () => 0.5,
+			randomBytes: sharedCountingRandomBytes(),
+			oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
+			sourceFetch: source.fetch,
+			pluginClients: new Map(),
+			setTimer: manualTimer().setTimer,
+			restartRequested: () => {},
+			logger,
+		});
+		cleanups.push(async () => {
+			await composed.eventDelivery.stop();
+			await composed.jobQueue.stop();
+		});
+
+		const call = (operation: string, input: unknown) =>
+			composed.api.pipeline.invoke({
+				operation,
+				actor: admin,
+				apiToken: null,
+				idempotencyKey: null,
+				workspace: null,
+				input,
+				correlationId: "req-1",
+			});
+
+		expect(
+			await call("core.addSource", {
+				url: source.urlOf("workbench-source.json").href,
+			}),
+		).toMatchObject({ ok: true });
+
+		expect(
+			await call("core.installPlugin", {
+				plugin: "acme/fitting",
+				version: "1.0.0",
+				digest: sha256Of(fitting),
+				isFullAccessAcknowledged: true,
+			}),
+		).toMatchObject({ ok: true });
+
+		expect(
+			await call("core.installPlugin", {
+				plugin: "acme/oversized",
+				version: "1.0.0",
+				digest: sha256Of(oversized),
+				isFullAccessAcknowledged: true,
+			}),
+		).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_too_large",
+				detail: expect.stringContaining(String(fitting.byteLength)),
+			},
+		});
 	});
 });

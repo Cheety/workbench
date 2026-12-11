@@ -12,7 +12,7 @@ import {
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
-import { verifyArtifact } from "./plugin-artifacts.ts";
+import { verifyArtifactDescription } from "./plugin-artifacts.ts";
 import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
 import {
 	comparePluginIds,
@@ -262,7 +262,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 				FROM core.plugins
 				WHERE publisher = ${publisher} AND name = ${name}`),
 		]);
-		const requires = Object.entries(requirementsOf(target, loaded));
+		const requires = Object.entries(await requirementsOf(target, loaded));
 		if (requires.length === 0) return [];
 		const installed = new Map(
 			z
@@ -451,12 +451,14 @@ export async function activeRequirementsOn(
 			FROM core.plugins
 			WHERE active`,
 	);
-	return active
-		.flatMap((row) => {
-			const range = requirementsOf(row, loaded)[plugin];
-			return range === undefined ? [] : [{ plugin: row.plugin, range }];
-		})
-		.toSorted((left, right) => comparePluginIds(left.plugin, right.plugin));
+	const requirements: ActiveRequirement[] = [];
+	for (const row of active) {
+		const range = (await requirementsOf(row, loaded))[plugin];
+		if (range !== undefined) requirements.push({ plugin: row.plugin, range });
+	}
+	return requirements.toSorted((left, right) =>
+		comparePluginIds(left.plugin, right.plugin),
+	);
 }
 
 export async function activePluginsRequiring(
@@ -469,11 +471,11 @@ export async function activePluginsRequiring(
 	);
 }
 
-function requirementsOf(
+async function requirementsOf(
 	row: ArtifactRow,
 	loaded: readonly LoadedPlugin[],
-): Requirements {
-	const described = describedRequirements(row);
+): Promise<Requirements> {
+	const described = await describedRequirements(row);
 	if (described !== undefined) return described;
 	return (
 		loaded.find((running) => running.plugin === row.plugin)?.requires ??
@@ -481,14 +483,18 @@ function requirementsOf(
 	);
 }
 
-function describedRequirements({
+async function describedRequirements({
 	plugin,
 	version,
 	artifact,
-}: ArtifactRow): Requirements | undefined {
+}: ArtifactRow): Promise<Requirements | undefined> {
 	try {
-		return verifyArtifact(artifact, { pluginId: plugin, version }).description
-			.requires;
+		return (
+			await verifyArtifactDescription(artifact, {
+				pluginId: plugin,
+				version,
+			})
+		).requires;
 	} catch (error) {
 		if (
 			error instanceof InvalidArtifactError ||

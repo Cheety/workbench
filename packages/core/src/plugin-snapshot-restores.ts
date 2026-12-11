@@ -167,10 +167,12 @@ export async function migrationsToRestore(
 				WHERE snapshot_id = ${snapshot.id}::bigint AND relation = 'core.migrations'`,
 		)
 		.map(({ migration }) => migration);
-	const migrations = migrationsInArtifact(snapshot.artifact, {
-		pluginId: plugin,
-		version: snapshot.version,
-	}).filter(({ name }) => applied.includes(name));
+	const migrations = (
+		await migrationsInArtifact(snapshot.artifact, {
+			pluginId: plugin,
+			version: snapshot.version,
+		})
+	).filter(({ name }) => applied.includes(name));
 	const missing = applied.filter(
 		(name) => !migrations.some((migration) => migration.name === name),
 	);

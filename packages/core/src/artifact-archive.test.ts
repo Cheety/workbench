@@ -4,6 +4,7 @@ import {
 	InvalidArtifactError,
 	MAX_ARTIFACT_ARCHIVE_BYTES,
 	readArtifactArchive,
+	scanArtifactArchive,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
 import {
@@ -76,19 +77,19 @@ describe("the path rule for an entry of an artifact", () => {
 });
 
 describe("reading an artifact archive", () => {
-	test("returns every file by its path", () => {
+	test("returns every file by its path", async () => {
 		const archive = tarball([
 			{ path: "artifact.json", content: '{"format":1}' },
 			{ path: "server/plugin.js", content: "export default {};" },
 		]);
 
-		expect(contentsOf(readArtifactArchive(archive))).toEqual({
+		expect(contentsOf(await readArtifactArchive(archive))).toEqual({
 			"artifact.json": '{"format":1}',
 			"server/plugin.js": "export default {};",
 		});
 	});
 
-	test("takes a long path from a pax header and joins the ustar prefix", () => {
+	test("takes a long path from a pax header and joins the ustar prefix", async () => {
 		const long = `client/${"a".repeat(120)}.js`;
 		const archive = tarball([
 			paxPath(long),
@@ -96,19 +97,19 @@ describe("reading an artifact archive", () => {
 			{ prefix: "migrations", path: "0001_tables.sql", content: "create" },
 		]);
 
-		expect(contentsOf(readArtifactArchive(archive))).toEqual({
+		expect(contentsOf(await readArtifactArchive(archive))).toEqual({
 			[long]: "long",
 			"migrations/0001_tables.sql": "create",
 		});
 	});
 
-	test("skips directories", () => {
+	test("skips directories", async () => {
 		const archive = tarball([
 			{ path: "server/", type: "5" },
 			{ path: "server/plugin.js", content: "code" },
 		]);
 
-		expect([...readArtifactArchive(archive).keys()]).toEqual([
+		expect([...(await readArtifactArchive(archive)).keys()]).toEqual([
 			"server/plugin.js",
 		]);
 	});
@@ -135,8 +136,8 @@ describe("reading an artifact archive", () => {
 				{ path: "server/plugin.js", content: "second" },
 			],
 		],
-	] as const)("rejects an archive with %s as unsafe", (_, entries) => {
-		expect(() => readArtifactArchive(tarball(entries))).toThrow(
+	] as const)("rejects an archive with %s as unsafe", async (_, entries) => {
+		await expect(readArtifactArchive(tarball(entries))).rejects.toThrow(
 			UnsafeArtifactError,
 		);
 	});
@@ -154,20 +155,22 @@ describe("reading an artifact archive", () => {
 			"a file is a directory further up",
 			["client/chunks", "client/chunks/a/b.js"],
 		],
-	])("rejects an archive in which %s as invalid", (_, paths) => {
+	])("rejects an archive in which %s as invalid", async (_, paths) => {
 		const archive = tarball(paths.map((path) => ({ path, content: "x" })));
 
-		expect(() => readArtifactArchive(archive)).toThrow(InvalidArtifactError);
-	});
-
-	test("rejects bytes that are not gzip as invalid", () => {
-		expect(() => readArtifactArchive(tarArchive([]))).toThrow(
+		await expect(readArtifactArchive(archive)).rejects.toThrow(
 			InvalidArtifactError,
 		);
 	});
 
-	test("names what the decompression reported as the cause of the rejection", () => {
-		expect(() => readArtifactArchive(tarArchive([]))).toThrow(
+	test("rejects bytes that are not gzip as invalid", async () => {
+		await expect(readArtifactArchive(tarArchive([]))).rejects.toThrow(
+			InvalidArtifactError,
+		);
+	});
+
+	test("names what the decompression reported as the cause of the rejection", async () => {
+		await expect(readArtifactArchive(tarArchive([]))).rejects.toThrow(
 			expect.objectContaining({
 				name: "InvalidArtifactError",
 				cause: expect.any(Error),
@@ -175,38 +178,150 @@ describe("reading an artifact archive", () => {
 		);
 	});
 
-	test("rejects an archive that decompresses to more than the bound as invalid", () => {
+	test("rejects an archive that decompresses to more than the bound as too large", async () => {
 		const bomb = gzippedZeros(MAX_ARTIFACT_ARCHIVE_BYTES + 1);
 
-		expect(() => readArtifactArchive(bomb)).toThrow(
+		await expect(readArtifactArchive(bomb)).rejects.toThrow(
 			expect.objectContaining({
 				name: "InvalidArtifactError",
+				kind: "too_large",
+				reason: "invalid_artifact",
 				message: expect.stringContaining("more than"),
-				cause: expect.any(RangeError),
 			}),
 		);
 	});
 
-	test("rejects a header with a wrong checksum as invalid", () => {
+	test("yields to the event loop while decompressing a large archive", async () => {
+		const large = tarball([
+			{ path: "client/bundle.js", content: new Uint8Array(16 * 1024 * 1024) },
+		]);
+		let turns = 0;
+		let done = false;
+		const tick = () => {
+			if (done) return;
+			turns += 1;
+			setImmediate(tick);
+		};
+		setImmediate(tick);
+		try {
+			await readArtifactArchive(large);
+		} finally {
+			done = true;
+		}
+
+		expect(turns).toBeGreaterThan(1);
+	});
+
+	test("rejects a header with a wrong checksum as invalid", async () => {
 		const archive = tarArchive([{ path: "artifact.json", content: "{}" }]);
 		archive[0] = "b".charCodeAt(0);
 
-		expect(() => readArtifactArchive(Bun.gzipSync(archive))).toThrow(
+		await expect(readArtifactArchive(Bun.gzipSync(archive))).rejects.toThrow(
 			InvalidArtifactError,
 		);
 	});
 
-	test("rejects an archive that ends inside a file as invalid", () => {
+	test("rejects an archive that ends inside a file as invalid", async () => {
 		const archive = tarArchive([{ path: "artifact.json", content: "{}" }]);
 
-		expect(() =>
+		await expect(
 			readArtifactArchive(Bun.gzipSync(archive.subarray(0, 512))),
-		).toThrow(InvalidArtifactError);
+		).rejects.toThrow(InvalidArtifactError);
 	});
 
-	test("rejects with the reason invalid_artifact", () => {
-		expect(() => readArtifactArchive(new Uint8Array([1, 2, 3]))).toThrow(
-			expect.objectContaining({ reason: "invalid_artifact" }),
+	test("rejects with the reason invalid_artifact", async () => {
+		await expect(
+			readArtifactArchive(new Uint8Array([1, 2, 3])),
+		).rejects.toThrow(expect.objectContaining({ reason: "invalid_artifact" }));
+	});
+});
+
+describe("scanning an artifact archive", () => {
+	test("skips buffering unselected entries while returning every file path and checking skipped paths", async () => {
+		const archive = tarball([
+			{ path: "artifact.json", content: '{"format":1}' },
+			{ path: "client/bundle.js", content: "console.log('ignored');" },
+			{ path: "server/plugin.js", content: "export default {};" },
+		]);
+		const buffered = new Map<string, string>();
+		const offeredSizes: Record<string, number> = {};
+
+		const paths = await scanArtifactArchive(archive, ({ path, size }) => {
+			offeredSizes[path] = size;
+			return path === "artifact.json"
+				? (content) => buffered.set(path, text.decode(content))
+				: null;
+		});
+
+		expect([...paths]).toEqual([
+			"artifact.json",
+			"client/bundle.js",
+			"server/plugin.js",
+		]);
+		expect(offeredSizes).toEqual({
+			"artifact.json": 12,
+			"client/bundle.js": 23,
+			"server/plugin.js": 18,
+		});
+		expect(Object.fromEntries(buffered)).toEqual({
+			"artifact.json": '{"format":1}',
+		});
+	});
+
+	test("still rejects duplicate or conflicting skipped entries", async () => {
+		const duplicate = tarball([
+			{ path: "client/a.js", content: "1" },
+			{ path: "client/a.js", content: "2" },
+		]);
+		const fileAsDir = tarball([
+			{ path: "client/a", content: "1" },
+			{ path: "client/a/b.js", content: "2" },
+		]);
+
+		await expect(scanArtifactArchive(duplicate, () => null)).rejects.toThrow(
+			UnsafeArtifactError,
+		);
+		await expect(scanArtifactArchive(fileAsDir, () => null)).rejects.toThrow(
+			InvalidArtifactError,
+		);
+	});
+
+	test("rejects an archive whose tar header claims more bytes than remain without allocating that size", async () => {
+		const archive = tarArchive([{ path: "artifact.json", content: "short" }]);
+		// Claim a size of 1 GiB (octal 10000000000) in the header and update checksum.
+		const encoder = new TextEncoder();
+		archive.set(encoder.encode("10000000000\0"), 124);
+		archive.set(encoder.encode("        "), 148);
+		const checksum = archive
+			.subarray(0, 512)
+			.reduce((sum, byte) => sum + byte, 0);
+		archive.set(
+			encoder.encode(`${checksum.toString(8).padStart(6, "0")}\0 `),
+			148,
+		);
+
+		await expect(
+			scanArtifactArchive(Bun.gzipSync(archive), () => () => {}),
+		).rejects.toThrow(
+			expect.objectContaining({
+				name: "InvalidArtifactError",
+				message: expect.stringContaining("ends inside an entry"),
+			}),
+		);
+	});
+
+	test("rejects an archive that hides a gzip bomb after the tar end marker", async () => {
+		const valid = tarball([{ path: "artifact.json", content: "{}" }]);
+		const trailingBomb = gzippedZeros(MAX_ARTIFACT_ARCHIVE_BYTES + 1);
+		const combined = new Uint8Array(valid.byteLength + trailingBomb.byteLength);
+		combined.set(valid, 0);
+		combined.set(trailingBomb, valid.byteLength);
+
+		await expect(scanArtifactArchive(combined, () => null)).rejects.toThrow(
+			expect.objectContaining({
+				name: "InvalidArtifactError",
+				kind: "too_large",
+			}),
 		);
 	});
 });

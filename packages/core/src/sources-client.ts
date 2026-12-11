@@ -85,7 +85,10 @@ const sourceSchema = z
 				requires: z.record(z.string(), z.string()).optional(),
 				optional: z.record(z.string(), z.string()).optional(),
 				artifact: z.object({
-					url: z.url({ protocol: /^https?$/ }),
+					url: z.url({ protocol: /^https?$/ }).refine((value) => {
+						const parsed = new URL(value);
+						return parsed.username === "" && parsed.password === "";
+					}, "An artifact URL may not hold credentials"),
 					sha256: sha256Digest,
 				}),
 			}),
@@ -259,6 +262,11 @@ async function followed(
 				`${url.href} redirects more than ${MAX_REDIRECTS} times`,
 			);
 		const next = URL.parse(location, current.href);
+		if (next !== null && (next.username !== "" || next.password !== ""))
+			return failed(
+				"not_served",
+				`${url.href} redirects to a URL with credentials`,
+			);
 		if (
 			next === null ||
 			(next.protocol !== "http:" && next.protocol !== "https:")
@@ -308,6 +316,7 @@ async function readLimited(
 		if (length > maxBytes) return null;
 		chunks.push(chunk);
 	}
+	if (chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
 	const bytes = new Uint8Array(length);
 	let offset = 0;
 	for (const chunk of chunks) {
