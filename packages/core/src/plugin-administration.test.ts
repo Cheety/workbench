@@ -11,6 +11,7 @@ import {
 	type OperationInvocation,
 	type OperationInvoker,
 } from "@workbench/sdk";
+import { SQL } from "bun";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
@@ -285,6 +286,7 @@ async function startWithInstalledFromSource() {
 	const rawHarness = await startOperationHarness({
 		plugins: [],
 		instanceAdmins: [ADMIN],
+		connections: 4,
 		sources: sourcesClientOf({
 			fetch: source.fetch,
 			setTimer: manualTimer().setTimer,
@@ -335,6 +337,69 @@ async function isMarkedActive(
 		SELECT active FROM core.plugins
 		WHERE publisher = ${publisher} AND name = ${name}`;
 	return z.object({ active: z.boolean() }).parse(row).active;
+}
+
+const pidRow = z.object({ pid: z.number() });
+
+async function holdAdvisoryLock(
+	databaseUrl: string,
+	lockKey: number,
+): Promise<{ readonly pid: number; release(): Promise<void> }> {
+	const sql = new SQL(databaseUrl, { max: 1 });
+	const ready = Promise.withResolvers<number>();
+	const released = Promise.withResolvers<void>();
+	const transaction = sql.begin(async (tx) => {
+		const [row] = z
+			.tuple([pidRow])
+			.parse([...(await tx`SELECT pg_backend_pid() AS pid`)]);
+		await tx`SELECT pg_advisory_xact_lock(${lockKey})`;
+		ready.resolve(row.pid);
+		await released.promise;
+	});
+	transaction.catch((error: unknown) => ready.reject(error));
+	let releasing: Promise<void> | undefined;
+	const release = () => {
+		releasing ??= (async () => {
+			released.resolve();
+			await Promise.allSettled([transaction]);
+			await sql.close();
+		})();
+		return releasing;
+	};
+	try {
+		return { pid: await ready.promise, release };
+	} catch (error) {
+		await release();
+		throw error;
+	}
+}
+
+async function untilBlockedBy(
+	sql: SQL,
+	blockerPid: number,
+	operation: Promise<OperationResult>,
+): Promise<number> {
+	let hasEnded = false;
+	void operation.then(
+		() => {
+			hasEnded = true;
+		},
+		() => {
+			hasEnded = true;
+		},
+	);
+	while (!hasEnded) {
+		const [waiting] = z.array(pidRow).parse(
+			await sql`
+				SELECT pid::integer AS pid FROM pg_stat_activity
+				WHERE datname = current_database()
+					AND ${blockerPid}::integer = ANY(pg_blocking_pids(pid))`,
+		);
+		if (waiting !== undefined) return waiting.pid;
+	}
+	throw new Error(
+		`operation finished before blocking on backend ${blockerPid}`,
+	);
 }
 
 describe("deactivating a plugin", () => {
@@ -556,6 +621,69 @@ describe("activating a plugin", () => {
 			isMarkedActive: true,
 			isRestartPending: false,
 		});
+	});
+
+	test("serializes activating a plugin with removing its source without deadlocking", async () => {
+		const { harness, sourceUrl } = await startWithInstalledFromSource();
+		await harness.sql`
+			CREATE FUNCTION pause_after_marking_plugin() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN PERFORM pg_advisory_xact_lock(77127); RETURN NEW; END $$`;
+		await harness.sql`
+			CREATE TRIGGER pause_after_marking_plugin AFTER UPDATE ON core.plugins FOR EACH ROW
+			WHEN (NEW.active IS DISTINCT FROM OLD.active)
+			EXECUTE FUNCTION pause_after_marking_plugin()`;
+		const blocker = await holdAdvisoryLock(harness.databaseUrl, 77127);
+		let activated: unknown;
+		let removed: unknown;
+		try {
+			const activating = call(harness, ADMIN, "core.activatePlugin", {
+				plugin: ATLAS,
+			});
+			const activatingPid = await untilBlockedBy(
+				harness.sql,
+				blocker.pid,
+				activating,
+			);
+			const removing = call(harness, ADMIN, "core.removeSource", {
+				publisher: "globex",
+			});
+			await untilBlockedBy(harness.sql, activatingPid, removing);
+			await blocker.release();
+			[activated, removed] = await Promise.all([
+				succeeded(activating),
+				succeeded(removing),
+			]);
+		} finally {
+			await blocker.release();
+		}
+
+		expect(activated).toEqual({
+			plugin: ATLAS,
+			version: "1.0.0",
+			digest: ATLAS_DIGEST,
+			source: { publisher: "globex", url: sourceUrl },
+			isMarkedActive: true,
+			isRestartPending: true,
+		});
+		expect(removed).toEqual({ publisher: "globex", url: sourceUrl });
+		const { entries } = listedAuditEntries.parse(await auditEntries(harness));
+		expect(entries).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					operation: "core.activatePlugin",
+					actor: ADMIN,
+					result: "succeeded",
+					plugin: { plugin: ATLAS, version: "1.0.0", digest: ATLAS_DIGEST },
+					source: { publisher: "globex", url: sourceUrl },
+				}),
+				expect.objectContaining({
+					operation: "core.removeSource",
+					actor: ADMIN,
+					result: "succeeded",
+					source: { publisher: "globex", url: sourceUrl },
+				}),
+			]),
+		);
 	});
 });
 

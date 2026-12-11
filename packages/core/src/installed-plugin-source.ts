@@ -25,8 +25,7 @@ export async function findInstalledPluginSource(
 				JOIN core.plugin_sources ON plugin_sources.id = plugins.source_id
 				WHERE plugins.publisher = ${publisher}
 					AND plugins.name = ${name}
-					AND plugins.source = 'added'
-				FOR SHARE OF plugin_sources`,
+					AND plugins.source = 'added'`,
 		);
 	return source ?? null;
 }
