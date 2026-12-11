@@ -277,6 +277,55 @@ describe("instance start", () => {
 		expect(await plugins.deactivate()).toBe("incomplete");
 	});
 
+	test.each<[string, (plugins: StartedPlugins) => Partial<InstanceStartSteps>]>(
+		[
+			[
+				"the schema of a plugin is not migrated",
+				(plugins) => ({
+					startPlugins: async () => ({
+						...plugins,
+						failures: [MIGRATION_FAILED],
+					}),
+				}),
+			],
+			[
+				"the plugin service accounts cannot be provided",
+				(plugins) => ({
+					startPlugins: async () => plugins,
+					providePluginServiceAccounts: () =>
+						Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+				}),
+			],
+		],
+	)(
+		"deactivates the started plugins and reports an incomplete deactivation when %s",
+		async (_, failing) => {
+			let deactivated = false;
+			const started: StartedPlugins = {
+				...pluginsWith(),
+				active: ["acme/board"],
+				deactivate: async () => {
+					deactivated = true;
+					return "clean";
+				},
+			};
+			const instance = createInstanceStart(
+				steps(failing(started)),
+				recordingLogger().logger,
+			);
+
+			const plugins = await instance.run();
+
+			expect({
+				deactivation: await plugins.deactivate(),
+				deactivated,
+			}).toEqual({
+				deactivation: "incomplete",
+				deactivated: true,
+			});
+		},
+	);
+
 	test("provides the plugin service accounts of the active plugins before it switches to their registries and reports started", async () => {
 		const provision = pendingStep<void>();
 		const provided: (readonly string[])[] = [];

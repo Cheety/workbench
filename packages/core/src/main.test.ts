@@ -695,6 +695,47 @@ describe("instance start", () => {
 		);
 		expect(exitCode).toBe(0);
 	});
+
+	test("reports not ready, logs why, deactivates active plugins and exits with 1 on SIGTERM when the plugin service accounts cannot be provided", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/default-layout",
+		]);
+		await database.sql.unsafe(
+			"ALTER TABLE core.service_accounts ADD CONSTRAINT reject_plugin_service_accounts CHECK (plugin IS NULL)",
+		);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		});
+		const log = readLog(instance.stdout);
+
+		const startup = await log.until("instance failed to start");
+		const ready = await fetch(
+			`http://127.0.0.1:${serverStarted(startup).port}/health/ready`,
+		);
+		instance.kill("SIGTERM");
+		const exitCode = await instance.exited;
+		const shutdown = await log.rest();
+
+		expect(startup).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "plugin_service_accounts_not_provided",
+			}),
+		);
+		expect(ready.status).toBe(503);
+		expect(shutdown).toContainEqual(
+			expect.objectContaining({
+				level: "info",
+				message: "plugin deactivated",
+				plugin: "workbench/default-layout",
+			}),
+		);
+		expect(exitCode).toBe(1);
+	});
 });
 
 describe("the client bundle of an instance", () => {
@@ -1806,6 +1847,57 @@ describe("migrations at start", () => {
 			}),
 		);
 		expect(ready.status).toBe(503);
+		expect(exitCode).toBe(1);
+	});
+
+	test("report not ready, log why, deactivate active plugins and exit with 1 on SIGTERM when a plugin migration fails", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/default-layout",
+			"workbench/reference",
+		]);
+		const [firstMigration] = await referenceMigrationsOnDisk();
+		await database.sql.begin(async (transaction) => {
+			await transaction.unsafe(
+				`CREATE SCHEMA ${REFERENCE_SCHEMA}; SET LOCAL search_path TO ${REFERENCE_SCHEMA}`,
+			);
+			await transaction.unsafe(
+				await Bun.file(
+					`${REFERENCE_MIGRATIONS_DIRECTORY}${firstMigration}`,
+				).text(),
+			);
+		});
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		});
+		const log = readLog(instance.stdout);
+
+		const startup = await log.until("instance failed to start");
+		const ready = await fetch(
+			`http://127.0.0.1:${serverStarted(startup).port}/health/ready`,
+		);
+		instance.kill("SIGTERM");
+		const exitCode = await instance.exited;
+		const shutdown = await log.rest();
+
+		expect(startup).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "plugin_schema_not_migrated",
+				plugins: ["workbench/reference"],
+			}),
+		);
+		expect(ready.status).toBe(503);
+		expect(shutdown).toContainEqual(
+			expect.objectContaining({
+				level: "info",
+				message: "plugin deactivated",
+				plugin: "workbench/default-layout",
+			}),
+		);
 		expect(exitCode).toBe(1);
 	});
 });

@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { definePlugin, type PluginDefinition } from "@workbench/sdk";
+import {
+	DATABASE_CAPABILITY,
+	definePlugin,
+	type PluginDefinition,
+} from "@workbench/sdk";
 import { createInstanceStart } from "./instance-start.ts";
-import { type RunningPlugins, startPlugins } from "./kernel.ts";
+import {
+	type MigrateSchemas,
+	type RunningPlugins,
+	startPlugins,
+} from "./kernel.ts";
 import type { Logger } from "./logger.ts";
+import { pluginSchemaName } from "./plugin-id.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
 import type { CoreSchemaMigration } from "./schema-migrations.ts";
 import {
@@ -70,6 +79,10 @@ function loopWithPassRunning(
 function startedPlugins(
 	definitions: readonly PluginDefinition[],
 	logger: Logger,
+	migrateSchemas: MigrateSchemas = async () => ({
+		stopped: false,
+		outcomes: [],
+	}),
 ): Promise<RunningPlugins> {
 	return startPlugins({
 		discover: async () => ({
@@ -84,7 +97,7 @@ function startedPlugins(
 		}),
 		enabledPlugins: definitions.map((definition) => definition.manifest.name),
 		capabilityProviders: {},
-		migrateSchemas: async () => ({ stopped: false, outcomes: [] }),
+		migrateSchemas,
 		hookTimeout: { ms: 10_000, setTimer: manualTimer().setTimer },
 		sources: OFFLINE_SOURCES,
 		secretsKey: testSecretsKey(),
@@ -814,4 +827,149 @@ describe("failed core schema migration", () => {
 			]);
 		},
 	);
+});
+
+describe("failed plugin schema migration", () => {
+	test("of an instance is logged once, and the shutdown deactivates the started plugins and exits with 1", async () => {
+		const { logger, entries } = recordingLogger();
+		const journal: string[] = [];
+		const instance = createInstanceStart(
+			{
+				waitForDatabase: async () => "reachable",
+				migrateCoreSchema: async () => "migrated",
+				startPlugins: async () => ({
+					...(await startedPlugins(
+						[
+							definePlugin({
+								manifest: { name: "acme/board" },
+								deactivate: async () => {
+									journal.push("acme/board deactivated");
+								},
+							}),
+							definePlugin({
+								manifest: {
+									name: "acme/notes",
+									capabilities: [DATABASE_CAPABILITY],
+								},
+							}),
+						],
+						logger,
+						async () => ({
+							stopped: false,
+							outcomes: [
+								{
+									schema: pluginSchemaName("acme/notes"),
+									migrated: false,
+									applied: [],
+									detail:
+										"migration 0001_create_notes.sql failed: syntax error",
+								},
+							],
+						}),
+					)),
+					clients: new Map(),
+					files: new Map(),
+				}),
+				providePluginServiceAccounts: async () => {},
+			},
+			logger,
+		);
+		const plugins = reportFailedStart(instance.run(), logger);
+
+		const exitCode = await shutDownInstance(
+			{
+				stopStartingPlugins: instance.stop,
+				realtime: STOPPED_REALTIME,
+				eventDelivery: { stop: async () => {} },
+				jobQueue: { stop: async () => {} },
+				database: {
+					close: async () => {
+						journal.push("database closed");
+					},
+				},
+				server: { stop: async () => {} },
+				plugins,
+			},
+			logger,
+		);
+
+		expect(exitCode).toBe(1);
+		expect(journal).toEqual(["acme/board deactivated", "database closed"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "plugin_schema_not_migrated",
+				plugins: ["acme/notes"],
+			}),
+		);
+		expect(
+			entries.filter((entry) => entry.message === "instance failed to start"),
+		).toHaveLength(1);
+	});
+});
+
+describe("unprovided plugin service accounts", () => {
+	test("of an instance are logged once, and the shutdown deactivates the started plugins and exits with 1", async () => {
+		const { logger, entries } = recordingLogger();
+		const journal: string[] = [];
+		const instance = createInstanceStart(
+			{
+				waitForDatabase: async () => "reachable",
+				migrateCoreSchema: async () => "migrated",
+				startPlugins: async () => ({
+					...(await startedPlugins(
+						[
+							definePlugin({
+								manifest: { name: "acme/board" },
+								deactivate: async () => {
+									journal.push("acme/board deactivated");
+								},
+							}),
+						],
+						logger,
+					)),
+					clients: new Map(),
+					files: new Map(),
+				}),
+				providePluginServiceAccounts: () =>
+					Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+			},
+			logger,
+		);
+		const plugins = reportFailedStart(instance.run(), logger);
+
+		const exitCode = await shutDownInstance(
+			{
+				stopStartingPlugins: instance.stop,
+				realtime: STOPPED_REALTIME,
+				eventDelivery: { stop: async () => {} },
+				jobQueue: { stop: async () => {} },
+				database: {
+					close: async () => {
+						journal.push("database closed");
+					},
+				},
+				server: { stop: async () => {} },
+				plugins,
+			},
+			logger,
+		);
+
+		expect(exitCode).toBe(1);
+		expect(journal).toEqual(["acme/board deactivated", "database closed"]);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "plugin_service_accounts_not_provided",
+				error: expect.objectContaining({
+					message: "connect ECONNREFUSED 127.0.0.1:5432",
+				}),
+			}),
+		);
+		expect(
+			entries.filter((entry) => entry.message === "instance failed to start"),
+		).toHaveLength(1);
+	});
 });
