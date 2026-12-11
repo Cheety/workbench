@@ -69,7 +69,7 @@ export function CommandPalette({
 				setQuery("");
 				setActive(0);
 			}}
-			className="m-auto mt-[15vh] w-[min(36rem,95vw)] rounded-lg border bg-background p-4 text-foreground text-sm shadow-lg backdrop:bg-black/40"
+			className="m-auto mt-[15vh] max-h-[82vh] w-[min(36rem,95vw)] overflow-y-auto rounded-lg border bg-background p-4 text-foreground text-sm shadow-lg backdrop:bg-black/40"
 		>
 			<h2 id={headingId} className="mb-3 font-semibold">
 				{messages.commands}
@@ -111,7 +111,7 @@ export function CommandPalette({
 							onKeyDown={(event) => {
 								if (event.key === "Enter") run(command);
 							}}
-							className="flex cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1 aria-selected:bg-accent aria-selected:text-accent-foreground"
+							className="flex min-h-8 cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md px-2 py-1 hyphens-auto wrap-anywhere aria-selected:bg-accent aria-selected:text-accent-foreground"
 						>
 							<span>{command.title}</span>
 							{shortcut === null ? null : (

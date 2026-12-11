@@ -2411,6 +2411,70 @@ describe("the command palette in a browser", () => {
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
+
+	test(
+		"offers to reload when the chunk of a command was dropped with a new release, and runs the command after the reload",
+		async () => {
+			const workspace = await createWorkspace("Released command", [
+				{ user: commanderId, role: "editor" },
+			]);
+			const page = await openShell("en-US", inWorkspace(shellUrl, workspace));
+			const knowCurrentRelease = await knowChunkOfAnEarlierRelease(
+				page,
+				"workbench/reference",
+			);
+			await logInByKeyboard(page, COMMANDER);
+			await untilCreateNoteOffered(page);
+
+			await runFromPalette(page, "create");
+
+			const commandBar = page.getByRole("region", {
+				name: "Commands and settings of the shell",
+			});
+			await commandBar
+				.getByRole("status")
+				.filter({
+					hasText:
+						"Create a note: The Workbench was updated. Reload the page to load this plugin.",
+				})
+				.waitFor();
+			const reload = commandBar.getByRole("button", {
+				name: "Reload",
+				exact: true,
+			});
+			await reload.waitFor();
+			const violations = await wcagViolations(page);
+			const notesBeforeReload = await notesIn(workspace);
+			await knowCurrentRelease();
+			await reload.focus();
+			await Promise.all([
+				page.waitForEvent("load"),
+				page.keyboard.press("Enter"),
+			]);
+			await page
+				.getByRole("main")
+				.getByRole("heading", { name: "Reference", exact: true })
+				.waitFor();
+			await untilCreateNoteOffered(page);
+			await runFromPalette(page, "create");
+			await untilCommandSays(page, "Create a note: done.");
+
+			expect({
+				violations,
+				notesBeforeReload,
+				reloadButtonsAfter: await commandBar
+					.getByRole("button", { name: "Reload", exact: true })
+					.count(),
+				notesAfter: await notesIn(workspace),
+			}).toEqual({
+				violations: [],
+				notesBeforeReload: 0,
+				reloadButtonsAfter: 0,
+				notesAfter: 1,
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
 });
 
 describe("the keyboard shortcuts in a browser", () => {
