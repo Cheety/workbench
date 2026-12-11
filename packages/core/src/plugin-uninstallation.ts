@@ -2,9 +2,14 @@ import { OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import {
 	AUDITED_PLUGIN_DATA,
+	type AuditedSource,
 	type AuditSubject,
 	NO_AUDIT_SUBJECT,
 } from "./audit-subject.ts";
+import {
+	findInstalledPluginSource,
+	installedPluginSource,
+} from "./installed-plugin-source.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import {
 	type AttemptedPlugins,
@@ -53,7 +58,7 @@ export const uninstalledPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
-	source: z.object({ publisher: z.string(), url: z.string() }).nullable(),
+	source: installedPluginSource,
 	data: z.enum(AUDITED_PLUGIN_DATA),
 	isRestartPending: z.boolean(),
 });
@@ -69,11 +74,7 @@ export const uninstallationPreview = z.object({
 const removedRow = z.object({
 	version: z.string(),
 	digest: z.string(),
-	source_publisher: z.string().nullable(),
-	source_url: z.string().nullable(),
 });
-
-type RemovedRow = z.infer<typeof removedRow>;
 
 const previewedRow = z.object({
 	version: z.string(),
@@ -92,11 +93,6 @@ function stillRequired(
 		"plugin_required",
 		`the plugin ${quote(plugin)} stays installed while the active plugins ${requiring.map(quote).join(", ")} require it; deactivate them first`,
 	);
-}
-
-function sourceOf({ source_publisher, source_url }: RemovedRow) {
-	if (source_publisher === null || source_url === null) return null;
-	return { publisher: source_publisher, url: source_url };
 }
 
 const uninstallationAudit = (
@@ -166,7 +162,7 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 					plugin,
 					version: removed.version,
 					digest: removed.digest,
-					source: sourceOf(removed),
+					source: removed.source,
 					data: CHOSEN_DATA[data],
 					isRestartPending:
 						data === "delete" || wasAttempted(attempted, plugin),
@@ -176,11 +172,18 @@ export function pluginUninstallationOperationsOf(attempted: AttemptedPlugins) {
 	};
 }
 
+type RemovedInstallation = {
+	readonly version: string;
+	readonly digest: string;
+	readonly source: AuditedSource | null;
+};
+
 async function removeInstallation(
 	sql: Sql,
 	plugin: PluginId,
-): Promise<RemovedRow> {
+): Promise<RemovedInstallation> {
 	await sql`LOCK TABLE core.plugins IN SHARE ROW EXCLUSIVE MODE`;
+	const source = await findInstalledPluginSource(sql, plugin);
 	const { publisher, name } = pluginIdParts(plugin);
 	const [removed] = z
 		.array(removedRow)
@@ -189,13 +192,11 @@ async function removeInstallation(
 			await sql`
 				DELETE FROM core.plugins
 				WHERE publisher = ${publisher} AND name = ${name}
-				RETURNING version, digest,
-					(SELECT publisher FROM core.plugin_sources WHERE id = plugins.source_id) AS source_publisher,
-					(SELECT url FROM core.plugin_sources WHERE id = plugins.source_id) AS source_url`,
+				RETURNING version, digest`,
 		);
 	if (removed === undefined) throw pluginNotInstalled(plugin);
 	await notifyInstalledPluginsChanged(sql);
-	return removed;
+	return { ...removed, source };
 }
 
 async function chooseData(
