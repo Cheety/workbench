@@ -66,6 +66,7 @@ export function CommandPalette({
 			ref={dialog}
 			aria-labelledby={headingId}
 			onClose={() => {
+				if (dialog.current?.open) return;
 				setQuery("");
 				setActive(0);
 			}}

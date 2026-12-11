@@ -2161,6 +2161,17 @@ async function runFromPalette(page: Page, query: string): Promise<void> {
 	await page.keyboard.press("Enter");
 }
 
+async function runCreateNoteFromPalette(page: Page): Promise<void> {
+	const palette = await openPalette(page);
+	await palette.getByRole("option", { name: "Create a note" }).waitFor();
+	await page.keyboard.type("create");
+	await palette
+		.getByRole("option", { name: "Create a note", selected: true })
+		.waitFor();
+	await page.keyboard.press("Enter");
+	await palette.waitFor({ state: "hidden" });
+}
+
 async function untilCommandSays(page: Page, text: string): Promise<void> {
 	await page.getByRole("status").filter({ hasText: text }).waitFor();
 }
@@ -2424,9 +2435,7 @@ describe("the command palette in a browser", () => {
 				"workbench/reference",
 			);
 			await logInByKeyboard(page, COMMANDER);
-			await untilCreateNoteOffered(page);
-
-			await runFromPalette(page, "create");
+			await runCreateNoteFromPalette(page);
 
 			const commandBar = page.getByRole("region", {
 				name: "Commands and settings of the shell",
@@ -2455,8 +2464,7 @@ describe("the command palette in a browser", () => {
 				.getByRole("main")
 				.getByRole("heading", { name: "Reference", exact: true })
 				.waitFor();
-			await untilCreateNoteOffered(page);
-			await runFromPalette(page, "create");
+			await runCreateNoteFromPalette(page);
 			await untilCommandSays(page, "Create a note: done.");
 
 			expect({

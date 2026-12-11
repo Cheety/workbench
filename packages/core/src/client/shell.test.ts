@@ -775,6 +775,68 @@ describe("running a command in the shell", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 
+	test(
+		"keeps the typed query and runs the matching command when a stale close event fires on the open palette",
+		async () => {
+			const { context, page } = await openCommandShellPage({
+				session: SESSION,
+				onChunkV1: (route) => problem(route, 404, "route_not_found"),
+				onOperation: (route) => answerOperation(route, { ok: true }),
+			});
+
+			try {
+				await waitUntilCommandsReady(page);
+				await page
+					.getByRole("button", { name: "Commands", exact: true })
+					.click();
+				const palette = page.getByRole("dialog", {
+					name: "Commands",
+					exact: true,
+				});
+				await palette
+					.getByRole("option", {
+						name: "Benutzerkontoeinstellungen synchronisieren",
+					})
+					.waitFor();
+				await page.keyboard.type("synchronisieren");
+				await palette
+					.getByRole("option", {
+						name: "Benutzerkontoeinstellungen synchronisieren",
+						selected: true,
+					})
+					.waitFor();
+
+				await palette.evaluate((el) => el.dispatchEvent(new Event("close")));
+				await page.keyboard.press("Enter");
+				await palette.waitFor({ state: "hidden" });
+
+				const commandBar = page.getByRole("region", {
+					name: "Commands and settings of the shell",
+				});
+				const status = commandBar.getByRole("status");
+				await status
+					.filter({ hasText: "The Workbench was updated." })
+					.waitFor({ timeout: SHELL_SETTLE_TIMEOUT_MS });
+
+				expect({
+					status: await status.textContent(),
+					reloads: await commandBar
+						.getByRole("button", { name: "Reload", exact: true })
+						.count(),
+					reportedErrors: await reportedErrorsOf(page),
+				}).toEqual({
+					status:
+						"Benutzerkontoeinstellungen synchronisieren: The Workbench was updated. Reload the page to load this plugin.",
+					reloads: 1,
+					reportedErrors: "0",
+				});
+			} finally {
+				await context.close();
+			}
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
 	test.each<
 		readonly [
 			string,
