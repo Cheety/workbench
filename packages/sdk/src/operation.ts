@@ -70,9 +70,11 @@ export type OperationContext = {
 	readonly workspace: WorkspaceId;
 	readonly auth: OperationAuth;
 	/**
-	 * Executes parameterized SQL in the operation's transaction (read-only for a
-	 * `"query"`, read-committed for a `"mutation"`) with `search_path` set to
-	 * the plugin's schema.
+	 * Executes parameterized SQL in a `READ COMMITTED` transaction with
+	 * `search_path` set to the plugin's schema: read-only on direct calls to a
+	 * `"query"`, read-write on direct calls to a `"mutation"`, and in a
+	 * savepoint of the calling job's or event handler's read-write transaction
+	 * when invoked via `ctx.invoke`.
 	 */
 	readonly sql: Sql;
 	now(): Date;
