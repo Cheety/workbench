@@ -42,7 +42,6 @@ export type LayoutProps = {
 	readonly layout: LayoutApi;
 };
 
-/** Shell actions available to a client command. */
 export type CommandContext = {
 	/** Shows or opens a view of the calling plugin by its local catalog ID (without `<plugin>.`). */
 	readonly openView: (viewId: string) => void;

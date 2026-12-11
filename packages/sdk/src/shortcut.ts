@@ -86,7 +86,6 @@ function holdsTypingModifier(modifiers: readonly string[]): boolean {
 	return modifiers.some((modifier) => modifier !== "Shift");
 }
 
-/** Whether `text` is a shortcut in its canonical form. */
 export function isShortcut(text: string): text is Shortcut {
 	if (text.length > MAX_SHORTCUT_LENGTH) return false;
 	const parts = text.split("+");

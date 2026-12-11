@@ -8,7 +8,6 @@ export type { CollabDoc } from "../collab.ts";
 export type { ObjectRef } from "../object.ts";
 export type { ObjectPresence, PresenceState } from "../realtime.ts";
 
-/** Callbacks for a workspace channel subscription. */
 export type ChannelSubscriber = {
 	/**
 	 * Called once the subscription is active, and again whenever the shell
