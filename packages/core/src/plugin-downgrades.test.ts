@@ -433,6 +433,20 @@ describe("downgrading a plugin", () => {
 
 	test("answers with null source and omits source in the audit entry once its source is removed", async () => {
 		const instance = await startWithGalleryUpdated();
+		instance.source.serve(
+			"globex-source.json",
+			JSON.stringify({
+				format: 1,
+				publisher: "globex",
+				plugins: [],
+				signature: null,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addSource", {
+				url: instance.source.urlOf("globex-source.json").href,
+			}),
+		);
 		await succeeded(
 			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
 		);
