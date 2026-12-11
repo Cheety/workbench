@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, chromium } from "playwright";
+import { isCompactSize } from "./region-dock.tsx";
 
 const PAGE_ENTRY = new URL(
 	"../testing/strict-docking-page.tsx",
@@ -87,16 +88,16 @@ async function dockedMain(saved: string | null): Promise<DockedMain> {
 	};
 }
 
-beforeAll(async () => {
-	pageScript = await bundledPageScript(PAGE_ENTRY);
-	browser = await chromium.launch();
-}, SETUP_TIMEOUT_MS);
-
-afterAll(async () => {
-	await browser?.close();
-});
-
 describe("a region docked under StrictMode", () => {
+	beforeAll(async () => {
+		pageScript = await bundledPageScript(PAGE_ENTRY);
+		browser = await chromium.launch();
+	}, SETUP_TIMEOUT_MS);
+
+	afterAll(async () => {
+		await browser?.close();
+	});
+
 	test(
 		"offers the layout actions of its view and opens the view once",
 		async () => {
@@ -162,4 +163,21 @@ describe("a region docked under StrictMode", () => {
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
+});
+
+describe("the compact presentation of a view", () => {
+	test.each([
+		[{ width: 256, height: 600 }, true],
+		[{ width: 800, height: 48 }, true],
+		[{ width: 319, height: 600 }, true],
+		[{ width: 800, height: 159 }, true],
+		[{ width: 320, height: 160 }, false],
+		[{ width: 800, height: 600 }, false],
+	])("is chosen for a view of %p: %p", (size, isCompact) => {
+		expect(isCompactSize(size)).toBe(isCompact);
+	});
+
+	test("is not chosen before the view has been laid out", () => {
+		expect(isCompactSize({ width: 0, height: 0 })).toBe(false);
+	});
 });

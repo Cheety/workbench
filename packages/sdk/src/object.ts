@@ -1,14 +1,24 @@
+/**
+ * An object as the calling plugin registers it in the object register: `type`
+ * in camelCase (at most 50 characters), `id` of 1 to 200 characters, and
+ * `title` of 1 to 200 characters after trimming, stored trimmed.
+ */
 export type ObjectRegistration = {
 	readonly type: string;
 	readonly id: string;
 	readonly title: string;
 };
 
+/**
+ * Identifies an object within its owning plugin: `type` in camelCase (at most
+ * 50 characters) and `id` of 1 to 200 characters.
+ */
 export type ObjectKey = {
 	readonly type: string;
 	readonly id: string;
 };
 
+/** Identifies an object across plugins by its owning `plugin` ID and `ObjectKey`. */
 export type ObjectRef = ObjectKey & {
 	readonly plugin: string;
 };

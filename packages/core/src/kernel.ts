@@ -23,6 +23,7 @@ import {
 } from "./discovered-plugins.ts";
 import { type EventRegistry, registerEvents } from "./event-registry.ts";
 import {
+	describeSystemFailure,
 	describeThrown,
 	summarize,
 	type ThrownError,
@@ -52,7 +53,6 @@ import type { SecretsKey } from "./secrets-key.ts";
 import { registerServices, type ServiceRegistry } from "./service-registry.ts";
 import { type DeclaredSettings, declaredSettingsOf } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
-import { describeSystemFailure } from "./system-error.ts";
 
 export type {
 	PluginDiscovery,

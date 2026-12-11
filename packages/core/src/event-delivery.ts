@@ -8,7 +8,7 @@ import type {
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import { fullJitterBackoff } from "./database-wait.ts";
-import { DAY_MS } from "./day.ts";
+import { DAY_MS } from "./durations.ts";
 import type {
 	EventRegistry,
 	RegisteredSubscription,

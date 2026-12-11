@@ -10,7 +10,11 @@ import {
 	IdempotencyKeyReusedError,
 } from "./idempotency-keys.ts";
 import type { Logger } from "./logger.ts";
-import type { OperationFailure, OperationResult } from "./operation-call.ts";
+import {
+	type OperationFailure,
+	type OperationResult,
+	WORKSPACE_NOT_FOUND,
+} from "./operation-call.ts";
 import {
 	type ExecutionDenial,
 	type InstanceOperation,
@@ -20,7 +24,6 @@ import {
 } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
-import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export function unknownOperation(name: string): OperationFailure {
 	return {

@@ -1157,6 +1157,20 @@
 										"plugin": { "type": "string" },
 										"version": { "type": "string" },
 										"digest": { "type": "string" },
+										"source": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"publisher": { "type": "string" },
+														"url": { "type": "string" }
+													},
+													"required": ["publisher", "url"],
+													"additionalProperties": false
+												},
+												{ "type": "null" }
+											]
+										},
 										"isMarkedActive": { "type": "boolean" },
 										"isRestartPending": { "type": "boolean" }
 									},
@@ -1164,6 +1178,7 @@
 										"plugin",
 										"version",
 										"digest",
+										"source",
 										"isMarkedActive",
 										"isRestartPending"
 									],
@@ -3941,6 +3956,20 @@
 										"plugin": { "type": "string" },
 										"version": { "type": "string" },
 										"digest": { "type": "string" },
+										"source": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"publisher": { "type": "string" },
+														"url": { "type": "string" }
+													},
+													"required": ["publisher", "url"],
+													"additionalProperties": false
+												},
+												{ "type": "null" }
+											]
+										},
 										"isMarkedActive": { "type": "boolean" },
 										"isRestartPending": { "type": "boolean" }
 									},
@@ -3948,6 +3977,7 @@
 										"plugin",
 										"version",
 										"digest",
+										"source",
 										"isMarkedActive",
 										"isRestartPending"
 									],
@@ -4947,6 +4977,20 @@
 										"version": { "type": "string" },
 										"digest": { "type": "string" },
 										"replacedVersion": { "type": "string" },
+										"source": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"publisher": { "type": "string" },
+														"url": { "type": "string" }
+													},
+													"required": ["publisher", "url"],
+													"additionalProperties": false
+												},
+												{ "type": "null" }
+											]
+										},
 										"takenAt": {
 											"type": "string",
 											"format": "date-time",
@@ -4958,6 +5002,7 @@
 										"version",
 										"digest",
 										"replacedVersion",
+										"source",
 										"takenAt"
 									],
 									"additionalProperties": false

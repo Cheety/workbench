@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
+import {
+	systemFailureReason,
+	UNKNOWN_FAILURE_REASON,
+} from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { Secret } from "./secret.ts";
-import { systemFailureReason } from "./system-error.ts";
 
 export type CliConfig = {
 	readonly instanceUrl: URL;

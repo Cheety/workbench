@@ -23,6 +23,7 @@ import { tarball } from "./testing/tarballs.ts";
 
 const CHECKED_OPERATIONS = [
 	"core.addSource",
+	"core.removeSource",
 	"core.installPlugin",
 	"core.activatePlugin",
 	"core.checkForUpdates",
@@ -294,6 +295,10 @@ async function restoreAtNextStart({ harness }: Instance) {
 	);
 }
 
+const listedAuditEntries = z.object({
+	entries: z.array(z.looseObject({ operation: z.string() })),
+});
+
 async function auditEntries({ harness }: Instance): Promise<unknown> {
 	return succeeded(
 		call(harness, ADMIN, "core.listInstanceAuditEntries", {
@@ -316,6 +321,10 @@ describe("downgrading a plugin", () => {
 			version: "1.0.0",
 			digest: sha256Of(GALLERY_1),
 			replacedVersion: "2.0.0",
+			source: {
+				publisher: "acme",
+				url: instance.source.urlOf(SOURCE_FILE).href,
+			},
 			takenAt: TAKEN_AT.toISOString(),
 		});
 		expect(await storedGallery(instance)).toEqual([
@@ -398,7 +407,7 @@ describe("downgrading a plugin", () => {
 		});
 	});
 
-	test("records an audit entry naming plugin, restored version and its digest", async () => {
+	test("records an audit entry naming plugin, restored version, its digest and its source", async () => {
 		const instance = await startWithGalleryUpdated();
 		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
 
@@ -413,9 +422,96 @@ describe("downgrading a plugin", () => {
 						version: "1.0.0",
 						digest: sha256Of(GALLERY_1),
 					},
+					source: {
+						publisher: "acme",
+						url: instance.source.urlOf(SOURCE_FILE).href,
+					},
 				},
 			],
 		});
+	});
+
+	test("answers with null source and omits source in the audit entry once its source is removed", async () => {
+		const instance = await startWithGalleryUpdated();
+		instance.source.serve(
+			"globex-source.json",
+			JSON.stringify({
+				format: 1,
+				publisher: "globex",
+				plugins: [],
+				signature: null,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addSource", {
+				url: instance.source.urlOf("globex-source.json").href,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
+		);
+
+		const downgraded = await succeeded(
+			downgrade(instance, confirmedDowngrade("1.0.0")),
+		);
+
+		expect(downgraded).toMatchObject({
+			plugin: GALLERY,
+			version: "1.0.0",
+			digest: sha256Of(GALLERY_1),
+			replacedVersion: "2.0.0",
+			source: null,
+		});
+		const { entries } = listedAuditEntries.parse(await auditEntries(instance));
+		expect(entries[0]).toMatchObject({
+			operation: "core.downgradePlugin",
+			actor: ADMIN,
+			result: "succeeded",
+			plugin: {
+				plugin: GALLERY,
+				version: "1.0.0",
+				digest: sha256Of(GALLERY_1),
+			},
+		});
+		expect(entries[0]).not.toHaveProperty("source");
+	});
+
+	test("of a built-in plugin answers with null source and omits source in the audit entry", async () => {
+		const instance = await startWithGalleryUpdated();
+		const reference1 = artifactOf("workbench/reference", "1.0.0");
+		const reference2 = artifactOf("workbench/reference", "2.0.0");
+		await instance.harness.sql`
+			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at, replaced_version, replaced_digest, replaced_artifact)
+			VALUES ('workbench', 'reference', '2.0.0', ${sha256Of(reference2)}, 'built_in', true, ${reference2}, ${INSTALLED_AT}, '1.0.0', ${sha256Of(reference1)}, ${reference1})`;
+		await takeSnapshots(instance);
+
+		const downgraded = await succeeded(
+			downgrade(instance, {
+				plugin: "workbench/reference",
+				version: "1.0.0",
+				isDataLossAcknowledged: true,
+			}),
+		);
+
+		expect(downgraded).toMatchObject({
+			plugin: "workbench/reference",
+			version: "1.0.0",
+			digest: sha256Of(reference1),
+			replacedVersion: "2.0.0",
+			source: null,
+		});
+		const { entries } = listedAuditEntries.parse(await auditEntries(instance));
+		expect(entries[0]).toMatchObject({
+			operation: "core.downgradePlugin",
+			actor: ADMIN,
+			result: "succeeded",
+			plugin: {
+				plugin: "workbench/reference",
+				version: "1.0.0",
+				digest: sha256Of(reference1),
+			},
+		});
+		expect(entries[0]).not.toHaveProperty("source");
 	});
 
 	test("denies a user who is not the instance admin, without changing the plugin", async () => {

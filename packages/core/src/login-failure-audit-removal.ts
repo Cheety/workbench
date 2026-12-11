@@ -1,5 +1,5 @@
 import { defineCronJob } from "@workbench/sdk";
-import { MINUTE_MS } from "./minute.ts";
+import { MINUTE_MS } from "./durations.ts";
 
 const MOST_REMOVED_PER_RUN = 10_000;
 

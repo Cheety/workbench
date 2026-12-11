@@ -9,6 +9,7 @@ import {
 	loadCliConfig,
 	readCliConfigFileText,
 } from "./cli-config.ts";
+import { systemFailureReason } from "./failure-reason.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
@@ -19,7 +20,6 @@ import {
 	SECRETS_KEY_BYTES,
 	SecretsKey,
 } from "./secrets-key.ts";
-import { systemFailureReason } from "./system-error.ts";
 import {
 	isJobClass,
 	JOB_CLASS_EXPECTATION,

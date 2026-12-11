@@ -1778,6 +1778,36 @@ describe("migrations at start", () => {
 		);
 		expect(ready.status).toBe(503);
 	});
+
+	test("report not ready, log why and exit with 1 on SIGTERM when a core migration fails", async () => {
+		const database = await freshDatabase();
+		await database.sql.unsafe(
+			"CREATE SCHEMA core; CREATE TABLE core.workspaces (id uuid PRIMARY KEY)",
+		);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		});
+		const log = readLog(instance.stdout);
+
+		const startup = await log.until("instance failed to start");
+		const ready = await fetch(
+			`http://127.0.0.1:${serverStarted(startup).port}/health/ready`,
+		);
+		instance.kill("SIGTERM");
+		const exitCode = await instance.exited;
+
+		expect(startup).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "instance failed to start",
+				reason: "core_schema_not_migrated",
+			}),
+		);
+		expect(ready.status).toBe(503);
+		expect(exitCode).toBe(1);
+	});
 });
 
 describe("HTTP API of an instance", () => {

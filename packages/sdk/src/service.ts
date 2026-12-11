@@ -1,3 +1,9 @@
+/**
+ * Identifies a service type in a plugin's contract: `plugin` is the declaring
+ * plugin's ID and `name` is ASCII PascalCase of at most 64 characters (such as
+ * `"MailSender"`). Multiple active plugins may implement the same contract at
+ * once.
+ */
 export type ServiceContract<Service> = {
 	readonly plugin: string;
 	readonly name: string;
@@ -21,6 +27,11 @@ export type ServiceImplementation<Service> = {
 	readonly implementation: Service;
 };
 
+/**
+ * Pairs a `ServiceContract` with its implementation object (which must be a
+ * non-null object and is frozen at load). A plugin may implement a given
+ * contract at most once in `PluginDefinition.services`.
+ */
 export function implementService<Service>(
 	contract: ServiceContract<Service>,
 	implementation: NoInfer<Service>,

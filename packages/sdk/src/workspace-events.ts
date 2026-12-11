@@ -25,6 +25,11 @@ const workspaceDeletedPayload: Schema<WorkspaceDeletedPayload> = {
 	},
 };
 
+/**
+ * Published by the core when it purges a deleted workspace after its trash
+ * retention period has elapsed (not when it is first moved to the trash), so
+ * plugins can delete their own data for `payload.workspace`.
+ */
 export const workspaceDeleted = defineEvent({
 	plugin: "core",
 	name: "WorkspaceDeleted",

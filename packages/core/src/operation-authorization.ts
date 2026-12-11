@@ -7,7 +7,7 @@ import {
 	type WorkspaceId,
 } from "@workbench/sdk";
 import type { SQL, TransactionSQL } from "bun";
-import { isSameActor } from "./actor.ts";
+import { isSameActor } from "./actor-id.ts";
 import {
 	type CallingToken,
 	type TokenScope,
@@ -16,7 +16,11 @@ import {
 import type { AccessDenialReason, NewAuditEntry } from "./audit.ts";
 import { findMembership, type MembershipLock } from "./memberships.ts";
 import { type AuditEntrySources, newAuditEntryOf } from "./operation-audit.ts";
-import type { OperationCall, OperationFailure } from "./operation-call.ts";
+import {
+	type OperationCall,
+	type OperationFailure,
+	WORKSPACE_NOT_FOUND,
+} from "./operation-call.ts";
 import {
 	CallFailedError,
 	DENIALS,
@@ -41,7 +45,6 @@ import type { RoleName } from "./role-name.ts";
 import { customRoleGrants, customRoleRights, isStartRole } from "./roles.ts";
 import { isDeactivatedOrMissingServiceAccount } from "./service-accounts.ts";
 import { isDeactivatedOrMissingUser } from "./users.ts";
-import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export type ScopedCall =
 	| {

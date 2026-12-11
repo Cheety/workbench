@@ -8,7 +8,7 @@ import {
 } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { systemFailureReason } from "./system-error.ts";
+import { systemFailureReason } from "./failure-reason.ts";
 
 const SDK_PACKAGE = "@workbench/sdk";
 
