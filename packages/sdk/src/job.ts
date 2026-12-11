@@ -43,6 +43,15 @@ export type EnqueuedJob<Payload> = JobAttempt & {
  */
 export type JobDefinition<Payload> = {
 	readonly name: string;
+	/**
+	 * Schema of the job's payload. Because the core persists payloads as
+	 * Postgres `jsonb` and validates the parsed JSON again on each attempt, the
+	 * passed payload and validated output may be nested at most 100 levels
+	 * deep, the output must serialize to JSON with only well-formed Unicode
+	 * strings and keys free of NUL (`\u0000`) characters and lone surrogates,
+	 * and `payload` must accept its own parsed JSON representation without
+	 * changing the serialized JSON form; otherwise `ctx.enqueue` throws.
+	 */
 	readonly payload: Schema<Payload>;
 	readonly maxAttempts: number;
 	run(job: EnqueuedJob<Payload>, ctx: JobContext): Promise<void>;
