@@ -265,18 +265,24 @@ async function followed(
 				`${url.href} redirects more than ${MAX_REDIRECTS} times`,
 			);
 		const next = URL.parse(location, current.href);
-		if (next !== null && (next.username !== "" || next.password !== ""))
+		if (next === null)
+			return failed("not_served", `${url.href} redirects to an invalid URL`);
+		if (
+			next.username !== "" ||
+			next.password !== "" ||
+			(!next.href.startsWith(`${next.protocol}//`) &&
+				next.pathname.includes("@"))
+		)
 			return failed(
 				"not_served",
 				`${url.href} redirects to a URL with credentials`,
 			);
-		if (
-			next === null ||
-			(next.protocol !== "http:" && next.protocol !== "https:")
-		)
+		if (next.protocol !== "http:" && next.protocol !== "https:")
 			return failed(
 				"not_served",
-				`${url.href} redirects to ${next?.href ?? location}, which is not an HTTP or HTTPS URL`,
+				`${url.href} redirects to ${
+					next.href.startsWith(`${next.protocol}//`) ? next.href : next.protocol
+				}, which is not an HTTP or HTTPS URL`,
 			);
 		current = next;
 	}

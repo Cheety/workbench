@@ -742,11 +742,74 @@ describe("redirects", () => {
 
 	test("reports an unparseable Location header as not served", async () => {
 		source.redirect(SOURCE_FILE, "http://[::1");
+		const url = source.urlOf(SOURCE_FILE);
 
-		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
+		const fetched = await client.fetchSource(url, null);
 
-		expect(fetched).toMatchObject({ kind: "failed", reason: "not_served" });
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} redirects to an invalid URL`,
+		});
 	});
+
+	test.each(
+		(
+			[
+				["source", (url: URL) => client.fetchSource(url, null)],
+				["artifact", (url: URL) => client.fetchArtifact(url, null)],
+			] as const
+		).flatMap(([kind, run]) =>
+			(
+				[
+					[
+						"an unparseable HTTP URL with credentials",
+						"https://acme:s3cr3t@example.org:99999/secret",
+						"redirects to an invalid URL",
+					],
+					[
+						"an unparseable file URL with credentials",
+						"file://acme:s3cr3t@localhost/etc/passwd",
+						"redirects to an invalid URL",
+					],
+					[
+						"an opaque mailto URL with credentials",
+						"mailto:acme:s3cr3t@example.org",
+						"redirects to a URL with credentials",
+					],
+					[
+						"an opaque urn URL with credentials",
+						"urn:acme:s3cr3t@example.org",
+						"redirects to a URL with credentials",
+					],
+					[
+						"an opaque data URL with a payload",
+						"data:text/plain,s3cr3t",
+						"redirects to data:, which is not an HTTP or HTTPS URL",
+					],
+				] as const
+			).map(([target, location, detailSuffix]) => [
+				kind,
+				target,
+				{ run, location, detailSuffix },
+			]),
+		),
+	)(
+		"reports redirect of %s to %s as not served without revealing secrets",
+		async (_kind, _target, { run, location, detailSuffix }) => {
+			source.redirect("start", location);
+			const url = source.urlOf("start");
+
+			const fetched = await run(url);
+
+			expect(fetched).toEqual({
+				kind: "failed",
+				reason: "not_served",
+				detail: `${url.href} ${detailSuffix}`,
+			});
+			expect(JSON.stringify(fetched)).not.toContain("s3cr3t");
+		},
+	);
 
 	test("reports a redirect status without a Location header as not served", async () => {
 		source.redirectWithoutLocation(SOURCE_FILE, 302);
