@@ -46,7 +46,9 @@ export const DATABASE_CAPABILITY = "database";
 
 /**
  * Granted under `DATABASE_CAPABILITY`: `schema` is the Postgres schema
- * `plugin_<publisher>__<name>` of the plugin, migrated before `activate` runs.
+ * `plugin_<publisher>__<name>` of the plugin with `"_"` in place of `"-"` in
+ * `<publisher>` and `<name>` (such as `plugin_workbench__default_layout` for
+ * `workbench/default-layout`), migrated before `activate` runs.
  */
 export type DatabaseCapability = {
 	readonly schema: string;
