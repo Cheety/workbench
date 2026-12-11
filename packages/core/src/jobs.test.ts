@@ -312,44 +312,7 @@ const NOT_STOPPED = new AbortController().signal;
 
 const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
-function nonFiringPollTimer() {
-	let pendingPolls = 0;
-	let pollRearmed: (() => void) | undefined;
-	let bothIdle: (() => void) | undefined;
-	const setTimer: SetTimer = (_expire, delayMs) => {
-		if (delayMs !== 1_000) return () => {};
-		pendingPolls += 1;
-		const notifyRearmed = pollRearmed;
-		pollRearmed = undefined;
-		notifyRearmed?.();
-		if (pendingPolls === 2) {
-			const notifyIdle = bothIdle;
-			bothIdle = undefined;
-			notifyIdle?.();
-		}
-		let isPending = true;
-		return () => {
-			if (!isPending) return;
-			isPending = false;
-			pendingPolls -= 1;
-		};
-	};
-	return {
-		setTimer,
-		waitUntilIdleIfWoken: async () => {
-			if (pendingPolls > 0) return;
-			const rearmed = Promise.withResolvers<void>();
-			pollRearmed = rearmed.resolve;
-			await rearmed.promise;
-		},
-		settled: async () => {
-			if (pendingPolls === 2) return;
-			const idle = Promise.withResolvers<void>();
-			bothIdle = idle.resolve;
-			await idle.promise;
-		},
-	};
-}
+const NEVER_FIRING_TIMER: SetTimer = () => () => {};
 
 function ascendingIds(): () => string {
 	let issued = 0;
@@ -392,8 +355,9 @@ const sendInvoiceContract = defineOperationContract("acme/billing", {
 	output: z.object({ id: z.string() }),
 });
 
-function recordingOrders(afterInvoking: () => Promise<void>) {
-	const sentInvoiceIds: string[] = [];
+function pausingOrders() {
+	const sent = Promise.withResolvers<string>();
+	const finish = Promise.withResolvers<void>();
 	const placeOrder = defineOperation({
 		name: "placeOrder",
 		kind: "mutation",
@@ -423,18 +387,22 @@ function recordingOrders(afterInvoking: () => Promise<void>) {
 					defineEventSubscription({
 						event: orderPlaced,
 						handle: async (event, ctx) => {
-							const sent = await ctx.invoke(sendInvoiceContract, {
+							const invoice = await ctx.invoke(sendInvoiceContract, {
 								workspace: event.workspace,
 								input: { amount: event.payload.amount },
 							});
-							sentInvoiceIds.push(sent.id);
-							await afterInvoking();
+							sent.resolve(invoice.id);
+							await finish.promise;
 						},
 					}),
 				],
 			}),
 	};
-	return { plugin, sentInvoiceIds };
+	return {
+		plugin,
+		sentInvoice: sent.promise,
+		finishHandling: finish.resolve,
+	};
 }
 
 async function startBillingComposedAsInstance() {
@@ -451,8 +419,7 @@ async function startBillingComposedAsInstance() {
 	};
 	await migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, NOT_STOPPED);
 	const deliveries = recordingAwaitableDeliveries();
-	const pollTimer = nonFiringPollTimer();
-	const orders = recordingOrders(pollTimer.waitUntilIdleIfWoken);
+	const orders = pausingOrders();
 	const plugins = await startInstancePlugins({
 		sql: database.sql,
 		runner,
@@ -519,11 +486,12 @@ async function startBillingComposedAsInstance() {
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		sourceFetch: OFFLINE_SOURCE_FETCH,
 		pluginClients: new Map(),
-		setTimer: pollTimer.setTimer,
+		setTimer: NEVER_FIRING_TIMER,
 		restartRequested: () => {},
 		logger,
 	});
 	cleanups.push(async () => {
+		orders.finishHandling();
 		await composed.eventDelivery.stop();
 		await composed.jobQueue.stop();
 	});
@@ -538,10 +506,20 @@ async function startBillingComposedAsInstance() {
 				input: { amount },
 				correlationId: "request-1",
 			}),
+		countInvoices: () =>
+			composed.api.pipeline.invoke({
+				operation: "acme/billing.countInvoices",
+				actor: ALICE,
+				apiToken: null,
+				idempotencyKey: null,
+				workspace: WORKSPACE,
+				input: {},
+				correlationId: "request-2",
+			}),
 		run: deliveries.run,
 		ranFor: deliveries.ranFor,
-		sentInvoiceIds: orders.sentInvoiceIds,
-		settled: pollTimer.settled,
+		sentInvoice: orders.sentInvoice,
+		finishHandling: orders.finishHandling,
 	};
 }
 
@@ -1205,15 +1183,30 @@ describe("an instance", () => {
 
 	test("runs a job a nested call enqueued without its poll interval elapsing", async () => {
 		const billingInstance = await startBillingComposedAsInstance();
+		const firstInvoiceId = invoiceIdOf(
+			await billingInstance.call("acme/billing.sendInvoice", 5),
+		);
+		await billingInstance.ranFor(firstInvoiceId);
 
 		const placed = await billingInstance.call("acme/orders.placeOrder", 5);
-		await billingInstance.settled();
+		const invoiceId = await billingInstance.sentInvoice;
+		const invoicesWhileHandling = await billingInstance.countInvoices();
+		const runWhileHandling = [...billingInstance.run];
+		billingInstance.finishHandling();
+		await billingInstance.ranFor(invoiceId);
 
 		expect(placed).toEqual({ ok: true, output: {} });
-		expect(billingInstance.sentInvoiceIds).toHaveLength(1);
-		expect(billingInstance.run.map((job) => job.payload)).toEqual(
-			billingInstance.sentInvoiceIds.map((invoiceId) => ({ invoiceId })),
-		);
+		expect(invoicesWhileHandling).toEqual({
+			ok: true,
+			output: { invoices: 1 },
+		});
+		expect(runWhileHandling.map((job) => job.payload)).toEqual([
+			{ invoiceId: firstInvoiceId },
+		]);
+		expect(billingInstance.run.map((job) => job.payload)).toEqual([
+			{ invoiceId: firstInvoiceId },
+			{ invoiceId },
+		]);
 	});
 
 	test.each([

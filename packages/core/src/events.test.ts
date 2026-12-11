@@ -300,44 +300,7 @@ const NOT_STOPPED = new AbortController().signal;
 
 const WORKSPACE = workspaceId("00000000-0000-4000-8000-00000000aaaa");
 
-function nonFiringPollTimer() {
-	let pendingPolls = 0;
-	let pollRearmed: (() => void) | undefined;
-	let bothIdle: (() => void) | undefined;
-	const setTimer: SetTimer = (_expire, delayMs) => {
-		if (delayMs !== 1_000) return () => {};
-		pendingPolls += 1;
-		const notifyRearmed = pollRearmed;
-		pollRearmed = undefined;
-		notifyRearmed?.();
-		if (pendingPolls === 2) {
-			const notifyIdle = bothIdle;
-			bothIdle = undefined;
-			notifyIdle?.();
-		}
-		let isPending = true;
-		return () => {
-			if (!isPending) return;
-			isPending = false;
-			pendingPolls -= 1;
-		};
-	};
-	return {
-		setTimer,
-		waitUntilIdleIfWoken: async () => {
-			if (pendingPolls > 0) return;
-			const rearmed = Promise.withResolvers<void>();
-			pollRearmed = rearmed.resolve;
-			await rearmed.promise;
-		},
-		settled: async () => {
-			if (pendingPolls === 2) return;
-			const idle = Promise.withResolvers<void>();
-			bothIdle = idle.resolve;
-			await idle.promise;
-		},
-	};
-}
+const NEVER_FIRING_TIMER: SetTimer = () => () => {};
 
 function ascendingIds(): () => string {
 	let issued = 0;
@@ -353,8 +316,9 @@ const addEntryContract = defineOperationContract("acme/ledger", {
 	output: z.object({ id: z.string() }),
 });
 
-function recordingScheduler(afterInvoking: () => Promise<void>) {
-	const postedEntryIds: string[] = [];
+function pausingScheduler() {
+	const posted = Promise.withResolvers<string>();
+	const finish = Promise.withResolvers<void>();
 	const postEntry = defineJob({
 		name: "postEntry",
 		payload: z.object({ amount: z.number().int() }),
@@ -364,8 +328,8 @@ function recordingScheduler(afterInvoking: () => Promise<void>) {
 				workspace: job.workspace,
 				input: { amount: job.payload.amount },
 			});
-			postedEntryIds.push(added.id);
-			await afterInvoking();
+			posted.resolve(added.id);
+			await finish.promise;
 		},
 	});
 	const scheduleEntry = defineOperation({
@@ -394,7 +358,11 @@ function recordingScheduler(afterInvoking: () => Promise<void>) {
 				jobs: [postEntry],
 			}),
 	};
-	return { plugin, postedEntryIds };
+	return {
+		plugin,
+		postedEntry: posted.promise,
+		finishPosting: finish.resolve,
+	};
 }
 
 function recordingAwaitable(name: string) {
@@ -421,8 +389,7 @@ async function startLedgerComposedAsInstance() {
 	const database = await migratedDatabase();
 	const { logger } = recordingLogger(clock.now);
 	const statistics = recordingAwaitable("acme/statistics");
-	const pollTimer = nonFiringPollTimer();
-	const scheduler = recordingScheduler(pollTimer.waitUntilIdleIfWoken);
+	const scheduler = pausingScheduler();
 	const plugins = await startInstancePlugins({
 		sql: database.sql,
 		runner: migrationRunner(database),
@@ -464,11 +431,12 @@ async function startLedgerComposedAsInstance() {
 		oidcFetch: () => Promise.reject(new Error("no OIDC provider configured")),
 		sourceFetch: OFFLINE_SOURCE_FETCH,
 		pluginClients: new Map(),
-		setTimer: pollTimer.setTimer,
+		setTimer: NEVER_FIRING_TIMER,
 		restartRequested: () => {},
 		logger,
 	});
 	cleanups.push(async () => {
+		scheduler.finishPosting();
 		await composed.eventDelivery.stop();
 		await composed.jobQueue.stop();
 	});
@@ -483,10 +451,20 @@ async function startLedgerComposedAsInstance() {
 				input: { amount },
 				correlationId: "request-1",
 			}),
+		countEntries: () =>
+			composed.api.pipeline.invoke({
+				operation: "acme/ledger.countEntries",
+				actor: ALICE,
+				apiToken: null,
+				idempotencyKey: null,
+				workspace: WORKSPACE,
+				input: {},
+				correlationId: "request-2",
+			}),
 		received: statistics.received,
 		receivedEntry: statistics.receivedEntry,
-		postedEntryIds: scheduler.postedEntryIds,
-		settled: pollTimer.settled,
+		postedEntry: scheduler.postedEntry,
+		finishPosting: scheduler.finishPosting,
 	};
 }
 
@@ -1309,18 +1287,30 @@ describe("an instance", () => {
 
 	test("delivers an event a nested call published without its poll interval elapsing", async () => {
 		const ledgerAndStatistics = await startLedgerComposedAsInstance();
+		const firstEntryId = addedEntry.parse(
+			await ledgerAndStatistics.call("acme/ledger.addEntry", 5),
+		).output.id;
+		await ledgerAndStatistics.receivedEntry(firstEntryId);
 
 		const scheduled = await ledgerAndStatistics.call(
 			"acme/scheduler.scheduleEntry",
 			5,
 		);
-		await ledgerAndStatistics.settled();
+		const entryId = await ledgerAndStatistics.postedEntry;
+		const entriesWhileRunning = await ledgerAndStatistics.countEntries();
+		const receivedWhileRunning = [...ledgerAndStatistics.received];
+		ledgerAndStatistics.finishPosting();
+		await ledgerAndStatistics.receivedEntry(entryId);
 
 		expect(scheduled).toEqual({ ok: true, output: {} });
-		expect(ledgerAndStatistics.postedEntryIds).toHaveLength(1);
-		expect(ledgerAndStatistics.received.map((event) => event.payload)).toEqual(
-			ledgerAndStatistics.postedEntryIds.map((entryId) => ({ entryId })),
-		);
+		expect(entriesWhileRunning).toEqual({ ok: true, output: { entries: 1 } });
+		expect(receivedWhileRunning.map((event) => event.payload)).toEqual([
+			{ entryId: firstEntryId },
+		]);
+		expect(ledgerAndStatistics.received.map((event) => event.payload)).toEqual([
+			{ entryId: firstEntryId },
+			{ entryId },
+		]);
 	});
 
 	test.each([
