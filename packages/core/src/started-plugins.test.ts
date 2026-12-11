@@ -3,7 +3,7 @@ import { defineJob, workspaceId } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { enqueueJob } from "./job-queue.ts";
+import { enqueueJob } from "./job-enqueueing.ts";
 import { type JobPlugin, readJobs, registerJobs } from "./job-registry.ts";
 import { createLogger } from "./logger.ts";
 import { pluginOwner } from "./owner.ts";

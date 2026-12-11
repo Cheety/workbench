@@ -1,11 +1,8 @@
 import { parseArgs } from "node:util";
 import { OPERATION_KINDS } from "@workbench/sdk";
 import { z } from "zod";
-import {
-	type CliConfig,
-	type LoadedCliConfig,
-	loadCliConfigFromEnvironment,
-} from "./config.ts";
+import type { CliConfig, LoadedCliConfig } from "./cli-config.ts";
+import { loadCliConfigFromEnvironment } from "./config.ts";
 import {
 	systemFailureReason,
 	UNKNOWN_FAILURE_REASON,

@@ -14,7 +14,8 @@ import {
 import type { SQL } from "bun";
 import * as Y from "yjs";
 import { z } from "zod";
-import { type CollabReading, recordEventFor } from "./event-outbox.ts";
+import type { CollabReading } from "./event-delivery.ts";
+import { recordEventFor } from "./event-outbox.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import { findMembership } from "./memberships.ts";
 import { objectKey } from "./object-register.ts";

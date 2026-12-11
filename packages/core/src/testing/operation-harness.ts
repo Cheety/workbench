@@ -15,7 +15,7 @@ import { ScopeList } from "../api-tokens.ts";
 import { collabReaderOf, createCollabStore } from "../collab-documents.ts";
 import { CollabDocumentSync, isDocumentFrame } from "../collab-sync.ts";
 import { Secret } from "../config.ts";
-import { createEventDelivery } from "../event-outbox.ts";
+import { createEventDelivery } from "../event-delivery.ts";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
 import { createJobQueue } from "../job-queue.ts";
 import type { PluginPackage, RunningPlugins } from "../kernel.ts";
