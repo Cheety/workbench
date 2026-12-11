@@ -42,9 +42,19 @@ export function CommandPalette({
 	const activeIndex = Math.min(active, matching.length - 1);
 	const optionId = (index: number) => `${listId}-${index}`;
 
+	const reset = () => {
+		setQuery("");
+		setActive(0);
+	};
+
+	const close = () => {
+		reset();
+		dialog.current?.close();
+	};
+
 	const run = (command: ShellCommand | undefined) => {
 		if (command === undefined) return;
-		dialog.current?.close();
+		close();
 		onRun(command);
 	};
 
@@ -65,10 +75,10 @@ export function CommandPalette({
 		<dialog
 			ref={dialog}
 			aria-labelledby={headingId}
+			onCancel={reset}
 			onClose={() => {
 				if (dialog.current?.open) return;
-				setQuery("");
-				setActive(0);
+				reset();
 			}}
 			className="m-auto mt-[15vh] max-h-[82vh] w-[min(36rem,95vw)] overflow-y-auto rounded-lg border bg-background p-4 text-foreground text-sm shadow-lg backdrop:bg-black/40"
 		>
@@ -127,11 +137,7 @@ export function CommandPalette({
 			<p role="status" className="mt-2">
 				{matching.length === 0 ? messages.noMatchingCommand : ""}
 			</p>
-			<Button
-				className="mt-3"
-				variant="ghost"
-				onClick={() => dialog.current?.close()}
-			>
+			<Button className="mt-3" variant="ghost" onClick={close}>
 				{messages.closeCommands}
 			</Button>
 		</dialog>

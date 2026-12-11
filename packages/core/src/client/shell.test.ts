@@ -856,6 +856,101 @@ describe("running a command in the shell", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 
+	test(
+		"resets the typed query when reopened in the same task after running a command before the queued close event runs",
+		async () => {
+			const { context, page } = await openCommandShellPage({
+				session: SESSION,
+				onChunkV1: (route) => problem(route, 404, "route_not_found"),
+				onOperation: (route) => answerOperation(route, { ok: true }),
+			});
+
+			try {
+				await waitUntilCommandsReady(page);
+				await page
+					.getByRole("button", { name: "Commands", exact: true })
+					.click();
+				const palette = page.getByRole("dialog", {
+					name: "Commands",
+					exact: true,
+				});
+				await palette
+					.getByRole("option", {
+						name: "Benutzerkontoeinstellungen synchronisieren",
+					})
+					.waitFor();
+				await page.keyboard.type("synchronisieren");
+				await palette
+					.getByRole("option", {
+						name: "Benutzerkontoeinstellungen synchronisieren",
+						selected: true,
+					})
+					.waitFor();
+
+				await page.evaluate(() => {
+					const combobox = document.querySelector(
+						'[role="combobox"][aria-label="Search commands"]',
+					);
+					const button = [...document.querySelectorAll("button")].find(
+						(candidate) => candidate.textContent?.trim() === "Commands",
+					);
+					if (
+						!(combobox instanceof HTMLInputElement) ||
+						!(button instanceof HTMLButtonElement)
+					)
+						throw new Error("expected command palette controls");
+					combobox.dispatchEvent(
+						new KeyboardEvent("keydown", {
+							key: "Enter",
+							bubbles: true,
+							cancelable: true,
+						}),
+					);
+					button.click();
+				});
+
+				const commandBar = page.getByRole("region", {
+					name: "Commands and settings of the shell",
+				});
+				const status = commandBar.getByRole("status");
+				await status
+					.filter({
+						hasText:
+							"Benutzerkontoeinstellungen synchronisieren: The Workbench was updated. Reload the page to load this plugin.",
+					})
+					.waitFor({ timeout: SHELL_SETTLE_TIMEOUT_MS });
+
+				const search = palette.getByRole("combobox", {
+					name: "Search commands",
+				});
+				expect(await search.inputValue()).toBe("");
+
+				await page.keyboard.type("Add a record");
+				await palette
+					.getByRole("option", { name: "Add a record", selected: true })
+					.waitFor();
+				await palette.evaluate((el) => el.dispatchEvent(new Event("close")));
+				await page.keyboard.press("Enter");
+				await palette.waitFor({ state: "hidden" });
+
+				await status
+					.filter({ hasText: MISSING_CHUNK_TEXT })
+					.waitFor({ timeout: SHELL_SETTLE_TIMEOUT_MS });
+
+				expect({
+					status: await status.textContent(),
+					reportedErrors: await reportedErrorsOf(page),
+				}).toEqual({
+					status: MISSING_CHUNK_TEXT,
+					reportedErrors: "0",
+				});
+			} finally {
+				await context.close();
+			}
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
 	test.each<
 		readonly [
 			string,
