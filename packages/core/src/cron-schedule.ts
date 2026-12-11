@@ -1,4 +1,4 @@
-import { MINUTE_MS } from "./minute.ts";
+import { MINUTE_MS } from "./durations.ts";
 import { quote } from "./quote.ts";
 
 export type CronSchedule = {

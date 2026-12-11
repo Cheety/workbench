@@ -17,6 +17,7 @@ import {
 	type StartRole,
 	type WorkspaceId,
 } from "@workbench/sdk";
+import { isSameActor } from "./actor-id.ts";
 import type { CallingToken } from "./api-tokens.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
@@ -66,6 +67,12 @@ export type InstanceContext = {
 	): Promise<void>;
 	requestRestart(): void;
 };
+
+export function isInstanceAdminOf(
+	instanceAdmins: readonly Actor[],
+): (actor: Actor) => boolean {
+	return (actor) => instanceAdmins.some((admin) => isSameActor(admin, actor));
+}
 
 export type PreparationContext = {
 	readonly sql: Sql;

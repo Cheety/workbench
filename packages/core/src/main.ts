@@ -3,7 +3,11 @@ import { removeEndedStagingDirectories } from "./built-in-sources.ts";
 import { loadClientAssets } from "./client-assets.ts";
 import { type Config, loadConfigFromEnvironment } from "./config.ts";
 import { fullJitterBackoff, untilDatabaseReachable } from "./database-wait.ts";
-import { describeThrown } from "./failure-reason.ts";
+import {
+	describeSystemFailure,
+	describeThrown,
+	systemFailureReason,
+} from "./failure-reason.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
 import {
 	type ActivePlugins,
@@ -55,7 +59,6 @@ import {
 	notifyInstalledPluginsChanged,
 	watchMainProcess,
 } from "./started-plugins.ts";
-import { describeSystemFailure, systemFailureReason } from "./system-error.ts";
 import { openStatementCancellation } from "./transaction-deadline.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
 import type { ProcessRole } from "./worker-jobs.ts";

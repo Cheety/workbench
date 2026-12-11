@@ -13,7 +13,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { actorIdSchema } from "./actor-id.ts";
 import { fullJitterBackoff } from "./database-wait.ts";
-import { DAY_MS } from "./day.ts";
+import { DAY_MS } from "./durations.ts";
 import { describeThrown, type ThrownError } from "./failure-reason.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import {
@@ -23,6 +23,7 @@ import {
 	type RegisteredJob,
 } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
+import { WORKSPACE_NOT_FOUND } from "./operation-call.ts";
 import {
 	type AttemptTransaction,
 	attemptAuditingDenials,
@@ -39,7 +40,6 @@ import { storedPayloadOf } from "./stored-payload.ts";
 import { runInTransactionWithin } from "./transaction-deadline.ts";
 import { isInShare, type JobShare, takenJobsOf } from "./worker-jobs.ts";
 import { workspaceIdSchema } from "./workspace-id.ts";
-import { WORKSPACE_NOT_FOUND } from "./workspace-not-found.ts";
 
 export class UndeclaredJobError extends Error {
 	constructor(enqueuer: string, job: string) {

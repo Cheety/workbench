@@ -2,7 +2,6 @@ import { isWorkspaceId, type WorkspaceId } from "@workbench/sdk/client";
 import type { LayoutPlugin } from "./client-plugins.ts";
 import type { SavedRegions } from "./docking/docking-layout.ts";
 import { latestRequest } from "./latest-request.ts";
-import { chooseLayout, DEFAULT_LAYOUT_PLUGIN } from "./layout-choice.ts";
 import { LayoutSaving } from "./layout-saving.ts";
 import { reportDefect } from "./session.ts";
 import type {
@@ -313,6 +312,26 @@ function rearrange(state: Arranged, event: ArrangedEvent): Arranged {
 						: state.workspaceLayouts,
 			};
 	}
+}
+
+const DEFAULT_LAYOUT_PLUGIN = "workbench/default-layout";
+
+type ChosenLayout = {
+	readonly layout: LayoutPlugin;
+	readonly replacesDefault: boolean;
+};
+
+export function chooseLayout(
+	layouts: readonly LayoutPlugin[],
+	preferredPlugin: string | null,
+): ChosenLayout | null {
+	const layout =
+		layouts.find(({ plugin }) => plugin === preferredPlugin) ?? layouts[0];
+	if (layout === undefined) return null;
+	return {
+		layout,
+		replacesDefault: layout.plugin !== DEFAULT_LAYOUT_PLUGIN,
+	};
 }
 
 function shownStateOf(

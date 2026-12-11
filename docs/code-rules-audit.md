@@ -19,9 +19,9 @@ Der Branch `refactor/code-rules-audit` hat die Befunde in vier Gruppen geteilt. 
 | Typen               | TYPE-2, TYPE-3 (milde Variante), TYPE-4, TYPE-6, TYPE-8, TYPE-10, TYPE-11, TYPE-12, TYPE-13, TYPE-14, TYPE-16, TYPE-21 (ADR-0080), TYPE-22, TYPE-25 |
 | Fehlermodell        | ERR-11, ERR-12, ERR-14, ERR-15, ERR-17, ERR-19                                                                                                      |
 | Wissen einer Stelle | DRY-1, DRY-2, DRY-8, DRY-9                                                                                                                          |
-| Struktur und Doku   | STRUCT-7, STRUCT-11, STRUCT-12, NAME-2, DOC-2 bis DOC-6                                                                                             |
+| Struktur und Doku   | STRUCT-7, STRUCT-8, STRUCT-11, STRUCT-12, NAME-2, DOC-2 bis DOC-6                                                                                   |
 
-Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed-rejection.grit` gilt außerhalb von Tests, auch in `secrets-key.ts`. `noImportCycles` zählt Typ-Importe mit.
+Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed-rejection.grit` gilt außerhalb von Tests, auch in `secrets-key.ts`. `noImportCycles` zählt Typ-Importe mit. Zu STRUCT-8 bleiben die geteilten Grenzdateien aus `SHARED_CORE_FILES` (ADR-0077), die zehn Effekt-Hooks aus `biome.json` (LINT-32), die Einstiegspunkte (`dev-instance.ts`, `write-openapi.ts`, `client/theme-hint.ts`), die Zyklusbrecher (`operation-call.ts`, `api-request.ts`, `workspace-id.ts`, `client/notice.tsx`; DEC-6) sowie eigenständige Einzelkonzepte (`durations.ts`, `transaction-statements.ts`, `workbench-version.ts`, `core-events.ts`, `core-settings.ts`, `client/latest-request.ts`, `client/held-value.ts`) bewusst getrennt.
 
 ### Entscheidungen
 
@@ -65,12 +65,12 @@ Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed
 
 ### Offen
 
-| Grund                                      | Kennungen                                                                                                                                                                      |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Braucht eine neue Abhängigkeit             | LINT-44, YAGNI-1                                                                                                                                                               |
-| Regel hat Fehlalarme oder zu viele Befunde | LINT-16, LINT-17, LINT-39                                                                                                                                                      |
-| Abgewogen und gelassen                     | STRUCT-1 (DEC-2), REACT-6 (DEC-7), DRY-3 (ein Helfer für drei SQL-Wörter verdeckt die Abfrage), DRY-6, RED-3, RED-4                                                            |
-| Nicht angegangen                           | alles Übrige, darunter LINT-18 bis LINT-20, STRUCT-3 bis STRUCT-6, STRUCT-8 bis STRUCT-10, ERR-10, REACT-5, NAME-1, NAME-3, DATA-1 bis DATA-3, TEST-1 bis TEST-3, DOC-1, DOC-7 |
+| Grund                                      | Kennungen                                                                                                                                                                   |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Braucht eine neue Abhängigkeit             | LINT-44, YAGNI-1                                                                                                                                                            |
+| Regel hat Fehlalarme oder zu viele Befunde | LINT-16, LINT-17, LINT-39                                                                                                                                                   |
+| Abgewogen und gelassen                     | STRUCT-1 (DEC-2), REACT-6 (DEC-7), DRY-3 (ein Helfer für drei SQL-Wörter verdeckt die Abfrage), DRY-6, RED-3, RED-4                                                         |
+| Nicht angegangen                           | alles Übrige, darunter LINT-18 bis LINT-20, STRUCT-3 bis STRUCT-6, STRUCT-9, STRUCT-10, ERR-10, REACT-5, NAME-1, NAME-3, DATA-1 bis DATA-3, TEST-1 bis TEST-3, DOC-1, DOC-7 |
 
 ## Wie belastbar die Befunde sind
 

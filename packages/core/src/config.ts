@@ -4,7 +4,10 @@ import type { Actor } from "@workbench/sdk";
 import { z } from "zod";
 import { actorIdInputSchema } from "./actor-id.ts";
 import { MAX_ARTIFACT_ARCHIVE_BYTES } from "./artifact-archive.ts";
-import { UNKNOWN_FAILURE_REASON } from "./failure-reason.ts";
+import {
+	systemFailureReason,
+	UNKNOWN_FAILURE_REASON,
+} from "./failure-reason.ts";
 import { parseJsonText } from "./json-text.ts";
 import { LOG_LEVELS, type LogLevel } from "./logger.ts";
 import { isPluginId } from "./plugin-id.ts";
@@ -15,7 +18,6 @@ import {
 	SECRETS_KEY_BYTES,
 	SecretsKey,
 } from "./secrets-key.ts";
-import { systemFailureReason } from "./system-error.ts";
 import {
 	isJobClass,
 	JOB_CLASS_EXPECTATION,

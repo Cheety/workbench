@@ -20,6 +20,7 @@ import {
 	type AuditedSource,
 	type AuditSubject,
 } from "./audit-subject.ts";
+import { MINUTE_MS } from "./durations.ts";
 import {
 	invalidCursorErrors,
 	newestFirstKeyset,
@@ -27,7 +28,6 @@ import {
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
-import { MINUTE_MS } from "./minute.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 

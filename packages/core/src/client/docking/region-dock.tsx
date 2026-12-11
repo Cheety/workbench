@@ -28,7 +28,6 @@ import {
 import { useHeld } from "../held-value.ts";
 import { regionName, SHELL_MESSAGES, type ShellMessages } from "../messages.ts";
 import { RegionContributionBar } from "../region-contributions.tsx";
-import { isCompactSize } from "./compact.ts";
 import {
 	type ArrangedRegions,
 	DockingLayout,
@@ -205,6 +204,15 @@ function useIsCompact(api: PanelApi): boolean {
 	return useSyncExternalStore(subscribe, () =>
 		isCompactSize({ width: api.width, height: api.height }),
 	);
+}
+
+export type Size = { readonly width: number; readonly height: number };
+
+const FULL_PRESENTATION = { width: 320, height: 160 };
+
+export function isCompactSize({ width, height }: Size): boolean {
+	if (width === 0 && height === 0) return false;
+	return width < FULL_PRESENTATION.width || height < FULL_PRESENTATION.height;
 }
 
 function useHasBeenShown(api: PanelApi): boolean {

@@ -17,6 +17,7 @@ import {
 import { apiTokenHash } from "./api-tokens.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import type { Secret } from "./config.ts";
+import { expiryAfter } from "./durations.ts";
 import {
 	invalidCursorErrors,
 	newestFirstKeyset,
@@ -27,7 +28,6 @@ import {
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { revokeChannelAccess } from "./realtime.ts";
-import { expiryAfter } from "./valid-days.ts";
 
 export type NewServiceAccount = {
 	readonly name: string;

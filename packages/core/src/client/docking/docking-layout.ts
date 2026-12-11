@@ -4,6 +4,7 @@ import {
 	type Region,
 	type ShellView,
 } from "@workbench/sdk/client";
+import { THEME_ATTRIBUTE } from "@workbench/ui/themes";
 import {
 	type AddPanelPositionOptions,
 	type DockviewApi,
@@ -19,7 +20,6 @@ import {
 import { z } from "zod";
 import { reportDefect } from "../session.ts";
 import { POPOUT_PATH } from "./popout.ts";
-import { mirrorTheme } from "./popout-theme.ts";
 
 export const VIEW_COMPONENT = "view";
 
@@ -432,4 +432,23 @@ function inGridOf(api: DockviewApi): AddPanelPositionOptions | undefined {
 	return group === undefined
 		? undefined
 		: { referenceGroup: group, direction: "within" };
+}
+
+/**
+ * Keeps the theme of a popout window equal to that of the shell that opened
+ * it, since a popout copies the styles of the shell but not its root element.
+ */
+function mirrorTheme(shell: Document, popout: Document): DockviewIDisposable {
+	const copy = () => {
+		const theme = shell.documentElement.getAttribute(THEME_ATTRIBUTE);
+		if (theme === null) popout.documentElement.removeAttribute(THEME_ATTRIBUTE);
+		else popout.documentElement.setAttribute(THEME_ATTRIBUTE, theme);
+	};
+	copy();
+	const observer = new MutationObserver(copy);
+	observer.observe(shell.documentElement, {
+		attributes: true,
+		attributeFilter: [THEME_ATTRIBUTE],
+	});
+	return { dispose: () => observer.disconnect() };
 }
