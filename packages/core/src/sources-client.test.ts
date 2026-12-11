@@ -193,6 +193,27 @@ describe("a source the client cannot use", () => {
 			"a plugin of another publisher",
 			ACME_SOURCE.replace('"acme/tasks"', '"globex/tasks"'),
 		],
+		[
+			"a plugin with credentials in its artifact URL",
+			ACME_SOURCE.replace(
+				"https://example.org/acme-notes-1.2.0.tar.gz",
+				"https://acme:s3cr3t@example.org/acme-notes-1.2.0.tar.gz",
+			),
+		],
+		[
+			"an unparseable artifact URL",
+			ACME_SOURCE.replace(
+				"https://example.org/acme-notes-1.2.0.tar.gz",
+				"not-a-url",
+			),
+		],
+		[
+			"an unparseable artifact URL with credentials",
+			ACME_SOURCE.replace(
+				"https://example.org/acme-notes-1.2.0.tar.gz",
+				"https://acme:s3cr3t@example.org:99999/acme-notes-1.2.0.tar.gz",
+			),
+		],
 		["a later format", ACME_SOURCE.replace('"format":1', '"format":2')],
 	])("reports %s as an invalid source", async (_case, document) => {
 		source.serve(SOURCE_FILE, document);
@@ -200,6 +221,7 @@ describe("a source the client cannot use", () => {
 		const fetched = await client.fetchSource(source.urlOf(SOURCE_FILE), null);
 
 		expect(fetched).toMatchObject({ kind: "failed", reason: "invalid" });
+		expect(JSON.stringify(fetched)).not.toContain("s3cr3t");
 	});
 
 	test("reports a source no server listens for as unreachable", async () => {
@@ -596,6 +618,245 @@ describe("redirects", () => {
 			kind: "failed",
 			reason: "not_served",
 			detail: `${url.href} redirects to file:///etc/passwd, which is not an HTTP or HTTPS URL`,
+		});
+	});
+
+	test.each([301, 302, 303, 307, 308] as const)(
+		"follows up to 5 redirects with status %d for an artifact and keeps the token within the origin",
+		async (status) => {
+			const bytes = new Uint8Array([1, 2, 3, 4]);
+			source.requireToken("token-of-the-source");
+			source.serve("hop-5", bytes);
+			for (const hop of [0, 1, 2, 3, 4])
+				source.redirect(`hop-${hop}`, source.urlOf(`hop-${hop + 1}`), status);
+			const url = source.urlOf("hop-0");
+
+			const fetched = await client.fetchArtifact(url, {
+				origin: url.origin,
+				secret: new Secret("token-of-the-source"),
+			});
+
+			expect(fetched).toEqual({ kind: "fetched", bytes });
+			expect(source.authorizationsOf("hop-5")).toEqual([
+				"Bearer token-of-the-source",
+			]);
+		},
+	);
+
+	test("drops the token permanently when an artifact redirect leaves the origin and later returns", async () => {
+		const foreign = startFakeSource();
+		try {
+			const bytes = new Uint8Array([5, 6, 7]);
+			source.serve("back/plugin.tar.gz", bytes);
+			foreign.redirect("plugin.tar.gz", source.urlOf("back/plugin.tar.gz"));
+			source.redirect("plugin.tar.gz", foreign.urlOf("plugin.tar.gz"));
+			const url = source.urlOf("plugin.tar.gz");
+
+			const fetched = await client.fetchArtifact(url, {
+				origin: url.origin,
+				secret: new Secret("token-of-the-source"),
+			});
+
+			expect(fetched).toEqual({ kind: "fetched", bytes });
+			expect(foreign.authorizationsOf("plugin.tar.gz")).toEqual([null]);
+			expect(source.authorizationsOf("back/plugin.tar.gz")).toEqual([null]);
+		} finally {
+			await foreign.stop();
+		}
+	});
+
+	test("reports an artifact that redirects more than 5 times as not served", async () => {
+		source.serve("hop-6", new Uint8Array([1]));
+		for (const hop of [0, 1, 2, 3, 4, 5])
+			source.redirect(`hop-${hop}`, source.urlOf(`hop-${hop + 1}`));
+		const url = source.urlOf("hop-0");
+
+		const fetched = await client.fetchArtifact(url, null);
+
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} redirects more than 5 times`,
+		});
+	});
+
+	test("reports an artifact redirect to another scheme than HTTP or HTTPS as not served", async () => {
+		source.redirect("plugin.tar.gz", new URL("file:///etc/passwd"));
+		const url = source.urlOf("plugin.tar.gz");
+
+		const fetched = await client.fetchArtifact(url, null);
+
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} redirects to file:///etc/passwd, which is not an HTTP or HTTPS URL`,
+		});
+	});
+
+	test.each([
+		["source", (url: URL) => client.fetchSource(url, null)],
+		["artifact", (url: URL) => client.fetchArtifact(url, null)],
+	] as const)(
+		"reports a %s redirect to a URL with credentials as not served without following it or revealing the credentials",
+		async (_kind, run) => {
+			const target = startFakeSource();
+			try {
+				target.serve("secret-target", ACME_SOURCE);
+				const credentialed = target.urlOf("secret-target");
+				credentialed.username = "acme";
+				credentialed.password = "s3cr3t";
+				source.redirect("start", credentialed);
+
+				const fetched = await run(source.urlOf("start"));
+
+				expect(fetched).toEqual({
+					kind: "failed",
+					reason: "not_served",
+					detail: `${source.urlOf("start").href} redirects to a URL with credentials`,
+				});
+				expect(JSON.stringify(fetched)).not.toContain("s3cr3t");
+				expect(target.requestedPaths()).toEqual([]);
+			} finally {
+				await target.stop();
+			}
+		},
+	);
+
+	test("resolves relative redirect targets served by the fake source and keeps the token within the origin", async () => {
+		source.requireToken("token-of-the-source");
+		source.serve("c/workbench-source.json", ACME_SOURCE);
+		source.redirect("a/workbench-source.json", "../b/workbench-source.json");
+		source.redirect("b/workbench-source.json", "/c/workbench-source.json");
+		const url = source.urlOf("a/workbench-source.json");
+
+		const fetched = await client.fetchSource(url, {
+			origin: url.origin,
+			secret: new Secret("token-of-the-source"),
+		});
+
+		expect(fetched).toMatchObject({ kind: "fetched" });
+		expect(source.authorizationsOf("c/workbench-source.json")).toEqual([
+			"Bearer token-of-the-source",
+		]);
+	});
+
+	test("reports an unparseable Location header as not served", async () => {
+		source.redirect(SOURCE_FILE, "http://[::1");
+		const url = source.urlOf(SOURCE_FILE);
+
+		const fetched = await client.fetchSource(url, null);
+
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} redirects to an invalid URL`,
+		});
+	});
+
+	test.each(
+		(
+			[
+				["source", (url: URL) => client.fetchSource(url, null)],
+				["artifact", (url: URL) => client.fetchArtifact(url, null)],
+			] as const
+		).flatMap(([kind, run]) =>
+			(
+				[
+					[
+						"an unparseable HTTP URL with credentials",
+						"https://acme:s3cr3t@example.org:99999/secret",
+						"redirects to an invalid URL",
+					],
+					[
+						"an unparseable file URL with credentials",
+						"file://acme:s3cr3t@localhost/etc/passwd",
+						"redirects to an invalid URL",
+					],
+					[
+						"an opaque mailto URL with credentials",
+						"mailto:acme:s3cr3t@example.org",
+						"redirects to a URL with credentials",
+					],
+					[
+						"an opaque urn URL with credentials",
+						"urn:acme:s3cr3t@example.org",
+						"redirects to a URL with credentials",
+					],
+					[
+						"an opaque data URL with a payload",
+						"data:text/plain,s3cr3t",
+						"redirects to data:, which is not an HTTP or HTTPS URL",
+					],
+				] as const
+			).map(([target, location, detailSuffix]) => [
+				kind,
+				target,
+				{ run, location, detailSuffix },
+			]),
+		),
+	)(
+		"reports redirect of %s to %s as not served without revealing secrets",
+		async (_kind, _target, { run, location, detailSuffix }) => {
+			source.redirect("start", location);
+			const url = source.urlOf("start");
+
+			const fetched = await run(url);
+
+			expect(fetched).toEqual({
+				kind: "failed",
+				reason: "not_served",
+				detail: `${url.href} ${detailSuffix}`,
+			});
+			expect(JSON.stringify(fetched)).not.toContain("s3cr3t");
+		},
+	);
+
+	test("reports a redirect status without a Location header as not served", async () => {
+		source.redirectWithoutLocation(SOURCE_FILE, 302);
+		const url = source.urlOf(SOURCE_FILE);
+
+		const fetched = await client.fetchSource(url, null);
+
+		expect(fetched).toEqual({
+			kind: "failed",
+			reason: "not_served",
+			detail: `${url.href} answered with status 302`,
+		});
+	});
+
+	test("enforces maxArtifactBytes on the final target of a redirect", async () => {
+		source.serve("oversized.tar.gz", new Uint8Array(1024 * 1024 + 1));
+		source.redirect("plugin.tar.gz", source.urlOf("oversized.tar.gz"));
+
+		const fetched = await client.fetchArtifact(
+			source.urlOf("plugin.tar.gz"),
+			null,
+		);
+
+		expect(fetched).toMatchObject({ kind: "failed", reason: "too_large" });
+	});
+
+	test("counts the 5 second header timeout across redirects when a redirect target hangs", async () => {
+		const releaseFirstHop = Promise.withResolvers<void>();
+		const gated = clientOver(async (url, init) => {
+			if (url.pathname === "/hop-0") await releaseFirstHop.promise;
+			return source.fetch(url, init);
+		});
+		source.hang("hop-1");
+		source.redirect("hop-0", source.urlOf("hop-1"));
+		const fetching = gated.fetchArtifact(source.urlOf("hop-0"), null);
+		timer.advanceBy(3_000);
+		releaseFirstHop.resolve();
+		await source.requestReceived("hop-1");
+		timer.advanceBy(1_999);
+		expect(source.isAbandoned()).toBe(false);
+
+		timer.advanceBy(1);
+
+		expect(source.isAbandoned()).toBe(true);
+		expect(await fetching).toMatchObject({
+			kind: "failed",
+			reason: "timed_out",
 		});
 	});
 });

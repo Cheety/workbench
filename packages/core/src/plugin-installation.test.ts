@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
 import { actorId } from "@workbench/sdk";
 import { z } from "zod";
+import { MAX_ARTIFACT_ARCHIVE_BYTES } from "./artifact-archive.ts";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
@@ -14,7 +15,7 @@ import {
 	startFakeSource,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
-import { type TarEntry, tarball } from "./testing/tarballs.ts";
+import { gzippedZeros, type TarEntry, tarball } from "./testing/tarballs.ts";
 
 const WORKBENCH_VERSION = "2.4.0";
 
@@ -120,7 +121,9 @@ afterEach(async () => {
 	for (const stop of stops.splice(0)) await stop();
 });
 
-async function startInstance(): Promise<Instance> {
+async function startInstance(
+	maxArtifactBytes = MAX_ARTIFACT_BYTES,
+): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
@@ -132,7 +135,7 @@ async function startInstance(): Promise<Instance> {
 		sources: sourcesClientOf({
 			fetch: source.fetch,
 			setTimer: timer.setTimer,
-			maxArtifactBytes: MAX_ARTIFACT_BYTES,
+			maxArtifactBytes,
 		}),
 	});
 	stops.push(harness.stop);
@@ -576,6 +579,71 @@ describe("the checks of an artifact", () => {
 		});
 	});
 
+	test("reject an artifact that redirects more than 5 times as not served", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf();
+		const digest = await offerGallery(instance, bytes, {});
+		instance.source.serve("hop-6", bytes);
+		instance.source.redirect(GALLERY_ARTIFACT, instance.source.urlOf("hop-1"));
+		for (const hop of [1, 2, 3, 4, 5])
+			instance.source.redirect(
+				`hop-${hop}`,
+				instance.source.urlOf(`hop-${hop + 1}`),
+			);
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_not_served",
+				detail: expect.stringContaining("redirects more than 5 times"),
+			},
+		});
+	});
+
+	test("reject an artifact that redirects to another scheme than HTTP or HTTPS as not served", async () => {
+		const instance = await startInstance();
+		const digest = await offerGallery(instance, artifactOf(), {});
+		instance.source.redirect(GALLERY_ARTIFACT, new URL("file:///etc/passwd"));
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_not_served",
+				detail: expect.stringContaining("not an HTTP or HTTPS URL"),
+			},
+		});
+	});
+
+	test("reject an artifact that redirects to a URL with credentials as not served", async () => {
+		const instance = await startInstance();
+		const bytes = artifactOf();
+		const digest = await offerGallery(instance, bytes, {});
+		const credentialed = instance.source.urlOf("secret-target");
+		credentialed.username = "acme";
+		credentialed.password = "s3cr3t";
+		instance.source.serve("secret-target", bytes);
+		instance.source.redirect(GALLERY_ARTIFACT, credentialed);
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_not_served",
+				detail: expect.stringContaining("redirects to a URL with credentials"),
+			},
+		});
+		expect(JSON.stringify(result)).not.toContain("s3cr3t");
+		expect(instance.source.requestedPaths()).not.toContain("secret-target");
+	});
+
 	test.each<[string, TarEntry]>([
 		["with ..", { path: "client/../../escape.js", content: "x" }],
 		["absolute", { path: "/etc/escape.js", content: "x" }],
@@ -671,6 +739,24 @@ describe("the checks of an artifact", () => {
 			ok: false,
 			failure: { kind: "rejected", code: "core.artifact_invalid" },
 		});
+	});
+
+	test("reject an artifact that decompresses to more than 128 MiB as too large", async () => {
+		const instance = await startInstance(256 * 1024);
+		const bomb = gzippedZeros(MAX_ARTIFACT_ARCHIVE_BYTES + 1);
+		const digest = await offerGallery(instance, bomb, {});
+
+		const result = await install(instance, digest);
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_too_large",
+				detail: expect.stringContaining(String(MAX_ARTIFACT_ARCHIVE_BYTES)),
+			},
+		});
+		expect(await installedPlugins(instance.harness)).toEqual([]);
 	});
 });
 

@@ -25,7 +25,8 @@ export type FakeSource = {
 	serveDirectory(directory: string): Promise<void>;
 	answerWithServerError(path: string): void;
 	hang(path: string): void;
-	redirect(path: string, to: URL, status?: RedirectStatus): void;
+	redirect(path: string, to: URL | string, status?: RedirectStatus): void;
+	redirectWithoutLocation(path: string, status?: RedirectStatus): void;
 	requireToken(token: string): void;
 	authorizationsOf(path: string): readonly (string | null)[];
 	serveEndlessly(path: string): void;
@@ -49,7 +50,7 @@ type Behavior =
 	| { readonly kind: "server_error" }
 	| {
 			readonly kind: "redirect";
-			readonly to: URL;
+			readonly to: URL | string | null;
 			readonly status: RedirectStatus;
 	  }
 	| { readonly kind: "hang" }
@@ -104,7 +105,16 @@ export function startFakeSource(): FakeSource {
 				case "redirect":
 					return new Response(null, {
 						status: behavior.status,
-						headers: { location: behavior.to.href },
+						...(behavior.to === null
+							? {}
+							: {
+									headers: {
+										location:
+											typeof behavior.to === "string"
+												? behavior.to
+												: behavior.to.href,
+									},
+								}),
 					});
 				case "hang":
 					return new Promise<Response>((resolve) => {
@@ -146,6 +156,8 @@ export function startFakeSource(): FakeSource {
 		hang: (path) => set(path, { kind: "hang" }),
 		redirect: (path, to, status = FOUND) =>
 			set(path, { kind: "redirect", to, status }),
+		redirectWithoutLocation: (path, status = FOUND) =>
+			set(path, { kind: "redirect", to: null, status }),
 		requireToken: (token) => {
 			requiredAuthorization = `Bearer ${token}`;
 		},

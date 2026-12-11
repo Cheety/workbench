@@ -1,6 +1,8 @@
-import { gunzipSync } from "node:zlib";
+import { createGunzip } from "node:zlib";
 
 const BLOCK = 512;
+
+const GUNZIP_CHUNK_BYTES = 512 * 1024;
 
 const NAME = [0, 100] as const;
 
@@ -37,6 +39,7 @@ export class UnsafeArtifactError extends Error {
 
 export type InvalidArtifactProblem =
 	| "malformed"
+	| "too_large"
 	| "name_mismatch"
 	| "version_mismatch"
 	| "catalog_invalid";
@@ -62,22 +65,24 @@ export class InvalidArtifactError extends Error {
 
 const UNSAFE_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
 
-export function checkArtifactEntry({ path, kind }: ArtifactEntry): void {
+function artifactEntryProblem({ path, kind }: ArtifactEntry): string | null {
 	const shown = JSON.stringify(path);
 	if (kind !== "file" && kind !== "directory")
-		throw new UnsafeArtifactError(`the entry ${shown} is a ${kind}`);
+		return `the entry ${shown} is a ${kind}`;
 	if (path.includes("\0") || path.includes("\\"))
-		throw new UnsafeArtifactError(
-			`the path ${shown} contains NUL or a backslash`,
-		);
+		return `the path ${shown} contains NUL or a backslash`;
 	if (path.startsWith("/") || /^[A-Za-z]:/.test(path))
-		throw new UnsafeArtifactError(`the path ${shown} is absolute`);
+		return `the path ${shown} is absolute`;
 	const relative =
 		kind === "directory" && path.endsWith("/") ? path.slice(0, -1) : path;
 	if (relative.split("/").some((segment) => UNSAFE_SEGMENTS.has(segment)))
-		throw new UnsafeArtifactError(
-			`the path ${shown} has an empty, . or .. segment`,
-		);
+		return `the path ${shown} has an empty, . or .. segment`;
+	return null;
+}
+
+export function checkArtifactEntry(entry: ArtifactEntry): void {
+	const problem = artifactEntryProblem(entry);
+	if (problem !== null) throw new UnsafeArtifactError(problem);
 }
 
 const KINDS: Readonly<Record<string, ArtifactEntryKind>> = {
@@ -90,45 +95,174 @@ const KINDS: Readonly<Record<string, ArtifactEntryKind>> = {
 
 const decoder = new TextDecoder();
 
-export function readArtifactArchive(
-	bytes: Uint8Array<ArrayBuffer>,
-): ReadonlyMap<string, Uint8Array> {
-	const archive = gunzip(bytes);
+export type ArchiveEntry = {
+	readonly path: string;
+	readonly size: number;
+};
+
+export type ArchiveFileConsumer = (content: Uint8Array) => void;
+
+export type ArchiveEntrySelector = (
+	entry: ArchiveEntry,
+) => ArchiveFileConsumer | null;
+
+export async function readArtifactArchive(
+	bytes: Uint8Array,
+): Promise<ReadonlyMap<string, Uint8Array>> {
 	const files = new Map<string, Uint8Array>();
+	await scanArtifactArchive(bytes, ({ path }) => (content) => {
+		files.set(path, content);
+	});
+	return files;
+}
+
+export async function scanArtifactArchive(
+	bytes: Uint8Array,
+	onFile: ArchiveEntrySelector,
+): Promise<ReadonlySet<string>> {
+	const scanner = createTarScanner(onFile);
+	await decompressGzip(bytes, scanner.feed);
+	return scanner.finish();
+}
+
+type TarState =
+	| { readonly phase: "header"; readonly filled: number }
+	| {
+			readonly phase: "content";
+			readonly remaining: number;
+			readonly padding: number;
+			readonly chunks: Uint8Array[] | null;
+			readonly finish: (collected: readonly Uint8Array[]) => void;
+	  }
+	| { readonly phase: "padding"; readonly remaining: number }
+	| { readonly phase: "ended" };
+
+function joinChunks(chunks: readonly Uint8Array[], length: number): Uint8Array {
+	if (chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
+	const joined = new Uint8Array(length);
+	let offset = 0;
+	for (const chunk of chunks) {
+		joined.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return joined;
+}
+
+function createTarScanner(onFile: ArchiveEntrySelector) {
+	const files = new Set<string>();
+	const header = new Uint8Array(BLOCK);
 	let paxPath: string | undefined;
-	for (let offset = 0; offset + BLOCK <= archive.length; ) {
-		const header = archive.subarray(offset, offset + BLOCK);
-		if (header.every((byte) => byte === 0)) {
-			checkNoFileIsADirectory(files.keys());
-			return files;
+	let state: TarState = { phase: "header", filled: 0 };
+
+	const beginContent = (
+		size: number,
+		padding: number,
+		chunks: Uint8Array[] | null,
+		finish: (collected: readonly Uint8Array[]) => void,
+	): TarState => {
+		if (size === 0) {
+			finish([]);
+			return { phase: "header", filled: 0 };
 		}
+		return { phase: "content", remaining: size, padding, chunks, finish };
+	};
+
+	const startEntry = (): TarState => {
+		if (header.every((byte) => byte === 0)) return { phase: "ended" };
 		checkChecksum(header);
 		const size = octal(header.subarray(...SIZE));
-		const start = offset + BLOCK;
-		if (start + size > archive.length)
-			throw new InvalidArtifactError(
-				"the archive ends inside an entry",
-				"malformed",
-			);
-		const content = archive.subarray(start, start + size);
-		offset = start + Math.ceil(size / BLOCK) * BLOCK;
+		const padding = (BLOCK - (size % BLOCK)) % BLOCK;
 		const typeFlag = String.fromCharCode(header[TYPE_FLAG_OFFSET] ?? 0);
 		if (typeFlag === "x") {
-			paxPath = paxPathOf(content);
-			continue;
+			return beginContent(size, padding, [], (chunks) => {
+				paxPath = paxPathOf(joinChunks(chunks, size));
+			});
 		}
 		const path = paxPath ?? ustarPath(header);
 		paxPath = undefined;
 		const kind = KINDS[typeFlag] ?? "other";
-		checkArtifactEntry({ path, kind });
-		if (kind === "directory") continue;
-		if (files.has(path))
-			throw new UnsafeArtifactError(
-				`the path ${JSON.stringify(path)} appears twice`,
+		const isSelectable =
+			kind === "file" &&
+			!files.has(path) &&
+			artifactEntryProblem({ path, kind }) === null;
+		const consumer = isSelectable ? onFile({ path, size }) : null;
+		return beginContent(
+			size,
+			padding,
+			consumer === null ? null : [],
+			(chunks) => {
+				checkArtifactEntry({ path, kind });
+				if (kind === "directory") return;
+				if (files.has(path))
+					throw new UnsafeArtifactError(
+						`the path ${JSON.stringify(path)} appears twice`,
+					);
+				files.add(path);
+				if (consumer !== null) consumer(joinChunks(chunks, size));
+			},
+		);
+	};
+
+	const advance = (chunk: Uint8Array, cursor: number): number => {
+		switch (state.phase) {
+			case "ended":
+				return chunk.byteLength;
+			case "header": {
+				const take = Math.min(BLOCK - state.filled, chunk.byteLength - cursor);
+				header.set(chunk.subarray(cursor, cursor + take), state.filled);
+				const filled = state.filled + take;
+				state = filled < BLOCK ? { phase: "header", filled } : startEntry();
+				return cursor + take;
+			}
+			case "content": {
+				const take = Math.min(state.remaining, chunk.byteLength - cursor);
+				if (state.chunks !== null)
+					state.chunks.push(chunk.slice(cursor, cursor + take));
+				const remaining = state.remaining - take;
+				if (remaining > 0) {
+					state = { ...state, remaining };
+					return cursor + take;
+				}
+				state.finish(state.chunks ?? []);
+				state =
+					state.padding > 0
+						? { phase: "padding", remaining: state.padding }
+						: { phase: "header", filled: 0 };
+				return cursor + take;
+			}
+			case "padding": {
+				const take = Math.min(state.remaining, chunk.byteLength - cursor);
+				const remaining = state.remaining - take;
+				state =
+					remaining > 0
+						? { phase: "padding", remaining }
+						: { phase: "header", filled: 0 };
+				return cursor + take;
+			}
+		}
+	};
+
+	const feed = (chunk: Uint8Array): void => {
+		let cursor = 0;
+		while (cursor < chunk.byteLength) cursor = advance(chunk, cursor);
+	};
+
+	const finish = (): ReadonlySet<string> => {
+		if (state.phase === "content")
+			throw new InvalidArtifactError(
+				"the archive ends inside an entry",
+				"malformed",
 			);
-		files.set(path, content.slice());
-	}
-	throw new InvalidArtifactError("the archive has no end marker", "malformed");
+		if (state.phase !== "ended")
+			throw new InvalidArtifactError(
+				"the archive has no end marker",
+				"malformed",
+			);
+		checkNoFileIsADirectory(files);
+		return files;
+	};
+
+	return { feed, finish };
 }
 
 function checkNoFileIsADirectory(paths: Iterable<string>): void {
@@ -146,20 +280,69 @@ function checkNoFileIsADirectory(paths: Iterable<string>): void {
 	}
 }
 
-function gunzip(bytes: Uint8Array<ArrayBuffer>): Uint8Array {
-	try {
-		return gunzipSync(bytes, { maxOutputLength: MAX_ARTIFACT_ARCHIVE_BYTES });
-	} catch (error) {
-		if (error instanceof RangeError)
-			throw InvalidArtifactError.causedBy(
-				`the archive decompresses to more than ${MAX_ARTIFACT_ARCHIVE_BYTES} bytes`,
-				error,
+function decompressGzip(
+	bytes: Uint8Array,
+	onChunk: (chunk: Uint8Array) => void,
+): Promise<void> {
+	const gunzip = createGunzip({ chunkSize: GUNZIP_CHUNK_BYTES });
+	let decompressed = 0;
+	let offset = 0;
+	let settled = false;
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
+
+	const fail = (error: unknown) => {
+		if (settled) return;
+		settled = true;
+		gunzip.destroy();
+		reject(error);
+	};
+
+	const pump = () => {
+		while (offset < bytes.byteLength && !settled) {
+			const slice = bytes.subarray(offset, offset + GUNZIP_CHUNK_BYTES);
+			offset += slice.byteLength;
+			if (!gunzip.write(slice)) {
+				gunzip.once("drain", pump);
+				return;
+			}
+		}
+		if (!settled) gunzip.end();
+	};
+
+	gunzip.on("data", (chunk: Uint8Array) => {
+		if (settled) return;
+		decompressed += chunk.byteLength;
+		if (decompressed > MAX_ARTIFACT_ARCHIVE_BYTES) {
+			fail(
+				new InvalidArtifactError(
+					`the archive decompresses to more than ${MAX_ARTIFACT_ARCHIVE_BYTES} bytes`,
+					"too_large",
+				),
 			);
-		throw InvalidArtifactError.causedBy(
-			"the archive is not gzip-compressed",
-			error,
+			return;
+		}
+		try {
+			onChunk(chunk);
+		} catch (error) {
+			fail(error);
+		}
+	});
+	gunzip.once("error", (error) => {
+		fail(
+			InvalidArtifactError.causedBy(
+				"the archive is not gzip-compressed",
+				error,
+			),
 		);
-	}
+	});
+	gunzip.once("end", () => {
+		if (settled) return;
+		settled = true;
+		resolve();
+	});
+
+	pump();
+	return promise;
 }
 
 const SPACE = 0x20;

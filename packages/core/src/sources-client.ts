@@ -84,7 +84,13 @@ const sourceSchema = z
 				requires: z.record(z.string(), z.string()).optional(),
 				optional: z.record(z.string(), z.string()).optional(),
 				artifact: z.object({
-					url: z.url({ protocol: /^https?$/ }),
+					url: z.url({ protocol: /^https?$/ }).refine((value) => {
+						const parsed = URL.parse(value);
+						return (
+							parsed === null ||
+							(parsed.username === "" && parsed.password === "")
+						);
+					}, "An artifact URL may not hold credentials"),
 					sha256: sha256Digest,
 				}),
 			}),
@@ -258,13 +264,24 @@ async function followed(
 				`${url.href} redirects more than ${MAX_REDIRECTS} times`,
 			);
 		const next = URL.parse(location, current.href);
+		if (next === null)
+			return failed("not_served", `${url.href} redirects to an invalid URL`);
 		if (
-			next === null ||
-			(next.protocol !== "http:" && next.protocol !== "https:")
+			next.username !== "" ||
+			next.password !== "" ||
+			(!next.href.startsWith(`${next.protocol}//`) &&
+				next.pathname.includes("@"))
 		)
 			return failed(
 				"not_served",
-				`${url.href} redirects to ${next?.href ?? location}, which is not an HTTP or HTTPS URL`,
+				`${url.href} redirects to a URL with credentials`,
+			);
+		if (next.protocol !== "http:" && next.protocol !== "https:")
+			return failed(
+				"not_served",
+				`${url.href} redirects to ${
+					next.href.startsWith(`${next.protocol}//`) ? next.href : next.protocol
+				}, which is not an HTTP or HTTPS URL`,
 			);
 		current = next;
 	}
@@ -307,6 +324,7 @@ async function readLimited(
 		if (length > maxBytes) return null;
 		chunks.push(chunk);
 	}
+	if (chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
 	const bytes = new Uint8Array(length);
 	let offset = 0;
 	for (const chunk of chunks) {

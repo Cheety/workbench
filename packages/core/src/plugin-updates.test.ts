@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Actor } from "@workbench/sdk";
 import { actorId } from "@workbench/sdk";
 import { z } from "zod";
+import { MAX_ARTIFACT_ARCHIVE_BYTES } from "./artifact-archive.ts";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
@@ -21,7 +22,7 @@ import {
 } from "./testing/operation-harness.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
-import { tarball } from "./testing/tarballs.ts";
+import { gzippedZeros, tarball } from "./testing/tarballs.ts";
 
 const WORKBENCH_VERSION = "2.4.0";
 
@@ -95,7 +96,9 @@ function artifactOf(
 	]);
 }
 
-async function startInstance(): Promise<Instance> {
+async function startInstance(
+	maxArtifactBytes = MAX_ARTIFACT_BYTES,
+): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const timer = manualTimer();
@@ -109,7 +112,7 @@ async function startInstance(): Promise<Instance> {
 		sources: sourcesClientOf({
 			fetch: source.fetch,
 			setTimer: timer.setTimer,
-			maxArtifactBytes: MAX_ARTIFACT_BYTES,
+			maxArtifactBytes,
 		}),
 	});
 	stops.push(harness.stop);
@@ -178,8 +181,10 @@ function confirmed(version: string, bytes: Uint8Array) {
 	};
 }
 
-async function startWithGalleryInstalled(): Promise<Instance> {
-	const instance = await startInstance();
+async function startWithGalleryInstalled(
+	maxArtifactBytes = MAX_ARTIFACT_BYTES,
+): Promise<Instance> {
+	const instance = await startInstance(maxArtifactBytes);
 	offer(instance, [{ id: GALLERY, version: "1.0.0", bytes: GALLERY_1 }]);
 	await succeeded(
 		call(instance.harness, ADMIN, "core.addSource", {
@@ -862,6 +867,24 @@ describe("the checks of an update", () => {
 			ok: false,
 			failure: { code: "core.artifact_version_mismatch" },
 		});
+	});
+
+	test("reject an artifact that decompresses to more than 128 MiB as too large", async () => {
+		const instance = await startWithGalleryInstalled(256 * 1024);
+		const bomb = gzippedZeros(MAX_ARTIFACT_ARCHIVE_BYTES + 1);
+		offer(instance, [{ id: GALLERY, version: "2.0.0", bytes: bomb }]);
+
+		const result = await update(instance, confirmed("2.0.0", bomb));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.artifact_too_large",
+				detail: expect.stringContaining(String(MAX_ARTIFACT_ARCHIVE_BYTES)),
+			},
+		});
+		expect(await storedGallery(instance)).toMatchObject([{ version: "1.0.0" }]);
 	});
 
 	test("reject a version whose workbench range the version of the instance misses, keeping the installed one", async () => {

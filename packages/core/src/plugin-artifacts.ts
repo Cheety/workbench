@@ -7,6 +7,7 @@ import {
 	InvalidArtifactError,
 	type InvalidArtifactProblem,
 	readArtifactArchive,
+	scanArtifactArchive,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
 import {
@@ -86,20 +87,55 @@ export function artifactName(pluginId: string, version: string): string {
 	return `${pluginId.replace("/", "-")}-${version}.tar.gz`;
 }
 
-export function verifyArtifact(
+export async function verifyArtifact(
 	bytes: Uint8Array,
 	expected: { readonly pluginId: string; readonly version: string },
-): VerifiedArtifact {
-	const archive = readArtifactArchive(Uint8Array.from(bytes));
-	const description = describedArtifact(archive, expected);
-	return { description, archive, catalog: catalogOf(archive, description) };
+): Promise<VerifiedArtifact> {
+	const archive = await readArtifactArchive(bytes);
+	const scanned: ScannedArchive = { paths: archive, files: archive };
+	const description = describedArtifact(scanned, expected);
+	return { description, archive, catalog: catalogOf(scanned, description) };
 }
 
-export function migrationsInArtifact(
+export async function verifyArtifactDescription(
 	bytes: Uint8Array,
 	expected: { readonly pluginId: string; readonly version: string },
-): readonly Migration[] {
-	const { description, archive } = verifyArtifact(bytes, expected);
+): Promise<VerifiedDescription> {
+	const files = new Map<string, Uint8Array>();
+	let catalogPath: string | null | undefined;
+	const paths = await scanArtifactArchive(bytes, ({ path }) => {
+		if (path.startsWith(CLIENT_DIRECTORY)) return null;
+		if (path === ARTIFACT_DESCRIPTION_FILE) {
+			return (content) => {
+				files.set(path, content);
+				catalogPath = catalogPathInDescription(content);
+				for (const buffered of [...files.keys()]) {
+					if (
+						buffered !== ARTIFACT_DESCRIPTION_FILE &&
+						buffered !== catalogPath
+					)
+						files.delete(buffered);
+				}
+			};
+		}
+		if (catalogPath === undefined || path === catalogPath) {
+			return (content) => {
+				files.set(path, content);
+			};
+		}
+		return null;
+	});
+	const scanned: ScannedArchive = { paths, files };
+	const description = describedArtifact(scanned, expected);
+	catalogOf(scanned, description);
+	return description;
+}
+
+export async function migrationsInArtifact(
+	bytes: Uint8Array,
+	expected: { readonly pluginId: string; readonly version: string },
+): Promise<readonly Migration[]> {
+	const { description, archive } = await verifyArtifact(bytes, expected);
 	return migrationsOf(archive, description);
 }
 
@@ -194,7 +230,7 @@ async function extractArtifact(
 			`its SHA-256 digest ${actual} is not the ${digest} recorded when it was installed`,
 			"malformed",
 		);
-	const { description, archive, catalog } = verifyArtifact(bytes, {
+	const { description, archive, catalog } = await verifyArtifact(bytes, {
 		pluginId,
 		version,
 	});
@@ -241,12 +277,24 @@ function collisionFailure({
 	};
 }
 
+type ScannedArchive = {
+	readonly paths: Pick<ReadonlySet<string>, "has">;
+	readonly files: Pick<ReadonlyMap<string, Uint8Array>, "get">;
+};
+
+function catalogPathInDescription(content: Uint8Array): string | null {
+	const json = parseJsonText(decoder.decode(content));
+	if (!json.parsed) return null;
+	const parsed = descriptionSchema.safeParse(json.value);
+	return parsed.success ? (parsed.data.client?.catalog ?? null) : null;
+}
+
 function describedArtifact(
-	archive: ReadonlyMap<string, Uint8Array>,
+	archive: ScannedArchive,
 	expected: { readonly pluginId: string; readonly version: string },
 ): VerifiedDescription {
 	const parsed = descriptionSchema.safeParse(
-		jsonIn(archive, ARTIFACT_DESCRIPTION_FILE, "malformed"),
+		jsonIn(archive.files, ARTIFACT_DESCRIPTION_FILE, "malformed"),
 	);
 	if (!parsed.success)
 		throw new InvalidArtifactError(
@@ -272,7 +320,7 @@ function describedArtifact(
 	];
 	for (const path of named) {
 		checkArtifactEntry({ path, kind: "file" });
-		if (!archive.has(path))
+		if (!archive.paths.has(path))
 			throw new InvalidArtifactError(
 				`${ARTIFACT_DESCRIPTION_FILE} names ${quote(path)}, which the archive lacks`,
 				"malformed",
@@ -305,13 +353,13 @@ function describedArtifact(
 }
 
 function catalogOf(
-	archive: ReadonlyMap<string, Uint8Array>,
+	archive: ScannedArchive,
 	description: ArtifactDescription,
 ): ValidClientCatalog | undefined {
 	if (description.client === null) return undefined;
 	const { catalog } = description.client;
 	const checked = checkClientCatalog(
-		jsonIn(archive, catalog, "catalog_invalid"),
+		jsonIn(archive.files, catalog, "catalog_invalid"),
 	);
 	if (checked.catalog === undefined)
 		throw new InvalidArtifactError(
@@ -352,7 +400,7 @@ function servedPaths(
 const decoder = new TextDecoder();
 
 function jsonIn(
-	archive: ReadonlyMap<string, Uint8Array>,
+	archive: Pick<ReadonlyMap<string, Uint8Array>, "get">,
 	path: string,
 	problem: InvalidArtifactProblem,
 ): unknown {
