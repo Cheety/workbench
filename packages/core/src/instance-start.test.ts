@@ -48,6 +48,12 @@ const MIGRATION_FAILED: LoadFailure = {
 		'plugin "acme/notes" was not activated because its schema could not be migrated: boom',
 };
 
+const failingServiceAccounts: InstanceStartSteps["providePluginServiceAccounts"] =
+	async (plugins) => {
+		if (plugins.length === 0) return;
+		throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+	};
+
 function steps(
 	overrides: Partial<InstanceStartSteps> = {},
 ): InstanceStartSteps {
@@ -196,8 +202,11 @@ describe("instance start", () => {
 		[
 			"the plugin service accounts cannot be provided",
 			{
-				providePluginServiceAccounts: () =>
-					Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+				startPlugins: async () => ({
+					...pluginsWith(),
+					active: ["acme/notes"],
+				}),
+				providePluginServiceAccounts: failingServiceAccounts,
 			},
 			{
 				reason: "plugin_service_accounts_not_provided",
@@ -276,6 +285,58 @@ describe("instance start", () => {
 
 		expect(await plugins.deactivate()).toBe("incomplete");
 	});
+
+	test.each<[string, (plugins: StartedPlugins) => Partial<InstanceStartSteps>]>(
+		[
+			[
+				"the schema of a plugin is not migrated",
+				(plugins) => ({
+					startPlugins: async () => ({
+						...plugins,
+						failures: [MIGRATION_FAILED],
+					}),
+				}),
+			],
+			[
+				"the plugin service accounts cannot be provided",
+				(plugins) => ({
+					startPlugins: async () => plugins,
+					providePluginServiceAccounts: failingServiceAccounts,
+				}),
+			],
+		],
+	)(
+		"deactivates the started plugins and reports an incomplete deactivation when %s",
+		async (_, failing) => {
+			let deactivations = 0;
+			let deactivation: Promise<"clean"> | undefined;
+			const started: StartedPlugins = {
+				...pluginsWith(),
+				active: ["acme/board"],
+				deactivate: () => {
+					deactivation ??= Promise.resolve().then((): "clean" => {
+						deactivations += 1;
+						return "clean";
+					});
+					return deactivation;
+				},
+			};
+			const instance = createInstanceStart(
+				steps(failing(started)),
+				recordingLogger().logger,
+			);
+
+			const plugins = await instance.run();
+
+			expect({
+				deactivation: await plugins.deactivate(),
+				deactivations,
+			}).toEqual({
+				deactivation: "incomplete",
+				deactivations: 1,
+			});
+		},
+	);
 
 	test("provides the plugin service accounts of the active plugins before it switches to their registries and reports started", async () => {
 		const provision = pendingStep<void>();

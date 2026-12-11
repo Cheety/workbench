@@ -113,11 +113,6 @@ const NO_PLUGINS: StartedPlugins = {
 	deactivate: async () => "clean",
 };
 
-const PLUGINS_NOT_STARTED: StartedPlugins = {
-	...NO_PLUGINS,
-	deactivate: async () => "incomplete",
-};
-
 export function createInstanceStart(
 	steps: InstanceStartSteps,
 	logger: Logger,
@@ -139,10 +134,17 @@ export function createInstanceStart(
 	const fail = (
 		reason: StartFailure,
 		details: Record<string, unknown>,
+		plugins: StartedPlugins,
 	): StartedPlugins => {
 		status = "failed";
 		logger.error("instance failed to start", { reason, ...details });
-		return PLUGINS_NOT_STARTED;
+		return {
+			...plugins,
+			deactivate: async () => {
+				await plugins.deactivate();
+				return "incomplete";
+			},
+		};
 	};
 
 	const start = async (): Promise<StartedPlugins> => {
@@ -152,25 +154,33 @@ export function createInstanceStart(
 		try {
 			coreSchema = await steps.migrateCoreSchema(signal);
 		} catch (error) {
-			return fail("core_schema_not_migrated", { error: describeThrown(error) });
+			return fail(
+				"core_schema_not_migrated",
+				{ error: describeThrown(error) },
+				NO_PLUGINS,
+			);
 		}
 		if (coreSchema === "stopped") return NO_PLUGINS;
 		if (coreSchema === "not_migrated")
-			return fail("core_schema_not_migrated", {});
+			return fail("core_schema_not_migrated", {}, NO_PLUGINS);
 		hasCoreSchema = true;
 		let started: PluginStart<StartedPlugins>;
 		try {
 			started = await startPluginsWithServiceAccounts(steps, signal);
 		} catch (error) {
-			return fail("plugins_not_started", { error: describeThrown(error) });
+			return fail(
+				"plugins_not_started",
+				{ error: describeThrown(error) },
+				NO_PLUGINS,
+			);
 		}
 		const { plugins } = started;
-		if (started.serviceAccounts === "not_provided") {
-			fail("plugin_service_accounts_not_provided", {
-				error: describeThrown(started.error),
-			});
-			return plugins;
-		}
+		if (started.serviceAccounts === "not_provided")
+			return fail(
+				"plugin_service_accounts_not_provided",
+				{ error: describeThrown(started.error) },
+				plugins,
+			);
 		operations = plugins.operations;
 		settings = plugins.settings;
 		services = plugins.services;
@@ -183,9 +193,13 @@ export function createInstanceStart(
 		const unmigrated = plugins.failures
 			.filter((failure) => failure.reason === "migration_failed")
 			.map((failure) => failure.plugin);
-		if (unmigrated.length > 0) {
-			fail("plugin_schema_not_migrated", { plugins: unmigrated });
-		} else if (!signal.aborted) {
+		if (unmigrated.length > 0)
+			return fail(
+				"plugin_schema_not_migrated",
+				{ plugins: unmigrated },
+				plugins,
+			);
+		if (!signal.aborted) {
 			status = "started";
 			logger.info("instance started", {});
 		}
