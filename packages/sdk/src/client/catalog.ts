@@ -53,8 +53,10 @@ type CommandDeclarationBase<M extends Messages> = {
 /**
  * A command (`<plugin>.<id>`, `id` in camelCase) that calls the operation
  * `<plugin>.<operation>` (`operation` in camelCase) on the shown workspace;
- * `shortcut` is the default shortcut until the user sets a personal one. The
- * shell offers it only while the user may execute the operation there.
+ * `shortcut` is the default shortcut until the user sets a personal one
+ * (`"Ctrl+K"` is reserved for opening the command palette and silently
+ * ignored). The shell offers it only while the user may execute the operation
+ * there.
  */
 export type OperationCommandDeclaration<
 	M extends Messages,
@@ -68,7 +70,8 @@ export type OperationCommandDeclaration<
 /**
  * A command (`<plugin>.<id>`, `id` in camelCase) that runs a client action in
  * the shell without calling an operation; `shortcut` is the default shortcut
- * until the user sets a personal one.
+ * until the user sets a personal one (`"Ctrl+K"` is reserved for opening the
+ * command palette and silently ignored).
  */
 export type ClientCommandDeclaration<
 	M extends Messages,
