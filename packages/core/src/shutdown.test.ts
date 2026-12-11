@@ -1,19 +1,29 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import {
 	DATABASE_CAPABILITY,
 	definePlugin,
 	type PluginDefinition,
 } from "@workbench/sdk";
+import { SQL } from "bun";
+import { Secret } from "./config.ts";
 import { createInstanceStart } from "./instance-start.ts";
 import {
 	type MigrateSchemas,
+	type PluginPackage,
 	type RunningPlugins,
 	startPlugins,
 } from "./kernel.ts";
 import type { Logger } from "./logger.ts";
-import { pluginSchemaName } from "./plugin-id.ts";
+import type { Migration } from "./migration-files.ts";
+import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { type PollLoop, startPollLoop } from "./poll-loop.ts";
-import type { CoreSchemaMigration } from "./schema-migrations.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	type CoreSchemaMigration,
+	type MigrationRunner,
+	migrateCoreSchema,
+	migrateSchemas,
+} from "./schema-migrations.ts";
 import {
 	type RunningInstance,
 	reportFailedStart,
@@ -22,6 +32,12 @@ import {
 } from "./shutdown.ts";
 import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { manualTimer } from "./testing/manual-timer.ts";
+import {
+	createDatabaseTemplate,
+	type DatabaseTemplate,
+	type FreshDatabase,
+	PostgresGate,
+} from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { testSecretsKey } from "./testing/secrets-key.ts";
 import { WORKBENCH_VERSION } from "./workbench-version.ts";
@@ -76,34 +92,106 @@ function loopWithPassRunning(
 	return loop;
 }
 
-function startedPlugins(
-	definitions: readonly PluginDefinition[],
+const databases: FreshDatabase[] = [];
+const closedAfterEach: (() => Promise<void>)[] = [];
+let migratedTemplate: Promise<DatabaseTemplate> | undefined;
+
+afterEach(async () => {
+	for (const close of closedAfterEach.splice(0)) await close();
+	for (const database of databases.splice(0)) await database.drop();
+});
+
+afterAll(async () => {
+	if (migratedTemplate !== undefined) await (await migratedTemplate).drop();
+});
+
+async function migratedDatabase(): Promise<FreshDatabase> {
+	migratedTemplate ??= createDatabaseTemplate(async (database) => {
+		await migrateCoreSchema(
+			{
+				databaseUrl: new Secret(database.url),
+				connectionTimeoutMs: 10_000,
+				statementTimeoutMs: 60_000,
+				logger: recordingLogger().logger,
+			},
+			CORE_MIGRATIONS_DIRECTORY,
+			new AbortController().signal,
+		);
+	});
+	const database = await (await migratedTemplate).createDatabase();
+	databases.push(database);
+	return database;
+}
+
+function sequentialIds(): () => string {
+	let next = 0;
+	return () => {
+		next += 1;
+		return `00000000-0000-4000-8000-${String(next).padStart(12, "0")}`;
+	};
+}
+
+const BROKEN_CREATE_NOTES: Migration = {
+	name: "0001_create_notes.sql",
+	sql: "CREATE TABLE notes (id bigint PRIMARY KEY",
+};
+
+function packageOf(
+	definition: PluginDefinition,
+	migrations?: readonly Migration[],
+): PluginPackage {
+	const pluginPackage: PluginPackage = {
+		packageName: `@workbench/plugin-${definition.manifest.name.split("/").at(-1)}`,
+		pluginId: definition.manifest.name,
+		version: "1.0.0",
+		loadDefinition: async () => definition,
+	};
+	return migrations === undefined
+		? pluginPackage
+		: { ...pluginPackage, loadMigrations: async () => migrations };
+}
+
+function startedPackages(
+	packages: readonly PluginPackage[],
 	logger: Logger,
-	migrateSchemas: MigrateSchemas = async () => ({
-		stopped: false,
-		outcomes: [],
-	}),
+	options: {
+		readonly migrateSchemas?: MigrateSchemas;
+		readonly stopSignal?: AbortSignal;
+	} = {},
 ): Promise<RunningPlugins> {
 	return startPlugins({
 		discover: async () => ({
-			packages: definitions.map((definition) => ({
-				packageName: `@workbench/plugin-${definition.manifest.name}`,
-				pluginId: definition.manifest.name,
-				version: "1.0.0",
-				loadDefinition: async () => definition,
-			})),
+			packages,
 			unreadable: [],
 			rejected: [],
 		}),
-		enabledPlugins: definitions.map((definition) => definition.manifest.name),
+		enabledPlugins: packages.map((plugin) => plugin.pluginId),
 		capabilityProviders: {},
-		migrateSchemas,
+		migrateSchemas:
+			options.migrateSchemas ??
+			(async () => ({
+				stopped: false,
+				outcomes: [],
+			})),
 		hookTimeout: { ms: 10_000, setTimer: manualTimer().setTimer },
 		sources: OFFLINE_SOURCES,
 		secretsKey: testSecretsKey(),
 		workbenchVersion: WORKBENCH_VERSION,
+		...(options.stopSignal === undefined
+			? {}
+			: { stopSignal: options.stopSignal }),
 		logger,
 	});
+}
+
+function startedPlugins(
+	definitions: readonly PluginDefinition[],
+	logger: Logger,
+): Promise<RunningPlugins> {
+	return startedPackages(
+		definitions.map((definition) => packageOf(definition)),
+		logger,
+	);
 }
 
 describe("shutdown", () => {
@@ -715,14 +803,24 @@ describe("failed plugin start", () => {
 		const { logger, entries } = recordingLogger();
 		const instance = createInstanceStart(
 			{
-				waitForDatabase: async () => "reachable",
-				migrateCoreSchema: async () => "migrated",
-				startPlugins: () => Promise.reject(new Error("ENOSPC")),
+				waitForDatabase: async (stopSignal) =>
+					stopSignal.aborted ? "stopped" : "reachable",
+				migrateCoreSchema: async (stopSignal) =>
+					stopSignal.aborted ? "stopped" : "migrated",
+				startPlugins: async (stopSignal) =>
+					stopSignal.aborted
+						? {
+								...(await startedPlugins([], logger)),
+								clients: new Map(),
+								files: new Map(),
+							}
+						: Promise.reject(new Error("ENOSPC")),
 				providePluginServiceAccounts: async () => {},
 			},
 			logger,
 		);
 		const plugins = reportFailedStart(instance.run(), logger);
+		await plugins;
 
 		const exitCode = await shutDownInstance(
 			{
@@ -793,15 +891,24 @@ describe("failed core schema migration", () => {
 			const { logger, entries } = recordingLogger();
 			const instance = createInstanceStart(
 				{
-					waitForDatabase: async () => "reachable",
-					migrateCoreSchema,
-					startPlugins: () =>
-						Promise.reject(new Error("should not start plugins")),
+					waitForDatabase: async (stopSignal) =>
+						stopSignal.aborted ? "stopped" : "reachable",
+					migrateCoreSchema: async (stopSignal) =>
+						stopSignal.aborted ? "stopped" : migrateCoreSchema(),
+					startPlugins: async (stopSignal) =>
+						stopSignal.aborted
+							? {
+									...(await startedPlugins([], logger)),
+									clients: new Map(),
+									files: new Map(),
+								}
+							: Promise.reject(new Error("should not start plugins")),
 					providePluginServiceAccounts: async () => {},
 				},
 				logger,
 			);
 			const plugins = reportFailedStart(instance.run(), logger);
+			await plugins;
 
 			const exitCode = await shutDownInstance(
 				{
@@ -831,50 +938,59 @@ describe("failed core schema migration", () => {
 
 describe("failed plugin schema migration", () => {
 	test("of an instance is logged once, and the shutdown deactivates the started plugins and exits with 1", async () => {
+		const database = await migratedDatabase();
 		const { logger, entries } = recordingLogger();
 		const journal: string[] = [];
+		const runner: MigrationRunner = {
+			databaseUrl: new Secret(database.url),
+			connectionTimeoutMs: 10_000,
+			statementTimeoutMs: 60_000,
+			logger,
+		};
+		const packages = [
+			packageOf(
+				definePlugin({
+					manifest: { name: "acme/board" },
+					deactivate: async () => {
+						journal.push("acme/board deactivated");
+					},
+				}),
+			),
+			packageOf(
+				definePlugin({
+					manifest: {
+						name: "acme/notes",
+						capabilities: [DATABASE_CAPABILITY],
+					},
+				}),
+				[BROKEN_CREATE_NOTES],
+			),
+		];
 		const instance = createInstanceStart(
 			{
-				waitForDatabase: async () => "reachable",
-				migrateCoreSchema: async () => "migrated",
-				startPlugins: async () => ({
-					...(await startedPlugins(
-						[
-							definePlugin({
-								manifest: { name: "acme/board" },
-								deactivate: async () => {
-									journal.push("acme/board deactivated");
-								},
-							}),
-							definePlugin({
-								manifest: {
-									name: "acme/notes",
-									capabilities: [DATABASE_CAPABILITY],
-								},
-							}),
-						],
-						logger,
-						async () => ({
-							stopped: false,
-							outcomes: [
-								{
-									schema: pluginSchemaName("acme/notes"),
-									migrated: false,
-									applied: [],
-									detail:
-										"migration 0001_create_notes.sql failed: syntax error",
-								},
-							],
-						}),
-					)),
+				waitForDatabase: async (stopSignal) =>
+					stopSignal.aborted ? "stopped" : "reachable",
+				migrateCoreSchema: (stopSignal) =>
+					migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, stopSignal),
+				startPlugins: async (stopSignal) => ({
+					...(await startedPackages(packages, logger, {
+						migrateSchemas: (schemas) =>
+							migrateSchemas(runner, schemas, stopSignal),
+						stopSignal,
+					})),
 					clients: new Map(),
 					files: new Map(),
 				}),
-				providePluginServiceAccounts: async () => {},
+				providePluginServiceAccounts: (active) =>
+					providePluginServiceAccounts(database.sql, active, {
+						now: () => new Date("2026-03-21T09:00:00.000Z"),
+						newId: sequentialIds(),
+					}),
 			},
 			logger,
 		);
 		const plugins = reportFailedStart(instance.run(), logger);
+		await plugins;
 
 		const exitCode = await shutDownInstance(
 			{
@@ -898,6 +1014,14 @@ describe("failed plugin schema migration", () => {
 		expect(entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
+				message: "migration failed",
+				schema: "plugin_acme__notes",
+				migration: "0001_create_notes.sql",
+			}),
+		);
+		expect(entries).toContainEqual(
+			expect.objectContaining({
+				level: "error",
 				message: "instance failed to start",
 				reason: "plugin_schema_not_migrated",
 				plugins: ["acme/notes"],
@@ -911,33 +1035,52 @@ describe("failed plugin schema migration", () => {
 
 describe("unprovided plugin service accounts", () => {
 	test("of an instance are logged once, and the shutdown deactivates the started plugins and exits with 1", async () => {
+		const database = await migratedDatabase();
+		const gate = PostgresGate.create(database.url);
+		const gatedSql = new SQL(gate.url, { max: 1, connectionTimeout: 1 });
+		closedAfterEach.push(async () => {
+			gate.close();
+			await gatedSql.close();
+		});
 		const { logger, entries } = recordingLogger();
 		const journal: string[] = [];
+		const runner: MigrationRunner = {
+			databaseUrl: new Secret(database.url),
+			connectionTimeoutMs: 10_000,
+			statementTimeoutMs: 60_000,
+			logger,
+		};
+		const packages = [
+			packageOf(
+				definePlugin({
+					manifest: { name: "acme/board" },
+					deactivate: async () => {
+						journal.push("acme/board deactivated");
+					},
+				}),
+			),
+		];
 		const instance = createInstanceStart(
 			{
-				waitForDatabase: async () => "reachable",
-				migrateCoreSchema: async () => "migrated",
-				startPlugins: async () => ({
-					...(await startedPlugins(
-						[
-							definePlugin({
-								manifest: { name: "acme/board" },
-								deactivate: async () => {
-									journal.push("acme/board deactivated");
-								},
-							}),
-						],
-						logger,
-					)),
+				waitForDatabase: async (stopSignal) =>
+					stopSignal.aborted ? "stopped" : "reachable",
+				migrateCoreSchema: (stopSignal) =>
+					migrateCoreSchema(runner, CORE_MIGRATIONS_DIRECTORY, stopSignal),
+				startPlugins: async (stopSignal) => ({
+					...(await startedPackages(packages, logger, { stopSignal })),
 					clients: new Map(),
 					files: new Map(),
 				}),
-				providePluginServiceAccounts: () =>
-					Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+				providePluginServiceAccounts: (active) =>
+					providePluginServiceAccounts(gatedSql, active, {
+						now: () => new Date("2026-03-21T09:00:00.000Z"),
+						newId: sequentialIds(),
+					}),
 			},
 			logger,
 		);
 		const plugins = reportFailedStart(instance.run(), logger);
+		await plugins;
 
 		const exitCode = await shutDownInstance(
 			{
@@ -964,7 +1107,8 @@ describe("unprovided plugin service accounts", () => {
 				message: "instance failed to start",
 				reason: "plugin_service_accounts_not_provided",
 				error: expect.objectContaining({
-					message: "connect ECONNREFUSED 127.0.0.1:5432",
+					name: expect.any(String),
+					message: expect.stringMatching(/.+/),
 				}),
 			}),
 		);

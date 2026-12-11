@@ -48,6 +48,12 @@ const MIGRATION_FAILED: LoadFailure = {
 		'plugin "acme/notes" was not activated because its schema could not be migrated: boom',
 };
 
+const failingServiceAccounts: InstanceStartSteps["providePluginServiceAccounts"] =
+	async (plugins) => {
+		if (plugins.length === 0) return;
+		throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+	};
+
 function steps(
 	overrides: Partial<InstanceStartSteps> = {},
 ): InstanceStartSteps {
@@ -196,8 +202,11 @@ describe("instance start", () => {
 		[
 			"the plugin service accounts cannot be provided",
 			{
-				providePluginServiceAccounts: () =>
-					Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+				startPlugins: async () => ({
+					...pluginsWith(),
+					active: ["acme/notes"],
+				}),
+				providePluginServiceAccounts: failingServiceAccounts,
 			},
 			{
 				reason: "plugin_service_accounts_not_provided",
@@ -292,21 +301,24 @@ describe("instance start", () => {
 				"the plugin service accounts cannot be provided",
 				(plugins) => ({
 					startPlugins: async () => plugins,
-					providePluginServiceAccounts: () =>
-						Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
+					providePluginServiceAccounts: failingServiceAccounts,
 				}),
 			],
 		],
 	)(
 		"deactivates the started plugins and reports an incomplete deactivation when %s",
 		async (_, failing) => {
-			let deactivated = false;
+			let deactivations = 0;
+			let deactivation: Promise<"clean"> | undefined;
 			const started: StartedPlugins = {
 				...pluginsWith(),
 				active: ["acme/board"],
-				deactivate: async () => {
-					deactivated = true;
-					return "clean";
+				deactivate: () => {
+					deactivation ??= Promise.resolve().then((): "clean" => {
+						deactivations += 1;
+						return "clean";
+					});
+					return deactivation;
 				},
 			};
 			const instance = createInstanceStart(
@@ -318,10 +330,10 @@ describe("instance start", () => {
 
 			expect({
 				deactivation: await plugins.deactivate(),
-				deactivated,
+				deactivations,
 			}).toEqual({
 				deactivation: "incomplete",
-				deactivated: true,
+				deactivations: 1,
 			});
 		},
 	);
