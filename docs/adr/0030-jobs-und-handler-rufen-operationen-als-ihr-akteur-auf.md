@@ -27,7 +27,7 @@ Eine Operation aus `ctx.invoke()` läuft in einem Savepoint der Transaktion des 
 
 Eine Verweigerung schreibt die Pipeline sonst in einer eigenen Transaktion. Im Savepoint merkt sie sie sich und schreibt sie erst nach dem Ende des Versuchs, unabhängig davon, ob er gelang. Erwogen wurde, sie in der Transaktion des Versuchs zu schreiben; ein Job, der an der Verweigerung scheitert, rollte dann gerade ihren Nachweis zurück. Eine eigene Transaktion während des Versuchs bräuchte wieder eine zweite Verbindung. Scheitert das Schreiben nach dem Versuch, loggt der Core das (`denials not audited`) und meldet den Versuch trotzdem; sonst ginge mit dem Nachweis der Verweigerung auch der Log-Eintrag des gescheiterten Versuchs verloren.
 
-Eine Query läuft im Savepoint nicht in einer nur lesenden Transaktion; Postgres kennt das nicht für einen Savepoint. Sie publiziert und reiht weiterhin nicht ein. Die Pipeline weckt Zustellung und Job-Queue nach einer Mutation aus einem Job schon vor dem Festschreiben des Versuchs; findet der Durchgang dann nichts, folgt der nächste nach höchstens einer Sekunde.
+Eine Query läuft im Savepoint nicht in einer nur lesenden Transaktion; Postgres kennt das nicht für einen Savepoint. Sie publiziert und reiht weiterhin nicht ein. Zustellung und Job-Queue weckt die Pipeline nach einer Mutation im Savepoint erst, wenn die Transaktion des Versuchs festgeschrieben ist, den Job also erledigt oder das Event zugestellt hat, wie den Neustart (ADR-0062); scheitert der Versuch danach, weckt sie nichts.
 
 ## Der Plugin-Service-Account
 
