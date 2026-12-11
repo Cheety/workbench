@@ -5,13 +5,13 @@ import {
 	removeEndedStagingDirectories,
 	stagingDirectoryOf,
 } from "./built-in-sources.ts";
+import { systemFailureReason } from "./failure-reason.ts";
 import { type InstanceProcess, thisInstanceProcess } from "./plugin-cache.ts";
 import {
 	type PluginDeclarationRead,
 	readPluginDeclaration,
 } from "./plugin-discovery.ts";
 import { pluginId, pluginIdParts } from "./plugin-id.ts";
-import { systemFailureReason } from "./system-error.ts";
 
 const BUILD_CLI = join(import.meta.dir, "..", "..", "build", "src", "cli.ts");
 

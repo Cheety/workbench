@@ -5,6 +5,7 @@ import {
 	type InvalidArtifactProblem,
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
+import { sha256Digest } from "./artifact-format.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
 	defineInstanceOperation,
@@ -34,7 +35,6 @@ import {
 	sourceNotFound,
 } from "./plugin-sources.ts";
 import { quote } from "./quote.ts";
-import { sha256Digest } from "./sha256-digest.ts";
 import type {
 	ArtifactFailureReason,
 	SourcePluginOffer,

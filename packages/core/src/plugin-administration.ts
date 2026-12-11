@@ -10,6 +10,10 @@ import {
 	UnsafeArtifactError,
 } from "./artifact-archive.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import {
+	findInstalledPluginSource,
+	installedPluginSource,
+} from "./installed-plugin-source.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { verifyArtifactDescription } from "./plugin-artifacts.ts";
@@ -92,6 +96,7 @@ const markedPlugin = z.object({
 	plugin: z.string(),
 	version: z.string(),
 	digest: z.string(),
+	source: installedPluginSource,
 	isMarkedActive: z.boolean(),
 	isRestartPending: z.boolean(),
 });
@@ -174,10 +179,11 @@ const restartStatus = z.object({
 
 const markedPluginAudit = (
 	_input: unknown,
-	{ plugin, version, digest }: MarkedPlugin,
+	{ plugin, version, digest, source }: MarkedPlugin,
 ): AuditSubject => ({
 	...NO_AUDIT_SUBJECT,
 	plugin: { plugin, version, digest },
+	source,
 });
 
 export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
@@ -243,10 +249,12 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 					RETURNING version, digest`,
 			);
 		if (marked === undefined) throw pluginNotInstalled(plugin);
+		const source = await findInstalledPluginSource(sql, plugin);
 		await notifyInstalledPluginsChanged(sql);
 		return {
 			plugin,
 			...marked,
+			source,
 			isMarkedActive,
 			isRestartPending: isRestartPending({ plugin, isMarkedActive }),
 		};

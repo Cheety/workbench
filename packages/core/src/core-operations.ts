@@ -12,7 +12,7 @@ import {
 	instanceAuditRead,
 	listAuditEntries,
 	listInstanceAuditEntries,
-} from "./audit.ts";
+} from "./audit-operations.ts";
 import {
 	createInvitationOperation,
 	invitationManage,

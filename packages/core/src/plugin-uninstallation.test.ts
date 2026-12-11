@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	type Actor,
 	actorId,
@@ -7,6 +10,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
+import { installBuiltInPluginsOnFirstStart } from "./installed-plugins.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import {
 	deleteDataOfUninstalledPlugins,
@@ -29,6 +33,7 @@ import { tarball } from "./testing/tarballs.ts";
 
 const CHECKED_OPERATIONS = [
 	"core.addSource",
+	"core.removeSource",
 	"core.installPlugin",
 	"core.activatePlugin",
 	"core.previewPluginUninstallation",
@@ -58,6 +63,8 @@ const GALLERY_PRO = "acme/gallery-pro";
 const NOTES_SCHEMA = "plugin_acme__notes";
 
 const BOARD = "acme/board";
+
+const WORKBENCH_REFERENCE = "workbench/reference";
 
 const SOURCE_FILE = "workbench-source.json";
 
@@ -149,7 +156,44 @@ function installGallery(instance: {
 	});
 }
 
-async function startInstance(): Promise<Instance> {
+type BuiltInSetup =
+	| { readonly kind: "none" }
+	| { readonly kind: "reference"; readonly sourcesDirectory: string };
+
+async function writeBuiltInReferenceSource(): Promise<{
+	readonly sourcesDirectory: string;
+	readonly referenceDigest: string;
+}> {
+	const sourcesDirectory = await mkdtemp(join(tmpdir(), "workbench-built-in-"));
+	stops.push(() => rm(sourcesDirectory, { recursive: true, force: true }));
+	const directory = join(sourcesDirectory, "workbench");
+	await mkdir(directory, { recursive: true });
+	const bytes = artifactOf(WORKBENCH_REFERENCE, {});
+	const referenceDigest = sha256Of(bytes);
+	const fileName = "workbench-reference-1.0.0.tar.gz";
+	await Bun.write(join(directory, fileName), bytes);
+	await writeFile(
+		join(directory, "workbench-source.json"),
+		JSON.stringify({
+			format: 1,
+			publisher: "workbench",
+			plugins: [
+				{
+					id: WORKBENCH_REFERENCE,
+					version: "1.0.0",
+					artifact: {
+						url: `https://built-in.workbench.invalid/workbench/${fileName}`,
+						sha256: referenceDigest,
+					},
+				},
+			],
+			signature: null,
+		}),
+	);
+	return { sourcesDirectory, referenceDigest };
+}
+
+async function startInstanceWith(builtIn: BuiltInSetup): Promise<Instance> {
 	const source = startFakeSource();
 	stops.push(source.stop);
 	const rawHarness = await startOperationHarness({
@@ -163,6 +207,12 @@ async function startInstance(): Promise<Instance> {
 		}),
 	});
 	stops.push(rawHarness.stop);
+	if (builtIn.kind === "reference")
+		await installBuiltInPluginsOnFirstStart(rawHarness.sql, {
+			sourcesDirectory: builtIn.sourcesDirectory,
+			now: () => INSTALLED_AT,
+			logger: recordingLogger(() => INSTALLED_AT).logger,
+		});
 	const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
 	await harness.createUser({ id: ALICE.id, name: "alice" });
 	const workspace = await harness.createWorkspace("Pictures", [
@@ -201,6 +251,22 @@ async function startInstance(): Promise<Instance> {
 		call(harness, ADMIN, "core.activatePlugin", { plugin: GALLERY }),
 	);
 	return instance;
+}
+
+async function startInstance(): Promise<Instance> {
+	return startInstanceWith({ kind: "none" });
+}
+
+async function startInstanceWithBuiltInReference(): Promise<
+	Instance & { readonly referenceDigest: string }
+> {
+	const { sourcesDirectory, referenceDigest } =
+		await writeBuiltInReferenceSource();
+	const instance = await startInstanceWith({
+		kind: "reference",
+		sourcesDirectory,
+	});
+	return { ...instance, referenceDigest };
 }
 
 async function storeDataOfGalleryAndNotes({
@@ -769,6 +835,100 @@ describe("an uninstallation", () => {
 			});
 		},
 	);
+
+	test("of a built-in plugin answers with null source and omits source in the audit entry", async () => {
+		const instance = await startInstanceWithBuiltInReference();
+
+		const output = await succeeded(
+			call(instance.harness, ADMIN, "core.uninstallPlugin", {
+				plugin: WORKBENCH_REFERENCE,
+				data: "keep",
+			}),
+		);
+
+		expect(output).toMatchObject({
+			plugin: WORKBENCH_REFERENCE,
+			version: "1.0.0",
+			digest: instance.referenceDigest,
+			source: null,
+			data: "kept",
+		});
+		const { entries } = z
+			.object({ entries: z.array(z.looseObject({ operation: z.string() })) })
+			.parse(
+				await succeeded(
+					call(instance.harness, ADMIN, "core.listInstanceAuditEntries", {
+						limit: 1,
+						cursor: null,
+					}),
+				),
+			);
+		expect(entries[0]).toMatchObject({
+			operation: "core.uninstallPlugin",
+			actor: ADMIN,
+			result: "succeeded",
+			plugin: {
+				plugin: WORKBENCH_REFERENCE,
+				version: "1.0.0",
+				digest: instance.referenceDigest,
+			},
+			pluginData: "kept",
+		});
+		expect(entries[0]).not.toHaveProperty("source");
+	});
+
+	test("of a plugin whose source was removed answers with null source and omits source in the audit entry", async () => {
+		const instance = await startInstance();
+		instance.source.serve(
+			"globex-source.json",
+			JSON.stringify({
+				format: 1,
+				publisher: "globex",
+				plugins: [],
+				signature: null,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.addSource", {
+				url: instance.source.urlOf("globex-source.json").href,
+			}),
+		);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
+		);
+
+		const output = await succeeded(uninstall(instance, "keep"));
+
+		expect(output).toMatchObject({
+			plugin: GALLERY,
+			version: "1.0.0",
+			digest: instance.digest,
+			source: null,
+			data: "kept",
+		});
+		const { entries } = z
+			.object({ entries: z.array(z.looseObject({ operation: z.string() })) })
+			.parse(
+				await succeeded(
+					call(instance.harness, ADMIN, "core.listInstanceAuditEntries", {
+						limit: 1,
+						cursor: null,
+					}),
+				),
+			);
+		expect(entries[0]).toMatchObject({
+			operation: "core.uninstallPlugin",
+			actor: ADMIN,
+			result: "succeeded",
+			plugin: {
+				plugin: GALLERY,
+				version: "1.0.0",
+				digest: instance.digest,
+			},
+			pluginData: "kept",
+		});
+		expect(entries[0]).not.toHaveProperty("source");
+	});
 
 	test("is denied to an actor who is not an instance admin, leaving the plugin and its data", async () => {
 		const instance = await startInstance();

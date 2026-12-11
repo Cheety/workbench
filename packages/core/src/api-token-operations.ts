@@ -19,6 +19,7 @@ import {
 	type AuditedApiTokenLimits,
 	NO_AUDIT_SUBJECT,
 } from "./audit-subject.ts";
+import { expiryAfter } from "./durations.ts";
 import {
 	invalidCursorErrors,
 	newestFirstKeyset,
@@ -44,7 +45,6 @@ import {
 	serviceAccountManage,
 	serviceAccountNotFoundErrors,
 } from "./service-accounts.ts";
-import { expiryAfter } from "./valid-days.ts";
 
 const MAX_SCOPE_ENTRIES = 100;
 

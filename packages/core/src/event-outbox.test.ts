@@ -12,7 +12,8 @@ import { SQL } from "bun";
 import { z } from "zod";
 import { collabReaderOf } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
-import { createEventDelivery, recordEvent } from "./event-outbox.ts";
+import { createEventDelivery } from "./event-delivery.ts";
+import { recordEvent } from "./event-outbox.ts";
 import {
 	type EventParticipant,
 	type EventRegistry,

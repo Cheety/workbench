@@ -1,6 +1,10 @@
 import { OperationError } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
+import {
+	findInstalledPluginSource,
+	installedPluginSource,
+} from "./installed-plugin-source.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import {
 	type AttemptedPlugins,
@@ -29,6 +33,7 @@ export const downgradedPlugin = z.object({
 	version: z.string(),
 	digest: z.string(),
 	replacedVersion: z.string(),
+	source: installedPluginSource,
 	takenAt: z.iso.datetime(),
 });
 
@@ -45,10 +50,11 @@ const snapshotRow = z.object({
 
 const downgradeAudit = (
 	_input: unknown,
-	{ plugin, version, digest }: DowngradedPlugin,
+	{ plugin, version, digest, source }: DowngradedPlugin,
 ): AuditSubject => ({
 	...NO_AUDIT_SUBJECT,
 	plugin: { plugin, version, digest },
+	source,
 });
 
 function notOlder(plugin: PluginId, version: string, installed: string) {
@@ -142,12 +148,14 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 					replaced_digest = NULL,
 					replaced_artifact = NULL
 				WHERE publisher = ${publisher} AND name = ${name}`;
+			const source = await findInstalledPluginSource(ctx.sql, plugin);
 			await notifyInstalledPluginsChanged(ctx.sql);
 			return {
 				plugin,
 				version,
 				digest: snapshot.digest,
 				replacedVersion: installed.version,
+				source,
 				takenAt: snapshot.taken_at.toISOString(),
 			};
 		},

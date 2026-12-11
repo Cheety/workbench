@@ -1,4 +1,9 @@
-import { type ActorId, type ActorKind, isActorId } from "@workbench/sdk";
+import {
+	type Actor,
+	type ActorId,
+	type ActorKind,
+	isActorId,
+} from "@workbench/sdk";
 import { z } from "zod";
 
 const CORE_ACTOR_ID = "core";
@@ -30,3 +35,7 @@ export const actorIdSchema = z.string().refine(isActorId);
  * these inputs accepted before the ID had a type of its own.
  */
 export const actorIdInputSchema = z.uuid().refine(isActorId);
+
+export function isSameActor(left: Actor, right: Actor): boolean {
+	return left.kind === right.kind && left.id === right.id;
+}

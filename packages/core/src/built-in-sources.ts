@@ -9,9 +9,11 @@ import {
 import {
 	SOURCE_FILE,
 	SOURCE_FORMAT,
+	sha256Digest,
 	type WorkbenchSource,
 } from "./artifact-format.ts";
 import type { UnreadablePackage } from "./discovered-plugins.ts";
+import { systemFailureReason } from "./failure-reason.ts";
 import type { LoadFailure } from "./load-failures.ts";
 import {
 	type StoredArtifact,
@@ -27,8 +29,6 @@ import {
 } from "./plugin-cache.ts";
 import { isPluginId } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-import { sha256Digest } from "./sha256-digest.ts";
-import { systemFailureReason } from "./system-error.ts";
 
 export type OfferedArtifact = StoredArtifact & { readonly essential: boolean };
 

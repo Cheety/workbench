@@ -1,11 +1,11 @@
-import { removeRevokedAndExpiredApiTokens } from "./api-token-removal.ts";
-import { removeElapsedLoginFailureAudits } from "./audit.ts";
+import { removeRevokedAndExpiredApiTokens } from "./api-tokens.ts";
 import type { EventRegistry } from "./event-registry.ts";
 import type { HookTimeout } from "./hook-timeout.ts";
 import { removeExpiredIdempotencyKeys } from "./idempotency-keys.ts";
 import { removeRedeemedRevokedAndExpiredInvitations } from "./invitations.ts";
 import { type RegisteredJob, readJobs } from "./job-registry.ts";
 import type { Logger } from "./logger.ts";
+import { removeElapsedLoginFailureAudits } from "./login-failure-audit-removal.ts";
 import { removeElapsedLoginThrottles } from "./login-throttle.ts";
 import { CORE_OWNER } from "./owner.ts";
 import { checkForUpdatesJob, type SourceReading } from "./plugin-updates.ts";

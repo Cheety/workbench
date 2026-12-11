@@ -9,6 +9,11 @@ export type JsonValue =
 	| readonly JsonValue[]
 	| { readonly [key: string]: JsonValue };
 
+/**
+ * Cursor and selection a client publishes in an object; `{ cursor, selection }`
+ * must serialize to at most 512 UTF-8 bytes of JSON or the instance refuses
+ * the update.
+ */
 export type PresenceState = {
 	readonly cursor: JsonValue;
 	readonly selection: JsonValue;

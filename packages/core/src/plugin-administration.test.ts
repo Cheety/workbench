@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	type Actor,
 	actorId,
@@ -11,16 +14,23 @@ import {
 	type OperationInvocation,
 	type OperationInvoker,
 } from "@workbench/sdk";
+import { SQL } from "bun";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
+import { installBuiltInPluginsOnFirstStart } from "./installed-plugins.ts";
+import { sha256Of } from "./plugin-artifacts.ts";
 import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
+	manualTimer,
 	type OperationHarness,
 	type OperationResult,
 	type PluginPackage,
+	sourcesClientOf,
+	startFakeSource,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
 
 const CHECKED_OPERATIONS = [
@@ -29,6 +39,9 @@ const CHECKED_OPERATIONS = [
 	"core.deactivatePlugin",
 	"core.getRestartStatus",
 	"core.restartInstance",
+	"core.addSource",
+	"core.removeSource",
+	"core.installPlugin",
 ];
 
 const ADMIN: Actor = {
@@ -204,8 +217,11 @@ async function install(
 
 const harnesses: OperationHarness[] = [];
 
+const stops: Array<() => Promise<void>> = [];
+
 afterEach(async () => {
 	for (const harness of harnesses.splice(0)) await harness.stop();
+	for (const stop of stops.splice(0)) await stop();
 });
 
 async function startInstance({
@@ -240,6 +256,10 @@ async function succeeded(result: Promise<OperationResult>): Promise<unknown> {
 	return settled.output;
 }
 
+const listedAuditEntries = z.object({
+	entries: z.array(z.looseObject({ operation: z.string() })),
+});
+
 async function auditEntries(harness: OperationHarness): Promise<unknown> {
 	return succeeded(
 		call(harness, ADMIN, "core.listInstanceAuditEntries", {
@@ -247,6 +267,170 @@ async function auditEntries(harness: OperationHarness): Promise<unknown> {
 			cursor: null,
 		}),
 	);
+}
+
+const ATLAS = "globex/atlas";
+
+const ATLAS_SOURCE_FILE = "workbench-source.json";
+
+const ATLAS_ARTIFACT_FILE = "globex-atlas-1.0.0.tar.gz";
+
+const ATLAS_BYTES = artifactOf({
+	id: ATLAS,
+	version: "1.0.0",
+	digest: "",
+	isMarkedActive: false,
+	requires: {},
+});
+
+const ATLAS_DIGEST = sha256Of(ATLAS_BYTES);
+
+const WORKBENCH_REFERENCE = "workbench/reference";
+
+const WORKBENCH_DEFAULT_LAYOUT = "workbench/default-layout";
+
+function builtInArtifactOf(
+	id: string,
+	kind: "essential" | "optional",
+): Uint8Array<ArrayBuffer> {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: id,
+		version: "1.0.0",
+		essential: kind === "essential",
+		requires: {},
+		server: "server/plugin.js",
+		migrations: [],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: "export default {};" },
+	]);
+}
+
+const WORKBENCH_REFERENCE_BYTES = builtInArtifactOf(
+	WORKBENCH_REFERENCE,
+	"optional",
+);
+
+const WORKBENCH_REFERENCE_DIGEST = sha256Of(WORKBENCH_REFERENCE_BYTES);
+
+const WORKBENCH_DEFAULT_LAYOUT_BYTES = builtInArtifactOf(
+	WORKBENCH_DEFAULT_LAYOUT,
+	"essential",
+);
+
+const WORKBENCH_DEFAULT_LAYOUT_DIGEST = sha256Of(
+	WORKBENCH_DEFAULT_LAYOUT_BYTES,
+);
+
+async function writeBuiltInWorkbenchSource(): Promise<string> {
+	const root = await mkdtemp(join(tmpdir(), "workbench-built-in-"));
+	stops.push(() => rm(root, { recursive: true, force: true }));
+	const directory = join(root, "workbench");
+	await mkdir(directory, { recursive: true });
+	const offers = [
+		{
+			id: WORKBENCH_REFERENCE,
+			fileName: "workbench-reference-1.0.0.tar.gz",
+			bytes: WORKBENCH_REFERENCE_BYTES,
+			digest: WORKBENCH_REFERENCE_DIGEST,
+		},
+		{
+			id: WORKBENCH_DEFAULT_LAYOUT,
+			fileName: "workbench-default-layout-1.0.0.tar.gz",
+			bytes: WORKBENCH_DEFAULT_LAYOUT_BYTES,
+			digest: WORKBENCH_DEFAULT_LAYOUT_DIGEST,
+		},
+	];
+	for (const { fileName, bytes } of offers)
+		await Bun.write(join(directory, fileName), bytes);
+	await writeFile(
+		join(directory, "workbench-source.json"),
+		JSON.stringify({
+			format: 1,
+			publisher: "workbench",
+			plugins: offers.map(({ id, fileName, digest }) => ({
+				id,
+				version: "1.0.0",
+				artifact: {
+					url: `https://built-in.workbench.invalid/workbench/${fileName}`,
+					sha256: digest,
+				},
+			})),
+			signature: null,
+		}),
+	);
+	return root;
+}
+
+async function startWithInstalledFromSource() {
+	const sourcesDirectory = await writeBuiltInWorkbenchSource();
+	const source = startFakeSource();
+	stops.push(source.stop);
+	const rawHarness = await startOperationHarness({
+		plugins: [],
+		instanceAdmins: [ADMIN],
+		connections: 4,
+		sources: sourcesClientOf({
+			fetch: source.fetch,
+			setTimer: manualTimer().setTimer,
+			maxArtifactBytes: 64 * 1024,
+		}),
+	});
+	harnesses.push(rawHarness);
+	await installBuiltInPluginsOnFirstStart(rawHarness.sql, {
+		sourcesDirectory,
+		now: () => INSTALLED_AT,
+		logger: recordingLogger(() => INSTALLED_AT).logger,
+	});
+	const harness = expectingDeclaredErrors(rawHarness, CHECKED_OPERATIONS);
+	source.serve(
+		"acme-source.json",
+		JSON.stringify({
+			format: 1,
+			publisher: "acme",
+			plugins: [],
+			signature: null,
+		}),
+	);
+	await succeeded(
+		call(harness, ADMIN, "core.addSource", {
+			url: source.urlOf("acme-source.json").href,
+		}),
+	);
+	source.serve(ATLAS_ARTIFACT_FILE, ATLAS_BYTES);
+	source.serve(
+		ATLAS_SOURCE_FILE,
+		JSON.stringify({
+			format: 1,
+			publisher: "globex",
+			plugins: [
+				{
+					id: ATLAS,
+					version: "1.0.0",
+					requires: {},
+					artifact: {
+						url: source.urlOf(ATLAS_ARTIFACT_FILE).href,
+						sha256: ATLAS_DIGEST,
+					},
+				},
+			],
+			signature: null,
+		}),
+	);
+	const sourceUrl = source.urlOf(ATLAS_SOURCE_FILE).href;
+	await succeeded(call(harness, ADMIN, "core.addSource", { url: sourceUrl }));
+	await succeeded(
+		call(harness, ADMIN, "core.installPlugin", {
+			plugin: ATLAS,
+			version: "1.0.0",
+			digest: ATLAS_DIGEST,
+			isFullAccessAcknowledged: true,
+		}),
+	);
+	return { harness, sourceUrl };
 }
 
 async function isMarkedActive(
@@ -258,6 +442,69 @@ async function isMarkedActive(
 		SELECT active FROM core.plugins
 		WHERE publisher = ${publisher} AND name = ${name}`;
 	return z.object({ active: z.boolean() }).parse(row).active;
+}
+
+const pidRow = z.object({ pid: z.number() });
+
+async function holdAdvisoryLock(
+	databaseUrl: string,
+	lockKey: number,
+): Promise<{ readonly pid: number; release(): Promise<void> }> {
+	const sql = new SQL(databaseUrl, { max: 1 });
+	const ready = Promise.withResolvers<number>();
+	const released = Promise.withResolvers<void>();
+	const transaction = sql.begin(async (tx) => {
+		const [row] = z
+			.tuple([pidRow])
+			.parse([...(await tx`SELECT pg_backend_pid() AS pid`)]);
+		await tx`SELECT pg_advisory_xact_lock(${lockKey})`;
+		ready.resolve(row.pid);
+		await released.promise;
+	});
+	transaction.catch((error: unknown) => ready.reject(error));
+	let releasing: Promise<void> | undefined;
+	const release = () => {
+		releasing ??= (async () => {
+			released.resolve();
+			await Promise.allSettled([transaction]);
+			await sql.close();
+		})();
+		return releasing;
+	};
+	try {
+		return { pid: await ready.promise, release };
+	} catch (error) {
+		await release();
+		throw error;
+	}
+}
+
+async function untilBlockedBy(
+	sql: SQL,
+	blockerPid: number,
+	operation: Promise<OperationResult>,
+): Promise<number> {
+	let hasEnded = false;
+	void operation.then(
+		() => {
+			hasEnded = true;
+		},
+		() => {
+			hasEnded = true;
+		},
+	);
+	while (!hasEnded) {
+		const [waiting] = z.array(pidRow).parse(
+			await sql`
+				SELECT pid::integer AS pid FROM pg_stat_activity
+				WHERE datname = current_database()
+					AND ${blockerPid}::integer = ANY(pg_blocking_pids(pid))`,
+		);
+		if (waiting !== undefined) return waiting.pid;
+	}
+	throw new Error(
+		`operation finished before blocking on backend ${blockerPid}`,
+	);
 }
 
 describe("deactivating a plugin", () => {
@@ -283,6 +530,7 @@ describe("deactivating a plugin", () => {
 			plugin: "acme/kanban",
 			version: "1.0.0",
 			digest: KANBAN_DIGEST,
+			source: null,
 			isMarkedActive: false,
 			isRestartPending: true,
 		});
@@ -399,6 +647,7 @@ describe("activating a plugin", () => {
 			plugin: "acme/weather",
 			version: "2.1.0",
 			digest: WEATHER_DIGEST,
+			source: null,
 			isMarkedActive: true,
 			isRestartPending: true,
 		});
@@ -478,6 +727,69 @@ describe("activating a plugin", () => {
 			isRestartPending: false,
 		});
 	});
+
+	test("serializes activating a plugin with removing its source without deadlocking", async () => {
+		const { harness, sourceUrl } = await startWithInstalledFromSource();
+		await harness.sql`
+			CREATE FUNCTION pause_after_marking_plugin() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN PERFORM pg_advisory_xact_lock(77127); RETURN NEW; END $$`;
+		await harness.sql`
+			CREATE TRIGGER pause_after_marking_plugin AFTER UPDATE ON core.plugins FOR EACH ROW
+			WHEN (NEW.active IS DISTINCT FROM OLD.active)
+			EXECUTE FUNCTION pause_after_marking_plugin()`;
+		const blocker = await holdAdvisoryLock(harness.databaseUrl, 77127);
+		let activated: unknown;
+		let removed: unknown;
+		try {
+			const activating = call(harness, ADMIN, "core.activatePlugin", {
+				plugin: ATLAS,
+			});
+			const activatingPid = await untilBlockedBy(
+				harness.sql,
+				blocker.pid,
+				activating,
+			);
+			const removing = call(harness, ADMIN, "core.removeSource", {
+				publisher: "globex",
+			});
+			await untilBlockedBy(harness.sql, activatingPid, removing);
+			await blocker.release();
+			[activated, removed] = await Promise.all([
+				succeeded(activating),
+				succeeded(removing),
+			]);
+		} finally {
+			await blocker.release();
+		}
+
+		expect(activated).toEqual({
+			plugin: ATLAS,
+			version: "1.0.0",
+			digest: ATLAS_DIGEST,
+			source: { publisher: "globex", url: sourceUrl },
+			isMarkedActive: true,
+			isRestartPending: true,
+		});
+		expect(removed).toEqual({ publisher: "globex", url: sourceUrl });
+		const { entries } = listedAuditEntries.parse(await auditEntries(harness));
+		expect(entries).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					operation: "core.activatePlugin",
+					actor: ADMIN,
+					result: "succeeded",
+					plugin: { plugin: ATLAS, version: "1.0.0", digest: ATLAS_DIGEST },
+					source: { publisher: "globex", url: sourceUrl },
+				}),
+				expect.objectContaining({
+					operation: "core.removeSource",
+					actor: ADMIN,
+					result: "succeeded",
+					source: { publisher: "globex", url: sourceUrl },
+				}),
+			]),
+		);
+	});
 });
 
 describe.each([
@@ -487,6 +799,8 @@ describe.each([
 		version: "2.1.0",
 		digest: WEATHER_DIGEST,
 		wasActive: false,
+		builtInPlugin: WORKBENCH_REFERENCE,
+		builtInDigest: WORKBENCH_REFERENCE_DIGEST,
 	},
 	{
 		operation: "core.deactivatePlugin",
@@ -494,54 +808,125 @@ describe.each([
 		version: "1.0.0",
 		digest: KANBAN_DIGEST,
 		wasActive: true,
+		builtInPlugin: WORKBENCH_DEFAULT_LAYOUT,
+		builtInDigest: WORKBENCH_DEFAULT_LAYOUT_DIGEST,
 	},
-])("$operation", ({ operation, plugin, version, digest, wasActive }) => {
-	test("fails with plugin_not_installed for a plugin that is not installed", async () => {
-		const harness = await startInstance();
+])(
+	"$operation",
+	({ operation, plugin, wasActive, builtInPlugin, builtInDigest }) => {
+		test("fails with plugin_not_installed for a plugin that is not installed", async () => {
+			const harness = await startInstance();
 
-		const result = await call(harness, ADMIN, operation, {
-			plugin: "acme/missing",
+			const result = await call(harness, ADMIN, operation, {
+				plugin: "acme/missing",
+			});
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { code: "core.plugin_not_installed" },
+			});
 		});
 
-		expect(result).toMatchObject({
-			ok: false,
-			failure: { code: "core.plugin_not_installed" },
+		test("is denied to an actor who is not an instance admin", async () => {
+			const harness = await startInstance();
+
+			const result = await call(harness, ALICE, operation, { plugin });
+
+			expect(result).toMatchObject({
+				ok: false,
+				failure: { code: "not_instance_admin" },
+			});
+			expect(await isMarkedActive(harness, plugin)).toBe(wasActive);
+			expect(await auditEntries(harness)).toMatchObject({
+				entries: [{ operation, actor: ALICE, result: "denied" }],
+			});
 		});
-	});
 
-	test("is denied to an actor who is not an instance admin", async () => {
-		const harness = await startInstance();
+		test("records an audit entry naming the plugin, its version and digest, without a source for a built-in plugin", async () => {
+			const { harness } = await startWithInstalledFromSource();
 
-		const result = await call(harness, ALICE, operation, { plugin });
+			const output = await succeeded(
+				call(harness, ADMIN, operation, { plugin: builtInPlugin }),
+			);
 
-		expect(result).toMatchObject({
-			ok: false,
-			failure: { code: "not_instance_admin" },
-		});
-		expect(await isMarkedActive(harness, plugin)).toBe(wasActive);
-		expect(await auditEntries(harness)).toMatchObject({
-			entries: [{ operation, actor: ALICE, result: "denied" }],
-		});
-	});
-
-	test("records an audit entry naming the plugin, its version and digest", async () => {
-		const harness = await startInstance();
-		await succeeded(call(harness, ADMIN, operation, { plugin }));
-
-		const entries = await auditEntries(harness);
-
-		expect(entries).toMatchObject({
-			entries: [
-				{
-					operation,
-					actor: ADMIN,
-					result: "succeeded",
-					plugin: { plugin, version, digest },
+			expect(output).toMatchObject({
+				plugin: builtInPlugin,
+				version: "1.0.0",
+				digest: builtInDigest,
+				source: null,
+			});
+			const { entries } = listedAuditEntries.parse(await auditEntries(harness));
+			expect(entries[0]).toMatchObject({
+				operation,
+				actor: ADMIN,
+				result: "succeeded",
+				plugin: {
+					plugin: builtInPlugin,
+					version: "1.0.0",
+					digest: builtInDigest,
 				},
-			],
+			});
+			expect(entries[0]).not.toHaveProperty("source");
 		});
-	});
-});
+
+		test("answers with the source and records an audit entry naming plugin and source", async () => {
+			const { harness, sourceUrl } = await startWithInstalledFromSource();
+			if (operation === "core.deactivatePlugin")
+				await succeeded(
+					call(harness, ADMIN, "core.activatePlugin", { plugin: ATLAS }),
+				);
+
+			const output = await succeeded(
+				call(harness, ADMIN, operation, { plugin: ATLAS }),
+			);
+
+			expect(output).toMatchObject({
+				plugin: ATLAS,
+				version: "1.0.0",
+				digest: ATLAS_DIGEST,
+				source: { publisher: "globex", url: sourceUrl },
+			});
+			const { entries } = listedAuditEntries.parse(await auditEntries(harness));
+			expect(entries[0]).toMatchObject({
+				operation,
+				actor: ADMIN,
+				result: "succeeded",
+				plugin: { plugin: ATLAS, version: "1.0.0", digest: ATLAS_DIGEST },
+				source: { publisher: "globex", url: sourceUrl },
+			});
+		});
+
+		test("answers with null source and omits source in the audit entry once its source is removed", async () => {
+			const { harness } = await startWithInstalledFromSource();
+			if (operation === "core.deactivatePlugin")
+				await succeeded(
+					call(harness, ADMIN, "core.activatePlugin", { plugin: ATLAS }),
+				);
+			await succeeded(
+				call(harness, ADMIN, "core.removeSource", { publisher: "globex" }),
+			);
+
+			const output = await succeeded(
+				call(harness, ADMIN, operation, { plugin: ATLAS }),
+			);
+
+			expect(output).toMatchObject({
+				plugin: ATLAS,
+				version: "1.0.0",
+				digest: ATLAS_DIGEST,
+				source: null,
+			});
+			const { entries } = listedAuditEntries.parse(await auditEntries(harness));
+			expect(entries[0]).toMatchObject({
+				operation,
+				actor: ADMIN,
+				result: "succeeded",
+				plugin: { plugin: ATLAS, version: "1.0.0", digest: ATLAS_DIGEST },
+			});
+			expect(entries[0]).not.toHaveProperty("source");
+		});
+	},
+);
 
 describe("restarting the instance", () => {
 	test("requests one restart once the call has committed", async () => {

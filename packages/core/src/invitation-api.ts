@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ApiRequest } from "./api-request.ts";
+import { type ApiRequest, limitedText } from "./api-request.ts";
 import { Secret } from "./config.ts";
 import { parseJsonText } from "./json-text.ts";
 import {
@@ -7,7 +7,6 @@ import {
 	problemResponse,
 	REQUEST_PROBLEMS,
 } from "./problem-details.ts";
-import { limitedText } from "./request-body.ts";
 import {
 	isJson,
 	openedSessionCookie,

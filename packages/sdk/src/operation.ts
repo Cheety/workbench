@@ -25,6 +25,13 @@ export type OperationTarget = (typeof OPERATION_TARGETS)[number];
 export const START_ROLES = ["owner", "editor", "viewer"] as const;
 export type StartRole = (typeof START_ROLES)[number];
 
+/**
+ * A right a plugin declares and requires on operations or collab documents.
+ * `name` starts with `<plugin>.` followed by dot-separated segments of
+ * lowercase letters, digits and hyphens starting with a letter (such as
+ * `"acme/ledger.entry.edit"`). `defaultRoles` lists the start roles (each at
+ * most once) that grant it; with `[]`, no start role grants it.
+ */
 export type RightDefinition = {
 	readonly name: string;
 	readonly defaultRoles: readonly StartRole[];
@@ -34,6 +41,11 @@ export function defineRight(definition: RightDefinition): RightDefinition {
 	return definition;
 }
 
+/**
+ * Ownership metadata of an object checked by `OperationAuth.requireAccess`:
+ * `workspace` is its workspace, and `holder` is the sole actor allowed to
+ * access it, or `null` when any member granted the operation's right may.
+ */
 export type AccessedObject = {
 	readonly workspace: WorkspaceId;
 	readonly holder: Actor | null;
@@ -57,9 +69,18 @@ export type OperationContext = {
 	readonly actor: Actor;
 	readonly workspace: WorkspaceId;
 	readonly auth: OperationAuth;
+	/**
+	 * Executes parameterized SQL in a `READ COMMITTED` transaction with
+	 * `search_path` set to the plugin's schema: read-only on direct calls to a
+	 * `"query"`, read-write on direct calls to a `"mutation"`, and in a
+	 * savepoint of the calling job's or event handler's read-write transaction
+	 * when invoked via `ctx.invoke`.
+	 */
 	readonly sql: Sql;
 	now(): Date;
+	/** Fresh UUID string. */
 	newId(): string;
+	/** Random number in `[0, 1)`. */
 	random(): number;
 	/**
 	 * Publishes the event with the mutation: handlers see it only after the
@@ -93,6 +114,10 @@ export type OperationContext = {
 	 */
 	readSetting<Value>(setting: SettingDefinition<Value>): Promise<Value>;
 	readonly objects: ObjectRegister;
+	/**
+	 * The services of all active plugins that implement `contract`, ordered by
+	 * plugin ID; empty while no active plugin offers one.
+	 */
 	services<Service>(
 		contract: ServiceContract<Service>,
 	): readonly ProvidedService<Service>[];
@@ -130,6 +155,14 @@ export type OperationContext = {
 	): Promise<ExecResult>;
 };
 
+/**
+ * A workspace operation exposed over the UI, HTTP API, MCP and CLI. `name` is
+ * a multi-word verb-and-object camelCase identifier (such as `"closeBooks"`)
+ * whose MCP tool name `<publisher>__<plugin>_<name>` has at most 64
+ * characters. `right` must be declared in `PluginDefinition.rights`. When
+ * `target` is `"object"`, `execute` must call `ctx.auth.requireAccess` at
+ * least once, or the call fails with `internal_error`.
+ */
 export type OperationDefinition<Input, Output> = {
 	readonly name: string;
 	readonly kind: OperationKind;
@@ -169,6 +202,18 @@ export type InvokedOperationFailure = {
 	readonly detail: string;
 };
 
+/**
+ * Thrown by `ctx.invoke` in a job or event handler when the invoked operation
+ * is unknown, denied, or fails; what that operation wrote has already rolled
+ * back with its savepoint. Left uncaught, the calling attempt's database
+ * writes roll back: in a job or cron job, `kind` `"invalid_input"`,
+ * `"conflict"`, `"rejected"`, or `"not_found"` with a `code` other than
+ * `"workspace_not_found"` dead-letters immediately without retry (while
+ * `"forbidden"`, `"internal"`, and `"workspace_not_found"` retry with backoff
+ * up to `maxAttempts`), whereas in an `EventSubscription` handler every
+ * uncaught `InvokedOperationFailedError` retries with backoff up to 25 attempts
+ * and the 30-day delivery deadline.
+ */
 export class InvokedOperationFailedError extends Error {
 	readonly operation: string;
 	readonly code: string;
@@ -237,6 +282,12 @@ export class InvalidErrorCodeError extends Error {
 	}
 }
 
+/**
+ * Domain error thrown by an operation's `execute` to abort the call (rolling
+ * back a mutation) and answer the caller with problem code `<owner>.<code>`
+ * and `detail` under the status of `kind`. Throws `InvalidErrorCodeError` on
+ * construction unless `isOperationErrorCode(code)` holds.
+ */
 export class OperationError extends Error {
 	readonly kind: OperationErrorKind;
 	readonly code: string;

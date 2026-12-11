@@ -1,6 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import corePackage from "../package.json";
+import { systemFailureReason } from "./failure-reason.ts";
 import { discoverPluginPackages } from "./plugin-discovery.ts";
 import {
 	InvalidPluginIdError,
@@ -10,7 +11,6 @@ import {
 	pluginIdParts,
 } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
-import { systemFailureReason } from "./system-error.ts";
 
 const DIRECTORY_PREFIX = "plugin-";
 

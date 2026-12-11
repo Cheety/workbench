@@ -25,7 +25,6 @@ import {
 } from "./client-plugins.ts";
 import { CommandCenter } from "./command-center.tsx";
 import { RESET_LAYOUT_COMMAND } from "./commands.ts";
-import { useIsOnline } from "./connectivity.ts";
 import { DevPanelDialog } from "./dev-panel-dialog.tsx";
 import type {
 	ArrangedRegions,
@@ -255,6 +254,21 @@ function realtimeConnection(openChannels: OpenChannels): RealtimeConnection {
 function useChannels(openChannels: OpenChannels): RealtimeChannels | null {
 	const [connection] = useState(() => realtimeConnection(openChannels));
 	return useSyncExternalStore(connection.subscribe, connection.channels);
+}
+
+const CONNECTIVITY_EVENTS = ["online", "offline"] as const;
+
+function subscribeConnectivity(onChange: () => void): () => void {
+	for (const type of CONNECTIVITY_EVENTS)
+		window.addEventListener(type, onChange);
+	return () => {
+		for (const type of CONNECTIVITY_EVENTS)
+			window.removeEventListener(type, onChange);
+	};
+}
+
+function useIsOnline(): boolean {
+	return useSyncExternalStore(subscribeConnectivity, () => navigator.onLine);
 }
 
 function useReloadOnOtherPlugins(

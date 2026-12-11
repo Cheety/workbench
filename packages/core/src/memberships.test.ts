@@ -10,7 +10,6 @@ import { SQL } from "bun";
 import { z } from "zod";
 import { Secret } from "./config.ts";
 import { setSystemTimer } from "./hook-timeout.ts";
-import { isInstanceAdminOf } from "./instance-admins.ts";
 import { type PluginPackage, startPlugins } from "./kernel.ts";
 import { grantMembership } from "./memberships.ts";
 import type { OperationResult } from "./operation-call.ts";
@@ -18,6 +17,7 @@ import {
 	createOperationPipeline,
 	type OperationPipeline,
 } from "./operation-pipeline.ts";
+import { isInstanceAdminOf } from "./operation-registry.ts";
 import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,

@@ -15,9 +15,8 @@ import { ScopeList } from "../api-tokens.ts";
 import { collabReaderOf, createCollabStore } from "../collab-documents.ts";
 import { CollabDocumentSync, isDocumentFrame } from "../collab-sync.ts";
 import { Secret } from "../config.ts";
-import { createEventDelivery } from "../event-outbox.ts";
+import { createEventDelivery } from "../event-delivery.ts";
 import { type SetTimer, setSystemTimer } from "../hook-timeout.ts";
-import { isInstanceAdminOf } from "../instance-admins.ts";
 import { createJobQueue } from "../job-queue.ts";
 import type { PluginPackage, RunningPlugins } from "../kernel.ts";
 import type { Logger } from "../logger.ts";
@@ -27,6 +26,7 @@ import {
 	createOperationPipeline,
 	type OperationPipeline,
 } from "../operation-pipeline.ts";
+import { isInstanceAdminOf } from "../operation-registry.ts";
 import { readPluginPackage } from "../plugin-discovery.ts";
 import { quote } from "../quote.ts";
 import {

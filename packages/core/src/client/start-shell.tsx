@@ -2,7 +2,6 @@ import { negotiateLocale } from "@workbench/sdk/client";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { setSystemTimer } from "../hook-timeout.ts";
-import { registerServiceWorker } from "./installable-shell.ts";
 import { SHELL_MESSAGES } from "./messages.ts";
 import {
 	type LoadChunk,
@@ -10,6 +9,7 @@ import {
 } from "./plugin-chunks.ts";
 import { browserChannels, type OpenChannels } from "./realtime-channels.ts";
 import { Shell } from "./shell.tsx";
+import { SERVICE_WORKER_PATH } from "./shell-release.ts";
 
 const ROOT_ELEMENT_ID = "root";
 
@@ -23,6 +23,13 @@ export class MissingRootElementError extends Error {
 		super(`the page of the shell has no element #${ROOT_ELEMENT_ID}`);
 		this.name = "MissingRootElementError";
 	}
+}
+
+function registerServiceWorker(navigator: Navigator): void {
+	if (!("serviceWorker" in navigator)) return;
+	navigator.serviceWorker
+		.register(SERVICE_WORKER_PATH)
+		.catch((error: unknown) => reportError(error));
 }
 
 export function startShell(): void {

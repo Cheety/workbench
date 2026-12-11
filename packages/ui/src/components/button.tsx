@@ -24,6 +24,7 @@ const buttonVariants = cva(
 export type ButtonProps = ComponentProps<"button"> &
 	VariantProps<typeof buttonVariants>;
 
+/** Design-system button; defaults `type` to `"button"` unless overridden in `props`. */
 export function Button({ className, variant, size, ...props }: ButtonProps) {
 	return (
 		<button

@@ -27,6 +27,11 @@ const collabDocumentChangedPayload: Schema<CollabDocumentChangedPayload> = {
 	},
 };
 
+/**
+ * Published by the core once it stores an edit of a collab document; delivered
+ * only to the plugin that bound the document, in the document's workspace,
+ * with the object's key as payload.
+ */
 export const collabDocumentChanged = defineEvent({
 	plugin: "core",
 	name: "CollabDocumentChanged",

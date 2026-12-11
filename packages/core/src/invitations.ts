@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import { NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import { Secret } from "./config.ts";
-import { DAY_MS } from "./day.ts";
+import { DAY_MS, expiryAfter, MINUTE_MS } from "./durations.ts";
 import {
 	invalidCursorErrors,
 	newestFirstKeyset,
@@ -18,12 +18,10 @@ import {
 	PAST_THE_NEWEST,
 	pageOf,
 } from "./keyset-pages.ts";
-import { MINUTE_MS } from "./minute.ts";
 import { defineInstanceOperation } from "./operation-registry.ts";
 import { quote } from "./quote.ts";
 import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
-import { expiryAfter } from "./valid-days.ts";
 import { workspaceIdInputSchema, workspaceIdSchema } from "./workspace-id.ts";
 
 export const INVITATION_TOKEN_PREFIX = "wbi_";

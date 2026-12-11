@@ -1,10 +1,9 @@
-import { describeThrown } from "./failure-reason.ts";
+import { describeSystemFailure, describeThrown } from "./failure-reason.ts";
 import type { RunningPlugins } from "./kernel.ts";
 import type { Logger } from "./logger.ts";
 import type { PollLoop } from "./poll-loop.ts";
 import type { RealtimeHub } from "./realtime-hub.ts";
 import type { RunningServer } from "./server.ts";
-import { describeSystemFailure } from "./system-error.ts";
 
 export type ExitCode = 0 | 1;
 
