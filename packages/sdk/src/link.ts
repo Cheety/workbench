@@ -1,8 +1,9 @@
 /**
  * A link type a plugin declares: the meaning of a directed link between two
- * objects in the same workspace. `name` is `<plugin>.<key>`, where `<plugin>`
- * is the declaring plugin's ID and `<key>` has at most 50 lowercase letters
- * and digits with single hyphens between them, such as `"acme/library.cites"`.
+ * objects in the same workspace. `name` is `<plugin>.<key>` (such as
+ * `"acme/library.cites"`), where `<plugin>` is the declaring plugin's ID and
+ * `<key>` consists of lowercase letters and digits, starting with a letter,
+ * with single hyphens between them (1 to 50 characters).
  */
 export type LinkTypeDefinition = {
 	readonly name: string;
