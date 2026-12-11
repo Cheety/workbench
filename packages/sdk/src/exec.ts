@@ -1,16 +1,24 @@
 const EXEC_CAPABILITY_PREFIX = "exec:";
 
+/** Upper bound on `ExecOptions.timeoutMs`, in milliseconds. */
 export const MAX_EXEC_TIMEOUT_MS = 60_000;
 
+/**
+ * Maximum bytes a binary started with `ctx.exec` may write to `stdout` or to
+ * `stderr` before the instance kills its process group with
+ * `ExecOutputTooLargeError`.
+ */
 export const MAX_EXEC_OUTPUT_BYTES = 1_048_576;
 
 /** The name of the capability under which a plugin declares a binary. */
 export type ExecCapabilityName = `${typeof EXEC_CAPABILITY_PREFIX}${string}`;
 
+/** The capability name `exec:<binary>` a plugin declares in `manifest.capabilities` to run `binary` with `ctx.exec`. */
 export function execCapability(binary: string): ExecCapabilityName {
 	return `${EXEC_CAPABILITY_PREFIX}${binary}`;
 }
 
+/** The binary name of an `exec:<binary>` capability, or `undefined` for any other capability string. */
 export function executedBinaryOf(capability: string): string | undefined {
 	return capability.startsWith(EXEC_CAPABILITY_PREFIX)
 		? capability.slice(EXEC_CAPABILITY_PREFIX.length)
@@ -18,6 +26,7 @@ export function executedBinaryOf(capability: string): string | undefined {
 }
 
 export type ExecOptions = {
+	/** Whole milliseconds from `1` to `MAX_EXEC_TIMEOUT_MS`. */
 	readonly timeoutMs: number;
 };
 

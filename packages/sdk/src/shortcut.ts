@@ -1,9 +1,24 @@
+/**
+ * A keyboard shortcut in canonical text form (at most `MAX_SHORTCUT_LENGTH`
+ * characters): held modifiers in the order `Ctrl`, `Alt`, `Shift`, `Meta`,
+ * then the key, joined by `"+"` (such as `"Alt+Shift+N"`). Single-character
+ * keys use uppercase letters, `"Plus"` for `"+"` and `"Space"` for the space
+ * bar; named keys use their browser PascalCase name (`"ArrowUp"`, `"Enter"`,
+ * `"F2"`). Must hold `Ctrl`, `Alt` or `Meta` unless the key is `F1`–`F24`, so
+ * typing text never triggers one. Obtained only via `shortcut`, `shortcutOf`
+ * or `isShortcut`.
+ */
 export type Shortcut = string & { readonly [shortcutBrand]: true };
 
 declare const shortcutBrand: unique symbol;
 
 export const SHORTCUT_MODIFIERS = ["Ctrl", "Alt", "Shift", "Meta"] as const;
 
+/**
+ * Keys and modifier flags of a key press, matching a DOM `KeyboardEvent`. When
+ * `altKey` is held and `key` is outside printable ASCII, `shortcutOf` falls
+ * back to `KeyA`–`KeyZ` or `Digit0`–`Digit9` in `code` when present.
+ */
 export type KeyPress = {
 	readonly key: string;
 	readonly code?: string;
@@ -49,6 +64,10 @@ const KEYS_WITHOUT_SHORTCUT: ReadonlySet<string> = new Set([
 	"Process",
 ]);
 
+/**
+ * Whether `key` never completes a shortcut on its own (modifiers, lock keys,
+ * dead keys and unidentified keys pressed on the way to one).
+ */
 export function isKeyWithoutShortcut(key: string): boolean {
 	return KEYS_WITHOUT_SHORTCUT.has(key);
 }
@@ -67,6 +86,7 @@ function holdsTypingModifier(modifiers: readonly string[]): boolean {
 	return modifiers.some((modifier) => modifier !== "Shift");
 }
 
+/** Whether `text` is a shortcut in its canonical form. */
 export function isShortcut(text: string): text is Shortcut {
 	if (text.length > MAX_SHORTCUT_LENGTH) return false;
 	const parts = text.split("+");
@@ -88,6 +108,7 @@ function keyOf(press: KeyPress): string {
 	return place?.[1] ?? place?.[2] ?? press.key;
 }
 
+/** The canonical shortcut `press` forms, or `null` if it forms none. */
 export function shortcutOf(press: KeyPress): Shortcut | null {
 	const pressed = keyOf(press);
 	const named = KEYS_NAMED_BY_SHORTCUT[pressed] ?? pressed;
@@ -115,6 +136,7 @@ export class InvalidShortcutError extends Error {
 	}
 }
 
+/** Returns `text` as a `Shortcut`; throws `InvalidShortcutError` unless it is in canonical form. */
 export function shortcut(text: string): Shortcut {
 	if (!isShortcut(text)) throw new InvalidShortcutError(text);
 	return text;

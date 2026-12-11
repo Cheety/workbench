@@ -44,16 +44,53 @@ export * from "./workspace-id.ts";
 
 export const DATABASE_CAPABILITY = "database";
 
+/**
+ * Granted under `DATABASE_CAPABILITY`: `schema` is the Postgres schema
+ * `plugin_<publisher>__<name>` of the plugin, migrated before `activate` runs.
+ */
 export type DatabaseCapability = {
 	readonly schema: string;
 };
 
+/**
+ * Self-description of a plugin checked by the kernel before activation. Its
+ * version is the SemVer `version` of the plugin package's `package.json`, not
+ * a field here.
+ */
 export type PluginManifest = {
+	/**
+	 * The plugin ID `<publisher>/<name>` (lowercase letters and digits with
+	 * single hyphens in each part, short enough for a 63-byte Postgres schema
+	 * name); must equal `workbench.plugin.name` in `package.json`.
+	 */
 	readonly name: string;
+	/**
+	 * Marks a built-in plugin as active when a fresh instance installs the
+	 * built-in plugins on its first start; ignored afterwards and for plugins
+	 * from any other source.
+	 */
 	readonly essential?: boolean;
+	/**
+	 * SemVer range (at most 256 characters) the version of the instance must
+	 * satisfy; without it, every version does.
+	 */
 	readonly workbench?: string;
+	/**
+	 * Required plugins by plugin ID, each mapped to the SemVer range its active
+	 * version must satisfy; each is activated before this plugin.
+	 */
 	readonly requires?: Readonly<Record<string, string>>;
+	/**
+	 * Optional dependencies by plugin ID, each mapped to a SemVer range and none
+	 * also listed in `requires`. An active optional dependency whose version
+	 * satisfies the range is activated before this plugin; if it is inactive or
+	 * outside the range, this plugin still loads.
+	 */
 	readonly optional?: Readonly<Record<string, string>>;
+	/**
+	 * Capabilities the plugin needs; it receives no others, and `package.json`
+	 * may declare migrations only when `"database"` is listed here.
+	 */
 	readonly capabilities?: readonly CapabilityName[];
 	/**
 	 * The Job-Klasse the plugin suggests for its jobs, such as `"heavy"`: lowercase
@@ -91,9 +128,18 @@ export type PluginContext = {
 	 */
 	capability<Name extends CapabilityName>(name: Name): Capabilities[Name];
 	capability(name: string): unknown;
+	/**
+	 * Plugin IDs from `manifest.optional` that are active in a version matching
+	 * their SemVer range; each was activated before this plugin.
+	 */
 	readonly activeOptionalDependencies: ReadonlySet<string>;
 };
 
+/**
+ * Thrown by `ctx.capability` in `activate`, and by `ctx.findSecret` and
+ * `ctx.exec` in an operation, when `manifest.capabilities` does not list the
+ * capability.
+ */
 export class UndeclaredCapabilityError extends Error {
 	constructor(plugin: string, capability: string) {
 		super(
@@ -117,10 +163,27 @@ export type PluginDefinition = {
 	readonly extensionPoints?: readonly ExtensionPoint<unknown>[];
 	readonly contributions?: readonly ContributionDefinition<unknown>[];
 	readonly overrides?: readonly OverrideDefinition[];
+	/**
+	 * Called once at instance start, after the plugin's schema is migrated and
+	 * every required plugin and matching active optional dependency is active.
+	 * If it throws, rejects or does not settle within the instance's hook
+	 * timeout, the plugin counts as not loaded and `deactivate` is never called
+	 * for it, so it must release anything it acquired before failing.
+	 */
 	activate?(ctx: PluginContext): void | Promise<void>;
+	/**
+	 * Called once at instance shutdown, in reverse activation order and only if
+	 * `activate` succeeded. It has the instance's hook timeout to settle; after
+	 * that the instance proceeds with shutdown.
+	 */
 	deactivate?(): void | Promise<void>;
 };
 
+/**
+ * Declares a plugin; exported as the default export of the module
+ * `package.json` names under `workbench.plugin.entry`. Anchors the type only;
+ * the kernel validates the definition at load time.
+ */
 export function definePlugin(definition: PluginDefinition): PluginDefinition {
 	return definition;
 }

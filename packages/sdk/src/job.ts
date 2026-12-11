@@ -3,6 +3,12 @@ import type { Schema } from "./schema.ts";
 import type { Sql } from "./sql.ts";
 import type { WorkspaceId } from "./workspace-id.ts";
 
+/**
+ * Context of a job attempt. `sql` runs in the attempt's transaction with
+ * `search_path` set to the plugin's schema; `random()` returns a number in
+ * `[0, 1)`, and `newId()` a UUID. `sql` and `invoke` reject once the run
+ * timeout expires.
+ */
 export type JobContext = OperationInvoker & {
 	readonly sql: Sql;
 	now(): Date;
@@ -10,6 +16,11 @@ export type JobContext = OperationInvoker & {
 	random(): number;
 };
 
+/**
+ * Shared metadata of an enqueued job or due cron job: `name` is the qualified
+ * job name `<plugin>.<name>` and `attempt` is 1-based (`1` up to
+ * `maxAttempts`).
+ */
 export type JobAttempt = {
 	readonly id: string;
 	readonly name: string;
@@ -22,6 +33,14 @@ export type EnqueuedJob<Payload> = JobAttempt & {
 	readonly payload: Payload;
 };
 
+/**
+ * Background work enqueued from a mutation with `ctx.enqueue` and run at least
+ * once after commit. `name` is camelCase and unique across the plugin's `jobs`
+ * and `cronJobs`; `maxAttempts` is an integer from `1` to `25`. Before each
+ * attempt, the core re-verifies that the triggering actor is still active and
+ * holds the triggering operation's right in `job.workspace` (otherwise
+ * dead-lettering without retry).
+ */
 export type JobDefinition<Payload> = {
 	readonly name: string;
 	readonly payload: Schema<Payload>;
@@ -39,6 +58,13 @@ export type DueCronJob = JobAttempt & {
 	readonly dueAt: Date;
 };
 
+/**
+ * Scheduled job run at most once per due time (catching up at most 10 missed
+ * due times) as the plugin's service account. `name` is camelCase and unique
+ * across the plugin's `jobs` and `cronJobs`, `schedule` is a 5-field UTC cron
+ * expression (`minute hour day-of-month month day-of-week`) that falls due at
+ * least once, and `maxAttempts` is an integer from `1` to `25`.
+ */
 export type CronJobDefinition = {
 	readonly name: string;
 	readonly schedule: string;
@@ -54,6 +80,7 @@ export function defineCronJob(
 
 const JOB_NAME_SEPARATOR = ".";
 
+/** The qualified job name `<plugin>.<name>`. */
 export function jobName(
 	plugin: string,
 	job: { readonly name: string },

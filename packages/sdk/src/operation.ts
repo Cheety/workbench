@@ -25,6 +25,13 @@ export type OperationTarget = (typeof OPERATION_TARGETS)[number];
 export const START_ROLES = ["owner", "editor", "viewer"] as const;
 export type StartRole = (typeof START_ROLES)[number];
 
+/**
+ * A right a plugin declares and requires on operations or collab documents.
+ * `name` starts with `<plugin>.` followed by dot-separated segments of
+ * lowercase letters, digits and hyphens starting with a letter (such as
+ * `"acme/ledger.entry.edit"`). `defaultRoles` lists the start roles (each at
+ * most once) that grant it; with `[]`, no start role grants it.
+ */
 export type RightDefinition = {
 	readonly name: string;
 	readonly defaultRoles: readonly StartRole[];
@@ -34,6 +41,11 @@ export function defineRight(definition: RightDefinition): RightDefinition {
 	return definition;
 }
 
+/**
+ * Ownership metadata of an object checked by `OperationAuth.requireAccess`:
+ * `workspace` is its workspace, and `holder` is the sole actor allowed to
+ * access it, or `null` when any member granted the operation's right may.
+ */
 export type AccessedObject = {
 	readonly workspace: WorkspaceId;
 	readonly holder: Actor | null;
@@ -57,9 +69,16 @@ export type OperationContext = {
 	readonly actor: Actor;
 	readonly workspace: WorkspaceId;
 	readonly auth: OperationAuth;
+	/**
+	 * Executes parameterized SQL in the operation's transaction (read-only for a
+	 * `"query"`, read-committed for a `"mutation"`) with `search_path` set to
+	 * the plugin's schema.
+	 */
 	readonly sql: Sql;
 	now(): Date;
+	/** Fresh UUID string. */
 	newId(): string;
+	/** Random number in `[0, 1)`. */
 	random(): number;
 	/**
 	 * Publishes the event with the mutation: handlers see it only after the
@@ -93,6 +112,10 @@ export type OperationContext = {
 	 */
 	readSetting<Value>(setting: SettingDefinition<Value>): Promise<Value>;
 	readonly objects: ObjectRegister;
+	/**
+	 * The services of all active plugins that implement `contract`, ordered by
+	 * plugin ID; empty while no active plugin offers one.
+	 */
 	services<Service>(
 		contract: ServiceContract<Service>,
 	): readonly ProvidedService<Service>[];
@@ -130,6 +153,14 @@ export type OperationContext = {
 	): Promise<ExecResult>;
 };
 
+/**
+ * A workspace operation exposed over the UI, HTTP API, MCP and CLI. `name` is
+ * a multi-word verb-and-object camelCase identifier (such as `"closeBooks"`)
+ * whose MCP tool name `<publisher>__<plugin>_<name>` has at most 64
+ * characters. `right` must be declared in `PluginDefinition.rights`. When
+ * `target` is `"object"`, `execute` must call `ctx.auth.requireAccess` at
+ * least once, or the call fails with `internal_error`.
+ */
 export type OperationDefinition<Input, Output> = {
 	readonly name: string;
 	readonly kind: OperationKind;
@@ -237,6 +268,12 @@ export class InvalidErrorCodeError extends Error {
 	}
 }
 
+/**
+ * Domain error thrown by an operation's `execute` to abort the call (rolling
+ * back a mutation) and answer the caller with problem code `<owner>.<code>`
+ * and `detail` under the status of `kind`. Throws `InvalidErrorCodeError` on
+ * construction unless `isOperationErrorCode(code)` holds.
+ */
 export class OperationError extends Error {
 	readonly kind: OperationErrorKind;
 	readonly code: string;

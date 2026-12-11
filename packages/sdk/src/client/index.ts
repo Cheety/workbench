@@ -26,6 +26,7 @@ export * from "./layout.ts";
 export * from "./locale.ts";
 export * from "./workspace.ts";
 
+/** A view as the shell hands it to the layout: `id` is `<plugin>.<view>`, `title` already translated. */
 export type ShellView = {
 	readonly id: string;
 	readonly title: string;
@@ -33,6 +34,7 @@ export type ShellView = {
 	readonly regions: AllowedRegions;
 };
 
+/** Props the shell passes to the layout component of the active layout plugin after sign-in. */
 export type LayoutProps = {
 	readonly views: readonly ShellView[];
 	readonly user: { readonly name: string };
@@ -40,10 +42,13 @@ export type LayoutProps = {
 	readonly layout: LayoutApi;
 };
 
+/** Shell actions available to a client command. */
 export type CommandContext = {
+	/** Shows or opens a view of the calling plugin by its local catalog ID (without `<plugin>.`). */
 	readonly openView: (viewId: string) => void;
 };
 
+/** Code of an operation command: builds the operation input from the plugin's full `messages` in the active locale. */
 export type OperationCommandCode<M extends Messages> = {
 	input(messages: M): unknown;
 };
@@ -62,6 +67,12 @@ type CodeEntry<Key extends string, Ids extends string, Code> = [Ids] extends [
 	? { readonly [K in Key]?: Code }
 	: { readonly [K in Key]: Code };
 
+/**
+ * Code of a client part for the IDs its `ClientCatalog` declares: a component
+ * per view and per region contribution, `{ input }` per operation command,
+ * `{ run }` per client command and, when `catalog.layout` is `true`, `layout`.
+ * Sections without declared IDs may be omitted.
+ */
 export type ClientPluginCode<
 	M extends Messages,
 	Views extends string,
@@ -85,6 +96,11 @@ export type ClientPluginCode<
 		? { readonly layout: ComponentType<LayoutProps> }
 		: { readonly layout?: never });
 
+/**
+ * Client part as the shell loads its chunk: the full `messages` of the catalog
+ * (so `OperationCommandCode.input` and views see every key) and the code by
+ * local ID.
+ */
 export type ClientPlugin = {
 	readonly messages: ClientCatalog["messages"];
 	readonly views: Readonly<Record<string, ComponentType>>;
@@ -95,6 +111,12 @@ export type ClientPlugin = {
 	readonly layout: ComponentType<LayoutProps> | null;
 };
 
+/**
+ * Pairs the catalog of a client part with its code. Exported as the default
+ * export of the module `package.json` names under `workbench.plugin.client`;
+ * the shell loads that chunk only once it opens a view, renders a region
+ * contribution, runs a command or shows the layout.
+ */
 export function defineClientPlugin<
 	M extends Messages,
 	Views extends string,
