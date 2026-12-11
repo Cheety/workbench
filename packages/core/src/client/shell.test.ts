@@ -126,6 +126,23 @@ const NO_PERSONAL_SETTINGS = {
 	nextCursor: null,
 } satisfies z.infer<typeof listedSettings>;
 
+const DARK_PERSONAL_SETTINGS = {
+	settings: [
+		{
+			setting: "core.theme",
+			plugin: "core",
+			key: "theme",
+			schema: { type: "string", enum: ["light", "dark"], title: "Theme" },
+			levels: ["instance", "user"],
+			default: "light",
+			values: [{ level: "user", value: "dark" }],
+			isLocked: false,
+			effective: { level: "user", value: "dark" },
+		},
+	],
+	nextCursor: null,
+} satisfies z.infer<typeof listedSettings>;
+
 const NO_SHORTCUTS = {
 	shortcuts: [],
 } satisfies z.infer<typeof listedShortcuts>;
@@ -517,12 +534,14 @@ describe("checking the session of the shell", () => {
 
 type CommandShellOptions = {
 	readonly session: z.infer<typeof openedSessionSchema>;
+	readonly personalSettings?: z.infer<typeof listedSettings>;
 	readonly onChunkV1: (route: Route) => Promise<void>;
 	readonly onOperation: (route: Route) => Promise<void>;
 };
 
 async function openCommandShellPage({
 	session,
+	personalSettings,
 	onChunkV1,
 	onOperation,
 }: CommandShellOptions): Promise<{
@@ -598,7 +617,7 @@ async function openCommandShellPage({
 	);
 	await page.route(
 		`${ORIGIN}/api/operations/core.listPersonalSettings`,
-		(route) => answerOperation(route, NO_PERSONAL_SETTINGS),
+		(route) => answerOperation(route, personalSettings ?? NO_PERSONAL_SETTINGS),
 	);
 	await page.route(`${ORIGIN}/api/operations/core.listShortcuts`, (route) =>
 		answerOperation(route, NO_SHORTCUTS),
@@ -618,8 +637,8 @@ async function openCommandShellPage({
 			answerGet(route, (getRoute) =>
 				json(getRoute, {
 					operations: [
-						{ name: "acme/records.createRecord" },
-						{ name: "acme/records.syncSettings" },
+						{ name: "acme/records.createRecord", kind: "mutation" },
+						{ name: "acme/records.syncSettings", kind: "mutation" },
 					],
 				}),
 			),
@@ -954,15 +973,16 @@ describe("running a command in the shell", () => {
 					await palette.waitFor({ state: "hidden" });
 
 					const barMetrics = await commandBar.evaluate((el) => {
-						const controls = [
-							...el.querySelectorAll(
-								":scope > button, :scope > a, :scope > div > button",
-							),
-						];
+						const controls = [...el.querySelectorAll("button, a[href]")].filter(
+							(control) => control.closest("dialog") === null,
+						);
 						return {
 							overflowsWidth: el.scrollWidth > el.clientWidth,
 							exceedsViewport:
 								el.getBoundingClientRect().right > window.innerWidth,
+							controlNames: controls.map(
+								(control) => control.textContent?.trim() ?? "",
+							),
 							smallControls: controls
 								.map((control) => ({
 									text: control.textContent?.trim() ?? "",
@@ -981,27 +1001,58 @@ describe("running a command in the shell", () => {
 					});
 				}
 
-				await page.setViewportSize({ width: 390, height: 844 });
-				await page.evaluate(() => {
-					document.documentElement.dataset.theme = "dark";
-				});
-				const darkBarViolations = await wcagViolations(page);
-				await page
-					.getByRole("button", { name: "Commands", exact: true })
-					.click();
-				const darkPalette = page.getByRole("dialog", {
-					name: "Commands",
-					exact: true,
-				});
-				await darkPalette
-					.getByRole("option", { name: "Add a record" })
-					.waitFor();
-				const darkPaletteViolations = await wcagViolations(page);
-				await page.keyboard.press("Escape");
-				await darkPalette.waitFor({ state: "hidden" });
-				await page.evaluate(() => {
-					delete document.documentElement.dataset.theme;
-				});
+				const lightBackground = await page.evaluate(
+					() => getComputedStyle(document.body).backgroundColor,
+				);
+				const { context: darkContext, page: darkPage } =
+					await openCommandShellPage({
+						session: ADMIN_SESSION,
+						personalSettings: DARK_PERSONAL_SETTINGS,
+						onChunkV1: (route) => problem(route, 404, "route_not_found"),
+						onOperation: (route) => answerOperation(route, { ok: true }),
+					});
+				let darkBarViolations: Awaited<ReturnType<typeof wcagViolations>>;
+				let darkPaletteViolations: Awaited<ReturnType<typeof wcagViolations>>;
+				try {
+					await darkPage.setViewportSize({ width: 390, height: 844 });
+					await darkPage.waitForFunction(
+						(light) =>
+							getComputedStyle(document.body).backgroundColor !== light,
+						lightBackground,
+						{ timeout: SHELL_SETTLE_TIMEOUT_MS },
+					);
+					await waitUntilCommandsReady(darkPage);
+					await runCommandFromPalette(
+						darkPage,
+						"Benutzerkontoeinstellungen synchronisieren",
+					);
+					await darkPage
+						.getByRole("region", {
+							name: "Commands and settings of the shell",
+						})
+						.getByRole("status")
+						.filter({
+							hasText:
+								"Benutzerkontoeinstellungen synchronisieren: The Workbench was updated. Reload the page to load this plugin.",
+						})
+						.waitFor({ timeout: SHELL_SETTLE_TIMEOUT_MS });
+					darkBarViolations = await wcagViolations(darkPage);
+					await darkPage
+						.getByRole("button", { name: "Commands", exact: true })
+						.click();
+					const darkPalette = darkPage.getByRole("dialog", {
+						name: "Commands",
+						exact: true,
+					});
+					await darkPalette
+						.getByRole("option", { name: "Add a record" })
+						.waitFor();
+					darkPaletteViolations = await wcagViolations(darkPage);
+					await darkPage.keyboard.press("Escape");
+					await darkPalette.waitFor({ state: "hidden" });
+				} finally {
+					await darkContext.close();
+				}
 
 				expect({ checks, darkBarViolations, darkPaletteViolations }).toEqual({
 					checks: [
@@ -1012,6 +1063,15 @@ describe("running a command in the shell", () => {
 							barMetrics: {
 								overflowsWidth: false,
 								exceedsViewport: false,
+								controlNames: [
+									"Settings",
+									"Commands",
+									"Keyboard shortcuts",
+									"Links",
+									"Reload",
+									"Dev panel",
+									"Manage plugins",
+								],
 								smallControls: [],
 							},
 							barViolations: [],
@@ -1023,6 +1083,15 @@ describe("running a command in the shell", () => {
 							barMetrics: {
 								overflowsWidth: false,
 								exceedsViewport: false,
+								controlNames: [
+									"Settings",
+									"Commands",
+									"Keyboard shortcuts",
+									"Links",
+									"Reload",
+									"Dev panel",
+									"Manage plugins",
+								],
 								smallControls: [],
 							},
 							barViolations: [],
@@ -1034,6 +1103,15 @@ describe("running a command in the shell", () => {
 							barMetrics: {
 								overflowsWidth: false,
 								exceedsViewport: false,
+								controlNames: [
+									"Settings",
+									"Commands",
+									"Keyboard shortcuts",
+									"Links",
+									"Reload",
+									"Dev panel",
+									"Manage plugins",
+								],
 								smallControls: [],
 							},
 							barViolations: [],
@@ -1045,6 +1123,15 @@ describe("running a command in the shell", () => {
 							barMetrics: {
 								overflowsWidth: false,
 								exceedsViewport: false,
+								controlNames: [
+									"Settings",
+									"Commands",
+									"Keyboard shortcuts",
+									"Links",
+									"Reload",
+									"Dev panel",
+									"Manage plugins",
+								],
 								smallControls: [],
 							},
 							barViolations: [],
