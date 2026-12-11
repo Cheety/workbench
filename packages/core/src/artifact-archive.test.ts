@@ -288,7 +288,6 @@ describe("scanning an artifact archive", () => {
 
 	test("rejects an archive whose tar header claims more bytes than remain without allocating that size", async () => {
 		const archive = tarArchive([{ path: "artifact.json", content: "short" }]);
-		// Claim a size of 1 GiB (octal 10000000000) in the header and update checksum.
 		const encoder = new TextEncoder();
 		archive.set(encoder.encode("10000000000\0"), 124);
 		archive.set(encoder.encode("        "), 148);
