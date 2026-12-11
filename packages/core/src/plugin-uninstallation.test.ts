@@ -29,6 +29,7 @@ import { tarball } from "./testing/tarballs.ts";
 
 const CHECKED_OPERATIONS = [
 	"core.addSource",
+	"core.removeSource",
 	"core.installPlugin",
 	"core.activatePlugin",
 	"core.previewPluginUninstallation",
@@ -769,6 +770,88 @@ describe("an uninstallation", () => {
 			});
 		},
 	);
+
+	test("of a built-in plugin answers with null source and omits source in the audit entry", async () => {
+		const instance = await startInstance();
+		await installRequiringPlugin(instance, { isMarkedActive: false });
+		const boardDigest = sha256Of(artifactOf(BOARD, { [GALLERY]: "^1.0.0" }));
+
+		const output = await succeeded(
+			call(instance.harness, ADMIN, "core.uninstallPlugin", {
+				plugin: BOARD,
+				data: "keep",
+			}),
+		);
+
+		expect(output).toMatchObject({
+			plugin: BOARD,
+			version: "1.0.0",
+			digest: boardDigest,
+			source: null,
+			data: "kept",
+		});
+		const { entries } = z
+			.object({ entries: z.array(z.looseObject({ operation: z.string() })) })
+			.parse(
+				await succeeded(
+					call(instance.harness, ADMIN, "core.listInstanceAuditEntries", {
+						limit: 1,
+						cursor: null,
+					}),
+				),
+			);
+		expect(entries[0]).toMatchObject({
+			operation: "core.uninstallPlugin",
+			actor: ADMIN,
+			result: "succeeded",
+			plugin: {
+				plugin: BOARD,
+				version: "1.0.0",
+				digest: boardDigest,
+			},
+			pluginData: "kept",
+		});
+		expect(entries[0]).not.toHaveProperty("source");
+	});
+
+	test("of a plugin whose source was removed answers with null source and omits source in the audit entry", async () => {
+		const instance = await startInstance();
+		await succeeded(
+			call(instance.harness, ADMIN, "core.removeSource", { publisher: "acme" }),
+		);
+
+		const output = await succeeded(uninstall(instance, "keep"));
+
+		expect(output).toMatchObject({
+			plugin: GALLERY,
+			version: "1.0.0",
+			digest: instance.digest,
+			source: null,
+			data: "kept",
+		});
+		const { entries } = z
+			.object({ entries: z.array(z.looseObject({ operation: z.string() })) })
+			.parse(
+				await succeeded(
+					call(instance.harness, ADMIN, "core.listInstanceAuditEntries", {
+						limit: 1,
+						cursor: null,
+					}),
+				),
+			);
+		expect(entries[0]).toMatchObject({
+			operation: "core.uninstallPlugin",
+			actor: ADMIN,
+			result: "succeeded",
+			plugin: {
+				plugin: GALLERY,
+				version: "1.0.0",
+				digest: instance.digest,
+			},
+			pluginData: "kept",
+		});
+		expect(entries[0]).not.toHaveProperty("source");
+	});
 
 	test("is denied to an actor who is not an instance admin, leaving the plugin and its data", async () => {
 		const instance = await startInstance();
