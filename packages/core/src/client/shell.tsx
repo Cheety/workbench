@@ -85,6 +85,11 @@ type ShellState =
 	  }
 	| { readonly kind: "failed"; readonly session: Session | null };
 
+type ShellProgress = {
+	readonly checks: number;
+	readonly state: ShellState;
+};
+
 export type ShellProps = {
 	/** Read once, when the shell mounts. */
 	readonly loadChunk: LoadChunk;
@@ -124,27 +129,35 @@ function ShellContent({
 				reloadShell,
 			),
 	);
-	const [state, setState] = useState<ShellState>({ kind: "checking_session" });
+	const [{ checks, state }, setProgress] = useState<ShellProgress>({
+		checks: 1,
+		state: { kind: "checking_session" },
+	});
+	const showState = (next: ShellState) =>
+		setProgress((current) => ({ checks: current.checks, state: next }));
 	const isOnline = useIsOnline();
 	useWindowOnline(() =>
-		setState((current) =>
-			current.kind === "failed" ? { kind: "checking_session" } : current,
+		setProgress((current) =>
+			current.state.kind === "checking_session" ||
+			current.state.kind === "failed"
+				? { checks: current.checks + 1, state: { kind: "checking_session" } }
+				: current,
 		),
 	);
 
 	const showLoggedOut = () => {
 		showDefaultTheme(document, themeHintsOf(window));
-		setState({ kind: "logged_out" });
+		showState({ kind: "logged_out" });
 	};
 	const openSession = (session: Session) => {
 		if (
 			session.isInstanceAdmin &&
 			isPluginAdministrationAddress(window.location.search)
 		) {
-			setState({ kind: "administering_plugins", session });
+			showState({ kind: "administering_plugins", session });
 			return;
 		}
-		setState({ kind: "loading_plugins", session });
+		showState({ kind: "loading_plugins", session });
 		let active: readonly ActivePlugin[] = [];
 		loadShellPlugins(
 			{
@@ -158,22 +171,32 @@ function ShellContent({
 			chunks,
 			locale,
 		).then(
-			(plugins) => setState({ kind: "ready", session, active, plugins }),
+			(plugins) => showState({ kind: "ready", session, active, plugins }),
 			(error: unknown) => {
 				reportDefect(error, reportError);
-				setState({ kind: "failed", session });
+				showState({ kind: "failed", session });
 			},
 		);
 	};
 	const showFailed = useCallback(
-		(session: Session) => setState({ kind: "failed", session }),
+		(session: Session) =>
+			setProgress((current) => ({
+				checks: current.checks,
+				state: { kind: "failed", session },
+			})),
 		[],
 	);
 	useSessionCheck({
-		isChecking: state.kind === "checking_session",
+		check: state.kind === "checking_session" ? checks : null,
 		onChecked: (session) =>
 			session === null ? showLoggedOut() : openSession(session),
-		onFailed: () => setState({ kind: "failed", session: null }),
+		onFailed: (failedCheck) =>
+			setProgress((current) =>
+				current.state.kind === "checking_session" &&
+				current.checks === failedCheck
+					? { checks: current.checks, state: { kind: "failed", session: null } }
+					: current,
+			),
 	});
 
 	if (!isOnline && state.kind !== "ready")

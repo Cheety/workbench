@@ -3,22 +3,22 @@ import { latestRequest } from "./latest-request.ts";
 import { findSession, reportDefect, type Session } from "./session.ts";
 
 export type SessionCheck = {
-	readonly isChecking: boolean;
+	readonly check: number | null;
 	readonly onChecked: (session: Session | null) => void;
-	readonly onFailed: () => void;
+	readonly onFailed: (check: number) => void;
 };
 
 /**
- * Asks the instance for the session of the browser each time `isChecking`
- * turns true, and reports the session found, or null without one. An answer
- * to a check that another one replaced, or that was dropped, is not reported.
+ * Asks the instance for the session of the browser for each `check` that is
+ * not null, and reports the session found, or null without one. An answer to a
+ * check that another one replaced, or that was dropped, is not reported.
  */
-export function useSessionCheck({ isChecking, ...check }: SessionCheck): void {
+export function useSessionCheck({ check, ...callbacks }: SessionCheck): void {
 	const [checks] = useState(latestRequest);
-	const onChecked = useEffectEvent(check.onChecked);
-	const onFailed = useEffectEvent(check.onFailed);
+	const onChecked = useEffectEvent(callbacks.onChecked);
+	const onFailed = useEffectEvent(callbacks.onFailed);
 	useEffect(() => {
-		if (!isChecking) return;
+		if (check === null) return;
 		const isLatest = checks.start();
 		findSession().then(
 			(session) => {
@@ -26,11 +26,11 @@ export function useSessionCheck({ isChecking, ...check }: SessionCheck): void {
 			},
 			(error: unknown) => {
 				reportDefect(error, reportError);
-				if (isLatest()) onFailed();
+				if (isLatest()) onFailed(check);
 			},
 		);
 		return () => {
 			checks.start();
 		};
-	}, [isChecking, checks]);
+	}, [check, checks]);
 }
