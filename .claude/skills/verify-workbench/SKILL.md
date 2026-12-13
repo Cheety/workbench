@@ -37,7 +37,7 @@ A failed or interrupted launch cleans up after itself (EXIT trap runs `cleanup.s
 $S/doctor.sh <run-id>
 ```
 
-Read-only. `ok`/`FAIL` per check: the PID runs `main.ts` with this run's `DATABASE_URL`, the port belongs to it, the log has `instance started` and no `instance failed to start`, `/health/ready` and `/` answer 200, the database has exactly the active plugins `default-layout,reference`. Exit code is non-zero on any FAIL. Run it first whenever anything looks off. Never drive an instance this run did not start.
+Read-only. `ok`/`FAIL` per check: the PID runs `main.ts` with this run's `DATABASE_URL`, the port belongs to it, the log has `instance started` and no `instance failed to start`, `/health/ready` and `/` answer 200, the database has exactly the active plugins `default-layout,reference`, and, once `auth.json` exists, its cookie still gets 200 from `GET /api/session`. Exit code is non-zero on any FAIL. Run it first whenever anything looks off. Never drive an instance this run did not start.
 
 ## Drive
 
