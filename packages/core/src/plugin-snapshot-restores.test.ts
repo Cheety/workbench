@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
 import type { Migration } from "./migration-files.ts";
@@ -204,6 +205,96 @@ async function startDowngradedGallery(): Promise<Gallery> {
 	return gallery;
 }
 
+async function bindDocument(
+	{ harness, workspace }: Gallery,
+	object: string,
+	updates: readonly Uint8Array[],
+	plugin = GALLERY,
+): Promise<void> {
+	const type = plugin === GALLERY ? "picture" : "note";
+	const [bound] = z.tuple([z.object({ document_id: z.string() })]).parse([
+		...(await harness.sql`
+			INSERT INTO core.collab_documents (plugin, type, id, workspace_id, stored_bytes, stored_updates,
+				read_right, edit_right, bound_at)
+			VALUES (${plugin}, ${type}, ${object}, ${workspace},
+				${updates.reduce((bytes, update) => bytes + update.byteLength, 0)}, ${updates.length},
+				${`${plugin}.read`}, ${`${plugin}.edit`}, ${INSTALLED_AT})
+			RETURNING document_id::text`),
+	]);
+	for (const update of updates)
+		await harness.sql`
+			INSERT INTO core.collab_updates (document_id, content, stored_at)
+			VALUES (${bound.document_id}::bigint, ${update}, ${INSTALLED_AT})`;
+}
+
+async function chooseShortcuts(
+	{ harness }: Gallery,
+	chosen: readonly (readonly [
+		user: string,
+		command: string,
+		shortcut: string,
+	])[],
+): Promise<void> {
+	for (const [user, command, shortcut] of chosen)
+		await harness.sql`
+			INSERT INTO core.shortcuts (actor_kind, actor_id, command, shortcut, set_at)
+			VALUES ('user', ${user}, ${command}, ${shortcut}, ${INSTALLED_AT})`;
+}
+
+async function approveOverrides(
+	{ harness }: Gallery,
+	approved: readonly (readonly [
+		plugin: string,
+		kind: "view" | "command",
+		target: string,
+	])[],
+): Promise<void> {
+	for (const [plugin, kind, target] of approved)
+		await harness.sql`
+			INSERT INTO core.override_approvals (kind, target, plugin, approved_at)
+			VALUES (${kind}, ${target}, ${plugin}, ${INSTALLED_AT})`;
+}
+
+const EVENT_IDS = {
+	"acme/notes.noteWritten": "00000000-0000-4000-8000-0000000000e1",
+	"acme/notes.noteRenamed": "00000000-0000-4000-8000-0000000000e2",
+	"acme/notes.noteArchived": "00000000-0000-4000-8000-0000000000e3",
+	"acme/notes.noteDeleted": "00000000-0000-4000-8000-0000000000e4",
+} as const;
+
+type EventName = keyof typeof EVENT_IDS;
+
+async function publishEvents(
+	{ harness, workspace }: Gallery,
+	names: readonly EventName[],
+): Promise<void> {
+	for (const name of names)
+		await harness.sql`
+			INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
+			VALUES (${EVENT_IDS[name]}, ${name}, 1, ${INSTALLED_AT}, ${workspace}, '{}'::jsonb)`;
+}
+
+async function queueDeliveries(
+	{ harness }: Gallery,
+	deliveries: readonly (readonly [subscriber: string, event: EventName])[],
+): Promise<void> {
+	for (const [subscriber, event] of deliveries)
+		await harness.sql`
+			INSERT INTO core.event_deliveries (event_id, event_sequence, subscriber, next_attempt_at)
+			SELECT id, sequence, ${subscriber}, ${INSTALLED_AT} FROM core.events
+			WHERE id = ${EVENT_IDS[event]}`;
+}
+
+async function takenWithoutDocumentsShortcutsApprovalsAndDeliveries({
+	harness,
+}: Gallery): Promise<void> {
+	await harness.sql`UPDATE core.plugin_snapshots SET format = 1`;
+	await harness.sql`
+		DELETE FROM core.plugin_snapshot_rows
+		WHERE relation IN ('core.collab_documents', 'core.collab_updates', 'core.shortcuts',
+			'core.override_approvals', 'core.event_deliveries')`;
+}
+
 async function restore({ harness }: Gallery) {
 	const { logger, entries } = recordingLogger(() => RESTORED_AT);
 	await restorePluginSnapshots(harness.sql, logger);
@@ -324,19 +415,312 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 		).toEqual([{ name: "acme/notes.index" }]);
 	});
 
-	test("keeps the document of an object the Snapshot has", async () => {
+	test("removes a document bound after the Snapshot to an object the Snapshot has", async () => {
 		const gallery = await startWithGalleryInVersion1();
 		await updateToVersion2(gallery);
-		await gallery.harness.sql`
-			INSERT INTO core.collab_documents (plugin, type, id, workspace_id, read_right, edit_right, bound_at)
-			VALUES (${GALLERY}, 'picture', 'sunset', ${gallery.workspace}, 'acme/gallery.read', 'acme/gallery.edit', ${RESTORED_AT})`;
+		await bindDocument(gallery, "sunset", [Uint8Array.of(1)]);
+		await downgradeToVersion1(gallery);
+
+		await restore(gallery);
+
+		expect(await rows(gallery, "SELECT id FROM core.collab_documents")).toEqual(
+			[],
+		);
+	});
+
+	test("restores a Snapshot taken before it held documents, keeps their current content and logs what it lacks", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		await bindDocument(gallery, "sunset", [Uint8Array.of(1)]);
+		await updateToVersion2(gallery);
+		await takenWithoutDocumentsShortcutsApprovalsAndDeliveries(gallery);
+		await bindDocument(gallery, "dawn", [Uint8Array.of(2)]);
+		await downgradeToVersion1(gallery);
+
+		const entries = await restore(gallery);
+
+		expect(
+			await rows(
+				gallery,
+				`SELECT document.id, array_agg(encode(updated.content, 'hex')) AS contents
+				FROM core.collab_documents document
+				JOIN core.collab_updates updated USING (document_id)
+				GROUP BY document.id ORDER BY document.id`,
+			),
+		).toEqual([
+			{ id: "dawn", contents: ["02"] },
+			{ id: "sunset", contents: ["01"] },
+		]);
+		expect(entries).toEqual([
+			{
+				level: "info",
+				message: "plugin snapshot restored",
+				time: RESTORED_AT.toISOString(),
+				plugin: GALLERY,
+				version: "1.0.0",
+				takenAt: TAKEN_AT.toISOString(),
+			},
+			{
+				level: "warn",
+				message:
+					"plugin snapshot restored without documents, shortcuts, override approvals and event deliveries",
+				time: RESTORED_AT.toISOString(),
+				plugin: GALLERY,
+				version: "1.0.0",
+				takenAt: TAKEN_AT.toISOString(),
+			},
+		]);
+	});
+
+	test("puts the document of an object back to its content in the Snapshot", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		const { harness, workspace } = gallery;
+		await bindDocument(gallery, "sunset", [Uint8Array.of(1, 2)]);
+		await updateToVersion2(gallery);
+		await harness.sql`
+			INSERT INTO core.collab_updates (document_id, content, stored_at)
+			SELECT document_id, ${Uint8Array.of(3)}, ${RESTORED_AT} FROM core.collab_documents`;
+		await harness.sql`
+			UPDATE core.collab_documents SET stored_bytes = 3, stored_updates = 2`;
+		await harness.sql`
+			INSERT INTO core.objects (plugin, type, id, workspace_id, title) VALUES
+				(${NOTES}, 'note', 'hike', ${workspace}, 'Hike')`;
+		await bindDocument(gallery, "hike", [Uint8Array.of(9)], NOTES);
 		await downgradeToVersion1(gallery);
 
 		await restore(gallery);
 
 		expect(
-			await rows(gallery, "SELECT plugin, id FROM core.collab_documents"),
-		).toEqual([{ plugin: GALLERY, id: "sunset" }]);
+			await rows(
+				gallery,
+				`SELECT document.plugin, document.id, document.stored_bytes, document.stored_updates,
+					array_agg(encode(updated.content, 'hex') ORDER BY updated.sequence) AS contents
+				FROM core.collab_documents document
+				JOIN core.collab_updates updated USING (document_id)
+				GROUP BY document.document_id ORDER BY document.plugin`,
+			),
+		).toEqual([
+			{
+				plugin: GALLERY,
+				id: "sunset",
+				stored_bytes: 2,
+				stored_updates: 1,
+				contents: ["0102"],
+			},
+			{
+				plugin: NOTES,
+				id: "hike",
+				stored_bytes: 1,
+				stored_updates: 1,
+				contents: ["09"],
+			},
+		]);
+	});
+
+	test("puts the shortcuts of the commands of the plugin back to the Snapshot and brings back none of a deleted user", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		const { harness } = gallery;
+		await harness.createUser({ id: KEPT_USER, name: "Kept" });
+		await harness.createUser({ id: DELETED_USER, name: "Deleted" });
+		await chooseShortcuts(gallery, [
+			[KEPT_USER, "acme/gallery.openPicture", "Mod+O"],
+			[DELETED_USER, "acme/gallery.openPicture", "Mod+O"],
+		]);
+		await updateToVersion2(gallery);
+		await harness.sql`
+			UPDATE core.shortcuts SET shortcut = 'Mod+K' WHERE command = 'acme/gallery.openPicture'`;
+		await chooseShortcuts(gallery, [
+			[KEPT_USER, "acme/gallery.zoom", "Mod+Z"],
+			[KEPT_USER, "acme/notes.find", "Mod+F"],
+		]);
+		await harness.sql`
+			DELETE FROM core.shortcuts WHERE actor_kind = 'user' AND actor_id = ${DELETED_USER}`;
+		await harness.sql`DELETE FROM core.users WHERE id = ${DELETED_USER}`;
+		await downgradeToVersion1(gallery);
+
+		await restore(gallery);
+
+		expect(
+			await rows(
+				gallery,
+				"SELECT actor_id, command, shortcut FROM core.shortcuts ORDER BY actor_id, command",
+			),
+		).toEqual([
+			{
+				actor_id: KEPT_USER,
+				command: "acme/gallery.openPicture",
+				shortcut: "Mod+O",
+			},
+			{ actor_id: KEPT_USER, command: "acme/notes.find", shortcut: "Mod+F" },
+		]);
+	});
+
+	test("leaves out a shortcut of the Snapshot that a command of another plugin took since", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		const { harness } = gallery;
+		await harness.createUser({ id: KEPT_USER, name: "Kept" });
+		await chooseShortcuts(gallery, [
+			[KEPT_USER, "acme/gallery.openPicture", "Mod+O"],
+			[KEPT_USER, "acme/gallery.share", "Mod+S"],
+		]);
+		await updateToVersion2(gallery);
+		await harness.sql`DELETE FROM core.shortcuts WHERE command = 'acme/gallery.share'`;
+		await chooseShortcuts(gallery, [[KEPT_USER, "acme/notes.save", "Mod+S"]]);
+		await downgradeToVersion1(gallery);
+
+		await restore(gallery);
+
+		expect(
+			await rows(
+				gallery,
+				"SELECT command, shortcut FROM core.shortcuts ORDER BY command",
+			),
+		).toEqual([
+			{ command: "acme/gallery.openPicture", shortcut: "Mod+O" },
+			{ command: "acme/notes.save", shortcut: "Mod+S" },
+		]);
+	});
+
+	test("withdraws the override approvals the plugin got after the Snapshot and keeps those revoked since revoked", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		const { harness } = gallery;
+		await approveOverrides(gallery, [
+			[GALLERY, "view", "acme/notes.noteView"],
+			[GALLERY, "command", "acme/notes.createNote"],
+		]);
+		await updateToVersion2(gallery);
+		await harness.sql`
+			DELETE FROM core.override_approvals WHERE kind = 'command' AND target = 'acme/notes.createNote'`;
+		await approveOverrides(gallery, [
+			[GALLERY, "view", "acme/notes.boardView"],
+			[NOTES, "view", "acme/gallery.pictureView"],
+		]);
+		await downgradeToVersion1(gallery);
+
+		await restore(gallery);
+
+		expect(
+			await rows(
+				gallery,
+				"SELECT plugin, kind, target FROM core.override_approvals ORDER BY plugin, target",
+			),
+		).toEqual([
+			{ plugin: GALLERY, kind: "view", target: "acme/notes.noteView" },
+			{ plugin: NOTES, kind: "view", target: "acme/gallery.pictureView" },
+		]);
+	});
+
+	test("reopens the deliveries to the handlers of the plugin it settled since without delivering an event twice", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		const { harness } = gallery;
+		await publishEvents(gallery, [
+			"acme/notes.noteWritten",
+			"acme/notes.noteRenamed",
+			"acme/notes.noteArchived",
+		]);
+		await queueDeliveries(gallery, [
+			[GALLERY, "acme/notes.noteWritten"],
+			[GALLERY, "acme/notes.noteRenamed"],
+			[GALLERY, "acme/notes.noteArchived"],
+			[NOTES, "acme/notes.noteArchived"],
+		]);
+		await harness.sql`
+			UPDATE core.event_deliveries SET attempts = 1, delivered_at = ${INSTALLED_AT}
+			WHERE event_id = ${EVENT_IDS["acme/notes.noteWritten"]}`;
+		await harness.sql`
+			UPDATE core.event_deliveries SET attempts = 2
+			WHERE event_id = ${EVENT_IDS["acme/notes.noteArchived"]} AND subscriber = ${GALLERY}`;
+		await updateToVersion2(gallery);
+		await harness.sql`
+			UPDATE core.event_deliveries SET attempts = attempts + 1, delivered_at = ${RESTORED_AT}
+			WHERE event_id = ${EVENT_IDS["acme/notes.noteRenamed"]}`;
+		await harness.sql`
+			UPDATE core.event_deliveries
+			SET attempts = 5, dead_lettered_at = ${RESTORED_AT}, failure_reason = 'handler failed'
+			WHERE event_id = ${EVENT_IDS["acme/notes.noteArchived"]}`;
+		await publishEvents(gallery, ["acme/notes.noteDeleted"]);
+		await queueDeliveries(gallery, [[GALLERY, "acme/notes.noteDeleted"]]);
+		await harness.sql`
+			UPDATE core.event_deliveries
+			SET attempts = 5, dead_lettered_at = ${RESTORED_AT}, failure_reason = 'handler failed'
+			WHERE event_id = ${EVENT_IDS["acme/notes.noteDeleted"]}`;
+		await downgradeToVersion1(gallery);
+
+		await restore(gallery);
+
+		expect(
+			await rows(
+				gallery,
+				`SELECT event.name, delivery.subscriber, delivery.attempts,
+					delivery.delivered_at IS NOT NULL AS is_delivered,
+					delivery.dead_lettered_at IS NOT NULL AS is_dead_lettered
+				FROM core.event_deliveries delivery
+				JOIN core.events event ON event.id = delivery.event_id
+				ORDER BY event.sequence, delivery.subscriber`,
+			),
+		).toEqual([
+			{
+				name: "acme/notes.noteWritten",
+				subscriber: GALLERY,
+				attempts: 1,
+				is_delivered: true,
+				is_dead_lettered: false,
+			},
+			{
+				name: "acme/notes.noteRenamed",
+				subscriber: GALLERY,
+				attempts: 1,
+				is_delivered: true,
+				is_dead_lettered: false,
+			},
+			{
+				name: "acme/notes.noteArchived",
+				subscriber: GALLERY,
+				attempts: 2,
+				is_delivered: false,
+				is_dead_lettered: false,
+			},
+			{
+				name: "acme/notes.noteArchived",
+				subscriber: NOTES,
+				attempts: 5,
+				is_delivered: false,
+				is_dead_lettered: true,
+			},
+			{
+				name: "acme/notes.noteDeleted",
+				subscriber: GALLERY,
+				attempts: 5,
+				is_delivered: false,
+				is_dead_lettered: true,
+			},
+		]);
+	});
+
+	test("brings back no document of a workspace deleted after the Snapshot", async () => {
+		const gallery = await startWithGalleryInVersion1();
+		const { harness } = gallery;
+		const purged = await harness.createWorkspace("Purged", []);
+		await harness.sql`
+			INSERT INTO core.objects (plugin, type, id, workspace_id, title) VALUES
+				(${GALLERY}, 'picture', 'harbour', ${purged}, 'Harbour')`;
+		await bindDocument({ harness, workspace: purged }, "harbour", [
+			Uint8Array.of(7),
+		]);
+		await updateToVersion2(gallery);
+		await harness.sql`DELETE FROM core.collab_documents WHERE workspace_id = ${purged}`;
+		await harness.sql`DELETE FROM core.objects WHERE workspace_id = ${purged}`;
+		await harness.sql`DELETE FROM core.memberships WHERE workspace_id = ${purged}`;
+		await harness.sql`DELETE FROM core.workspaces WHERE id = ${purged}`;
+		await downgradeToVersion1(gallery);
+
+		await restore(gallery);
+
+		expect(
+			await rows(
+				gallery,
+				"SELECT id FROM core.collab_documents UNION ALL SELECT document_id::text FROM core.collab_updates",
+			),
+		).toEqual([]);
 	});
 
 	test("brings back no setting value of a user deleted after the Snapshot", async () => {

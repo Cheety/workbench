@@ -23,7 +23,7 @@
 
 ## Folgen
 
-- Ein Snapshot hält keine Dokumente, Shortcuts, Freigaben von Overrides und Zustellungen von Events (#93, F5); der Downgrade setzt sie nicht zurück. Dokumente von Objekten, die der Snapshot kennt, behalten ihren jetzigen Inhalt; Dokumente von Objekten, die nach dem Snapshot entstanden, verschwinden mit ihnen. Ob der Snapshot diese Daten mitnehmen soll, ist eine offene Produktfrage.
+- Abgelöst durch ADR-0081: Ein Snapshot hält auch die Kollaborations-Dokumente, Tastenkürzel, Freigaben von Overrides und Zustellungen des Plugins, und der Downgrade setzt sie zurück. Nur ein Snapshot, der vor ADR-0081 festgehalten wurde, lässt sie, wie sie sind; das Log nennt es.
 - Was das Plugin nach dem Snapshot geschrieben hat, geht verloren; deshalb verlangt `core.downgradePlugin` `isDataLossAcknowledged`.
 - Das Zurückspielen kopiert alle Zeilen eines Snapshots in einer Transaktion; für sehr große Plugins gilt dieselbe Folgearbeit wie für das Festhalten (ADR-0072).
 - Hängt ein Objekt außerhalb des Schemas davon ab, startet die Instanz nicht, bis es entfernt ist; der Fehler nennt die Abhängigkeit.

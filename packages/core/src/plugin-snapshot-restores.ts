@@ -12,6 +12,7 @@ import {
 	pluginIdParts,
 	pluginSchemaName,
 } from "./plugin-id.ts";
+import type { SnapshotFormat } from "./plugin-snapshots.ts";
 import { quote } from "./quote.ts";
 import type { SchemaName } from "./schema-name.ts";
 
@@ -34,6 +35,10 @@ const queuedSnapshot = z.object({
 	version: z.string(),
 	artifact: z.instanceof(Uint8Array),
 	taken_at: z.date(),
+	format: z.union([
+		z.literal(1),
+		z.literal(2),
+	]) satisfies z.ZodType<SnapshotFormat>,
 });
 
 type QueuedSnapshot = z.infer<typeof queuedSnapshot>;
@@ -60,7 +65,11 @@ type CoreTable =
 	| "workspace_setting_values"
 	| "user_setting_values"
 	| "setting_locks"
-	| "jobs";
+	| "jobs"
+	| "collab_documents"
+	| "collab_updates"
+	| "shortcuts"
+	| "event_deliveries";
 
 export async function restorePluginSnapshots(
 	sql: SQL,
@@ -76,12 +85,23 @@ export async function restorePluginSnapshots(
 		const restored = await sql.begin((transaction) =>
 			restoreSnapshot(transaction, plugin),
 		);
-		if (restored !== undefined)
-			logger.info("plugin snapshot restored", {
-				plugin,
-				version: restored.version,
-				takenAt: restored.taken_at.toISOString(),
-			});
+		if (restored === undefined) continue;
+		const fields = {
+			plugin,
+			version: restored.version,
+			takenAt: restored.taken_at.toISOString(),
+		};
+		logger.info("plugin snapshot restored", fields);
+		switch (restored.format) {
+			case 1:
+				logger.warn(
+					"plugin snapshot restored without documents, shortcuts, override approvals and event deliveries",
+					fields,
+				);
+				break;
+			case 2:
+				break;
+		}
 	}
 }
 
@@ -95,7 +115,8 @@ async function restoreSnapshot(
 		.max(1)
 		.parse(
 			await sql`
-				SELECT snapshot.id::text, snapshot.version, snapshot.artifact, snapshot.taken_at
+				SELECT snapshot.id::text, snapshot.version, snapshot.artifact, snapshot.taken_at,
+					snapshot.format
 				FROM core.plugins installed
 				JOIN core.plugin_snapshots snapshot ON snapshot.id = installed.snapshot_to_restore
 				WHERE installed.publisher = ${publisher} AND installed.name = ${name}
@@ -112,6 +133,16 @@ async function restoreSnapshot(
 	await rebuildSchema(sql, plugin, schema, snapshot);
 	await restoreSchemaRows(sql, plugin, schema, snapshot.id);
 	await restoreCoreRows(sql, plugin, schema, snapshot.id);
+	switch (snapshot.format) {
+		case 1:
+			break;
+		case 2:
+			await restoreDocuments(sql, plugin, snapshot.id);
+			await restoreShortcuts(sql, plugin, snapshot.id);
+			await withdrawOverrideApprovalsSince(sql, plugin, snapshot.id);
+			await reopenUndeliveredEvents(sql, plugin, snapshot.id);
+			break;
+	}
 	await sql`
 		UPDATE core.plugins SET snapshot_to_restore = NULL
 		WHERE publisher = ${publisher} AND name = ${name}`;
@@ -333,5 +364,74 @@ async function restoreCoreRows(
 	await insert(
 		`INSERT INTO core.jobs ${keptRows("jobs")}
 		AND (restored.workspace_id IS NULL OR ${IN_EXISTING_WORKSPACE})`,
+	);
+}
+
+async function restoreDocuments(
+	sql: SQL,
+	plugin: PluginId,
+	snapshot: string,
+): Promise<void> {
+	await sql`DELETE FROM core.collab_documents WHERE plugin = ${plugin}`;
+	await sql.unsafe(
+		`INSERT INTO core.collab_documents OVERRIDING SYSTEM VALUE ${keptRows("collab_documents")}
+		AND EXISTS (
+			SELECT FROM core.objects object
+			WHERE (object.plugin, object.type, object.id, object.workspace_id)
+				= (restored.plugin, restored.type, restored.id, restored.workspace_id))`,
+		[snapshot],
+	);
+	await sql.unsafe(
+		`INSERT INTO core.collab_updates OVERRIDING SYSTEM VALUE ${keptRows("collab_updates")}
+		AND EXISTS (SELECT FROM core.collab_documents document WHERE document.document_id = restored.document_id)`,
+		[snapshot],
+	);
+}
+
+async function restoreShortcuts(
+	sql: SQL,
+	plugin: PluginId,
+	snapshot: string,
+): Promise<void> {
+	await sql`DELETE FROM core.shortcuts WHERE starts_with(command, ${ownedNamePrefix(plugin)})`;
+	// A key that a command of another plugin took since stays with that command.
+	await sql.unsafe(
+		`INSERT INTO core.shortcuts ${keptRows("shortcuts")} AND ${OF_EXISTING_USER}
+		ON CONFLICT DO NOTHING`,
+		[snapshot],
+	);
+}
+
+async function withdrawOverrideApprovalsSince(
+	sql: SQL,
+	plugin: PluginId,
+	snapshot: string,
+): Promise<void> {
+	await sql`
+		DELETE FROM core.override_approvals current
+		WHERE current.plugin = ${plugin}
+			AND NOT EXISTS (
+				SELECT FROM core.plugin_snapshot_rows kept
+				WHERE kept.snapshot_id = ${snapshot}::bigint AND kept.relation = 'core.override_approvals'
+					AND kept.content->>'kind' = current.kind AND kept.content->>'target' = current.target
+					AND kept.content->>'plugin' = current.plugin)`;
+}
+
+async function reopenUndeliveredEvents(
+	sql: SQL,
+	plugin: PluginId,
+	snapshot: string,
+): Promise<void> {
+	// A delivery delivered since stays delivered: its handler ran, so delivering
+	// the event again could repeat effects outside the database (ADR-0081).
+	await sql.unsafe(
+		`UPDATE core.event_deliveries current
+		SET attempts = restored.attempts, next_attempt_at = restored.next_attempt_at,
+			delivered_at = restored.delivered_at, dead_lettered_at = restored.dead_lettered_at,
+			failure_reason = restored.failure_reason
+		FROM (${keptRows("event_deliveries")}) restored
+		WHERE current.subscriber = $2 AND current.delivered_at IS NULL
+			AND (current.event_id, current.subscriber) = (restored.event_id, restored.subscriber)`,
+		[snapshot, plugin],
 	);
 }

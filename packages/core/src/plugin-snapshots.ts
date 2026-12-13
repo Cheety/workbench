@@ -11,6 +11,15 @@ import {
 
 export const KEPT_SNAPSHOTS_PER_PLUGIN = 3;
 
+/**
+ * What a Snapshot holds: format 1 (ADR-0072) lacks the documents, shortcuts,
+ * override approvals and event deliveries of the plugin, format 2 (ADR-0081)
+ * holds them.
+ */
+export type SnapshotFormat = 1 | 2;
+
+const TAKEN_FORMAT: SnapshotFormat = 2;
+
 export type SnapshotTaking = {
 	readonly now: () => Date;
 	readonly logger: Logger;
@@ -81,9 +90,9 @@ async function takeSnapshot(
 	if (replaced === undefined) return undefined;
 	const [snapshot] = z.tuple([takenSnapshot]).parse([
 		...(await sql`
-				INSERT INTO core.plugin_snapshots (plugin, version, digest, artifact, replaced_by_version, taken_at)
+				INSERT INTO core.plugin_snapshots (plugin, version, digest, artifact, replaced_by_version, taken_at, format)
 				VALUES (${plugin}, ${replaced.replaced_version}, ${replaced.replaced_digest},
-					${replaced.replaced_artifact}, ${replaced.version}, ${takenAt})
+					${replaced.replaced_artifact}, ${replaced.version}, ${takenAt}, ${TAKEN_FORMAT})
 				RETURNING id::text`),
 	]);
 	await keepSchemaRows(sql, snapshot.id, plugin);
@@ -156,5 +165,22 @@ async function keepCoreRows(
 		FROM core.setting_locks kept WHERE starts_with(setting, ${prefix})
 		UNION ALL
 		SELECT ${snapshot}::bigint, 'core.jobs', to_jsonb(kept)
-		FROM core.jobs kept WHERE starts_with(name, ${prefix})`;
+		FROM core.jobs kept WHERE starts_with(name, ${prefix})
+		UNION ALL
+		SELECT ${snapshot}::bigint, 'core.collab_documents', to_jsonb(kept)
+		FROM core.collab_documents kept WHERE plugin = ${plugin}
+		UNION ALL
+		SELECT ${snapshot}::bigint, 'core.collab_updates', to_jsonb(kept)
+		FROM core.collab_updates kept
+		JOIN core.collab_documents document USING (document_id)
+		WHERE document.plugin = ${plugin}
+		UNION ALL
+		SELECT ${snapshot}::bigint, 'core.shortcuts', to_jsonb(kept)
+		FROM core.shortcuts kept WHERE starts_with(command, ${prefix})
+		UNION ALL
+		SELECT ${snapshot}::bigint, 'core.override_approvals', to_jsonb(kept)
+		FROM core.override_approvals kept WHERE plugin = ${plugin}
+		UNION ALL
+		SELECT ${snapshot}::bigint, 'core.event_deliveries', to_jsonb(kept)
+		FROM core.event_deliveries kept WHERE subscriber = ${plugin}`;
 }
