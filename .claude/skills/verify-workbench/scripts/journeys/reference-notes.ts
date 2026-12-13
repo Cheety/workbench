@@ -41,7 +41,7 @@ const journey: Journey = {
 			if (isCompact) return;
 			const listed = await notes.count();
 			if (listed !== expected)
-				throw new Error(`listed notes: ${expected - 1} -> ${listed}`);
+				throw new Error(`listed notes: expected ${expected}, got ${listed}`);
 		};
 
 		await page.getByRole("button", { name: "Commands" }).click();
@@ -72,19 +72,17 @@ const journey: Journey = {
 
 		if (isCompact) return;
 
-		const title = `Plan ${state.RUN_ID} ${Date.now()}`;
+		// The working copy ("Arbeitsstand der Notiz") stays in the browser; the content is what the instance saves.
+		const content = `Tag und veröffentlichen ${state.RUN_ID} ${Date.now()}`;
+		const body = page.getByRole("textbox", { name: "Inhalt der Notiz" });
 		await notes.first().click();
-		await page
-			.getByRole("textbox", { name: "Arbeitsstand der Notiz" })
-			.fill(title);
-		await page
-			.getByRole("textbox", { name: "Inhalt der Notiz" })
-			.fill("Tag und veröffentlichen");
-		await proves("the opened note shows what was typed", async () => {
-			const draft = await page
-				.getByRole("textbox", { name: "Arbeitsstand der Notiz" })
-				.inputValue();
-			if (draft !== title) throw new Error(`draft is "${draft}"`);
+		await body.fill(content);
+		await proves("the edited content is saved in the database", async () => {
+			const rows = await query(
+				`SELECT count(*)::int AS n FROM ${NOTE_TABLE} WHERE body = '${content}'`,
+			);
+			if (Number(rows[0]?.n) !== 1)
+				throw new Error(`no note row holds the body "${content}"`);
 		});
 		await capture("note-edited");
 
@@ -92,6 +90,11 @@ const journey: Journey = {
 		await page.getByRole("button", { name: "Referenz öffnen" }).click();
 		await proves("the notes survive a reload", async () => {
 			await expectListed(listedBefore + 2);
+		});
+		await notes.first().click();
+		await proves("the reopened note shows the edited content", async () => {
+			const shown = await body.inputValue({ timeout: 1_000 });
+			if (shown !== content) throw new Error(`content is "${shown}"`);
 		});
 		await capture("after-reload");
 	},
