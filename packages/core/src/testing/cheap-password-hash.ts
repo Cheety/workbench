@@ -1,9 +1,9 @@
 import { PASSWORD_CHECK_LIMITS, type PasswordChecks } from "../sessions.ts";
 
-// Argon2id at its smallest cost: a real hash the users table accepts and
-// `Bun.password.verify` checks, but in well under a millisecond. With the
-// 64 MiB of production, every user a test creates or logs in cost a third of
-// a second under load and pushed tests past their 5 s limit.
+// Argon2id at its smallest cost: a real hash that the `$argon2id$` check of
+// core.users accepts and `Bun.password.verify` checks, in well under a
+// millisecond instead of the third of a second the 64 MiB of production take
+// per hash under load.
 const CHEAP_ARGON2ID = {
 	algorithm: "argon2id",
 	memoryCost: 8,
