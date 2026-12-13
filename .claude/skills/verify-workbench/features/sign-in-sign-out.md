@@ -21,13 +21,13 @@ A user opens the Workbench, signs in with name and password, works in the shell 
 
 Preconditions: baseline run, doctor all `ok`.
 
-- **Whole flow, all viewports.** `bun $S/drive.ts <run-id> sign-in-sign-out`. Nine proofs per viewport: form visible; "ghost-<viewport>-<ts>" with a wrong password shows "Name oder Passwort ist falsch."; an `unknown_user` audit entry exists from the last two minutes; `admin` with the run password shows `navigation "Navigation"` and "Angemeldet als admin"; one more `logged_in` row in `core.audit_entries`; the cookie flags above; the reload stays signed in; "Abmelden" shows the form again; `GET /api/session` with the old cookie answers 401.
+- **Whole flow, all viewports.** `bun $S/drive.ts <run-id> sign-in-sign-out`. Ten proofs per viewport: form visible; "ghost-<viewport>-<ts>" with a wrong password shows "Name oder Passwort ist falsch."; the `unknown_user` audit entries rose by exactly one, so this viewport's refusal added its own entry; `admin` with the run password shows `navigation "Navigation"` and "Angemeldet als admin"; one more `logged_in` row in `core.audit_entries`; the cookie flags above; `GET /api/session` with the cookie, sent outside the browser, answers 200; the reload stays signed in; "Abmelden" shows the form again; `GET /api/session` with the old cookie answers 401.
 - **Evidence.** `<journey>/<viewport>/01-sign-in-form`, `02-credentials-refused`, `03-signed-in-shell`, `04-after-reload`, `05-signed-out`, `journey.webm`, `result.json`.
 - **Second view.** `SELECT result, login_failure, count(*) FROM core.audit_entries GROUP BY 1, 2` through psql (`docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify_<run-id>`).
 
 ## Gotchas
 
-- The login failures of one minute are folded into one audit entry per (user, kind, minute). Assert "an entry exists in the last two minutes", not "one more row".
+- The login failures of one minute are folded into one audit entry per (user, kind, UTC minute). Before the refused attempt the journey checks whether the current minute already has an `unknown_user` entry (from an earlier viewport); if so it waits for the next minute and records an observation, then requires one more row. Expect about one extra minute per viewport after the first.
 - Failed logins are throttled per name after about five attempts (429, "Zu viele Versuche. Versuche es später erneut."). The journey uses a new unknown name each run so the admin is never throttled; do not loop wrong passwords against `admin`.
 - A sign-out ends only the session whose cookie it is sent with (`DELETE FROM core.sessions WHERE token_hash = …`), not the other sessions of the user. The journey signs out the session it signed in itself, so a ui-kit `auth.json` saved before `sign-in-sign-out` stays valid afterwards. `drive.ts` signs in fresh for every journey.
 - On 390 px the document is wider than the viewport (481 px), so "Abmelden" lies partly outside it and a pointer click fails. The journey records this with `observe` and signs out with focus + Enter. This is a layout finding, not a harness bug.

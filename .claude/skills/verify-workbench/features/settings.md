@@ -17,8 +17,8 @@ The settings dialog lets a user set values that apply to themselves, to a worksp
 
 Preconditions: baseline run, signed in as `admin`.
 
-- **Theme, all viewports.** `bun $S/drive.ts <run-id> settings-theme`. Opens "Settings", selects "Dunkel" in the Theme group, saves, expects "Das Setting ist gespeichert." and `html[data-theme="dark"]`, then selects "Hell", saves and expects the attribute gone from `dark`. The journey ends in the light theme so it can be repeated.
-- **Evidence.** `settings-dialog`, `theme-dark`, `theme-light` per viewport.
+- **Theme, all viewports.** `bun $S/drive.ts <run-id> settings-theme`. Opens "Settings", selects "Dunkel" in the Theme group, saves, expects "Das Setting ist gespeichert.", the admin's `core.theme` row in `core.user_setting_values` with value `dark` and a newer `set_at`, and `html[data-theme="dark"]`. It then clears `localStorage` (the browser's theme hint for the next load) and reloads, and expects `data-theme="dark"` again, so only the stored value can name dark. It reopens the dialog, selects "Hell", saves and expects a fresh confirmation in the reloaded dialog, the stored value `light` with a newer `set_at`, and the attribute gone from `dark`. Four proofs per viewport. The journey ends in the light theme so it can be repeated.
+- **Evidence.** `settings-dialog`, `theme-dark`, `theme-dark-after-reload`, `theme-light` per viewport.
 - **Dark screens elsewhere.** Pass `--theme-attr data-theme` to ui-kit `capture.ts`/`a11y.ts`; for a persisted dark theme drive the dialog first.
 
 ## Gotchas
