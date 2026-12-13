@@ -22,11 +22,10 @@ What it does, in order (so you know what "ready" means):
 
 1. `docker compose -f compose.dev.yaml up --detach --wait` for the shared `workbench-dev` Postgres (127.0.0.1:54329). **Never run `docker compose down`**: other worktrees use this container.
 2. Creates the database `workbench_verify_<run-id>` from `workbench_test`.
-3. Picks the first free port in 3200-3299 (`ss -ltn`).
-4. `bun run build` with `CLIENT_DIRECTORY` and `BUILT_IN_SOURCES_DIRECTORY` under `/tmp/verify-workbench/<run-id>/`, so `dist/` of the checkout is untouched.
-5. Creates the admin `admin` with `bun run create-user` and a random password in `/tmp/verify-workbench/<run-id>/password` (mode 600).
-6. Starts the server as a persistent daemon (`setsid`, PID in `server.pid`), once to install the built-in plugins, stops it, activates `workbench/reference` (the `tasks` plugin has no UI) and starts it again. It waits for `instance started` in the log and for `/health/ready` = 200.
-7. Seeds a workspace `Verify` through the HTTP API (`core.createWorkspace`, `core.grantMembership` with the admin as `owner`): the shell has no UI to create a workspace, and without a membership the shell shows "Du bist in keinem Workspace Mitglied".
+3. `bun run build` with `CLIENT_DIRECTORY` and `BUILT_IN_SOURCES_DIRECTORY` under `/tmp/verify-workbench/<run-id>/`, so `dist/` of the checkout is untouched.
+4. Creates the admin `admin` with `bun run create-user` and a random password in `/tmp/verify-workbench/<run-id>/password` (mode 600).
+5. Starts the server as a persistent daemon (`setsid`, PID in `server.pid`), once to install the built-in plugins, stops it, activates `workbench/reference` (the `tasks` plugin has no UI) and starts it again. Right before each start it picks the first free port in 3200-3299 (`ss -ltn`); if the server logs `server failed to start` because a parallel launch took that port, it retries on the next free one (up to 5 times). It waits for `instance started` in the log and for `/health/ready` = 200, then writes `state.env` with the port actually bound.
+6. Seeds a workspace `Verify` through the HTTP API (`core.createWorkspace`, `core.grantMembership` with the admin as `owner`): the shell has no UI to create a workspace, and without a membership the shell shows "Du bist in keinem Workspace Mitglied".
 
 It prints `run <id> ready: http://localhost:<port>/`. All state is in `/tmp/verify-workbench/<run-id>/state.env` (URL, port, DB, `DATABASE_URL`, admin id, workspace id, log and PID paths). Use `localhost`, not `127.0.0.1`: the session cookie is `__Host-` and `Secure`.
 

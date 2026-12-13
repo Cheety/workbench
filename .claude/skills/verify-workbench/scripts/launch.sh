@@ -44,12 +44,6 @@ trap 'exit 143' TERM
 "${COMPOSE[@]}" up --detach --wait >/dev/null
 "${PSQL[@]}" -d workbench_test -c "CREATE DATABASE $DB" >/dev/null
 
-PORT=""
-for candidate in $(seq 3200 3299); do
-	if ! ss -ltn "sport = :$candidate" | grep -q LISTEN; then PORT="$candidate"; break; fi
-done
-[ -n "$PORT" ] || { echo "no free port in 3200-3299" >&2; exit 1; }
-
 CLIENT_DIRECTORY="$RUN_DIR/client"
 BUILT_IN_SOURCES_DIRECTORY="$RUN_DIR/sources"
 PLUGIN_CACHE_DIRECTORY="$RUN_DIR/plugin-cache"
@@ -63,37 +57,56 @@ DATABASE_URL="$DATABASE_URL" SECRETS_KEY="$SECRETS_KEY" \
 	bun run --silent create-user --name admin < "$RUN_DIR/password" > "$RUN_DIR/user.json" 2> "$RUN_DIR/create-user.log"
 ADMIN_ID="$(sed -E 's/.*"user":"([^"]+)".*/\1/' "$RUN_DIR/user.json")"
 
-cat > "$RUN_DIR/state.env" <<STATE
-RUN_ID=$RUN_ID
-RUN_DIR=$RUN_DIR
-REPO=$REPO
-DB=$DB
-DATABASE_URL=$DATABASE_URL
-PORT=$PORT
-URL=http://localhost:$PORT/
-ADMIN_NAME=admin
-ADMIN_ID=$ADMIN_ID
-PASSWORD_FILE=$RUN_DIR/password
-AUTH_FILE=$RUN_DIR/auth.json
-SERVER_LOG=$RUN_DIR/server.log
-SERVER_PID_FILE=$RUN_DIR/server.pid
-STATE
+# The port is picked right before each start, not before the build: a port free minutes earlier may be taken
+# by then, and between stop and restart another launch may grab it. Two launches can still pick the same port
+# at the same moment; the loser's server fails to bind and is started again on the next free port.
+PORT=""
+TRIED_PORTS=" "
+pick_free_port() {
+	local candidate
+	for candidate in $(seq 3200 3299); do
+		[[ "$TRIED_PORTS" == *" $candidate "* ]] && continue
+		if ! ss -ltn "sport = :$candidate" | grep -q LISTEN; then PORT="$candidate"; return 0; fi
+	done
+	echo "no free port in 3200-3299" >&2
+	return 1
+}
 
 # setsid gives the server its own session: it outlives this shell and is stopped by PID, not by name.
-# The PID file holds the PID of the exec'd bun process.
+# The PID file holds the PID of the exec'd bun process; it is renamed into place so it is never read half-written.
 start_server() {
-	: > "$RUN_DIR/server.log"
-	DATABASE_URL="$DATABASE_URL" SECRETS_KEY="$SECRETS_KEY" PORT="$PORT" INSTANCE_ADMIN_USERS="$ADMIN_ID" \
-		CLIENT_DIRECTORY="$CLIENT_DIRECTORY" BUILT_IN_SOURCES_DIRECTORY="$BUILT_IN_SOURCES_DIRECTORY" \
-		PLUGIN_CACHE_DIRECTORY="$PLUGIN_CACHE_DIRECTORY" \
-		setsid bash -c 'echo $$ > "$0"; exec bun packages/core/src/main.ts' "$RUN_DIR/server.pid" \
-		> "$RUN_DIR/server.log" 2>&1 < /dev/null &
-	for _ in $(seq 1 120); do
-		grep -q '"message":"instance started"' "$RUN_DIR/server.log" 2>/dev/null && break
-		sleep 0.5
+	local attempt pid
+	TRIED_PORTS=" "
+	for attempt in 1 2 3 4 5; do
+		pick_free_port || return 1
+		TRIED_PORTS+="$PORT "
+		rm -f "$RUN_DIR/server.pid"
+		DATABASE_URL="$DATABASE_URL" SECRETS_KEY="$SECRETS_KEY" PORT="$PORT" INSTANCE_ADMIN_USERS="$ADMIN_ID" \
+			CLIENT_DIRECTORY="$CLIENT_DIRECTORY" BUILT_IN_SOURCES_DIRECTORY="$BUILT_IN_SOURCES_DIRECTORY" \
+			PLUGIN_CACHE_DIRECTORY="$PLUGIN_CACHE_DIRECTORY" \
+			setsid bash -c 'echo $$ > "$0.tmp" && mv "$0.tmp" "$0" && exec bun packages/core/src/main.ts' "$RUN_DIR/server.pid" \
+			> "$RUN_DIR/server.log" 2>&1 < /dev/null &
+		for _ in $(seq 1 50); do [ -s "$RUN_DIR/server.pid" ] && break; sleep 0.1; done
+		pid="$(cat "$RUN_DIR/server.pid")"
+		for _ in $(seq 1 120); do
+			grep -q '"message":"instance started"' "$RUN_DIR/server.log" && break
+			kill -0 "$pid" 2>/dev/null || break
+			sleep 0.5
+		done
+		if grep -q '"message":"instance started"' "$RUN_DIR/server.log"; then
+			[ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/health/ready")" = 200 ] || { echo "health/ready is not 200" >&2; return 1; }
+			return 0
+		fi
+		if ! kill -0 "$pid" 2>/dev/null && grep -q '"message":"server failed to start"' "$RUN_DIR/server.log"; then
+			echo "port $PORT could not be bound (attempt $attempt), trying another" >&2
+			continue
+		fi
+		echo "no 'instance started' in $RUN_DIR/server.log" >&2
+		tail -5 "$RUN_DIR/server.log" >&2
+		return 1
 	done
-	grep -q '"message":"instance started"' "$RUN_DIR/server.log" || { echo "no 'instance started' in $RUN_DIR/server.log" >&2; tail -5 "$RUN_DIR/server.log" >&2; return 1; }
-	[ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/health/ready")" = 200 ] || { echo "health/ready is not 200" >&2; return 1; }
+	echo "server bound no port in 3200-3299 after 5 attempts" >&2
+	return 1
 }
 
 stop_server() {
@@ -113,6 +126,23 @@ start_server
 stop_server
 "${PSQL[@]}" -d "$DB" -c "UPDATE core.plugins SET active = true WHERE publisher = 'workbench' AND name = 'reference'" >/dev/null
 start_server
+
+# Written after the final start, so PORT and URL are the port the server actually bound.
+cat > "$RUN_DIR/state.env" <<STATE
+RUN_ID=$RUN_ID
+RUN_DIR=$RUN_DIR
+REPO=$REPO
+DB=$DB
+DATABASE_URL=$DATABASE_URL
+PORT=$PORT
+URL=http://localhost:$PORT/
+ADMIN_NAME=admin
+ADMIN_ID=$ADMIN_ID
+PASSWORD_FILE=$RUN_DIR/password
+AUTH_FILE=$RUN_DIR/auth.json
+SERVER_LOG=$RUN_DIR/server.log
+SERVER_PID_FILE=$RUN_DIR/server.pid
+STATE
 
 # Scaffolding: the shell has no screen to create a workspace, so create "Verify" and make admin its owner
 # through the same operations an operator would call. Without it the admin is in no workspace and notes,
