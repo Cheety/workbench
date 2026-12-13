@@ -144,7 +144,7 @@ export function LayoutBar({
 				</nav>
 			)}
 			{workspace === null ? null : (
-				<form className="flex items-center gap-2" onSubmit={publish}>
+				<form className="flex flex-wrap items-center gap-2" onSubmit={publish}>
 					<Label htmlFor={nameId}>{messages.workspaceLayoutName}</Label>
 					<Input
 						id={nameId}

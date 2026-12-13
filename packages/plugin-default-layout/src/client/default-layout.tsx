@@ -20,22 +20,22 @@ export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
 					{messages.logOut}
 				</Button>
 			</header>
-			<div className="grid min-h-0 grid-cols-[14rem_minmax(0,1fr)_16rem]">
+			<div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] md:grid-cols-[14rem_minmax(0,1fr)_16rem] md:grid-rows-none">
 				<nav
 					aria-label={messages.navigation}
-					className="flex min-h-0 flex-col gap-2 border-r"
+					className="flex min-h-0 flex-col gap-2 border-b md:border-r md:border-b-0"
 				>
 					<h2 className="px-2 pt-2 font-semibold text-sm">{messages.views}</h2>
 					{views.length === 0 ? (
 						<p className="px-2 text-sm">{messages.noViews}</p>
 					) : (
-						<ul className="grid gap-1 px-2">
+						<ul className="grid grid-cols-[minmax(0,1fr)] gap-1 px-2">
 							{views.map((view) => (
 								<li key={view.id}>
 									<Button
 										variant="ghost"
 										size="sm"
-										className="w-full justify-start"
+										className="h-auto min-h-8 w-full justify-start whitespace-normal text-left"
 										onClick={() => layout.openView(view.id)}
 									>
 										{messages.openView.replace("{view}", () => view.title)}
@@ -51,7 +51,10 @@ export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
 				<main id={MAIN_AREA_ID} tabIndex={-1} className="min-h-0 min-w-0">
 					<Region region="main" />
 				</main>
-				<aside aria-label={messages.sidebar} className="min-h-0 border-l">
+				<aside
+					aria-label={messages.sidebar}
+					className="min-h-0 border-t md:border-t-0 md:border-l"
+				>
 					<Region region="sidebar" />
 				</aside>
 			</div>

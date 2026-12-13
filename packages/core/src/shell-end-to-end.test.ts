@@ -111,6 +111,9 @@ const THEME_CHOICES: Readonly<Record<Theme, string>> = {
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
 
+/** Widths from the smallest WCAG 1.4.10 reflow width to a desktop, including those the UI review saw overflow. */
+const REFLOW_WIDTHS = [320, 390, 440, 560, 639, 768, 1024, 1440];
+
 const SETUP_TIMEOUT_MS = 120_000;
 
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
@@ -341,6 +344,24 @@ async function openShell(locale: string, url = shellUrl): Promise<Page> {
 	return page;
 }
 
+async function openShellAt(
+	locale: string,
+	width: number,
+	url: string,
+): Promise<Page> {
+	if (browser === undefined) throw new Error("the browser did not start");
+	const context = await browser.newContext({
+		locale,
+		viewport: { width, height: 844 },
+		isMobile: width < 768,
+		hasTouch: width < 1024,
+		deviceScaleFactor: width < 1024 ? 2 : 1,
+	});
+	const page = await context.newPage();
+	await page.goto(url);
+	return page;
+}
+
 async function createWorkspaceOfMember(name: string): Promise<string> {
 	if (database === undefined) throw new Error("the database is missing");
 	const id = crypto.randomUUID();
@@ -454,6 +475,21 @@ async function submitLoginByKeyboard(
 	await page.keyboard.press("Tab");
 	await page.keyboard.type(user.password);
 	await page.keyboard.press("Enter");
+}
+
+async function logInInGermanByKeyboard(
+	page: Page,
+	user: ShellUser,
+): Promise<void> {
+	await page
+		.getByRole("heading", { name: "Bei der Workbench anmelden" })
+		.waitFor();
+	await page.keyboard.press("Tab");
+	await page.keyboard.type(user.name);
+	await page.keyboard.press("Tab");
+	await page.keyboard.type(user.password);
+	await page.keyboard.press("Enter");
+	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
 }
 
 async function logInByKeyboard(page: Page, user = USER): Promise<void> {
@@ -821,6 +857,65 @@ describe("the shell in a browser", () => {
 
 			await page
 				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+			expect(await page.getByRole("navigation").count()).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each(REFLOW_WIDTHS)(
+		"fits a workspace into a viewport %i px wide without horizontal scrolling, with the log-out button and every button inside its region",
+		async (width) => {
+			const workspace = await createWorkspace(`Reflow ${width}`, [
+				{ user: publisherId, role: "editor" },
+			]);
+			const page = await openShellAt(
+				"de-DE",
+				width,
+				inWorkspace(shellUrl, workspace),
+			);
+			await logInInGermanByKeyboard(page, PUBLISHER);
+			await page.getByLabel("Name des Workspace-Layouts").waitFor();
+
+			const fit = await page.evaluate(`(() => {
+				const viewport = document.documentElement.clientWidth;
+				const buttons = [...document.querySelectorAll("button")];
+				const logOut = buttons.find((element) => element.textContent === "Abmelden");
+				const box = logOut === undefined ? null : logOut.getBoundingClientRect();
+				return {
+					overflow: document.documentElement.scrollWidth - viewport,
+					isLogOutInside: box !== null && box.left >= 0 && box.right <= viewport,
+					buttonsOutsideTheirRegion: buttons
+						.filter((element) => {
+							const region = element.closest("header, nav, main, aside, footer");
+							if (region === null || !element.checkVisibility()) return false;
+							const own = element.getBoundingClientRect();
+							const around = region.getBoundingClientRect();
+							return own.left < around.left - 1 || own.right > around.right + 1;
+						})
+						.map((element) => element.textContent),
+				};
+			})()`);
+
+			expect(fit).toEqual({
+				overflow: 0,
+				isLogOutInside: true,
+				buttonsOutsideTheirRegion: [],
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each([390, 768, 1440])(
+		"logs out by pointer in a viewport %i px wide",
+		async (width) => {
+			const page = await openShellAt("de-DE", width, shellUrl);
+			await logInInGermanByKeyboard(page, USER);
+
+			await page.getByRole("button", { name: "Abmelden" }).click();
+
+			await page
+				.getByRole("heading", { name: "Bei der Workbench anmelden" })
 				.waitFor();
 			expect(await page.getByRole("navigation").count()).toBe(0);
 		},
