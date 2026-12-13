@@ -52,8 +52,13 @@ export type OperationCommandCode<M extends Messages> = {
 	input(messages: M): unknown;
 };
 
+/** Code of a client command: runs in the browser with the shell's `CommandContext`. */
 export type ClientCommandCode = {
-	readonly run: (context: CommandContext) => void;
+	/**
+	 * Runs the command. The shell awaits a returned promise and reports its
+	 * rejection, like a synchronous throw, as a failed command.
+	 */
+	readonly run: (context: CommandContext) => void | Promise<void>;
 };
 
 type CodeOf<Id extends string, Code> = [Id] extends [never]

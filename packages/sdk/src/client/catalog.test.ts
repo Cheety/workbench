@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { defineClientCatalog, defineClientPlugin, shortcut } from "./index.ts";
+import {
+	type ClientCommandCode,
+	type CommandContext,
+	defineClientCatalog,
+	defineClientPlugin,
+	shortcut,
+} from "./index.ts";
 
 const MESSAGES = {
 	en: { notes: "Notes", createNote: "Create a note", untitled: "Untitled" },
@@ -114,6 +120,33 @@ describe("defineClientPlugin", () => {
 		defineClientPlugin(CATALOG, { layout: Notes });
 
 		expect(plugin.layout).toBe(Notes);
+	});
+
+	test("lets a client command run synchronously or asynchronously", async () => {
+		const failure = new Error("the summary is unreachable");
+		const context: CommandContext = { openView: () => {} };
+		const synchronous: ClientCommandCode = { run: () => {} };
+		const showNotesLater = async (_context: CommandContext) => {
+			throw failure;
+		};
+		const asynchronous: ClientCommandCode = { run: showNotesLater };
+		const plugins = [synchronous, asynchronous].map((showNotes) =>
+			defineClientPlugin(CATALOG, {
+				views: { notes: Notes },
+				commands: { createNote: { input: () => null }, showNotes },
+				contributions: { badge: Notes },
+			}),
+		);
+
+		const returned: ReturnType<ClientCommandCode["run"]> =
+			showNotesLater(context);
+
+		expect(plugins.map((plugin) => plugin.commands.showNotes)).toEqual([
+			synchronous,
+			asynchronous,
+		]);
+		expect(synchronous.run(context)).toBeUndefined();
+		await expect(returned).rejects.toBe(failure);
 	});
 
 	test("rejects a title that is not a key of the texts", () => {
