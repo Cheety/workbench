@@ -13,6 +13,9 @@ const COMMAND = new URL("./create-user.ts", import.meta.url).pathname;
 
 const PASSWORD = "correct horse battery staple";
 
+// The Argon2id cost of production (ADR-0025): 64 MiB, 2 passes, 1 thread.
+const PRODUCTION_ARGON2ID_PREFIX = "$argon2id$v=19$m=65536,t=2,p=1$";
+
 const NOT_STOPPED = new AbortController().signal;
 
 // Each run of the command that creates a user starts a process, migrates the
@@ -77,7 +80,7 @@ describe("creating a user by command", () => {
 			SELECT name, password_hash FROM core.users WHERE id = ${user}`;
 			const stored = storedUser.parse(row);
 			expect(stored.name).toBe("admin");
-			expect(stored.password_hash).toStartWith("$argon2id$");
+			expect(stored.password_hash).toStartWith(PRODUCTION_ARGON2ID_PREFIX);
 			expect(
 				JSON.stringify(await database.sql`SELECT * FROM core.users`),
 			).not.toContain(PASSWORD);
