@@ -1,19 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { workspaceId } from "@workbench/sdk";
+import type { SQL } from "bun";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { Secret } from "./config.ts";
-import type { Migration } from "./migration-files.ts";
+import { type Migration, readMigrations } from "./migration-files.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
-import { migrateSchemas } from "./schema-migrations.ts";
-import { schemaName } from "./schema-name.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	type MigrationRunner,
+	migrateCoreSchema,
+	migrateSchemas,
+} from "./schema-migrations.ts";
+import { CORE_SCHEMA, schemaName } from "./schema-name.ts";
 import {
 	type OperationHarness,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 import { tarball } from "./testing/tarballs.ts";
+import { createWorkspace } from "./workspaces.ts";
 
 const GALLERY = "acme/gallery";
 
@@ -92,19 +101,25 @@ type Gallery = {
 	readonly workspace: string;
 };
 
+const NOT_STOPPED = new AbortController().signal;
+
+function migrationRunnerFor(databaseUrl: string): MigrationRunner {
+	return {
+		databaseUrl: new Secret(databaseUrl),
+		connectionTimeoutMs: 2_000,
+		statementTimeoutMs: 5_000,
+		logger: recordingLogger().logger,
+	};
+}
+
 async function migrate(
-	harness: OperationHarness,
+	databaseUrl: string,
 	migrations: readonly Migration[],
 ): Promise<void> {
 	const run = await migrateSchemas(
-		{
-			databaseUrl: new Secret(harness.databaseUrl),
-			connectionTimeoutMs: 2_000,
-			statementTimeoutMs: 5_000,
-			logger: recordingLogger().logger,
-		},
+		migrationRunnerFor(databaseUrl),
 		[{ schema: schemaName(GALLERY_SCHEMA), migrations }],
-		new AbortController().signal,
+		NOT_STOPPED,
 	);
 	expect(run).toMatchObject({ stopped: false, outcomes: [{ migrated: true }] });
 }
@@ -116,7 +131,7 @@ async function startWithGalleryInVersion1(): Promise<Gallery> {
 	await harness.sql`
 		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
 		VALUES ('acme', 'gallery', '1.0.0', ${sha256Of(GALLERY_1)}, 'added', true, ${GALLERY_1}, ${INSTALLED_AT})`;
-	await migrate(harness, [CREATE_PICTURES]);
+	await migrate(harness.databaseUrl, [CREATE_PICTURES]);
 	await harness.sql.unsafe(`
 		INSERT INTO plugin_acme__gallery.pictures (title) VALUES ('Sunset'), ('Dawn');
 		INSERT INTO plugin_acme__gallery.albums (cover) VALUES (2);
@@ -150,7 +165,7 @@ async function updateToVersion2({ harness }: Gallery): Promise<void> {
 		WHERE publisher = 'acme' AND name = 'gallery'`;
 	const { logger } = recordingLogger(() => TAKEN_AT);
 	await takePluginSnapshots(harness.sql, { now: () => TAKEN_AT, logger });
-	await migrate(harness, [CREATE_PICTURES, ADD_CAPTIONS]);
+	await migrate(harness.databaseUrl, [CREATE_PICTURES, ADD_CAPTIONS]);
 }
 
 async function changeDataInVersion2({
@@ -285,16 +300,6 @@ async function queueDeliveries(
 			WHERE id = ${EVENT_IDS[event]}`;
 }
 
-async function takenWithoutDocumentsShortcutsApprovalsAndDeliveries({
-	harness,
-}: Gallery): Promise<void> {
-	await harness.sql`UPDATE core.plugin_snapshots SET format = 1`;
-	await harness.sql`
-		DELETE FROM core.plugin_snapshot_rows
-		WHERE relation IN ('core.collab_documents', 'core.collab_updates', 'core.shortcuts',
-			'core.override_approvals', 'core.event_deliveries')`;
-}
-
 async function restore({ harness }: Gallery) {
 	const { logger, entries } = recordingLogger(() => RESTORED_AT);
 	await restorePluginSnapshots(harness.sql, logger);
@@ -426,49 +431,6 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 		expect(await rows(gallery, "SELECT id FROM core.collab_documents")).toEqual(
 			[],
 		);
-	});
-
-	test("restores a Snapshot taken before it held documents, keeps their current content and logs what it lacks", async () => {
-		const gallery = await startWithGalleryInVersion1();
-		await bindDocument(gallery, "sunset", [Uint8Array.of(1)]);
-		await updateToVersion2(gallery);
-		await takenWithoutDocumentsShortcutsApprovalsAndDeliveries(gallery);
-		await bindDocument(gallery, "dawn", [Uint8Array.of(2)]);
-		await downgradeToVersion1(gallery);
-
-		const entries = await restore(gallery);
-
-		expect(
-			await rows(
-				gallery,
-				`SELECT document.id, array_agg(encode(updated.content, 'hex')) AS contents
-				FROM core.collab_documents document
-				JOIN core.collab_updates updated USING (document_id)
-				GROUP BY document.id ORDER BY document.id`,
-			),
-		).toEqual([
-			{ id: "dawn", contents: ["02"] },
-			{ id: "sunset", contents: ["01"] },
-		]);
-		expect(entries).toEqual([
-			{
-				level: "info",
-				message: "plugin snapshot restored",
-				time: RESTORED_AT.toISOString(),
-				plugin: GALLERY,
-				version: "1.0.0",
-				takenAt: TAKEN_AT.toISOString(),
-			},
-			{
-				level: "warn",
-				message:
-					"plugin snapshot restored without documents, shortcuts, override approvals and event deliveries",
-				time: RESTORED_AT.toISOString(),
-				plugin: GALLERY,
-				version: "1.0.0",
-				takenAt: TAKEN_AT.toISOString(),
-			},
-		]);
 	});
 
 	test("puts the document of an object back to its content in the Snapshot", async () => {
@@ -863,5 +825,183 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 		await expect(restore(gallery)).rejects.toThrow(
 			/plugin_acme__gallery\.extra/,
 		);
+	});
+});
+
+const FIRST_MIGRATION_WITH_THE_SNAPSHOT_FORMAT =
+	"0075_mark_the_format_of_plugin_snapshots.sql";
+
+const TRIPS = workspaceId("00000000-0000-4000-8000-0000000000b1");
+
+async function databaseBeforeSnapshotsHadAFormat(): Promise<FreshDatabase> {
+	const database = await createFreshDatabase();
+	stops.push(database.drop);
+	const migrations = await readMigrations(CORE_MIGRATIONS_DIRECTORY);
+	await migrateSchemas(
+		migrationRunnerFor(database.url),
+		[
+			{
+				schema: CORE_SCHEMA,
+				migrations: migrations.filter(
+					({ name }) => name < FIRST_MIGRATION_WITH_THE_SNAPSHOT_FORMAT,
+				),
+			},
+		],
+		NOT_STOPPED,
+	);
+	return database;
+}
+
+async function galleryWithDocumentShortcutApprovalAndDelivery({
+	sql,
+	url,
+}: FreshDatabase): Promise<void> {
+	await createWorkspace(sql, {
+		id: TRIPS,
+		name: "Trips",
+		createdAt: INSTALLED_AT,
+	});
+	await sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${KEPT_USER}, 'kept', NULL, ${INSTALLED_AT})`;
+	await sql`
+		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+		VALUES ('acme', 'gallery', '2.0.0', ${sha256Of(GALLERY_2)}, 'added', true, ${GALLERY_2}, ${INSTALLED_AT})`;
+	await migrate(url, [CREATE_PICTURES]);
+	await sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title) VALUES
+			(${GALLERY}, 'picture', 'sunset', ${TRIPS}, 'Sunset'),
+			(${GALLERY}, 'picture', 'dawn', ${TRIPS}, 'Dawn')`;
+	await sql`
+		WITH bound AS (
+			INSERT INTO core.collab_documents (plugin, type, id, workspace_id, stored_bytes, stored_updates,
+				read_right, edit_right, bound_at)
+			VALUES (${GALLERY}, 'picture', 'sunset', ${TRIPS}, 1, 1,
+				'acme/gallery.read', 'acme/gallery.edit', ${INSTALLED_AT})
+			RETURNING document_id)
+		INSERT INTO core.collab_updates (document_id, content, stored_at)
+		SELECT document_id, ${Uint8Array.of(1)}, ${INSTALLED_AT} FROM bound`;
+	await sql`
+		INSERT INTO core.shortcuts (actor_kind, actor_id, command, shortcut, set_at)
+		VALUES ('user', ${KEPT_USER}, 'acme/gallery.openPicture', 'Mod+O', ${INSTALLED_AT})`;
+	await sql`
+		INSERT INTO core.override_approvals (kind, target, plugin, approved_at)
+		VALUES ('view', 'acme/notes.noteView', ${GALLERY}, ${INSTALLED_AT})`;
+	await sql`
+		INSERT INTO core.events (id, name, version, occurred_at, workspace_id, payload)
+		VALUES (${EVENT_IDS["acme/notes.noteWritten"]}, 'acme/notes.noteWritten', 1, ${INSTALLED_AT}, ${TRIPS}, '{}'::jsonb)`;
+	await sql`
+		INSERT INTO core.event_deliveries (event_id, event_sequence, subscriber, attempts, next_attempt_at)
+		SELECT id, sequence, ${GALLERY}, 1, ${INSTALLED_AT} FROM core.events`;
+}
+
+async function snapshotAsTakenBeforeItsFormat(sql: SQL): Promise<string> {
+	const [snapshot] = z.tuple([z.object({ id: z.string() })]).parse([
+		...(await sql`
+			INSERT INTO core.plugin_snapshots (plugin, version, digest, artifact, replaced_by_version, taken_at)
+			VALUES (${GALLERY}, '1.0.0', ${sha256Of(GALLERY_1)}, ${GALLERY_1}, '2.0.0', ${TAKEN_AT})
+			RETURNING id::text`),
+	]);
+	await sql`
+		INSERT INTO core.plugin_snapshot_rows (snapshot_id, relation, content)
+		SELECT ${snapshot.id}::bigint, 'core.migrations', to_jsonb(kept)
+		FROM core.migrations kept WHERE schema_name = ${GALLERY_SCHEMA}
+		UNION ALL
+		SELECT ${snapshot.id}::bigint, 'core.objects', to_jsonb(kept)
+		FROM core.objects kept WHERE plugin = ${GALLERY}`;
+	return snapshot.id;
+}
+
+async function changeDocumentShortcutApprovalAndDelivery(
+	sql: SQL,
+): Promise<void> {
+	await sql`
+		INSERT INTO core.collab_updates (document_id, content, stored_at)
+		SELECT document_id, ${Uint8Array.of(2)}, ${RESTORED_AT} FROM core.collab_documents`;
+	await sql`
+		INSERT INTO core.collab_documents (plugin, type, id, workspace_id, stored_bytes, stored_updates,
+			read_right, edit_right, bound_at)
+		VALUES (${GALLERY}, 'picture', 'dawn', ${TRIPS}, 0, 0,
+			'acme/gallery.read', 'acme/gallery.edit', ${RESTORED_AT})`;
+	await sql`UPDATE core.shortcuts SET shortcut = 'Mod+K'`;
+	await sql`
+		INSERT INTO core.override_approvals (kind, target, plugin, approved_at)
+		VALUES ('view', 'acme/notes.boardView', ${GALLERY}, ${RESTORED_AT})`;
+	await sql`
+		UPDATE core.event_deliveries
+		SET attempts = 5, dead_lettered_at = ${RESTORED_AT}, failure_reason = 'handler failed'`;
+}
+
+describe("restoring a Snapshot taken before migration 0075", () => {
+	test("leaves the documents, shortcuts, override approvals and event deliveries of the plugin as they are and logs what it lacks", async () => {
+		const database = await databaseBeforeSnapshotsHadAFormat();
+		const { sql } = database;
+		await galleryWithDocumentShortcutApprovalAndDelivery(database);
+		const snapshot = await snapshotAsTakenBeforeItsFormat(sql);
+		await migrateCoreSchema(
+			migrationRunnerFor(database.url),
+			CORE_MIGRATIONS_DIRECTORY,
+			NOT_STOPPED,
+		);
+		await changeDocumentShortcutApprovalAndDelivery(sql);
+		await sql`
+			UPDATE core.plugins
+			SET version = '1.0.0', digest = ${sha256Of(GALLERY_1)}, artifact = ${GALLERY_1},
+				snapshot_to_restore = ${snapshot}::bigint
+			WHERE publisher = 'acme' AND name = 'gallery'`;
+		const { logger, entries } = recordingLogger(() => RESTORED_AT);
+
+		await restorePluginSnapshots(sql, logger);
+
+		expect({
+			documents: [
+				...(await sql`
+					SELECT document.id, array_remove(
+						array_agg(encode(updated.content, 'hex') ORDER BY updated.sequence), NULL) AS contents
+					FROM core.collab_documents document
+					LEFT JOIN core.collab_updates updated USING (document_id)
+					GROUP BY document.id ORDER BY document.id`),
+			],
+			shortcuts: [...(await sql`SELECT command, shortcut FROM core.shortcuts`)],
+			approvals: [
+				...(await sql`SELECT target FROM core.override_approvals ORDER BY target`),
+			],
+			deliveries: [
+				...(await sql`
+					SELECT attempts, dead_lettered_at IS NOT NULL AS is_dead_lettered
+					FROM core.event_deliveries`),
+			],
+			entries,
+		}).toEqual({
+			documents: [
+				{ id: "dawn", contents: [] },
+				{ id: "sunset", contents: ["01", "02"] },
+			],
+			shortcuts: [{ command: "acme/gallery.openPicture", shortcut: "Mod+K" }],
+			approvals: [
+				{ target: "acme/notes.boardView" },
+				{ target: "acme/notes.noteView" },
+			],
+			deliveries: [{ attempts: 5, is_dead_lettered: true }],
+			entries: [
+				{
+					level: "info",
+					message: "plugin snapshot restored",
+					time: RESTORED_AT.toISOString(),
+					plugin: GALLERY,
+					version: "1.0.0",
+					takenAt: TAKEN_AT.toISOString(),
+				},
+				{
+					level: "warn",
+					message:
+						"plugin snapshot restored without documents, shortcuts, override approvals and event deliveries",
+					time: RESTORED_AT.toISOString(),
+					plugin: GALLERY,
+					version: "1.0.0",
+					takenAt: TAKEN_AT.toISOString(),
+				},
+			],
+		});
 	});
 });
