@@ -578,6 +578,7 @@ describe("the password checks of logins", () => {
 					return held.promise;
 				},
 				hash: (password) => Bun.password.hash(password),
+				hashOfNoUser: () => Bun.password.hash("no user has this name"),
 				limits: { running: 1, waiting: 1 },
 			},
 		);
@@ -611,5 +612,35 @@ describe("the password checks of logins", () => {
 			]),
 		);
 		expect(checks).toBe(2);
+	});
+
+	test("check a login under an unknown name against the hash of no user from the given password checks", async () => {
+		const api = await startInstance();
+		const checkedHashes: string[] = [];
+		const sessions = await createSessionsWithPasswordChecks(
+			{
+				sql: api.database.sql,
+				now: () => new Date("2026-11-26T08:00:00.000Z"),
+				newId: () => crypto.randomUUID(),
+				newSessionToken: () => new Secret("wbs_password-checks"),
+			},
+			{
+				verify: (_password, hash) => {
+					checkedHashes.push(hash);
+					return Promise.resolve(false);
+				},
+				hash: (password) => Bun.password.hash(password),
+				hashOfNoUser: () => Promise.resolve("$argon2id$of-no-user"),
+				limits: { running: 1, waiting: 1 },
+			},
+		);
+
+		const login = await sessions.logIn(
+			{ name: "mallory", password: new Secret(PASSWORD) },
+			recordingLogger().logger,
+		);
+
+		expect(login).toEqual({ loggedIn: false, reason: "invalid_credentials" });
+		expect(checkedHashes).toEqual(["$argon2id$of-no-user"]);
 	});
 });

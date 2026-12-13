@@ -68,6 +68,7 @@ export type NewUser = {
 export type UserSources = {
 	readonly now: () => Date;
 	readonly newId: () => string;
+	readonly hashPassword: (password: string) => Promise<string>;
 };
 
 export function checkPassword(password: Secret): void {
@@ -114,7 +115,7 @@ export async function createUser(
 	const creation = await insertHashedUser(sql, {
 		id,
 		name: user.name,
-		passwordHash: await hashPassword(user.password.reveal()),
+		passwordHash: await sources.hashPassword(user.password.reveal()),
 		createdAt: sources.now(),
 	});
 	if (creation === "user_name_taken")
