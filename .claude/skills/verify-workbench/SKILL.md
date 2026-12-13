@@ -60,10 +60,17 @@ A journey is a default export `{ title, session, run(harness) }` (see `drive.ts`
 For states a journey does not need to script (static screens, dark mode, contrast, responsive widths) use the ui-kit directly against the running instance. Log in once and reuse the storage state:
 
 ```sh
-bun /home/s3m/.t3/orchestrator/tools/ui-kit/login.ts --url http://localhost:<port>/ --user admin \
-  --password-file /tmp/verify-workbench/<run-id>/password --out /tmp/verify-workbench/<run-id>/auth.json
-bun /home/s3m/.t3/orchestrator/tools/ui-kit/capture.ts <shots.json> --theme-attr data-theme   # also for a11y.ts, responsive.ts
+UI=/home/s3m/.t3/orchestrator/tools/ui-kit
+AUTH=/tmp/verify-workbench/<run-id>/auth.json
+bun $UI/login.ts --url http://localhost:<port>/ --user admin \
+  --password-file /tmp/verify-workbench/<run-id>/password --out "$AUTH"
+OUT="${VERIFY_EVIDENCE_DIR:-$HOME/.local/state/verify-workbench/evidence}/<run-id>/ui-kit"
+bun $UI/capture.ts    --out "$OUT" --spec shots.json --theme-attr data-theme --storage-state "$AUTH"
+bun $UI/a11y.ts       --out "$OUT" --spec shots.json --theme-attr data-theme --storage-state "$AUTH"
+bun $UI/responsive.ts --out "$OUT" --spec shots.json --storage-state "$AUTH"
 ```
+
+`shots.json` is `{ "themeAttr": "data-theme", "shots": [{ "name": "shell", "target": "http://localhost:<port>/" }] }`; each shot may add `actions`, `waitFor` and more (see `Shot` in the ui-kit's `lib.ts`). `capture.ts` and `a11y.ts` default to the light scheme: add `"schemes": ["light", "dark"]` to a shot for dark mode. `responsive.ts` always checks the light scheme, so it needs no theme attribute. Each tool also takes URLs instead of `--spec`.
 
 Workbench switches the theme with `data-theme="dark"` on `<html>`, not `prefers-color-scheme`: always pass `--theme-attr data-theme` (or `"themeAttr": "data-theme"` in the spec). A sign-out invalidates the stored session, so log in again after `sign-in-sign-out`.
 
