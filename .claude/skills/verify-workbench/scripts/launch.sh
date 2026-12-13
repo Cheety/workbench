@@ -9,7 +9,9 @@
 # Never runs `docker compose down`; the dev Postgres is shared across worktrees.
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+# Resolved before the `cd` below, so a relative invocation path still finds cleanup.sh.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 export PATH="$HOME/.bun/bin:$PATH"
 cd "$REPO"
 
@@ -29,7 +31,7 @@ chmod 700 "$RUN_DIR"
 # Every failure after this point removes what this run created, never anything else.
 cleanup_on_failure() {
 	echo "launch failed; cleaning up run $RUN_ID" >&2
-	"$(dirname "${BASH_SOURCE[0]}")/cleanup.sh" "$RUN_ID" >&2 || true
+	"$SCRIPT_DIR/cleanup.sh" "$RUN_ID" >&2 || true
 }
 trap cleanup_on_failure ERR
 
