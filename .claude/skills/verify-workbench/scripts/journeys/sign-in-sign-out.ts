@@ -1,15 +1,37 @@
-import type { Journey } from "../drive.ts";
+import type { Harness, Journey } from "../drive.ts";
 
 const SESSION_COOKIE = "__Host-workbench-session";
 
 async function auditCount(
-	query: (statement: string) => Promise<readonly Record<string, unknown>[]>,
+	query: Harness["query"],
 	condition: string,
 ): Promise<number> {
 	const rows = await query(
 		`SELECT count(*)::int AS n FROM core.audit_entries WHERE ${condition}`,
 	);
 	return Number(rows[0]?.n);
+}
+
+const UNKNOWN_USER = "login_failure = 'unknown_user'";
+const IN_CURRENT_MINUTE =
+	"date_trunc('minute', occurred_at, 'UTC') = date_trunc('minute', now(), 'UTC')";
+
+/**
+ * The instance folds refused logins of one kind into one audit entry per UTC minute. If this minute already
+ * has its unknown_user entry (an earlier viewport), a further refusal adds none, so wait for the next minute:
+ * then the attempt of this viewport must add an entry of its own.
+ */
+async function awaitUnfoldedMinute(
+	query: Harness["query"],
+	page: Harness["page"],
+): Promise<boolean> {
+	const [row] = await query(
+		`SELECT EXISTS (SELECT 1 FROM core.audit_entries WHERE ${UNKNOWN_USER} AND ${IN_CURRENT_MINUTE}) AS folded,
+			extract(epoch FROM date_trunc('minute', now(), 'UTC') + interval '1 minute' - now()) * 1000 AS rest_ms`,
+	);
+	if (row?.folded !== true) return false;
+	await page.waitForTimeout(Number(row.rest_ms) + 500);
+	return true;
 }
 
 const journey: Journey = {
@@ -43,6 +65,11 @@ const journey: Journey = {
 
 		await page.getByLabel("Name").fill(unknownName);
 		await page.getByLabel("Passwort").fill("not-the-password");
+		if (await awaitUnfoldedMinute(query, page))
+			observe(
+				"an earlier refusal already holds this minute's unknown_user audit entry, so the journey waited for the next minute",
+			);
+		const unknownUserBefore = await auditCount(query, UNKNOWN_USER);
 		await page.getByRole("button", { name: "Anmelden" }).click();
 		await proves(
 			"unknown credentials are refused with a neutral message",
@@ -53,14 +80,10 @@ const journey: Journey = {
 			},
 		);
 		await capture("credentials-refused");
-		// The instance folds equal failures of one minute into one audit entry, so look at the last two minutes.
 		await proves("the refused attempt is audited as unknown_user", async () => {
-			const count = await auditCount(
-				query,
-				"login_failure = 'unknown_user' AND occurred_at > now() - interval '2 minutes'",
-			);
-			if (count < 1)
-				throw new Error("no unknown_user audit entry in the last two minutes");
+			const count = await auditCount(query, UNKNOWN_USER);
+			if (count !== unknownUserBefore + 1)
+				throw new Error(`unknown_user rows: ${unknownUserBefore} -> ${count}`);
 		});
 
 		await page.getByLabel("Name").fill(state.ADMIN_NAME);
