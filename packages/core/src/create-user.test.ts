@@ -18,9 +18,11 @@ const PRODUCTION_ARGON2ID_PREFIX = "$argon2id$v=19$m=65536,t=2,p=1$";
 
 const NOT_STOPPED = new AbortController().signal;
 
-// Each run of the command that creates a user starts a process, migrates the
-// core schema and hashes with the Argon2id of production; under load that
-// alone takes up to 5 s, so each run gets the default timeout of a test.
+// Each run of the command is a child process that migrates the core schema
+// and hashes at the Argon2id cost of production. That cost is what these tests
+// check, so the cheap test hash cannot stand in. A run takes up to 2 s with
+// three busy processes per core; a test gets one budget per run plus one for
+// its own fresh database and checks.
 const COMMAND_RUN_TIMEOUT_MS = 5_000;
 
 const databases: FreshDatabase[] = [];
