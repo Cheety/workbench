@@ -147,13 +147,18 @@ STATE
 # Scaffolding: the shell has no screen to create a workspace, so create "Verify" and make admin its owner
 # through the same operations an operator would call. Without it the admin is in no workspace and notes,
 # the workspace bar and workspace settings have nothing to show.
+# Password, session cookie and CSRF token reach curl through files in the mode-700 run directory, never as
+# arguments: a process's command line is readable by every local user (`ps`).
 API="http://localhost:$PORT/api"
-LOGIN="$(curl -si -X POST "$API/session" -H 'Content-Type: application/json' \
-	-d "{\"name\":\"admin\",\"password\":\"$(cat "$RUN_DIR/password")\"}")"
+umask 077
+printf '{"name":"admin","password":"%s"}' "$(< "$RUN_DIR/password")" > "$RUN_DIR/login.json"
+LOGIN="$(curl -si -X POST "$API/session" -H 'Content-Type: application/json' --data "@$RUN_DIR/login.json")"
+rm -f "$RUN_DIR/login.json"
 COOKIE="$(printf '%s' "$LOGIN" | grep -i '^set-cookie' | sed -E 's/.*(__Host-workbench-session=[^;]+).*/\1/')"
 CSRF="$(printf '%s' "$LOGIN" | tail -1 | sed -E 's/.*"csrfToken":"([^"]+)".*/\1/')"
+printf 'Cookie: %s\nX-CSRF-Token: %s\n' "$COOKIE" "$CSRF" > "$RUN_DIR/seed.headers"
 operation() { # operation <path-under-api> <json>
-	curl -sf -X POST "$API/$1" -H "Cookie: $COOKIE" -H "X-CSRF-Token: $CSRF" -d "$2"
+	printf '%s' "$2" | curl -sf -X POST "$API/$1" -H "@$RUN_DIR/seed.headers" --data @-
 }
 WORKSPACE_ID="$(operation operations/core.createWorkspace '{"name":"Verify"}' | sed -E 's/.*"id":"([^"]+)".*/\1/')"
 operation "workspaces/$WORKSPACE_ID/operations/core.grantMembership" \
