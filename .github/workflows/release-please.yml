@@ -1,0 +1,84 @@
+name: release-please
+
+on:
+  push:
+    branches: [main, "release/[0-9]+.[0-9]+.x"]
+
+permissions: {}
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      workbench-released: ${{ steps.release.outputs.release_created == 'true' }}
+      workbench-tag: ${{ steps.release.outputs.tag_name }}
+      workbench-version: ${{ steps.release.outputs.version }}
+      workbench-sha: ${{ steps.release.outputs.sha }}
+      build-released: ${{ steps.release.outputs['packages/build--release_created'] == 'true' }}
+      build-tag: ${{ steps.release.outputs['packages/build--tag_name'] }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: ${{ github.ref_name }}
+
+  start-workbench-release:
+    needs: release-please
+    if: needs.release-please.outputs.workbench-released == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Tag SDK and UI with the version of the workbench
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release-please.outputs.workbench-version }}
+          SHA: ${{ needs.release-please.outputs.workbench-sha }}
+        run: |
+          for package in sdk ui; do
+            tag="$package-v$VERSION"
+            existing="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")"
+            if [ -z "$existing" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" --field ref="refs/tags/$tag" --field sha="$SHA" >/dev/null
+            elif [ "$existing" != "$SHA" ]; then
+              echo "::error::$tag already points to $existing instead of $SHA"
+              exit 1
+            fi
+          done
+      - name: Start the image and package publication for the new tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.workbench-tag }}
+          VERSION: ${{ needs.release-please.outputs.workbench-version }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          for package in sdk ui; do
+            gh workflow run publish-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$package-v$VERSION"
+          done
+
+  start-build-release:
+    needs: release-please
+    if: needs.release-please.outputs.build-released == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the package publication for the new tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.build-tag }}
+        run: gh workflow run publish-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

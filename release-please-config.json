@@ -1,0 +1,51 @@
+{
+	"$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
+	"bootstrap-sha": "2b7d41c15cffc381bc1195eae8dbdff444c7e03b",
+	"bump-minor-pre-major": true,
+	"versioning": "prerelease",
+	"prerelease-type": "beta.1",
+	"prerelease": false,
+	"changelog-sections": [
+		{ "type": "feat", "section": "Features" },
+		{ "type": "fix", "section": "Bug Fixes" },
+		{ "type": "perf", "section": "Performance" },
+		{ "type": "revert", "section": "Reverts" },
+		{ "type": "chore", "section": "Miscellaneous Chores", "hidden": true },
+		{ "type": "docs", "section": "Documentation", "hidden": true },
+		{ "type": "style", "section": "Styles", "hidden": true },
+		{ "type": "refactor", "section": "Code Refactoring", "hidden": true },
+		{ "type": "test", "section": "Tests", "hidden": true },
+		{ "type": "build", "section": "Build System", "hidden": true },
+		{ "type": "ci", "section": "Continuous Integration", "hidden": true }
+	],
+	"packages": {
+		".": {
+			"release-type": "simple",
+			"package-name": "workbench",
+			"include-component-in-tag": false,
+			"exclude-paths": ["packages/build"],
+			"extra-files": [
+				{
+					"type": "json",
+					"path": "packages/core/package.json",
+					"jsonpath": "$.version"
+				},
+				{
+					"type": "json",
+					"path": "packages/sdk/package.json",
+					"jsonpath": "$.version"
+				},
+				{
+					"type": "json",
+					"path": "packages/ui/package.json",
+					"jsonpath": "$.version"
+				}
+			]
+		},
+		"packages/build": {
+			"release-type": "node",
+			"component": "build",
+			"include-component-in-tag": true
+		}
+	}
+}
