@@ -70,12 +70,12 @@ Ein gemergter PR mit dem Label `backport release/X.Y.x` wird von [`backport.yml`
 
 1. Jeder Push auf `main` oder `release/X.Y.x` startet [`release-please.yml`](../.github/workflows/release-please.yml). release-please öffnet oder aktualisiert je Branch einen Release-PR pro Komponente mit Changelog, neuer Version im Manifest und in den `package.json`.
 2. Wer den Release-PR mergt, gibt die Version frei (siehe [Freigaben](#freigaben)).
-3. Auf den Merge hin legt release-please Tag und GitHub-Release an. Für die Workbench setzt der Workflow danach `sdk-vX.Y.Z` und `ui-vX.Y.Z` auf denselben Commit und startet `release.yml` für `vX.Y.Z` und `publish-packages.yml` für die beiden Paket-Tags; für das Werkzeug startet er `publish-packages.yml` für `build-vX.Y.Z`.
-4. `release.yml` und `publish-packages.yml` laufen wie bei einem gepushten Tag: `ci` als Gate, dann Bauen, Prüfen, Signieren und Veröffentlichen.
+3. Auf den Merge hin legt release-please Tag und GitHub-Release an. Für die Workbench setzt der Workflow danach `sdk-vX.Y.Z` und `ui-vX.Y.Z` auf denselben Commit.
+4. Die neuen Tags starten `release.yml` (`vX.Y.Z`) und `publish-packages.yml` (`sdk-v…`, `ui-v…`, `build-v…`) über ihren Push-Trigger, genau einmal je Tag: `ci` als Gate, dann Bauen, Prüfen, Signieren und Veröffentlichen.
 
-Der Umweg über `workflow_dispatch` in Schritt 3 hat einen Grund: Tags und PRs, die ein Workflow mit dem `GITHUB_TOKEN` anlegt, starten keine weiteren Workflows; `workflow_dispatch` ist die Ausnahme. Der Lauf bekommt den Tag als Ref, sodass Versionen, Kanäle und die Identität der Signatur (`release.yml@refs/tags/vX.Y.Z`) dieselben sind wie bei einem gepushten Tag. Ein von Hand gepushter Tag startet die Workflows weiter direkt, bekommt aber keinen GitHub-Release.
+Release-PRs, Tags und Backport-PRs entstehen mit einem Installations-Token der Release-App (siehe [Einmalig einzurichten](#einmalig-einzurichten)), nicht mit dem `GITHUB_TOKEN`: Was ein Workflow mit dem `GITHUB_TOKEN` anlegt, startet keine weiteren Workflows. Mit dem App-Token bekommen Release- und Backport-PRs ihren Lauf von `ci`, und die Tags starten die Veröffentlichung wie ein von Hand gepushter Tag. Fehlen Variable oder Secret der App, scheitert der Lauf am Schritt `app-token`; einen Rückfall auf den `GITHUB_TOKEN` gibt es nicht.
 
-Dieselbe Regel trifft den Release-PR und die PRs der Backport-Action: Sie bekommen keinen Lauf von `ci`. Vor dem Merge stößt ihn an, wer den PR prüft, etwa indem er den PR schließt und wieder öffnet oder einen leeren Commit auf seinen Branch pusht.
+Um eine Version erneut zu veröffentlichen, etwa nach einem gescheiterten Lauf, startet ein Maintainer `release.yml` oder `publish-packages.yml` von Hand (_Run workflow_) mit dem Tag als Ref. Ein von Hand gepushter Tag veröffentlicht ebenfalls, bekommt aber keinen GitHub-Release.
 
 Erscheinen Workbench und Werkzeug aus demselben Merge, kann der Lauf für `build-v…` an der Prüfung scheitern, dass SDK und UI in der Registry liegen, weil deren Läufe noch nicht fertig sind. Dann den Lauf des Werkzeugs neu starten, sobald SDK und UI erschienen sind.
 
@@ -107,10 +107,11 @@ Unfertige Funktionen landen hinter einem Laufzeit-Flag auf `main`, statt auf ein
 
 ## Einmalig einzurichten
 
-Diese Schritte macht ein Maintainer in den Einstellungen des Repositorys; kein Workflow tut sie:
+Diese Schritte macht ein Maintainer; kein Workflow tut sie:
 
-- **Actions dürfen PRs anlegen:** _Settings → Actions → General → Allow GitHub Actions to create and approve pull requests_. Ohne das scheitern Release-PRs und Backports.
+- **Release-App:** eine GitHub App, die nur in diesem Repository installiert ist, mit den Repository-Rechten _Contents_, _Pull requests_ und _Issues_ je Lesen und Schreiben (_Metadata_ Lesen kommt automatisch), ohne Webhook. _Actions_ braucht sie nicht. Ihre App-ID steht in der Repository-Variable `RELEASE_APP_ID`, ihr privater Schlüssel (PEM) im Repository-Secret `RELEASE_APP_PRIVATE_KEY`. Die Workflows fordern je Job nur die Rechte an, die er braucht: release-please _Contents_, _Issues_, _Pull requests_; das Setzen der Paket-Tags _Contents_; der Backport _Contents_ und _Pull requests_. Das Token gilt nur für dieses Repository und verfällt nach spätestens einer Stunde.
+- **Schlüssel rotieren:** In den Einstellungen der App einen neuen privaten Schlüssel erzeugen, `RELEASE_APP_PRIVATE_KEY` ersetzen, einen Lauf von `release-please` abwarten (etwa nach dem nächsten Merge auf `main`) und danach den alten Schlüssel in der App löschen. Ist ein Schlüssel kompromittiert, ihn sofort löschen; bis das Secret ersetzt ist, scheitern die Läufe.
 - **Labels** `backport release/X.Y.x` je Wartungs-Branch.
-- **Branch-Schutz** für `main` und `release/*.x`, sofern gewünscht, so, dass der Workflow die Release-PRs weiter aktualisieren darf. Eine Regel für Tags muss dem `GITHUB_TOKEN` das Anlegen von `v*`, `sdk-v*`, `ui-v*` und `build-v*` erlauben.
+- **Branch-Schutz** für `main` und `release/*.x`, sofern gewünscht: Release-PRs und Backports gehen als PR durch denselben Schutz wie jeder andere PR, die App braucht nur dann einen Bypass, wenn eine Regel das Anlegen oder Aktualisieren von Branches unter `release-please--*` oder `backport-*` verbietet. Eine Regel für Tags muss der App das Anlegen von `v*`, `sdk-v*`, `ui-v*` und `build-v*` erlauben, etwa als Eintrag in der Bypass-Liste des Rulesets.
 
 Der Startpunkt steht in der Config: Beide Komponenten beginnen bei `0.1.0`, und `bootstrap-sha` begrenzt die Suche nach Commits auf die Zeit nach dem Stand von `main`, auf dem dieser Ablauf entstand. Der erste Release-PR erscheint mit dem Merge, der ihn einführt, und schlägt `0.1.1` vor, weil bis dahin nur versteckte Typen dazugekommen sind.
