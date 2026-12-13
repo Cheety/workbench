@@ -47,11 +47,12 @@ bun $S/drive.ts <run-id> <journey> [--viewports mobile,tablet,desktop]
 
 Journeys are files in `scripts/journeys/`:
 
-| Journey            | What it proves                                                                                                            | Feature                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `sign-in-sign-out` | wrong credentials refused, valid login, cookie flags, audit rows, cookie 200 then reload, sign-out, old cookie 401        | [sign-in-sign-out](features/sign-in-sign-out.md) |
-| `reference-notes`  | notes created by palette and shortcut, in the list and in the database, content saved in its row and shown after a reload | [reference-notes](features/reference-notes.md)   |
-| `settings-theme`   | theme stored in `core.user_setting_values`, `data-theme=dark` applied and kept across a reload, switched back             | [settings](features/settings.md)                 |
+| Journey            | What it proves                                                                                                             | Feature                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `sign-in-sign-out` | wrong credentials refused, valid login, cookie flags, audit rows, cookie 200 then reload, sign-out, old cookie 401         | [sign-in-sign-out](features/sign-in-sign-out.md)           |
+| `reference-notes`  | notes created by palette and shortcut, in the list and in the database, content saved in its row and shown after a reload  | [reference-notes](features/reference-notes.md)             |
+| `settings-theme`   | theme stored in `core.user_setting_values`, `data-theme=dark` applied and kept across a reload, switched back              | [settings](features/settings.md)                           |
+| `plugin-sources`   | public and private sources against a fake source, token refused/wrong/right, token dialog, removal, secrets and audit rows | [plugin-administration](features/plugin-administration.md) |
 
 `drive.ts` runs the journey once per viewport (390x844, 768x1024, 1440x900, touch and device scale as in ui-kit `newContext`), each in a fresh browser context with a Playwright video. A journey with `session: "admin"` gets a freshly signed-in admin per viewport through the real form, so a journey that signs out cannot break the next one. Exit code 1 if any proof failed.
 
@@ -85,7 +86,7 @@ Evidence goes to `${VERIFY_EVIDENCE_DIR:-$HOME/.local/state/verify-workbench/evi
 
 Proof standards:
 
-- Drive the real user path (form, buttons, palette, shortcut). No test-only endpoints, no internal setters. The only API calls outside the UI are the workspace seed in `launch.sh` and the two `GET /api/session` checks of the session cookie in `sign-in-sign-out` (200 before, 401 after sign-out).
+- Drive the real user path (form, buttons, palette, shortcut). No test-only endpoints, no internal setters. The only API calls outside the UI are the workspace seed in `launch.sh` and the two `GET /api/session` checks of the session cookie in `sign-in-sign-out` (200 before, 401 after sign-out). The only stand-in for an external system is the fake plugin source that `plugin-sources` starts on `127.0.0.1` in its own process and stops at the end of each viewport.
 - Capture the action and the state it produced, not just the final screen.
 - Check side effects next to what is visible: audit rows in `core.audit_entries`, note rows in `plugin_workbench__reference.notes`, setting values in `core.user_setting_values`, the cookie flags.
 - A passed proof only counts for the viewport and journey it ran in. Report what was not driven as not verified; never report a skipped entry point as verified through another.
