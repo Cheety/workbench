@@ -30,7 +30,7 @@ What it does, in order (so you know what "ready" means):
 
 It prints `run <id> ready: http://localhost:<port>/`. All state is in `/tmp/verify-workbench/<run-id>/state.env` (URL, port, DB, `DATABASE_URL`, admin id, workspace id, log and PID paths). Use `localhost`, not `127.0.0.1`: the session cookie is `__Host-` and `Secure`.
 
-A failed launch cleans up after itself (ERR trap runs `cleanup.sh`).
+A failed or interrupted launch cleans up after itself (EXIT trap runs `cleanup.sh` for this run id only).
 
 ## Doctor
 

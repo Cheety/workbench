@@ -24,16 +24,22 @@ PSQL=("${COMPOSE[@]}" exec -T postgres psql -U workbench -v ON_ERROR_STOP=1)
 # Fixed, test-only key of docs/verification.md; it guards nothing outside this throwaway database.
 SECRETS_KEY="dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE="
 
-[ ! -e "$RUN_DIR" ] || { echo "run $RUN_ID already exists: $RUN_DIR" >&2; exit 2; }
-mkdir -p "$RUN_DIR"
-chmod 700 "$RUN_DIR"
+# A plain mkdir is the claim on the run id: if it fails, the directory belongs to another run
+# and the exit happens before the cleanup trap is installed, so that run stays untouched.
+mkdir -p "$(dirname "$RUN_DIR")"
+mkdir -m 700 "$RUN_DIR" 2>/dev/null || { echo "run $RUN_ID already exists: $RUN_DIR" >&2; exit 2; }
 
-# Every failure after this point removes what this run created, never anything else.
-cleanup_on_failure() {
+# Every exit after this point, whether by a failing command, an explicit `exit` or a signal, removes
+# what this run created unless the launch completed. cleanup.sh only touches this run's id.
+LAUNCHED=false
+cleanup_unless_launched() {
+	"$LAUNCHED" && return
 	echo "launch failed; cleaning up run $RUN_ID" >&2
 	"$SCRIPT_DIR/cleanup.sh" "$RUN_ID" >&2 || true
 }
-trap cleanup_on_failure ERR
+trap cleanup_unless_launched EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 "${COMPOSE[@]}" up --detach --wait >/dev/null
 "${PSQL[@]}" -d workbench_test -c "CREATE DATABASE $DB" >/dev/null
@@ -124,5 +130,5 @@ operation "workspaces/$WORKSPACE_ID/operations/core.grantMembership" \
 	"{\"actor\":{\"kind\":\"user\",\"id\":\"$ADMIN_ID\"},\"role\":\"owner\"}" > "$RUN_DIR/membership.json"
 echo "WORKSPACE_ID=$WORKSPACE_ID" >> "$RUN_DIR/state.env"
 
-trap - ERR
+LAUNCHED=true
 echo "run $RUN_ID ready: http://localhost:$PORT/  (state: $RUN_DIR/state.env)"
