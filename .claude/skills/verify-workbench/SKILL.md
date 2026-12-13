@@ -1,0 +1,112 @@
+---
+
+name: verify-workbench
+description: "Drive the running Workbench (self-hosted Bun/React shell with plugins, German UI) the way a user does and capture screenshots, ARIA snapshots and video as proof. Use to verify, check live or screenshot a Workbench change or feature (sign-in, shell, reference notes, settings, plugin administration) at mobile 390, tablet 768 and desktop 1440."
+---
+
+# verify-workbench
+
+Launches an isolated Workbench instance (own database, own port, own build output), drives real user journeys in Chromium through the ui-kit, and keeps the evidence after cleanup. It builds on `docs/verification.md` (the manual recipe) and the "UI preview" section of the orchestrator's `workbench.md`; the three must stay consistent.
+
+All commands run from the repo root (the worktree), after `export PATH="$HOME/.bun/bin:$PATH"` and `bun install`. `$S` below is `.claude/skills/verify-workbench/scripts`.
+
+The UI is German (locale `de-DE`); selectors are ARIA roles and accessible names in German. The feature recipes are in [features/](features/README.md): read its index and the feature file before driving.
+
+## Launch
+
+```sh
+$S/launch.sh [run-id]          # run-id: lowercase letters and digits, default v<epoch><pid>
+```
+
+What it does, in order (so you know what "ready" means):
+
+1. `docker compose -f compose.dev.yaml up --detach --wait` for the shared `workbench-dev` Postgres (127.0.0.1:54329). **Never run `docker compose down`**: other worktrees use this container.
+2. Creates the database `workbench_verify_<run-id>` from `workbench_test`.
+3. `bun run build` with `CLIENT_DIRECTORY` and `BUILT_IN_SOURCES_DIRECTORY` under `/tmp/verify-workbench/<run-id>/`, so `dist/` of the checkout is untouched.
+4. Creates the admin `admin` with `bun run create-user` and a random password in `/tmp/verify-workbench/<run-id>/password` (mode 600).
+5. Starts the server as a persistent daemon (`setsid`, PID in `server.pid`), once to install the built-in plugins, stops it, activates `workbench/reference` (the `tasks` plugin has no UI) and starts it again. Right before each start it picks the first free port in 3200-3299 (`ss -ltn`); if the server logs `server failed to start` because a parallel launch took that port, it retries on the next free one (up to 5 times). It waits for `instance started` in the log and for `/health/ready` = 200, then writes `state.env` with the port actually bound.
+6. Seeds a workspace `Verify` through the HTTP API (`core.createWorkspace`, `core.grantMembership` with the admin as `owner`): the shell has no UI to create a workspace, and without a membership the shell shows "Du bist in keinem Workspace Mitglied".
+
+It prints `run <id> ready: http://localhost:<port>/`. All state is in `/tmp/verify-workbench/<run-id>/state.env` (URL, port, DB, `DATABASE_URL`, admin id, workspace id, log and PID paths). Use `localhost`, not `127.0.0.1`: the session cookie is `__Host-` and `Secure`.
+
+A failed or interrupted launch cleans up after itself (EXIT trap runs `cleanup.sh` for this run id only).
+
+## Doctor
+
+```sh
+$S/doctor.sh <run-id>
+```
+
+Read-only. `ok`/`FAIL` per check: the PID runs `main.ts` with this run's `DATABASE_URL`, the port belongs to it, the log has `instance started` and no `instance failed to start`, `/health/ready` and `/` answer 200, the database has exactly the active plugins `default-layout,reference`, and, once `auth.json` exists, its cookie still gets 200 from `GET /api/session`. Exit code is non-zero on any FAIL. Run it first whenever anything looks off. Never drive an instance this run did not start.
+
+## Drive
+
+```sh
+bun $S/drive.ts <run-id> <journey> [--viewports mobile,tablet,desktop]
+```
+
+Journeys are files in `scripts/journeys/`:
+
+| Journey            | What it proves                                                                                                            | Feature                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `sign-in-sign-out` | wrong credentials refused, valid login, cookie flags, audit rows, cookie 200 then reload, sign-out, old cookie 401        | [sign-in-sign-out](features/sign-in-sign-out.md) |
+| `reference-notes`  | notes created by palette and shortcut, in the list and in the database, content saved in its row and shown after a reload | [reference-notes](features/reference-notes.md)   |
+| `settings-theme`   | theme stored in `core.user_setting_values`, `data-theme=dark` applied and kept across a reload, switched back             | [settings](features/settings.md)                 |
+
+`drive.ts` runs the journey once per viewport (390x844, 768x1024, 1440x900, touch and device scale as in ui-kit `newContext`), each in a fresh browser context with a Playwright video. A journey with `session: "admin"` gets a freshly signed-in admin per viewport through the real form, so a journey that signs out cannot break the next one. Exit code 1 if any proof failed.
+
+A journey is a default export `{ title, session, run(harness) }` (see `drive.ts` for the `Harness` type): `capture(name)` writes `NN-name.png` and `NN-name.aria.txt`; `proves(description, assertion)` retries the assertion for up to 10 s, records it in `result.json`, and on failure captures the page and stops the viewport; `observe(text)` records a note that is no proof; `query(sql)` reads the run's database. Write new journeys the same way and add them to the feature file.
+
+For states a journey does not need to script (static screens, dark mode, contrast, responsive widths) use the ui-kit directly against the running instance. Log in once and reuse the storage state:
+
+```sh
+UI=/home/s3m/.t3/orchestrator/tools/ui-kit
+AUTH=/tmp/verify-workbench/<run-id>/auth.json
+bun $UI/login.ts --url http://localhost:<port>/ --user admin \
+  --password-file /tmp/verify-workbench/<run-id>/password --out "$AUTH"
+OUT="${VERIFY_EVIDENCE_DIR:-$HOME/.local/state/verify-workbench/evidence}/<run-id>/ui-kit"
+bun $UI/capture.ts    --out "$OUT" --spec shots.json --theme-attr data-theme --storage-state "$AUTH"
+bun $UI/a11y.ts       --out "$OUT" --spec shots.json --theme-attr data-theme --storage-state "$AUTH"
+bun $UI/responsive.ts --out "$OUT" --spec shots.json --storage-state "$AUTH"
+```
+
+`shots.json` is `{ "themeAttr": "data-theme", "shots": [{ "name": "shell", "target": "http://localhost:<port>/" }] }`; each shot may add `actions`, `waitFor` and more (see `Shot` in the ui-kit's `lib.ts`). `capture.ts` and `a11y.ts` default to the light scheme: add `"schemes": ["light", "dark"]` to a shot for dark mode. `responsive.ts` always checks the light scheme, so it needs no theme attribute. Each tool also takes URLs instead of `--spec`.
+
+Workbench switches the theme with `data-theme="dark"` on `<html>`, not `prefers-color-scheme`: always pass `--theme-attr data-theme` (or `"themeAttr": "data-theme"` in the spec). A sign-out ends only the session it is sent with: `sign-in-sign-out` signs out the session it signed in itself, so a separately saved `auth.json` stays valid. Only a sign-out sent with the `auth.json` cookie, or its expiry, ends that one; `doctor.sh` checks it.
+
+## Evidence
+
+Evidence goes to `${VERIFY_EVIDENCE_DIR:-$HOME/.local/state/verify-workbench/evidence}/<run-id>/<journey>/<viewport>/` and outlives cleanup:
+
+- `NN-<step>.png` screenshot and `NN-<step>.aria.txt` ARIA snapshot per captured step,
+- `journey.webm` Playwright video of the whole viewport run,
+- `result.json`: every proof with `ok`/`error`, plus observations,
+- `<journey>/server.log` copy of the server log of the run.
+
+Proof standards:
+
+- Drive the real user path (form, buttons, palette, shortcut). No test-only endpoints, no internal setters. The only API calls outside the UI are the workspace seed in `launch.sh` and the two `GET /api/session` checks of the session cookie in `sign-in-sign-out` (200 before, 401 after sign-out).
+- Capture the action and the state it produced, not just the final screen.
+- Check side effects next to what is visible: audit rows in `core.audit_entries`, note rows in `plugin_workbench__reference.notes`, setting values in `core.user_setting_values`, the cookie flags.
+- A passed proof only counts for the viewport and journey it ran in. Report what was not driven as not verified; never report a skipped entry point as verified through another.
+- A failing journey is a finding. Do not weaken it to make it pass; record the cause in the feature's Gotchas.
+- Flows that need a system that is not available locally are recorded as NEEDS USER with the prerequisite (see the Gotchas of each feature).
+
+## Cleanup
+
+```sh
+$S/cleanup.sh <run-id>
+```
+
+Stops the server by its recorded PID, drops `workbench_verify_<run-id>`, removes `/tmp/verify-workbench/<run-id>/`. It signals the PID only if that process runs `packages/core/src/main.ts` (`/proc/<pid>/cmdline`) and was started with this run's `DATABASE_URL=…/workbench_verify_<run-id>` (`/proc/<pid>/environ`): every Workbench server in every worktree runs `main.ts`, and the PID of a dead server can be reused. If the database cannot be dropped (for example Postgres is down), it keeps the run directory, prints the error and exits non-zero; rerun it once Postgres is up. It never kills by process name, never touches the evidence directory and never runs `docker compose down`. Run it after every failed attempt too.
+
+## Helpers
+
+| Script                                | Use                                         |
+| ------------------------------------- | ------------------------------------------- |
+| `scripts/launch.sh [run-id]`          | start an isolated instance, see Launch      |
+| `scripts/doctor.sh <run-id>`          | is this instance worth driving, see Doctor  |
+| `scripts/drive.ts <run-id> <journey>` | run a journey at three viewports, see Drive |
+| `scripts/cleanup.sh <run-id>`         | tear down, keep evidence, see Cleanup       |
+
+Maintain the feature map with `/maintain-verification-skill` when the app changes.

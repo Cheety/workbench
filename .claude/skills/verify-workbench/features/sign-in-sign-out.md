@@ -1,0 +1,36 @@
+# Sign-in and sign-out
+
+A user opens the Workbench, signs in with name and password, works in the shell and signs out. A refused login says so without revealing whether the name exists; every outcome is audited.
+
+## Sub-features
+
+- `login-form` anonymous visitors see "Bei der Workbench anmelden" with the fields Name and Passwort.
+- `login-refused` unknown name or wrong password shows "Name oder Passwort ist falsch." and writes a `login_failed` audit entry.
+- `login-ok` valid credentials open the shell ("Angemeldet als admin") and write `logged_in`.
+- `session-cookie` the cookie `__Host-workbench-session` is Secure, HttpOnly, SameSite=Strict, path `/`.
+- `session-reload` a reload stays signed in.
+- `logout` "Abmelden" returns to the form and ends this session on the server; other sessions of the user stay valid.
+- `login-oidc` sign-in through an OpenID Connect provider (NEEDS USER, see Gotchas).
+
+## How to get to it (user POV)
+
+- Open `http://localhost:<port>/` without a session: the form is the page.
+- "Abmelden" in the banner of the shell.
+
+## Driving it with drive.ts
+
+Preconditions: baseline run, doctor all `ok`.
+
+- **Whole flow, all viewports.** `bun $S/drive.ts <run-id> sign-in-sign-out`. Ten proofs per viewport: form visible; "ghost-<viewport>-<ts>" with a wrong password shows "Name oder Passwort ist falsch."; the `unknown_user` audit entries rose by exactly one, so this viewport's refusal added its own entry; `admin` with the run password shows `navigation "Navigation"` and "Angemeldet als admin"; one more `logged_in` row in `core.audit_entries`; the cookie flags above; `GET /api/session` with the cookie, sent outside the browser, answers 200; the reload stays signed in; "Abmelden" shows the form again; `GET /api/session` with the old cookie answers 401.
+- **Evidence.** `<journey>/<viewport>/01-sign-in-form`, `02-credentials-refused`, `03-signed-in-shell`, `04-after-reload`, `05-signed-out`, `journey.webm`, `result.json`.
+- **Second view.** `SELECT result, login_failure, count(*) FROM core.audit_entries GROUP BY 1, 2` through psql (`docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_verify_<run-id>`).
+
+## Gotchas
+
+- The login failures of one minute are folded into one audit entry per (user, kind, UTC minute). Before the refused attempt the journey checks whether the current minute already has an `unknown_user` entry (from an earlier viewport); if so it waits for the next minute and records an observation, then requires one more row. Expect about one extra minute per viewport after the first.
+- Failed logins are throttled per name after about five attempts (429, "Zu viele Versuche. Versuche es später erneut."). The journey uses a new unknown name each run so the admin is never throttled; do not loop wrong passwords against `admin`.
+- A sign-out ends only the session whose cookie it is sent with (`DELETE FROM core.sessions WHERE token_hash = …`), not the other sessions of the user. The journey signs out the session it signed in itself, so a ui-kit `auth.json` saved before `sign-in-sign-out` stays valid afterwards. `drive.ts` signs in fresh for every journey.
+- On 390 px the document is wider than the viewport (481 px), so "Abmelden" lies partly outside it and a pointer click fails. The journey records this with `observe` and signs out with focus + Enter. This is a layout finding, not a harness bug.
+- Use `localhost`, not `127.0.0.1`, or the `__Host-` cookie is rejected.
+- NEEDS USER, `login-oidc`: the OIDC sign-in needs an OpenID Connect provider and all four OIDC variables on the server, or none (`packages/core/src/config.ts`; a partial set stops the start): `OIDC_ISSUER` an `https://` URL with a host, without query or fragment, at most 2048 characters; `OIDC_CLIENT_ID` at most 255 characters; `OIDC_CLIENT_SECRET` (or `OIDC_CLIENT_SECRET_FILE`); `OIDC_REDIRECT_URL` an `https://` URL with a host and exactly the path `/api/session/oidc/callback`, without query or fragment. The provider registers the instance as a confidential client with the code flow, `client_secret_basic`, scopes `openid profile email` and exactly that redirect URL (README "Anmelden über den OIDC-Provider"). So the instance must also be reachable over https at the redirect URL's host; `launch.sh` serves plain http on `localhost:<port>`. None of this is available locally; the `desk-verify-oidc` container on this machine belongs to another project and is not configured for the Workbench. Not driven, not verified.
+- NEEDS USER: invitation redemption (a user created by invitation) has no UI path in the shell; only the API. Not driven.
