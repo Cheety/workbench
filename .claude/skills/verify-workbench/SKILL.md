@@ -47,12 +47,13 @@ bun $S/drive.ts <run-id> <journey> [--viewports mobile,tablet,desktop]
 
 Journeys are files in `scripts/journeys/`:
 
-| Journey            | What it proves                                                                                                             | Feature                                                    |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `sign-in-sign-out` | wrong credentials refused, valid login, cookie flags, audit rows, cookie 200 then reload, sign-out, old cookie 401         | [sign-in-sign-out](features/sign-in-sign-out.md)           |
-| `reference-notes`  | notes created by palette and shortcut, in the list and in the database, content saved in its row and shown after a reload  | [reference-notes](features/reference-notes.md)             |
-| `settings-theme`   | theme stored in `core.user_setting_values`, `data-theme=dark` applied and kept across a reload, switched back              | [settings](features/settings.md)                           |
-| `plugin-sources`   | public and private sources against a fake source, token refused/wrong/right, token dialog, removal, secrets and audit rows | [plugin-administration](features/plugin-administration.md) |
+| Journey            | What it proves                                                                                                             | Feature                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `sign-in-sign-out` | wrong credentials refused, valid login, cookie flags, audit rows, cookie 200 then reload, sign-out, old cookie 401         | [sign-in-sign-out](features/sign-in-sign-out.md)                           |
+| `reference-notes`  | notes created by palette and shortcut, in the list and in the database, content saved in its row and shown after a reload  | [reference-notes](features/reference-notes.md)                             |
+| `client-command`   | client command "Zusammenfassung der Referenz zeigen" run from the palette: status "erledigt.", summary view shown, rerun   | [command-palette-and-shortcuts](features/command-palette-and-shortcuts.md) |
+| `settings-theme`   | theme stored in `core.user_setting_values`, `data-theme=dark` applied and kept across a reload, switched back              | [settings](features/settings.md)                                           |
+| `plugin-sources`   | public and private sources against a fake source, token refused/wrong/right, token dialog, removal, secrets and audit rows | [plugin-administration](features/plugin-administration.md)                 |
 
 `drive.ts` runs the journey once per viewport (390x844, 768x1024, 1440x900, touch and device scale as in ui-kit `newContext`), each in a fresh browser context with a Playwright video. A journey with `session: "admin"` gets a freshly signed-in admin per viewport through the real form, so a journey that signs out cannot break the next one. Exit code 1 if any proof failed.
 
