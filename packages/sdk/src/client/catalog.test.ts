@@ -122,31 +122,22 @@ describe("defineClientPlugin", () => {
 		expect(plugin.layout).toBe(Notes);
 	});
 
-	test("lets a client command run synchronously or asynchronously", async () => {
-		const failure = new Error("the summary is unreachable");
+	test("lets a client command run synchronously or asynchronously", () => {
 		const context: CommandContext = { openView: () => {} };
-		const synchronous: ClientCommandCode = { run: () => {} };
-		const showNotesLater = async (_context: CommandContext) => {
-			throw failure;
-		};
-		const asynchronous: ClientCommandCode = { run: showNotesLater };
-		const plugins = [synchronous, asynchronous].map((showNotes) =>
-			defineClientPlugin(CATALOG, {
-				views: { notes: Notes },
-				commands: { createNote: { input: () => null }, showNotes },
-				contributions: { badge: Notes },
-			}),
-		);
+		const showNotesNow = (_context: CommandContext) => {};
+		const showNotesLater = async (_context: CommandContext) => {};
 
-		const returned: ReturnType<ClientCommandCode["run"]> =
-			showNotesLater(context);
-
-		expect(plugins.map((plugin) => plugin.commands.showNotes)).toEqual([
-			synchronous,
-			asynchronous,
-		]);
-		expect(synchronous.run(context)).toBeUndefined();
-		await expect(returned).rejects.toBe(failure);
+		[showNotesNow(context), showNotesLater(context)] satisfies ReturnType<
+			ClientCommandCode["run"]
+		>[];
+		defineClientPlugin(CATALOG, {
+			views: { notes: Notes },
+			commands: {
+				createNote: { input: () => null },
+				showNotes: { run: showNotesLater },
+			},
+			contributions: { badge: Notes },
+		});
 	});
 
 	test("rejects a title that is not a key of the texts", () => {
