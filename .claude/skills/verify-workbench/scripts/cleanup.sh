@@ -26,7 +26,11 @@ if [ -f "$RUN_DIR/server.pid" ]; then
 	fi
 fi
 
-docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_test \
-	-c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null
+# Keep the run directory (logs, PID, state) when the drop fails, so the run can be inspected and cleaned up again.
+if ! docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d workbench_test -v ON_ERROR_STOP=1 \
+	-c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null; then
+	echo "could not drop database $DB; kept $RUN_DIR, rerun cleanup.sh $RUN_ID once Postgres is up" >&2
+	exit 1
+fi
 rm -rf "$RUN_DIR"
 echo "run $RUN_ID cleaned up (evidence kept)"

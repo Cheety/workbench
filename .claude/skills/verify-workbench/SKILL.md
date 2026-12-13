@@ -91,7 +91,7 @@ Proof standards:
 $S/cleanup.sh <run-id>
 ```
 
-Stops the server by its recorded PID, drops `workbench_verify_<run-id>`, removes `/tmp/verify-workbench/<run-id>/`. It signals the PID only if that process runs `packages/core/src/main.ts` (`/proc/<pid>/cmdline`) and was started with this run's `DATABASE_URL=…/workbench_verify_<run-id>` (`/proc/<pid>/environ`): every Workbench server in every worktree runs `main.ts`, and the PID of a dead server can be reused. It never kills by process name, never touches the evidence directory and never runs `docker compose down`. Run it after every failed attempt too.
+Stops the server by its recorded PID, drops `workbench_verify_<run-id>`, removes `/tmp/verify-workbench/<run-id>/`. It signals the PID only if that process runs `packages/core/src/main.ts` (`/proc/<pid>/cmdline`) and was started with this run's `DATABASE_URL=…/workbench_verify_<run-id>` (`/proc/<pid>/environ`): every Workbench server in every worktree runs `main.ts`, and the PID of a dead server can be reused. If the database cannot be dropped (for example Postgres is down), it keeps the run directory, prints the error and exits non-zero; rerun it once Postgres is up. It never kills by process name, never touches the evidence directory and never runs `docker compose down`. Run it after every failed attempt too.
 
 ## Helpers
 
