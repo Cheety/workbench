@@ -3,9 +3,14 @@ import { z } from "zod";
 import { Secret } from "./config.ts";
 import {
 	ARGON2ID_PASSWORD_CHECKS,
+	createSessions,
 	createSessionsWithPasswordChecks,
 } from "./sessions.ts";
-import { type ApiInstance, startApiInstance } from "./testing/api-instance.ts";
+import {
+	API_INSTANCE_WORKSPACE,
+	type ApiInstance,
+	startApiInstance,
+} from "./testing/api-instance.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
 const PASSWORD = "correct horse battery staple";
@@ -565,6 +570,26 @@ describe("the session of a logged-in user", () => {
 	});
 });
 
+const createdInvitation = z.object({ token: z.string() });
+
+async function createInvitation(
+	api: ApiInstance,
+	adminToken: string,
+): Promise<z.infer<typeof createdInvitation>> {
+	const response = await api.post(
+		"/api/operations/core.createInvitation",
+		JSON.stringify({
+			workspace: API_INSTANCE_WORKSPACE,
+			role: "editor",
+			validDays: 7,
+		}),
+		{ Authorization: `Bearer ${adminToken}` },
+	);
+	return createdInvitation.parse(await response.json());
+}
+
+const storedPasswordHash = z.object({ password_hash: z.string() });
+
 describe("the password checks of logins", () => {
 	test("refuses a login without checking its password while one check runs and another waits", async () => {
 		const api = await startInstance();
@@ -655,9 +680,32 @@ describe("the password checks of logins", () => {
 		expect(hashOfNoUser).toStartWith(PRODUCTION_ARGON2ID_PREFIX);
 	});
 
-	test("hash the password of a redeemed invitation at the production Argon2id cost", async () => {
-		const hash = await ARGON2ID_PASSWORD_CHECKS.hash(PASSWORD);
+	test("stores the password of a redeemed invitation at the Argon2id cost of production", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token);
+		const sessions = await createSessions({
+			sql: api.database.sql,
+			now: () => new Date("2026-11-26T08:00:00.000Z"),
+			newId: () => crypto.randomUUID(),
+			newSessionToken: () => new Secret("wbs_redeemed-invitation"),
+		});
 
-		expect(hash).toStartWith(PRODUCTION_ARGON2ID_PREFIX);
+		const redeemed = await sessions.redeemInvitation(
+			{
+				token: new Secret(invitation.token),
+				name: "carol",
+				password: new Secret(PASSWORD),
+			},
+			recordingLogger().logger,
+		);
+
+		expect(redeemed).toMatchObject({ loggedIn: true });
+		const stored = storedPasswordHash.array().parse(
+			await api.database.sql`
+				SELECT password_hash FROM core.users WHERE name = ${"carol"}`,
+		);
+		expect(stored).toHaveLength(1);
+		expect(stored[0]?.password_hash).toStartWith(PRODUCTION_ARGON2ID_PREFIX);
 	});
 });
