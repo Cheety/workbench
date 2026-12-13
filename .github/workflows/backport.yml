@@ -1,0 +1,30 @@
+name: backport
+
+on:
+  pull_request:
+    types: [closed, labeled]
+
+permissions: {}
+
+jobs:
+  backport:
+    if: >-
+      github.event.pull_request.merged
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (
+        (github.event.action == 'closed' && contains(toJSON(github.event.pull_request.labels.*.name), '"backport '))
+        || (github.event.action == 'labeled' && startsWith(github.event.label.name, 'backport '))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # The action pushes the backport branch with the credentials checkout leaves behind.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+      - uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f
+        with:
+          label_pattern: ^backport ([^ ]+)$
