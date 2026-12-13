@@ -15,6 +15,11 @@ const PASSWORD = "correct horse battery staple";
 
 const NOT_STOPPED = new AbortController().signal;
 
+// Each run of the command that creates a user starts a process, migrates the
+// core schema and hashes with the Argon2id of production; under load that
+// alone takes up to 5 s, so each run gets the default timeout of a test.
+const COMMAND_RUN_TIMEOUT_MS = 5_000;
+
 const databases: FreshDatabase[] = [];
 
 afterEach(async () => {
@@ -55,30 +60,34 @@ const createdUser = z.object({ user: z.uuid() });
 const storedUser = z.object({ name: z.string(), password_hash: z.string() });
 
 describe("creating a user by command", () => {
-	test("reads the password from standard input and stores only its Argon2id hash", async () => {
-		const database = await freshDatabase();
+	test(
+		"reads the password from standard input and stores only its Argon2id hash",
+		async () => {
+			const database = await freshDatabase();
 
-		const run = await runCommand(
-			database.url,
-			["--name", "admin"],
-			`${PASSWORD}\n`,
-		);
+			const run = await runCommand(
+				database.url,
+				["--name", "admin"],
+				`${PASSWORD}\n`,
+			);
 
-		expect(run.exitCode).toBe(0);
-		const { user } = createdUser.parse(JSON.parse(run.stdout));
-		const [row] = await database.sql`
+			expect(run.exitCode).toBe(0);
+			const { user } = createdUser.parse(JSON.parse(run.stdout));
+			const [row] = await database.sql`
 			SELECT name, password_hash FROM core.users WHERE id = ${user}`;
-		const stored = storedUser.parse(row);
-		expect(stored.name).toBe("admin");
-		expect(stored.password_hash).toStartWith("$argon2id$");
-		expect(
-			JSON.stringify(await database.sql`SELECT * FROM core.users`),
-		).not.toContain(PASSWORD);
-		expect(await Bun.password.verify(PASSWORD, stored.password_hash)).toBe(
-			true,
-		);
-		expect(run.stderr).not.toContain(PASSWORD);
-	});
+			const stored = storedUser.parse(row);
+			expect(stored.name).toBe("admin");
+			expect(stored.password_hash).toStartWith("$argon2id$");
+			expect(
+				JSON.stringify(await database.sql`SELECT * FROM core.users`),
+			).not.toContain(PASSWORD);
+			expect(await Bun.password.verify(PASSWORD, stored.password_hash)).toBe(
+				true,
+			);
+			expect(run.stderr).not.toContain(PASSWORD);
+		},
+		2 * COMMAND_RUN_TIMEOUT_MS,
+	);
 
 	test.each([
 		{ case: "a password of 14 characters", password: "a".repeat(14) },
@@ -103,21 +112,25 @@ describe("creating a user by command", () => {
 		},
 	);
 
-	test("aborts with exit code 1 when the name is taken", async () => {
-		const database = await freshDatabase();
-		await runCommand(database.url, ["--name", "admin"], `${PASSWORD}\n`);
+	test(
+		"aborts with exit code 1 when the name is taken",
+		async () => {
+			const database = await freshDatabase();
+			await runCommand(database.url, ["--name", "admin"], `${PASSWORD}\n`);
 
-		const run = await runCommand(
-			database.url,
-			["--name", "admin"],
-			`another ${PASSWORD}\n`,
-		);
+			const run = await runCommand(
+				database.url,
+				["--name", "admin"],
+				`another ${PASSWORD}\n`,
+			);
 
-		expect(run.exitCode).toBe(1);
-		expect(run.stdout).toBe("");
-		expect(run.stderr).toContain('"message":"user not created"');
-		expect(run.stderr).toContain('"reason":"name_taken"');
-	});
+			expect(run.exitCode).toBe(1);
+			expect(run.stdout).toBe("");
+			expect(run.stderr).toContain('"message":"user not created"');
+			expect(run.stderr).toContain('"reason":"name_taken"');
+		},
+		3 * COMMAND_RUN_TIMEOUT_MS,
+	);
 
 	test.each([
 		{ case: "no name", args: [] },
