@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Start an isolated Workbench instance for verification and print its run state.
+#
+#   launch.sh [run-id]
+#
+# Creates its own database in the shared dev Postgres, builds client and built-in
+# sources into the run directory, creates an admin account, starts the server as a
+# detached daemon (own session, survives this shell) and waits until it is usable.
+# Never runs `docker compose down`; the dev Postgres is shared across worktrees.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+export PATH="$HOME/.bun/bin:$PATH"
+cd "$REPO"
+
+RUN_ID="${1:-v$(date +%s)$$}"
+[[ "$RUN_ID" =~ ^[a-z0-9]+$ ]] || { echo "run-id must match [a-z0-9]+" >&2; exit 2; }
+RUN_DIR="/tmp/verify-workbench/$RUN_ID"
+DB="workbench_verify_$RUN_ID"
+COMPOSE=(docker compose -f compose.dev.yaml)
+PSQL=("${COMPOSE[@]}" exec -T postgres psql -U workbench -v ON_ERROR_STOP=1)
+# Fixed, test-only key of docs/verification.md; it guards nothing outside this throwaway database.
+SECRETS_KEY="dmVyaWZ5LXNlY3JldHMta2V5LW9mLXdvcmtiZW5jaCE="
+
+[ ! -e "$RUN_DIR" ] || { echo "run $RUN_ID already exists: $RUN_DIR" >&2; exit 2; }
+mkdir -p "$RUN_DIR"
+chmod 700 "$RUN_DIR"
+
+# Every failure after this point removes what this run created, never anything else.
+cleanup_on_failure() {
+	echo "launch failed; cleaning up run $RUN_ID" >&2
+	"$(dirname "${BASH_SOURCE[0]}")/cleanup.sh" "$RUN_ID" >&2 || true
+}
+trap cleanup_on_failure ERR
+
+"${COMPOSE[@]}" up --detach --wait >/dev/null
+"${PSQL[@]}" -d workbench_test -c "CREATE DATABASE $DB" >/dev/null
+
+PORT=""
+for candidate in $(seq 3200 3299); do
+	if ! ss -ltn "sport = :$candidate" | grep -q LISTEN; then PORT="$candidate"; break; fi
+done
+[ -n "$PORT" ] || { echo "no free port in 3200-3299" >&2; exit 1; }
+
+CLIENT_DIRECTORY="$RUN_DIR/client"
+BUILT_IN_SOURCES_DIRECTORY="$RUN_DIR/sources"
+PLUGIN_CACHE_DIRECTORY="$RUN_DIR/plugin-cache"
+DATABASE_URL="postgres://workbench:workbench@127.0.0.1:54329/$DB"
+
+CLIENT_DIRECTORY="$CLIENT_DIRECTORY" BUILT_IN_SOURCES_DIRECTORY="$BUILT_IN_SOURCES_DIRECTORY" \
+	bun run build > "$RUN_DIR/build.log" 2>&1
+
+(umask 077; openssl rand -hex 16 > "$RUN_DIR/password")
+DATABASE_URL="$DATABASE_URL" SECRETS_KEY="$SECRETS_KEY" \
+	bun run --silent create-user --name admin < "$RUN_DIR/password" > "$RUN_DIR/user.json" 2> "$RUN_DIR/create-user.log"
+ADMIN_ID="$(sed -E 's/.*"user":"([^"]+)".*/\1/' "$RUN_DIR/user.json")"
+
+cat > "$RUN_DIR/state.env" <<STATE
+RUN_ID=$RUN_ID
+RUN_DIR=$RUN_DIR
+REPO=$REPO
+DB=$DB
+DATABASE_URL=$DATABASE_URL
+PORT=$PORT
+URL=http://localhost:$PORT/
+ADMIN_NAME=admin
+ADMIN_ID=$ADMIN_ID
+PASSWORD_FILE=$RUN_DIR/password
+AUTH_FILE=$RUN_DIR/auth.json
+SERVER_LOG=$RUN_DIR/server.log
+SERVER_PID_FILE=$RUN_DIR/server.pid
+STATE
+
+# setsid gives the server its own session: it outlives this shell and is stopped by PID, not by name.
+# The PID file holds the PID of the exec'd bun process.
+start_server() {
+	: > "$RUN_DIR/server.log"
+	DATABASE_URL="$DATABASE_URL" SECRETS_KEY="$SECRETS_KEY" PORT="$PORT" INSTANCE_ADMIN_USERS="$ADMIN_ID" \
+		CLIENT_DIRECTORY="$CLIENT_DIRECTORY" BUILT_IN_SOURCES_DIRECTORY="$BUILT_IN_SOURCES_DIRECTORY" \
+		PLUGIN_CACHE_DIRECTORY="$PLUGIN_CACHE_DIRECTORY" \
+		setsid bash -c 'echo $$ > "$0"; exec bun packages/core/src/main.ts' "$RUN_DIR/server.pid" \
+		> "$RUN_DIR/server.log" 2>&1 < /dev/null &
+	for _ in $(seq 1 120); do
+		grep -q '"message":"instance started"' "$RUN_DIR/server.log" 2>/dev/null && break
+		sleep 0.5
+	done
+	grep -q '"message":"instance started"' "$RUN_DIR/server.log" || { echo "no 'instance started' in $RUN_DIR/server.log" >&2; tail -5 "$RUN_DIR/server.log" >&2; return 1; }
+	[ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/health/ready")" = 200 ] || { echo "health/ready is not 200" >&2; return 1; }
+}
+
+stop_server() {
+	local pid
+	pid="$(cat "$RUN_DIR/server.pid")"
+	kill -TERM "$pid"
+	for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.5; done
+	echo "server $pid did not stop" >&2
+	return 1
+}
+
+# First start installs the built-in plugins; only workbench/default-layout is active afterwards.
+# Verification scaffolding: activate workbench/reference (what an admin does on /?page=plugins) and restart,
+# so its views, commands and setting exist. The plugin-administration feature exercises the real activation path.
+# workbench/tasks has no client part and stays inactive.
+start_server
+stop_server
+"${PSQL[@]}" -d "$DB" -c "UPDATE core.plugins SET active = true WHERE publisher = 'workbench' AND name = 'reference'" >/dev/null
+start_server
+
+# Scaffolding: the shell has no screen to create a workspace, so create "Verify" and make admin its owner
+# through the same operations an operator would call. Without it the admin is in no workspace and notes,
+# the workspace bar and workspace settings have nothing to show.
+API="http://localhost:$PORT/api"
+LOGIN="$(curl -si -X POST "$API/session" -H 'Content-Type: application/json' \
+	-d "{\"name\":\"admin\",\"password\":\"$(cat "$RUN_DIR/password")\"}")"
+COOKIE="$(printf '%s' "$LOGIN" | grep -i '^set-cookie' | sed -E 's/.*(__Host-workbench-session=[^;]+).*/\1/')"
+CSRF="$(printf '%s' "$LOGIN" | tail -1 | sed -E 's/.*"csrfToken":"([^"]+)".*/\1/')"
+operation() { # operation <path-under-api> <json>
+	curl -sf -X POST "$API/$1" -H "Cookie: $COOKIE" -H "X-CSRF-Token: $CSRF" -d "$2"
+}
+WORKSPACE_ID="$(operation operations/core.createWorkspace '{"name":"Verify"}' | sed -E 's/.*"id":"([^"]+)".*/\1/')"
+operation "workspaces/$WORKSPACE_ID/operations/core.grantMembership" \
+	"{\"actor\":{\"kind\":\"user\",\"id\":\"$ADMIN_ID\"},\"role\":\"owner\"}" > "$RUN_DIR/membership.json"
+echo "WORKSPACE_ID=$WORKSPACE_ID" >> "$RUN_DIR/state.env"
+
+trap - ERR
+echo "run $RUN_ID ready: http://localhost:$PORT/  (state: $RUN_DIR/state.env)"
