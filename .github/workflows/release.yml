@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -18,6 +19,7 @@ jobs:
 
   build:
     needs: ci
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -113,16 +115,24 @@ jobs:
         run: |
           latest=false
           minor=false
+          channel=
+          released="$(git tag --list 'v*' --sort=-v:refname)"
           if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
             line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
-            released="$(git tag --list 'v*' --sort=-v:refname)"
             highest="$(grep --max-count=1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$released")"
             highest_in_line="$(grep --max-count=1 -E "^${line//./\\.}\.[0-9]+$" <<<"$released")"
             if [ "$highest" = "$GITHUB_REF_NAME" ]; then latest=true; fi
             if [ "$highest_in_line" = "$GITHUB_REF_NAME" ]; then minor=true; fi
+          elif [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]; then
+            kind="${BASH_REMATCH[1]}"
+            highest_of_kind="$(grep --max-count=1 -E "^v[0-9]+\.[0-9]+\.[0-9]+-$kind\.[0-9]+$" <<<"$released")"
+            if [ "$highest_of_kind" = "$GITHUB_REF_NAME" ]; then channel="$kind"; fi
           fi
-          echo "latest=$latest" >>"$GITHUB_OUTPUT"
-          echo "minor=$minor" >>"$GITHUB_OUTPUT"
+          {
+            echo "latest=$latest"
+            echo "minor=$minor"
+            echo "channel=$channel"
+          } >>"$GITHUB_OUTPUT"
       - id: metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302
         with:
@@ -132,6 +142,8 @@ jobs:
             type=edge,branch=main
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ steps.versions.outputs.minor }}
+            type=raw,value=stable,enable=${{ steps.versions.outputs.latest }}
+            type=raw,value=${{ steps.versions.outputs.channel }},enable=${{ steps.versions.outputs.channel != '' }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io

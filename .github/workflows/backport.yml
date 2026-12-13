@@ -1,0 +1,68 @@
+name: backport
+
+# A merged pull request labelled `backport release/X.Y.x` gets a cherry-pick pull request against
+# that maintenance branch (docs/release.md). A label set before the merge is handled on `closed`, one
+# added afterwards on `labeled`; a `labeled` run backports only to the branch of the label just
+# added, so targets of earlier labels are not processed twice. Only pull requests from this
+# repository are handled, because `pull_request` runs from forks get no secrets.
+on:
+  pull_request:
+    types: [closed, labeled]
+
+permissions: {}
+
+jobs:
+  backport:
+    if: >-
+      github.event.pull_request.merged
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (
+        (github.event.action == 'closed' && contains(toJSON(github.event.pull_request.labels.*.name), '"backport '))
+        || (github.event.action == 'labeled' && startsWith(github.event.label.name, 'backport '))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # The action reads all labels of the pull request. On `labeled` its pattern is disabled and it
+      # gets only the branch of the new label; a label that is not `backport <branch>` fails the run.
+      - id: targets
+        env:
+          EVENT_ACTION: ${{ github.event.action }}
+          ADDED_LABEL: ${{ github.event.label.name }}
+        run: |
+          if [[ "$EVENT_ACTION" != labeled ]]; then
+            {
+              echo "label_pattern=^backport ([^ ]+)$"
+              echo "target_branches="
+            } >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$ADDED_LABEL" =~ ^backport\ ([^ ]+)$ ]]; then
+            echo "::error::Label '$ADDED_LABEL' does not match 'backport <branch>'."
+            exit 1
+          fi
+          {
+            echo "label_pattern="
+            echo "target_branches=${BASH_REMATCH[1]}"
+          } >>"$GITHUB_OUTPUT"
+      # The release app token, not the GITHUB_TOKEN, so that the backport pull request starts ci.
+      # A missing RELEASE_APP_ID or RELEASE_APP_PRIVATE_KEY fails this step.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      # The action pushes the backport branch with the credentials checkout leaves behind.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f
+        with:
+          github_token: ${{ steps.app-token.outputs.token }}
+          label_pattern: ${{ steps.targets.outputs.label_pattern }}
+          target_branches: ${{ steps.targets.outputs.target_branches }}

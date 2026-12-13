@@ -9,6 +9,7 @@ on:
       - "ui-v[0-9]+.[0-9]+.[0-9]+-*"
       - "build-v[0-9]+.[0-9]+.[0-9]+"
       - "build-v[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -24,6 +25,7 @@ jobs:
 
   publish:
     needs: ci
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

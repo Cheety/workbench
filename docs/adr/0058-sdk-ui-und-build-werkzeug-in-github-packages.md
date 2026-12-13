@@ -76,6 +76,8 @@ Die Pakete beginnen bei `0.1.0`. Solange die Instanz noch nicht aus Quellen inst
 
 ## Veröffentlichen
 
+Überholt durch ADR-0081: Die Tags `sdk-v…`, `ui-v…` und `build-v…` entstehen beim Merge eines Release-PRs von release-please; SDK und UI tragen dabei die Version des Tags `vX.Y.Z`. Die Tags entstehen mit dem Token einer GitHub App und starten `publish-packages.yml` über den Push-Trigger; `workflow_dispatch` erlaubt, eine Version von Hand erneut zu veröffentlichen.
+
 Ein eigener Workflow `.github/workflows/publish-packages.yml` veröffentlicht, getrennt von `release.yml`, das die Images baut. Er startet bei einem Tag `<paket>-v<version>` (`sdk-v0.1.0`, `ui-v0.1.0`, `build-v0.1.0`) und
 
 1. ruft wie `release.yml` den CI-Workflow auf,

@@ -1,0 +1,70 @@
+name: release-please
+
+on:
+  push:
+    branches: [main, "release/[0-9]+.[0-9]+.x"]
+
+permissions: {}
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+# Release PRs and tags are created with an installation token of the release app, not with the
+# GITHUB_TOKEN: only then do they start ci on the release PR and the tag-push workflows
+# release.yml and publish-packages.yml. A missing RELEASE_APP_ID or RELEASE_APP_PRIVATE_KEY fails
+# the token step instead of falling back to the GITHUB_TOKEN.
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      workbench-released: ${{ steps.release.outputs.release_created == 'true' }}
+      workbench-version: ${{ steps.release.outputs.version }}
+      workbench-sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+      - id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: ${{ github.ref_name }}
+
+  tag-sdk-and-ui:
+    needs: release-please
+    if: needs.release-please.outputs.workbench-released == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      # The tags start publish-packages.yml like a pushed tag, because the app token creates them.
+      - name: Tag SDK and UI with the version of the workbench
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ needs.release-please.outputs.workbench-version }}
+          SHA: ${{ needs.release-please.outputs.workbench-sha }}
+        run: |
+          for package in sdk ui; do
+            tag="$package-v$VERSION"
+            existing="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")"
+            if [ -z "$existing" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" --field ref="refs/tags/$tag" --field sha="$SHA" >/dev/null
+            elif [ "$existing" != "$SHA" ]; then
+              echo "::error::$tag already points to $existing instead of $SHA"
+              exit 1
+            fi
+          done
