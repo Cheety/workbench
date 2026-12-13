@@ -69,12 +69,12 @@ describe("the list of sources", () => {
 });
 
 describe("the form that adds a source", () => {
-	test("asks for the token in a password field that is never filled in", () => {
+	test("asks for the token in a password field that no saved password fills in", () => {
 		const tokenField = /<input[^>]*name="token"[^>]*>/.exec(markupOf([]))?.[0];
 
 		expect([
 			tokenField?.includes('type="password"'),
-			tokenField?.includes('autoComplete="off"'),
+			tokenField?.includes('autoComplete="new-password"'),
 			tokenField?.includes('maxLength="4096"'),
 			tokenField?.includes("value="),
 		]).toEqual([true, true, true, false]);

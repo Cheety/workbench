@@ -19,7 +19,7 @@ const ACME: Source = {
 	plugins: [],
 };
 
-function textOf(source: Source): string {
+function markupOf(source: Source): string {
 	return renderToStaticMarkup(
 		<ChangeSourceTokenDialog
 			dialog={{ current: null }}
@@ -27,7 +27,11 @@ function textOf(source: Source): string {
 			messages={SHELL_MESSAGES.en}
 			onConfirm={async () => ({ kind: "changed" })}
 		/>,
-	)
+	);
+}
+
+function textOf(source: Source): string {
+	return markupOf(source)
 		.replaceAll(/<[^>]+>/g, " ")
 		.replaceAll(/\s+/g, " ");
 }
@@ -41,6 +45,17 @@ describe("the dialog that changes the token of a source", () => {
 		expect(textOf({ ...ACME, hasToken: false })).toContain(
 			"Set a token for the source acme",
 		);
+	});
+
+	test("asks for the token in a password field that no saved password fills in", () => {
+		const tokenField = /<input[^>]*name="token"[^>]*>/.exec(
+			markupOf(ACME),
+		)?.[0];
+
+		expect([
+			tokenField?.includes('type="password"'),
+			tokenField?.includes('autoComplete="new-password"'),
+		]).toEqual([true, true]);
 	});
 
 	test("shows why the source rejected the new token", () => {

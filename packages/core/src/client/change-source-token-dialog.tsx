@@ -211,7 +211,7 @@ function SourceTokenForm({
 					type="password"
 					required
 					autoFocus
-					autoComplete="off"
+					autoComplete="new-password"
 					spellCheck={false}
 					autoCapitalize="off"
 					maxLength={MAX_SOURCE_TOKEN_LENGTH}
