@@ -11,7 +11,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
-import { type Browser, chromium, type Page, type Route } from "playwright";
+import {
+	type Browser,
+	chromium,
+	type Locator,
+	type Page,
+	type Route,
+} from "playwright";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
@@ -71,6 +77,15 @@ const GALLERY_OFFER = JSON.stringify({
 	],
 	signature: null,
 });
+
+const PRIVATE_OFFER = JSON.stringify({
+	format: 1,
+	publisher: "globex",
+	plugins: [],
+	signature: null,
+});
+
+const PRIVATE_SOURCE_TOKEN = "globex-read-token";
 
 const NOTES = "acme/notes";
 
@@ -137,6 +152,12 @@ const UPDATES_CHECK = "**/api/operations/core.checkForUpdates";
 const PLUGIN_DEACTIVATION = "**/api/operations/core.deactivatePlugin";
 
 const INSTALLED_PLUGINS = "**/api/operations/core.listInstalledPlugins";
+
+const SOURCE_TOKEN_CHANGE = "**/api/operations/core.changeSourceToken";
+
+const PRIVATE_SOURCE_ADDITION = "**/api/operations/core.addPrivateSource";
+
+const SOURCE_REMOVAL = "**/api/operations/core.removeSource";
 
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -411,6 +432,20 @@ function startGallerySource(): FakeSource {
 	return source;
 }
 
+function startPrivateSource(): FakeSource {
+	const source = startFakeSource();
+	fakeSources.push(source);
+	source.serve(SOURCE_FILE, PRIVATE_OFFER);
+	source.requireToken(PRIVATE_SOURCE_TOKEN);
+	return source;
+}
+
+async function submitPrivateSource(page: Page, url: URL): Promise<void> {
+	await page.getByLabel("URL of a workbench-source.json").fill(url.href);
+	await page.getByLabel("Token (optional)").fill(PRIVATE_SOURCE_TOKEN);
+	await page.getByLabel("Token (optional)").press("Enter");
+}
+
 async function startOn({
 	database,
 	instanceAdminId,
@@ -553,6 +588,20 @@ async function untilAvailablePluginsListed(page: Page): Promise<void> {
 		.getByRole("table", { name: "Available plugins" })
 		.getByRole("cell", { name: GALLERY_VERSION, exact: true })
 		.waitFor();
+}
+
+function sourcesOf(page: Page): Locator {
+	return page.getByRole("region", { name: "Sources" });
+}
+
+async function listedSources(page: Page): Promise<string[][]> {
+	const items = sourcesOf(page).getByRole("listitem");
+	return Promise.all(
+		(await items.all()).map(async (item) => [
+			(await item.getByRole("heading").textContent()) ?? "",
+			(await item.locator("dd").textContent()) ?? "",
+		]),
+	);
 }
 
 async function rowsOf(page: Page, table: string): Promise<string[][]> {
@@ -823,7 +872,7 @@ describe("the plugin administration in a browser", () => {
 
 			await untilAvailablePluginsListed(page);
 			expect({
-				sources: (await rowsOf(page, "Sources")).map((row) => row.slice(0, 2)),
+				sources: await listedSources(page),
 				available: await rowsOf(page, "Available plugins"),
 				violations: await wcagViolations(page),
 			}).toEqual({
@@ -1017,13 +1066,11 @@ describe("the plugin administration in a browser", () => {
 				source.urlOf("broken/workbench-source.json"),
 			);
 
-			await page
-				.getByRole("status")
+			await sourcesOf(page)
+				.getByRole("alert")
 				.getByText("The source answered with a server error.")
 				.waitFor();
-			expect(await page.getByRole("table", { name: "Sources" }).count()).toBe(
-				0,
-			);
+			expect(await listedSources(page)).toEqual([]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
@@ -1053,12 +1100,8 @@ describe("the plugin administration in a browser", () => {
 			await page
 				.getByRole("button", { name: "Change URL of the source acme" })
 				.click();
-			await page
-				.getByRole("table", { name: "Sources" })
-				.getByRole("cell", {
-					name: source.urlOf(MOVED_SOURCE_FILE).href,
-					exact: true,
-				})
+			await sourcesOf(page)
+				.getByText(source.urlOf(MOVED_SOURCE_FILE).href, { exact: true })
 				.waitFor();
 
 			await page
@@ -1068,11 +1111,11 @@ describe("the plugin administration in a browser", () => {
 			await updatesOf(page, GALLERY).getByText("No more updates").waitFor();
 			expect({
 				updatesBeforeRemoving,
-				sources: await page.getByRole("table", { name: "Sources" }).count(),
+				sources: await listedSources(page),
 				galleryState: await stateOf(page, GALLERY).textContent(),
 			}).toEqual({
 				updatesBeforeRemoving: "",
-				sources: 0,
+				sources: [],
 				galleryState: "Inactive",
 			});
 		},
@@ -1136,7 +1179,8 @@ describe("the plugin administration in a browser", () => {
 			const heldCheck = Promise.withResolvers<Route>();
 			await page.route(UPDATES_CHECK, (route) => heldCheck.resolve(route));
 			await page.route(PLUGIN_DEACTIVATION, (route) => route.abort());
-			const status = page.getByRole("status");
+			// The sources section has a status of its own after the page's.
+			const status = page.getByRole("status").first();
 			await page.getByRole("button", { name: "Check for updates" }).click();
 			const check = await heldCheck.promise;
 			await page
@@ -1152,6 +1196,133 @@ describe("the plugin administration in a browser", () => {
 			await (await listedAfterTheCheck).finished();
 			expect(await status.textContent()).toContain(
 				`The plugin ${REFERENCE} could not be changed.`,
+			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps a token dialog checking when a check the admin left with Esc succeeds afterwards",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			const heldChecks = [
+				Promise.withResolvers<Route>(),
+				Promise.withResolvers<Route>(),
+			];
+			let receivedChecks = 0;
+			await page.route(SOURCE_TOKEN_CHANGE, (route) => {
+				heldChecks[receivedChecks]?.resolve(route);
+				receivedChecks += 1;
+			});
+			const dialog = page.getByRole("dialog", {
+				name: "Set a token for the source acme",
+			});
+			const setToken = page.getByRole("button", {
+				name: "Set token (source acme)",
+			});
+			await setToken.click();
+			await dialog.getByLabel("New token").fill("first-token");
+			await dialog.getByLabel("New token").press("Enter");
+			const leftCheck = await heldChecks[0]?.promise;
+			await page.keyboard.press("Escape");
+			await dialog.waitFor({ state: "hidden" });
+			await setToken.click();
+			await dialog.getByLabel("New token").fill("second-token");
+			await dialog.getByLabel("New token").press("Enter");
+			await heldChecks[1]?.promise;
+
+			await leftCheck?.continue();
+
+			await page
+				.getByRole("status")
+				.getByText(
+					"The token of the source acme is changed; the instance fetches the source with it from now on.",
+				)
+				.waitFor();
+			expect({
+				isOpen: await dialog.isVisible(),
+				button: await dialog
+					.getByRole("button", { name: "Checking the token…" })
+					.count(),
+			}).toEqual({ isOpen: true, button: 1 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps adding a private source while the admin removes another source",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const privateSource = startPrivateSource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			const heldAddition = Promise.withResolvers<Route>();
+			await page.route(PRIVATE_SOURCE_ADDITION, (route) =>
+				heldAddition.resolve(route),
+			);
+			await submitPrivateSource(page, privateSource.urlOf(SOURCE_FILE));
+			await heldAddition.promise;
+
+			await page
+				.getByRole("button", { name: "Remove the source acme" })
+				.click();
+
+			await page.getByText("No source has been added yet.").waitFor();
+			expect({
+				isBusy: await page
+					.locator("form")
+					.filter({ has: page.getByLabel("Token (optional)") })
+					.getAttribute("aria-busy"),
+				status: await page
+					.getByRole("status")
+					.filter({ hasText: "Fetching the source with the token…" })
+					.count(),
+			}).toEqual({ isBusy: "true", status: 1 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps saying that the sources could not be changed when an earlier private source is added afterwards",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const privateSource = startPrivateSource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			const heldAddition = Promise.withResolvers<Route>();
+			await page.route(PRIVATE_SOURCE_ADDITION, (route) =>
+				heldAddition.resolve(route),
+			);
+			await page.route(SOURCE_REMOVAL, (route) => route.abort());
+			await submitPrivateSource(page, privateSource.urlOf(SOURCE_FILE));
+			const addition = await heldAddition.promise;
+			await page
+				.getByRole("button", { name: "Remove the source acme" })
+				.click();
+			const alert = sourcesOf(page).getByRole("alert").first();
+			await alert.getByText("The sources could not be changed.").waitFor();
+
+			await addition.continue();
+
+			await sourcesOf(page)
+				.getByRole("heading", { name: "globex", exact: true })
+				.waitFor();
+			expect(await alert.textContent()).toContain(
+				"The sources could not be changed.",
 			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,

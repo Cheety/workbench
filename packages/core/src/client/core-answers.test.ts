@@ -18,7 +18,7 @@ import {
 	listedRegistrations,
 	NO_REGISTRATIONS,
 } from "../plugin-registrations.ts";
-import { listedSources } from "../plugin-sources.ts";
+import { listedSources, sourceSummary } from "../plugin-sources.ts";
 import {
 	uninstallationPreview,
 	uninstalledPlugin,
@@ -41,6 +41,7 @@ import {
 	downgradedPluginSchema,
 	installedFromSourceSchema,
 	installedPluginsSchema,
+	sourceSummarySchema,
 	sourcesSchema,
 	uninstallationPreviewSchema,
 	uninstalledSchema,
@@ -84,6 +85,9 @@ const PAIRS: readonly AnswerPair[] = [
 		installedPlugins,
 	),
 	parsedBy(sourcesSchema, "core.listSources", listedSources),
+	parsedBy(sourceSummarySchema, "core.addSource", sourceSummary),
+	parsedBy(sourceSummarySchema, "core.addPrivateSource", sourceSummary),
+	parsedBy(sourceSummarySchema, "core.changeSourceToken", sourceSummary),
 	parsedBy(installedFromSourceSchema, "core.installPlugin", installedPlugin),
 	parsedBy(
 		uninstallationPreviewSchema,
