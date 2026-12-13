@@ -80,13 +80,10 @@ describe("the form that adds a source", () => {
 		]).toEqual([true, true, true, false]);
 	});
 
-	test("holds the form while the source is fetched", () => {
+	test("says that the source is fetched with the token", () => {
 		const markup = markupOf([], { kind: "adding", access: "private" });
 
-		expect([
-			markup.includes('aria-busy="true"'),
-			textOf(markup).includes("Fetching the source with the token…"),
-		]).toEqual([true, true]);
+		expect(textOf(markup)).toContain("Fetching the source with the token…");
 	});
 });
 

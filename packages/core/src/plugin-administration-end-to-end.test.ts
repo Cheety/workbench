@@ -78,6 +78,15 @@ const GALLERY_OFFER = JSON.stringify({
 	signature: null,
 });
 
+const PRIVATE_OFFER = JSON.stringify({
+	format: 1,
+	publisher: "globex",
+	plugins: [],
+	signature: null,
+});
+
+const PRIVATE_SOURCE_TOKEN = "globex-read-token";
+
 const NOTES = "acme/notes";
 
 const NOTES_VERSION = "1.0.0";
@@ -145,6 +154,10 @@ const PLUGIN_DEACTIVATION = "**/api/operations/core.deactivatePlugin";
 const INSTALLED_PLUGINS = "**/api/operations/core.listInstalledPlugins";
 
 const SOURCE_TOKEN_CHANGE = "**/api/operations/core.changeSourceToken";
+
+const PRIVATE_SOURCE_ADDITION = "**/api/operations/core.addPrivateSource";
+
+const SOURCE_REMOVAL = "**/api/operations/core.removeSource";
 
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -417,6 +430,20 @@ function startGallerySource(): FakeSource {
 	fakeSources.push(source);
 	source.serve(SOURCE_FILE, GALLERY_OFFER);
 	return source;
+}
+
+function startPrivateSource(): FakeSource {
+	const source = startFakeSource();
+	fakeSources.push(source);
+	source.serve(SOURCE_FILE, PRIVATE_OFFER);
+	source.requireToken(PRIVATE_SOURCE_TOKEN);
+	return source;
+}
+
+async function submitPrivateSource(page: Page, url: URL): Promise<void> {
+	await page.getByLabel("URL of a workbench-source.json").fill(url.href);
+	await page.getByLabel("Token (optional)").fill(PRIVATE_SOURCE_TOKEN);
+	await page.getByLabel("Token (optional)").press("Enter");
 }
 
 async function startOn({
@@ -1224,6 +1251,79 @@ describe("the plugin administration in a browser", () => {
 					.getByRole("button", { name: "Checking the token…" })
 					.count(),
 			}).toEqual({ isOpen: true, button: 1 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps adding a private source while the admin removes another source",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const privateSource = startPrivateSource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			const heldAddition = Promise.withResolvers<Route>();
+			await page.route(PRIVATE_SOURCE_ADDITION, (route) =>
+				heldAddition.resolve(route),
+			);
+			await submitPrivateSource(page, privateSource.urlOf(SOURCE_FILE));
+			await heldAddition.promise;
+
+			await page
+				.getByRole("button", { name: "Remove the source acme" })
+				.click();
+
+			await page.getByText("No source has been added yet.").waitFor();
+			expect({
+				isBusy: await page
+					.locator("form")
+					.filter({ has: page.getByLabel("Token (optional)") })
+					.getAttribute("aria-busy"),
+				status: await page
+					.getByRole("status")
+					.filter({ hasText: "Fetching the source with the token…" })
+					.count(),
+			}).toEqual({ isBusy: "true", status: 1 });
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps saying that the sources could not be changed when an earlier private source is added afterwards",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const privateSource = startPrivateSource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			const heldAddition = Promise.withResolvers<Route>();
+			await page.route(PRIVATE_SOURCE_ADDITION, (route) =>
+				heldAddition.resolve(route),
+			);
+			await page.route(SOURCE_REMOVAL, (route) => route.abort());
+			await submitPrivateSource(page, privateSource.urlOf(SOURCE_FILE));
+			const addition = await heldAddition.promise;
+			await page
+				.getByRole("button", { name: "Remove the source acme" })
+				.click();
+			const alert = sourcesOf(page).getByRole("alert").first();
+			await alert.getByText("The sources could not be changed.").waitFor();
+
+			await addition.continue();
+
+			await sourcesOf(page)
+				.getByRole("heading", { name: "globex", exact: true })
+				.waitFor();
+			expect(await alert.textContent()).toContain(
+				"The sources could not be changed.",
+			);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

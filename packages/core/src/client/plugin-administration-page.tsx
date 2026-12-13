@@ -167,9 +167,14 @@ export function PluginAdministrationPage({
 	const [notice, setNotice] = useState<ActionNotice>({ kind: "none" });
 	const [sourcesNotice, setSourcesNotice] =
 		useState<SourcesNotice>(NO_SOURCES_NOTICE);
+	// A source being added keeps saying so until its own answer arrives.
+	const clearSourcesNotice = () =>
+		setSourcesNotice((shown) =>
+			shown.kind === "adding" ? shown : NO_SOURCES_NOTICE,
+		);
 	const { listing, list } = usePluginListing(session, channels, () => {
 		setNotice({ kind: "none" });
-		setSourcesNotice(NO_SOURCES_NOTICE);
+		clearSourcesNotice();
 	});
 	const installDialog = useRef<HTMLDialogElement>(null);
 	const [confirming, setConfirming] = useState<OfferedPlugin | null>(null);
@@ -200,7 +205,7 @@ export function PluginAdministrationPage({
 	};
 
 	const changeSources = (run: () => Promise<void>) => {
-		setSourcesNotice(NO_SOURCES_NOTICE);
+		clearSourcesNotice();
 		run().then(list, (error: unknown) => {
 			reportDefect(error, reportError);
 			setSourcesNotice({
@@ -218,16 +223,23 @@ export function PluginAdministrationPage({
 			token === null
 				? addSource(session, url)
 				: addPrivateSource(session, url, token);
-		setSourcesNotice({ kind: "adding", access });
+		const pending: SourcesNotice = { kind: "adding", access };
+		// The outcome of a change of the sources made meanwhile is not replaced
+		// by the answer of the slower fetch of a new source.
+		const answer = (answered: SourcesNotice) =>
+			setSourcesNotice((shown) =>
+				shown === pending || shown.kind === "none" ? answered : shown,
+			);
+		setSourcesNotice(pending);
 		return adding.then(
 			({ publisher }) => {
-				setSourcesNotice({ kind: "added", publisher, access });
+				answer({ kind: "added", publisher, access });
 				list();
 				return true;
 			},
 			(error: unknown) => {
 				reportDefect(error, reportError);
-				setSourcesNotice({
+				answer({
 					kind: "add_failed",
 					problemCode: problemCodeOf(error),
 					access,
@@ -238,7 +250,7 @@ export function PluginAdministrationPage({
 	};
 
 	const confirmTokenChange = (source: Source) => {
-		setSourcesNotice(NO_SOURCES_NOTICE);
+		clearSourcesNotice();
 		showModalWith(tokenDialog, () => setChangingToken(source));
 	};
 

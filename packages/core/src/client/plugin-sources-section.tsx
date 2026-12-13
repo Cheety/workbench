@@ -122,11 +122,7 @@ export function PluginSourcesSection({
 				{messages.sources}
 			</h2>
 			<p>{messages.sourcesExplained}</p>
-			<AddSourceForm
-				isAdding={notice.kind === "adding"}
-				messages={messages}
-				onAdd={onAdd}
-			/>
+			<AddSourceForm messages={messages} onAdd={onAdd} />
 			<div>
 				<div role="status">
 					{shown?.role === "status" ? <p>{shown.text}</p> : null}
@@ -177,11 +173,9 @@ export function SourcesSkeleton() {
 type TokenField = "unchecked" | "invalid";
 
 function AddSourceForm({
-	isAdding,
 	messages,
 	onAdd,
 }: {
-	readonly isAdding: boolean;
 	readonly messages: ShellMessages;
 	readonly onAdd: (url: string, token: string | null) => Promise<boolean>;
 }) {
@@ -191,6 +185,7 @@ function AddSourceForm({
 	const tokenErrorId = useId();
 	const tokenInput = useRef<HTMLInputElement>(null);
 	const [tokenField, setTokenField] = useState<TokenField>("unchecked");
+	const [isAdding, setIsAdding] = useState(false);
 	const isTokenInvalid = tokenField === "invalid";
 
 	const add = (event: FormEvent<HTMLFormElement>) => {
@@ -205,7 +200,9 @@ function AddSourceForm({
 			return;
 		}
 		setTokenField("unchecked");
+		setIsAdding(true);
 		void onAdd(url, token).then((isAdded) => {
+			setIsAdding(false);
 			if (isAdded) form.reset();
 		});
 	};
