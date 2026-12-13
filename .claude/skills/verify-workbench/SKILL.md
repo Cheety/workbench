@@ -72,7 +72,7 @@ bun $UI/responsive.ts --out "$OUT" --spec shots.json --storage-state "$AUTH"
 
 `shots.json` is `{ "themeAttr": "data-theme", "shots": [{ "name": "shell", "target": "http://localhost:<port>/" }] }`; each shot may add `actions`, `waitFor` and more (see `Shot` in the ui-kit's `lib.ts`). `capture.ts` and `a11y.ts` default to the light scheme: add `"schemes": ["light", "dark"]` to a shot for dark mode. `responsive.ts` always checks the light scheme, so it needs no theme attribute. Each tool also takes URLs instead of `--spec`.
 
-Workbench switches the theme with `data-theme="dark"` on `<html>`, not `prefers-color-scheme`: always pass `--theme-attr data-theme` (or `"themeAttr": "data-theme"` in the spec). A sign-out invalidates the stored session, so log in again after `sign-in-sign-out`.
+Workbench switches the theme with `data-theme="dark"` on `<html>`, not `prefers-color-scheme`: always pass `--theme-attr data-theme` (or `"themeAttr": "data-theme"` in the spec). A sign-out ends only the session it is sent with: `sign-in-sign-out` signs out the session it signed in itself, so a separately saved `auth.json` stays valid. Only a sign-out sent with the `auth.json` cookie, or its expiry, ends that one; `doctor.sh` checks it.
 
 ## Evidence
 
