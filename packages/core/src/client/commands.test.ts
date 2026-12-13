@@ -10,6 +10,7 @@ import {
 	resolveShortcuts,
 	runCommand,
 } from "./commands.ts";
+import { MissingChunkError } from "./plugin-chunks.ts";
 import { UnexpectedResponseError } from "./session.ts";
 
 const ADD_NOTE = commandName("acme/notes.addNote");
@@ -281,5 +282,47 @@ describe("running a command", () => {
 		const outcome = await runCommand(command, runner);
 
 		expect([outcome, reported, calls]).toEqual(["failed", [BUG], []]);
+	});
+
+	test("marks an operation command whose chunk is missing without reporting a defect or calling the operation", async () => {
+		const calls: unknown[] = [];
+		const { runner, reported } = recordingRunner(async (operation) => {
+			calls.push(operation);
+		});
+		const missingChunk = new MissingChunkError(
+			"/assets/notes-1a2b.js",
+			new TypeError("failed to fetch"),
+		);
+		const command: ShellCommand = {
+			...operationCommand(ADD_NOTE, "acme/notes.createNote"),
+			action: {
+				kind: "operation",
+				operation: "acme/notes.createNote",
+				input: () => Promise.reject(missingChunk),
+			},
+		};
+
+		const outcome = await runCommand(command, runner);
+
+		expect([outcome, reported, calls]).toEqual(["chunk_missing", [], []]);
+	});
+
+	test("marks a client command whose chunk is missing without reporting a defect", async () => {
+		const { runner, reported } = recordingRunner();
+		const missingChunk = new MissingChunkError(
+			"/assets/notes-1a2b.js",
+			new TypeError("failed to fetch"),
+		);
+		const command: ShellCommand = {
+			...clientCommand(SHOW_LIST),
+			action: {
+				kind: "client",
+				run: () => Promise.reject(missingChunk),
+			},
+		};
+
+		const outcome = await runCommand(command, runner);
+
+		expect([outcome, reported]).toEqual(["chunk_missing", []]);
 	});
 });

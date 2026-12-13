@@ -18,4 +18,4 @@ Ein Tab, der über ein Release offen bleibt, kennt die Chunk-Pfade aus dem `GET 
 ## Folgen
 
 - Jeder gescheiterte Chunk kostet eine zusätzliche `HEAD`-Anfrage.
-- Ein Command, dessen Chunk fehlt, meldet weiterhin nur, dass es gescheitert ist, ohne Neuladen anzubieten. Folgearbeit.
+- Ein Command hat keinen eigenen Platz im Layout; fehlt sein Chunk, nennt die Statusmeldung der Commands das Command vor demselben Hinweis und bietet daneben dieselbe Schaltfläche „Neu laden“ an (#169).

@@ -27,6 +27,7 @@ import { useHeld } from "./held-value.ts";
 import { LinksDialog } from "./links-dialog.tsx";
 import { Loadable, loadablesByKey, useLoadable } from "./loadable.ts";
 import { filled, SHELL_MESSAGES, type ShellMessages } from "./messages.ts";
+import type { ReloadPage } from "./plugin-chunks.ts";
 import type { Session } from "./session.ts";
 import { ShortcutsDialog } from "./shortcuts-dialog.tsx";
 import { useWindowKeyDown } from "./use-window-key-down.ts";
@@ -36,6 +37,7 @@ export type CommandCenterProps = {
 	readonly workspace: WorkspaceId | null;
 	readonly commands: readonly ShellCommand[];
 	readonly shell: CommandContext;
+	readonly reloadPage: ReloadPage;
 };
 
 const NO_OPERATIONS: ReadonlySet<string> = new Set();
@@ -59,6 +61,7 @@ const SHORTCUTS_NOT_LOADED: Announcement = { kind: "shortcuts_not_loaded" };
 const COMMAND_RUN_TEXTS: Readonly<Record<CommandOutcome, keyof ShellMessages>> =
 	{
 		done: "commandDone",
+		chunk_missing: "commandChunkMissing",
 		failed: "commandFailed",
 	};
 
@@ -116,6 +119,7 @@ export function CommandCenter({
 	workspace,
 	commands,
 	shell,
+	reloadPage,
 }: CommandCenterProps) {
 	const messages = useMessages(SHELL_MESSAGES);
 	const { ref: palette, show: showPalette } = useModalDialog();
@@ -234,6 +238,13 @@ export function CommandCenter({
 		await listedShortcuts.invalidate();
 		return answer;
 	};
+	const shownAnnouncement =
+		announcement.kind === "none" && personal.kind === "failed"
+			? SHORTCUTS_NOT_LOADED
+			: announcement;
+	const isChunkMissing =
+		shownAnnouncement.kind === "command_run" &&
+		shownAnnouncement.outcome === "chunk_missing";
 
 	return (
 		<>
@@ -264,14 +275,19 @@ export function CommandCenter({
 					{messages.links}
 				</Button>
 			)}
-			<p role="status">
-				{announcementText(
-					messages,
-					announcement.kind === "none" && personal.kind === "failed"
-						? SHORTCUTS_NOT_LOADED
-						: announcement,
-				)}
-			</p>
+			<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+				<p
+					role="status"
+					className="min-w-0 max-w-full hyphens-auto wrap-anywhere"
+				>
+					{announcementText(messages, shownAnnouncement)}
+				</p>
+				{isChunkMissing ? (
+					<Button size="sm" onClick={reloadPage}>
+						{messages.reloadPage}
+					</Button>
+				) : null}
+			</div>
 			<CommandPalette
 				dialog={palette}
 				commands={offered}

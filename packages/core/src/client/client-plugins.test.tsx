@@ -473,11 +473,16 @@ describe("the code of a client part", () => {
 	});
 
 	test.each([
-		["is missing after a release", NOT_FOUND, 0],
-		["fails to load", OK, 2],
+		[
+			"is missing after a release",
+			NOT_FOUND,
+			["chunk_missing", "chunk_missing"],
+			0,
+		],
+		["fails to load", OK, ["failed", "failed"], 2],
 	])(
-		"fails a command whose chunk %s and reports only a failed chunk as a defect",
-		async (_case, status, reports) => {
+		"reports the outcome of a command whose chunk %s and reports only a failed chunk as a defect",
+		async (_case, status, expectedOutcomes, reports) => {
 			const [addNote, showList] = clientPluginsOf(
 				[NOTES],
 				chunksFailingWithStatus(status),
@@ -499,7 +504,7 @@ describe("the code of a client part", () => {
 			);
 
 			expect({ outcomes, reports: reported.length }).toEqual({
-				outcomes: ["failed", "failed"],
+				outcomes: expectedOutcomes,
 				reports,
 			});
 		},
