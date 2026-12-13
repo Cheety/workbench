@@ -14,6 +14,8 @@ Fachsprache ist eine feste Liste von Begriffen der geplanten fachlichen Plugins 
 
 Core und SDK importieren außerhalb ihrer Tests kein Plugin-Paket, auch nicht dessen Contract; nach ADR-0007 findet der Kernel die Plugin-Pakete erst zur Laufzeit über ihre `package.json`. Die Prüfung nutzt dieselbe Erkennung von Plugin-Paketen und Importen wie die Plugin-Grenzen und erfasst damit Paketname, jeden Subpath, relative Pfade in ein Plugin-Paket und Pfade durch `node_modules`. Tests sind ausgenommen, weil sie ein Plugin-Paket laden dürfen, um den Kernel damit zu prüfen.
 
+Überholt durch ADR-0059 und ADR-0060: Der Kernel findet keine Plugin-Pakete mehr zur Laufzeit über ihre `package.json`, sondern lädt die aktiven Plugins aus ihren Artefakten in `core.plugins`. Die Regel bleibt: Core und SDK importieren kein Plugin-Paket, denn ein Plugin kommt nur als Artefakt in die Instanz.
+
 Umgekehrt importiert kein Plugin-Paket außerhalb seiner Tests den Core (`@workbench/core`), weder über den Paketnamen oder einen Subpath noch über einen relativen Pfad oder `node_modules`; ein Plugin erreicht die Instanz über das SDK. Tests sind ausgenommen, weil sie das Plugin im Test-Harness des Core (`@workbench/core/testing`, ADR-0011) ausführen.
 
 Dass eine Event-Definition im Contract liegt (ADR-0015), sichert eine Prüfung am Namen: `defineEvent` steht in einem Plugin-Paket nur in Dateien seines Contracts, wobei die Prüfung das Wort im Quelltext sucht, Kommentare und Strings eingeschlossen, und Tests ausnimmt, weil ihre Fixture-Plugins eigene Events definieren.
