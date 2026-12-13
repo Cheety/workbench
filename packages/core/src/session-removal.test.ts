@@ -12,6 +12,7 @@ import {
 	migrateCoreSchema,
 } from "./schema-migrations.ts";
 import { createSessions, type Sessions } from "./sessions.ts";
+import { hashPasswordCheaply } from "./testing/cheap-password-hash.ts";
 import { OFFLINE_SOURCES } from "./testing/fake-source.ts";
 import { pipelineWithoutOperations } from "./testing/pipeline-without-operations.ts";
 import { createFreshDatabase, type FreshDatabase } from "./testing/postgres.ts";
@@ -64,7 +65,11 @@ async function startCoreJobs(): Promise<CoreJobs> {
 	await createUser(
 		database.sql,
 		{ name: "alice", password: new Secret(PASSWORD) },
-		{ now: () => USER_CREATED_AT, newId: () => crypto.randomUUID() },
+		{
+			now: () => USER_CREATED_AT,
+			newId: () => crypto.randomUUID(),
+			hashPassword: hashPasswordCheaply,
+		},
 	);
 	let now = STARTED_AT;
 	const jobs = createJobQueue({

@@ -28,9 +28,13 @@ import {
 import type { SecretsKey } from "../secrets-key.ts";
 import { startServer } from "../server.ts";
 import { createServiceAccount } from "../service-accounts.ts";
-import { createSessions } from "../sessions.ts";
+import { createSessionsWithPasswordChecks } from "../sessions.ts";
 import { createUser } from "../users.ts";
 import { createWorkspace } from "../workspaces.ts";
+import {
+	CHEAP_PASSWORD_CHECKS,
+	hashPasswordCheaply,
+} from "./cheap-password-hash.ts";
 import {
 	FAKE_OIDC_CLIENT_ID,
 	FAKE_OIDC_CLIENT_SECRET,
@@ -228,15 +232,18 @@ async function startedApiInstance(
 	let issuedCorrelationIds = 0;
 	const api: HttpApi = {
 		authenticate: (token) => authenticateToken(authenticationSql, token, clock),
-		sessions: await createSessions({
-			sql: sessionsSql,
-			now: () => clock,
-			newId,
-			newSessionToken: () => {
-				issuedSessions += 1;
-				return new Secret(`wbs_test-session-${issuedSessions}`);
+		sessions: await createSessionsWithPasswordChecks(
+			{
+				sql: sessionsSql,
+				now: () => clock,
+				newId,
+				newSessionToken: () => {
+					issuedSessions += 1;
+					return new Secret(`wbs_test-session-${issuedSessions}`);
+				},
 			},
-		}),
+			CHEAP_PASSWORD_CHECKS,
+		),
 		isInstanceAdmin,
 		oidc:
 			options.oidcFetch === null ? null : testOidcLogInSetup(options.oidcFetch),
@@ -334,7 +341,7 @@ async function startedApiInstance(
 		const creation = await createUser(
 			database.sql,
 			{ name, password: new Secret(password) },
-			{ now: () => clock, newId },
+			{ now: () => clock, newId, hashPassword: hashPasswordCheaply },
 		);
 		if (!creation.created)
 			throw new Error(`another user has the name ${quote(name)} already`);

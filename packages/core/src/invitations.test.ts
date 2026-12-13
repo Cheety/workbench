@@ -305,6 +305,7 @@ const PASSWORD_HASH = await hashPassword(PASSWORD);
 const INSTANT_PASSWORD_CHECKS: PasswordChecks = {
 	verify: async () => false,
 	hash: async () => PASSWORD_HASH,
+	hashOfNoUser: async () => PASSWORD_HASH,
 	limits: { running: 4, waiting: 64 },
 };
 

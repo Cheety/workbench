@@ -58,13 +58,29 @@ export type PasswordCheckLimits = {
 export type PasswordChecks = {
 	readonly verify: (password: string, hash: string) => Promise<boolean>;
 	readonly hash: (password: string) => Promise<string>;
+	/**
+	 * Hashes once, when the sessions are created, what a login under an
+	 * unknown name is checked against; at the cost of `hash`, so that it takes
+	 * as long as one under a known name.
+	 */
+	readonly hashOfNoUser: () => Promise<string>;
 	readonly limits: PasswordCheckLimits;
 };
 
-const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
+export const PASSWORD_CHECK_LIMITS: PasswordCheckLimits = {
+	running: 4,
+	waiting: 64,
+};
+
+/**
+ * The password checks of every instance: Argon2id at 64 MiB, 2 passes and
+ * 1 thread, for known and unknown names alike (ADR-0025).
+ */
+export const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
 	verify: (password, hash) => Bun.password.verify(password, hash),
 	hash: hashPassword,
-	limits: { running: 4, waiting: 64 },
+	hashOfNoUser: () => hashPassword(PASSWORD_OF_NO_USER),
+	limits: PASSWORD_CHECK_LIMITS,
 };
 
 export type Credentials = {
@@ -254,7 +270,7 @@ export async function createSessionsWithPasswordChecks(
 	options: SessionsOptions,
 	passwordChecks: PasswordChecks,
 ): Promise<Sessions> {
-	const hashOfNoUser = await hashPassword(PASSWORD_OF_NO_USER);
+	const hashOfNoUser = await passwordChecks.hashOfNoUser();
 	const bounded = boundedPasswordWork(passwordChecks.limits);
 	const audit = (sql: SQL, outcome: LoginOutcome, occurredAt: Date) =>
 		recordLoginAuditEntry(sql, { id: options.newId(), occurredAt, outcome });

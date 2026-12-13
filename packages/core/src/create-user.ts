@@ -10,6 +10,7 @@ import {
 import {
 	checkPassword,
 	createUser,
+	hashPassword,
 	InvalidPasswordError,
 	PASSWORD_RULE,
 	userNameSchema,
@@ -111,7 +112,7 @@ const sql = new SQL(config.databaseUrl.reveal(), {
 const creation = await createUser(
 	sql,
 	{ name, password },
-	{ now, newId: () => crypto.randomUUID() },
+	{ now, newId: () => crypto.randomUUID(), hashPassword },
 )
 	.finally(() => sql.close())
 	.catch((error: unknown) =>
