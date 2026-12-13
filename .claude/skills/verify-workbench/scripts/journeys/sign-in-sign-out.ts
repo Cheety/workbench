@@ -12,6 +12,14 @@ async function auditCount(
 	return Number(rows[0]?.n);
 }
 
+/** The status of `GET /api/session` sent outside the browser with only the given session cookie. */
+async function sessionStatus(url: string, cookie: string): Promise<number> {
+	const response = await fetch(new URL("/api/session", url), {
+		headers: { cookie: `${SESSION_COOKIE}=${cookie}` },
+	});
+	return response.status;
+}
+
 const UNKNOWN_USER = "login_failure = 'unknown_user'";
 const IN_CURRENT_MINUTE =
 	"date_trunc('minute', occurred_at, 'UTC') = date_trunc('minute', now(), 'UTC')";
@@ -132,6 +140,15 @@ const journey: Journey = {
 			},
 		);
 
+		// Without this, the 401 after sign-out would also hold for a cookie the server never accepted outside the browser.
+		await proves(
+			"the session cookie authenticates a request outside the browser",
+			async () => {
+				const status = await sessionStatus(state.URL, issued?.value ?? "");
+				if (status !== 200) throw new Error(`GET /api/session -> ${status}`);
+			},
+		);
+
 		await page.reload();
 		await proves("a reload keeps the user signed in", async () => {
 			await page
@@ -159,11 +176,8 @@ const journey: Journey = {
 		});
 		await capture("signed-out");
 		await proves("the old session cookie no longer authenticates", async () => {
-			const response = await fetch(new URL("/api/session", state.URL), {
-				headers: { cookie: `${SESSION_COOKIE}=${issued?.value ?? ""}` },
-			});
-			if (response.status !== 401)
-				throw new Error(`GET /api/session -> ${response.status}`);
+			const status = await sessionStatus(state.URL, issued?.value ?? "");
+			if (status !== 401) throw new Error(`GET /api/session -> ${status}`);
 		});
 	},
 };
