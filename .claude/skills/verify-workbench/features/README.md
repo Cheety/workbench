@@ -28,11 +28,11 @@ Each feature file starts with an H1 and one paragraph. Then exactly four H2s in 
 
 ## Features
 
-| Feature                                                           | Scripted journey            | Covers                                                                             |
-| ----------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
-| [Sign-in and sign-out](sign-in-sign-out.md)                       | `sign-in-sign-out`          | form, refused and valid login, session cookie, audit, sign-out; OIDC is NEEDS USER |
-| [Reference notes](reference-notes.md)                             | `reference-notes`           | the Referenz view, creating and editing notes, persistence                         |
-| [Settings](settings.md)                                           | `settings-theme`            | settings dialog, theme, note order, instance settings                              |
-| [Shell and navigation](shell-navigation.md)                       | none yet                    | regions, views, workspace switcher, layouts, responsive behaviour                  |
-| [Command palette and shortcuts](command-palette-and-shortcuts.md) | partly in `reference-notes` | `Commands`, `Alt+Shift+N`, shortcut dialog                                         |
-| [Plugin administration](plugin-administration.md)                 | `plugin-sources`            | `/?page=plugins`, sources public and private, token dialog; install is NEEDS USER  |
+| Feature                                                           | Scripted journey                              | Covers                                                                             |
+| ----------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Sign-in and sign-out](sign-in-sign-out.md)                       | `sign-in-sign-out`                            | form, refused and valid login, session cookie, audit, sign-out; OIDC is NEEDS USER |
+| [Reference notes](reference-notes.md)                             | `reference-notes`                             | the Referenz view, creating and editing notes, persistence                         |
+| [Settings](settings.md)                                           | `settings-theme`                              | settings dialog, theme, note order, instance settings                              |
+| [Shell and navigation](shell-navigation.md)                       | none yet                                      | regions, views, workspace switcher, layouts, responsive behaviour                  |
+| [Command palette and shortcuts](command-palette-and-shortcuts.md) | `client-command`, partly in `reference-notes` | `Commands`, `Alt+Shift+N`, shortcut dialog                                         |
+| [Plugin administration](plugin-administration.md)                 | `plugin-sources`                              | `/?page=plugins`, sources public and private, token dialog; install is NEEDS USER  |

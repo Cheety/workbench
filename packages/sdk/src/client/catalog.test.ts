@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { defineClientCatalog, defineClientPlugin, shortcut } from "./index.ts";
+import {
+	type ClientCommandCode,
+	type CommandContext,
+	defineClientCatalog,
+	defineClientPlugin,
+	shortcut,
+} from "./index.ts";
 
 const MESSAGES = {
 	en: { notes: "Notes", createNote: "Create a note", untitled: "Untitled" },
@@ -114,6 +120,24 @@ describe("defineClientPlugin", () => {
 		defineClientPlugin(CATALOG, { layout: Notes });
 
 		expect(plugin.layout).toBe(Notes);
+	});
+
+	test("lets a client command run synchronously or asynchronously", () => {
+		const context: CommandContext = { openView: () => {} };
+		const showNotesNow = (_context: CommandContext) => {};
+		const showNotesLater = async (_context: CommandContext) => {};
+
+		[showNotesNow(context), showNotesLater(context)] satisfies ReturnType<
+			ClientCommandCode["run"]
+		>[];
+		defineClientPlugin(CATALOG, {
+			views: { notes: Notes },
+			commands: {
+				createNote: { input: () => null },
+				showNotes: { run: showNotesLater },
+			},
+			contributions: { badge: Notes },
+		});
 	});
 
 	test("rejects a title that is not a key of the texts", () => {
