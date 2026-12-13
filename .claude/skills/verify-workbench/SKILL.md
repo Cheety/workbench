@@ -37,7 +37,7 @@ A failed or interrupted launch cleans up after itself (EXIT trap runs `cleanup.s
 $S/doctor.sh <run-id>
 ```
 
-Read-only. `ok`/`FAIL` per check: the PID is this run's `main.ts`, the port belongs to it, the log has `instance started` and no `instance failed to start`, `/health/ready` and `/` answer 200, the database has exactly the active plugins `default-layout,reference`. Exit code is non-zero on any FAIL. Run it first whenever anything looks off. Never drive an instance this run did not start.
+Read-only. `ok`/`FAIL` per check: the PID runs `main.ts` with this run's `DATABASE_URL`, the port belongs to it, the log has `instance started` and no `instance failed to start`, `/health/ready` and `/` answer 200, the database has exactly the active plugins `default-layout,reference`. Exit code is non-zero on any FAIL. Run it first whenever anything looks off. Never drive an instance this run did not start.
 
 ## Drive
 
@@ -91,7 +91,7 @@ Proof standards:
 $S/cleanup.sh <run-id>
 ```
 
-Stops the server by its recorded PID (only if `/proc/<pid>/cmdline` is this run's `packages/core/src/main.ts`), drops `workbench_verify_<run-id>`, removes `/tmp/verify-workbench/<run-id>/`. It never kills by process name, never touches the evidence directory and never runs `docker compose down`. Run it after every failed attempt too.
+Stops the server by its recorded PID, drops `workbench_verify_<run-id>`, removes `/tmp/verify-workbench/<run-id>/`. It signals the PID only if that process runs `packages/core/src/main.ts` (`/proc/<pid>/cmdline`) and was started with this run's `DATABASE_URL=…/workbench_verify_<run-id>` (`/proc/<pid>/environ`): every Workbench server in every worktree runs `main.ts`, and the PID of a dead server can be reused. It never kills by process name, never touches the evidence directory and never runs `docker compose down`. Run it after every failed attempt too.
 
 ## Helpers
 

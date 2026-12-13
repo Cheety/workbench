@@ -16,8 +16,10 @@ DB="workbench_verify_$RUN_ID"
 
 if [ -f "$RUN_DIR/server.pid" ]; then
 	PID="$(cat "$RUN_DIR/server.pid")"
-	# Only signal a process that still is this run's server.
-	if [ -r "/proc/$PID/cmdline" ] && tr '\0' ' ' < "/proc/$PID/cmdline" | grep -q 'packages/core/src/main.ts'; then
+	# Only signal a process that still is this run's server: every Workbench server of every worktree runs
+	# main.ts, and a dead server's PID may be reused, so it must also have been started on this run's database.
+	if [ -r "/proc/$PID/cmdline" ] && tr '\0' ' ' < "/proc/$PID/cmdline" | grep -q 'packages/core/src/main.ts' &&
+		tr '\0' '\n' < "/proc/$PID/environ" 2>/dev/null | grep -qx "DATABASE_URL=.*/$DB"; then
 		kill -TERM "$PID"
 		for _ in $(seq 1 60); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done
 		kill -0 "$PID" 2>/dev/null && { echo "server $PID still running after 30 s" >&2; exit 1; }
