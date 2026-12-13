@@ -48,6 +48,17 @@ function textOf(markup: string): string {
 		.trim();
 }
 
+/** The text inside the live region of `role`, or `undefined` if there is none. */
+function liveRegionText(
+	markup: string,
+	role: "status" | "alert",
+): string | undefined {
+	const region = new RegExp(
+		`<(\\w+)[^>]*\\brole="${role}"[^>]*>(.*?)</\\1>`,
+	).exec(markup);
+	return region?.[2] === undefined ? undefined : textOf(region[2]);
+}
+
 describe("the list of sources", () => {
 	test("says which source has a token and offers to change it or to set one", () => {
 		const text = textOf(markupOf([PRIVATE_SOURCE, PUBLIC_SOURCE]));
@@ -92,15 +103,20 @@ describe("the notice under the form", () => {
 		[
 			"announces a private source as added",
 			{ kind: "added", publisher: "acme", access: "private" },
-			'<div role="status"><p>The private source acme is added; its plugins are listed under “Available plugins”.</p></div>',
+			"The private source acme is added; its plugins are listed under “Available plugins”.",
 		],
 		[
 			"announces a changed token",
 			{ kind: "token_changed", publisher: "acme" },
-			'<div role="status"><p>The token of the source acme is changed; the instance fetches the source with it from now on.</p></div>',
+			"The token of the source acme is changed; the instance fetches the source with it from now on.",
 		],
-	])("%s", (_, notice, expected) => {
-		expect(markupOf([], notice)).toContain(expected);
+	])("%s as a status", (_, notice, expected) => {
+		const markup = markupOf([], notice);
+
+		expect({
+			status: liveRegionText(markup, "status"),
+			alert: liveRegionText(markup, "alert"),
+		}).toEqual({ status: expected, alert: "" });
 	});
 
 	test.each<[string, SourcesNotice, string]>([
@@ -111,7 +127,7 @@ describe("the notice under the form", () => {
 				problemCode: "core.source_not_served",
 				access: "public",
 			},
-			"If the source is private, enter its token as well and add it again.",
+			"The source does not serve a workbench-source.json under this URL. If the source is private, enter its token as well and add it again.",
 		],
 		[
 			"tells that the token did not open the source",
@@ -120,7 +136,7 @@ describe("the notice under the form", () => {
 				problemCode: "core.source_not_served",
 				access: "private",
 			},
-			"The source served no workbench-source.json with this token.",
+			"The source served no workbench-source.json with this token. Check the URL and whether the token may read the source. The source is not added and the token is not stored.",
 		],
 		[
 			"tells why the URL could not be changed",
@@ -128,10 +144,11 @@ describe("the notice under the form", () => {
 			"The source under the new URL names a different publisher.",
 		],
 	])("%s as an alert", (_, notice, expected) => {
-		const alert = /<div role="alert">.*?<\/div>/.exec(
-			markupOf([], notice),
-		)?.[0];
+		const markup = markupOf([], notice);
 
-		expect(alert).toContain(expected);
+		expect({
+			status: liveRegionText(markup, "status"),
+			alert: liveRegionText(markup, "alert"),
+		}).toEqual({ status: "", alert: expected });
 	});
 });
