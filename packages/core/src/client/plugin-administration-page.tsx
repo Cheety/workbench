@@ -3,15 +3,16 @@ import { Button, useLocale, useMessages } from "@workbench/ui";
 import { type RefObject, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
-	addSourceErrors,
 	CoreProblemCode,
-	changeSourceUrlErrors,
 	downgradePluginErrors,
 	installPluginErrors,
-	removeSourceErrors,
 	uninstallPluginErrors,
 	updatePluginErrors,
 } from "../plugin-problems.ts";
+import {
+	ChangeSourceTokenDialog,
+	type SourceTokenAnswer,
+} from "./change-source-token-dialog.tsx";
 import { DowngradePluginDialog } from "./downgrade-plugin-dialog.tsx";
 import {
 	InstallPluginDialog,
@@ -25,7 +26,9 @@ import {
 } from "./messages.ts";
 import {
 	activatePlugin,
+	addPrivateSource,
 	addSource,
+	changeSourceToken,
 	changeSourceUrl,
 	checkForUpdates,
 	type DataChoice,
@@ -41,6 +44,8 @@ import {
 	previewPluginUninstallation,
 	removeSource,
 	restartInstance,
+	type Source,
+	type SourceSummary,
 	type UninstallationPreview,
 	type Uninstalled,
 	type UpdatedPlugin,
@@ -49,13 +54,19 @@ import {
 	updatePlugin,
 } from "./plugin-administration-api.ts";
 import { type ListingState, usePluginListing } from "./plugin-listing.ts";
-import { PluginSourcesSection } from "./plugin-sources-section.tsx";
+import {
+	NO_SOURCES_NOTICE,
+	PluginSourcesSection,
+	type SourcesNotice,
+	SourcesSkeleton,
+} from "./plugin-sources-section.tsx";
 import type { RealtimeChannels } from "./realtime-channels.ts";
 import {
 	reportDefect,
 	type Session,
 	UnexpectedResponseError,
 } from "./session.ts";
+import { SOURCE_FETCH_PROBLEMS } from "./source-problems.ts";
 import { UninstallPluginDialog } from "./uninstall-plugin-dialog.tsx";
 import { UpdatePluginDialog } from "./update-plugin-dialog.tsx";
 
@@ -65,7 +76,6 @@ type ActionNotice =
 	| { readonly kind: "change_failed"; readonly plugin: string }
 	| { readonly kind: "restarting" }
 	| { readonly kind: "restart_failed" }
-	| { readonly kind: "source_failed"; readonly problemCode: string | null }
 	| { readonly kind: "installed"; readonly installed: InstalledFromSource }
 	| { readonly kind: "install_failed"; readonly problemCode: string | null }
 	| { readonly kind: "uninstalled"; readonly uninstalled: Uninstalled }
@@ -80,30 +90,6 @@ type ActionNotice =
 			readonly kind: "downgrade_failed";
 			readonly problemCode: string | null;
 	  };
-
-type SourceProblemCode =
-	| CoreProblemCode<typeof addSourceErrors>
-	| CoreProblemCode<typeof changeSourceUrlErrors>
-	| CoreProblemCode<typeof removeSourceErrors>;
-
-const SOURCE_FETCH_PROBLEMS = {
-	"core.source_timed_out": "sourceTimedOut",
-	"core.source_server_error": "sourceServerError",
-	"core.source_too_large": "sourceTooLarge",
-	"core.source_not_served": "sourceNotServed",
-	"core.source_invalid": "sourceInvalid",
-	"core.source_unreachable": "sourceUnreachable",
-	"core.source_not_found": "sourceNotFound",
-} as const satisfies Readonly<Record<string, keyof ShellMessages>>;
-
-const SOURCE_PROBLEMS: Readonly<
-	Record<SourceProblemCode, keyof ShellMessages>
-> = {
-	...SOURCE_FETCH_PROBLEMS,
-	"core.source_publisher_taken": "sourcePublisherTaken",
-	"core.source_publisher_reserved": "sourcePublisherReserved",
-	"core.source_publisher_changed": "sourcePublisherChanged",
-};
 
 const CONFIRMED_ARTIFACT_PROBLEMS = {
 	...SOURCE_FETCH_PROBLEMS,
@@ -179,9 +165,12 @@ export function PluginAdministrationPage({
 	const messages = useMessages(SHELL_MESSAGES);
 	const headingId = useId();
 	const [notice, setNotice] = useState<ActionNotice>({ kind: "none" });
-	const { listing, list } = usePluginListing(session, channels, () =>
-		setNotice({ kind: "none" }),
-	);
+	const [sourcesNotice, setSourcesNotice] =
+		useState<SourcesNotice>(NO_SOURCES_NOTICE);
+	const { listing, list } = usePluginListing(session, channels, () => {
+		setNotice({ kind: "none" });
+		setSourcesNotice(NO_SOURCES_NOTICE);
+	});
 	const installDialog = useRef<HTMLDialogElement>(null);
 	const [confirming, setConfirming] = useState<OfferedPlugin | null>(null);
 	const uninstallDialog = useRef<HTMLDialogElement>(null);
@@ -194,6 +183,8 @@ export function PluginAdministrationPage({
 	const downgradeDialog = useRef<HTMLDialogElement>(null);
 	const [confirmingDowngrade, setConfirmingDowngrade] =
 		useState<OfferedDowngrade | null>(null);
+	const tokenDialog = useRef<HTMLDialogElement>(null);
+	const [changingToken, setChangingToken] = useState<Source | null>(null);
 
 	const change = ({ plugin, isMarkedActive }: InstalledPlugin) => {
 		setNotice({ kind: "none" });
@@ -208,20 +199,64 @@ export function PluginAdministrationPage({
 		});
 	};
 
-	const changeSources = (run: () => Promise<void>): Promise<boolean> => {
-		setNotice({ kind: "none" });
-		return run().then(
-			() => {
+	const changeSources = (run: () => Promise<void>) => {
+		setSourcesNotice(NO_SOURCES_NOTICE);
+		run().then(list, (error: unknown) => {
+			reportDefect(error, reportError);
+			setSourcesNotice({
+				kind: "change_failed",
+				problemCode: problemCodeOf(error),
+			});
+		});
+	};
+
+	// The token stays in this closure and the request; no state or notice
+	// holds it, so it cannot show up again in the page.
+	const addSourceWith = (url: string, token: string | null) => {
+		const access = token === null ? "public" : "private";
+		const adding: Promise<SourceSummary> =
+			token === null
+				? addSource(session, url)
+				: addPrivateSource(session, url, token);
+		setSourcesNotice({ kind: "adding", access });
+		return adding.then(
+			({ publisher }) => {
+				setSourcesNotice({ kind: "added", publisher, access });
 				list();
 				return true;
 			},
 			(error: unknown) => {
 				reportDefect(error, reportError);
-				setNotice({ kind: "source_failed", problemCode: problemCodeOf(error) });
+				setSourcesNotice({
+					kind: "add_failed",
+					problemCode: problemCodeOf(error),
+					access,
+				});
 				return false;
 			},
 		);
 	};
+
+	const confirmTokenChange = (source: Source) => {
+		setSourcesNotice(NO_SOURCES_NOTICE);
+		showModalWith(tokenDialog, () => setChangingToken(source));
+	};
+
+	const changeToken = (
+		publisher: string,
+		token: string,
+	): Promise<SourceTokenAnswer> =>
+		changeSourceToken(session, publisher, token).then(
+			() => {
+				setSourcesNotice({ kind: "token_changed", publisher });
+				list();
+				return { kind: "changed" };
+			},
+			(error: unknown) => {
+				reportDefect(error, reportError);
+				return { kind: "failed", problemCode: problemCodeOf(error) };
+			},
+		);
 
 	const confirmInstallation = (plugin: OfferedPlugin) => {
 		setNotice({ kind: "none" });
@@ -378,6 +413,7 @@ export function PluginAdministrationPage({
 					{messages.checkForUpdates}
 				</Button>
 			</div>
+			{listing.kind === "loading" ? <SourcesSkeleton /> : null}
 			{listing.kind === "shown" ? (
 				<PluginSourcesSection
 					sources={listing.sources}
@@ -385,13 +421,15 @@ export function PluginAdministrationPage({
 						new Set(listing.installed.plugins.map(({ plugin }) => plugin))
 					}
 					messages={messages}
-					onAdd={(url) => changeSources(() => addSource(session, url))}
+					notice={sourcesNotice}
+					onAdd={addSourceWith}
 					onInstall={confirmInstallation}
 					onChangeUrl={(publisher, url) =>
-						void changeSources(() => changeSourceUrl(session, publisher, url))
+						changeSources(() => changeSourceUrl(session, publisher, url))
 					}
+					onChangeToken={confirmTokenChange}
 					onRemove={(publisher) =>
-						void changeSources(() => removeSource(session, publisher))
+						changeSources(() => removeSource(session, publisher))
 					}
 				/>
 			) : null}
@@ -418,6 +456,12 @@ export function PluginAdministrationPage({
 				downgrade={confirmingDowngrade}
 				messages={messages}
 				onConfirm={downgrade}
+			/>
+			<ChangeSourceTokenDialog
+				dialog={tokenDialog}
+				source={changingToken}
+				messages={messages}
+				onConfirm={changeToken}
 			/>
 		</main>
 	);
@@ -451,84 +495,86 @@ function InstalledPluginsTable({
 	readonly onDowngrade: (downgrade: OfferedDowngrade) => void;
 }) {
 	return (
-		<table className="w-full border-collapse text-left">
-			<caption className="mb-2 text-left font-semibold">
-				{messages.installedPlugins}
-			</caption>
-			<thead>
-				<tr className="border-b">
-					<th scope="col" className="py-1 pr-4">
-						{messages.pluginPublisher}
-					</th>
-					<th scope="col" className="py-1 pr-4">
-						{messages.pluginName}
-					</th>
-					<th scope="col" className="py-1 pr-4">
-						{messages.pluginVersion}
-					</th>
-					<th scope="col" className="py-1 pr-4">
-						{messages.pluginState}
-					</th>
-					<th scope="col" className="py-1 pr-4">
-						{messages.pluginUpdates}
-					</th>
-					<th scope="col" className="py-1">
-						{messages.pluginAction}
-					</th>
-				</tr>
-			</thead>
-			<tbody>
-				{plugins.map((plugin) => (
-					<tr key={plugin.plugin} className="border-b">
-						<td className="py-1 pr-4">{plugin.publisher}</td>
-						<td className="py-1 pr-4">{plugin.name}</td>
-						<td className="py-1 pr-4">{plugin.version}</td>
-						<td className="py-1 pr-4">{stateText(plugin, messages)}</td>
-						<td className="py-1 pr-4">
-							<UpdateCell
-								plugin={plugin}
-								messages={messages}
-								onUpdate={onUpdate}
-							/>
-							<DowngradeButtons
-								plugin={plugin}
-								messages={messages}
-								onDowngrade={onDowngrade}
-							/>
-						</td>
-						<td className="py-1">
-							<div className="flex flex-wrap gap-2">
-								<Button
-									variant="outline"
-									size="sm"
-									aria-label={filled(
-										plugin.isMarkedActive
-											? messages.deactivatePluginNamed
-											: messages.activatePluginNamed,
-										{ plugin: plugin.plugin },
-									)}
-									onClick={() => onChange(plugin)}
-								>
-									{plugin.isMarkedActive
-										? messages.deactivatePlugin
-										: messages.activatePlugin}
-								</Button>
-								<Button
-									variant="outline"
-									size="sm"
-									aria-label={filled(messages.uninstallPluginNamed, {
-										plugin: plugin.plugin,
-									})}
-									onClick={() => onUninstall(plugin)}
-								>
-									{messages.uninstallPlugin}
-								</Button>
-							</div>
-						</td>
+		<div className="max-w-full overflow-x-auto">
+			<table className="w-full border-collapse text-left">
+				<caption className="mb-2 text-left font-semibold">
+					{messages.installedPlugins}
+				</caption>
+				<thead>
+					<tr className="border-b">
+						<th scope="col" className="py-1 pr-4">
+							{messages.pluginPublisher}
+						</th>
+						<th scope="col" className="py-1 pr-4">
+							{messages.pluginName}
+						</th>
+						<th scope="col" className="py-1 pr-4">
+							{messages.pluginVersion}
+						</th>
+						<th scope="col" className="py-1 pr-4">
+							{messages.pluginState}
+						</th>
+						<th scope="col" className="py-1 pr-4">
+							{messages.pluginUpdates}
+						</th>
+						<th scope="col" className="py-1">
+							{messages.pluginAction}
+						</th>
 					</tr>
-				))}
-			</tbody>
-		</table>
+				</thead>
+				<tbody>
+					{plugins.map((plugin) => (
+						<tr key={plugin.plugin} className="border-b">
+							<td className="py-1 pr-4">{plugin.publisher}</td>
+							<td className="py-1 pr-4">{plugin.name}</td>
+							<td className="py-1 pr-4">{plugin.version}</td>
+							<td className="py-1 pr-4">{stateText(plugin, messages)}</td>
+							<td className="py-1 pr-4">
+								<UpdateCell
+									plugin={plugin}
+									messages={messages}
+									onUpdate={onUpdate}
+								/>
+								<DowngradeButtons
+									plugin={plugin}
+									messages={messages}
+									onDowngrade={onDowngrade}
+								/>
+							</td>
+							<td className="py-1">
+								<div className="flex flex-wrap gap-2">
+									<Button
+										variant="outline"
+										size="sm"
+										aria-label={filled(
+											plugin.isMarkedActive
+												? messages.deactivatePluginNamed
+												: messages.activatePluginNamed,
+											{ plugin: plugin.plugin },
+										)}
+										onClick={() => onChange(plugin)}
+									>
+										{plugin.isMarkedActive
+											? messages.deactivatePlugin
+											: messages.activatePlugin}
+									</Button>
+									<Button
+										variant="outline"
+										size="sm"
+										aria-label={filled(messages.uninstallPluginNamed, {
+											plugin: plugin.plugin,
+										})}
+										onClick={() => onUninstall(plugin)}
+									>
+										{messages.uninstallPlugin}
+									</Button>
+								</div>
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</div>
 	);
 }
 
@@ -634,13 +680,6 @@ function noticeText(
 			return messages.instanceRestarting;
 		case "restart_failed":
 			return messages.instanceRestartFailed;
-		case "source_failed":
-			return problemText(
-				SOURCE_PROBLEMS,
-				notice.problemCode,
-				"sourceChangeFailed",
-				messages,
-			);
 		case "installed":
 			return installedText(notice.installed, messages);
 		case "install_failed":

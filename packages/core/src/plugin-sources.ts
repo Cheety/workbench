@@ -78,7 +78,10 @@ export type StoredSource = {
 	readonly tokenSecret: string | null;
 };
 
-const sourceSummary = z.object({ publisher: z.string(), url: z.string() });
+export const sourceSummary = z.object({
+	publisher: z.string(),
+	url: z.string(),
+});
 
 type SourceSummary = z.infer<typeof sourceSummary>;
 

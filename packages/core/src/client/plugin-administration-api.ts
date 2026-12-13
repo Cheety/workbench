@@ -38,6 +38,7 @@ export const sourcesSchema = z.object({
 		z.object({
 			publisher: z.string(),
 			url: z.string(),
+			hasToken: z.boolean(),
 			plugins: z.array(
 				z.object({
 					plugin: z.string(),
@@ -57,6 +58,13 @@ export const sourcesSchema = z.object({
 export type Source = z.infer<typeof sourcesSchema>["sources"][number];
 
 export type AvailablePlugin = Source["plugins"][number];
+
+export const sourceSummarySchema = z.object({
+	publisher: z.string(),
+	url: z.string(),
+});
+
+export type SourceSummary = z.infer<typeof sourceSummarySchema>;
 
 export const installedFromSourceSchema = z.object({
 	plugin: z.string(),
@@ -181,10 +189,45 @@ export async function listSources(
 	).sources;
 }
 
-export async function addSource(session: Session, url: string): Promise<void> {
-	await callOperation(session, instanceOperationPath("core.addSource"), {
-		url,
-	});
+export async function addSource(
+	session: Session,
+	url: string,
+): Promise<SourceSummary> {
+	return sourceSummarySchema.parse(
+		await callOperation(session, instanceOperationPath("core.addSource"), {
+			url,
+		}),
+	);
+}
+
+/** Adds a source that answers only with `token`; the instance keeps it as a secret. */
+export async function addPrivateSource(
+	session: Session,
+	url: string,
+	token: string,
+): Promise<SourceSummary> {
+	return sourceSummarySchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.addPrivateSource"),
+			{ url, token },
+		),
+	);
+}
+
+/** Replaces the token of the source of `publisher`, or gives a public source one. */
+export async function changeSourceToken(
+	session: Session,
+	publisher: string,
+	token: string,
+): Promise<SourceSummary> {
+	return sourceSummarySchema.parse(
+		await callOperation(
+			session,
+			instanceOperationPath("core.changeSourceToken"),
+			{ publisher, token },
+		),
+	);
 }
 
 export async function changeSourceUrl(

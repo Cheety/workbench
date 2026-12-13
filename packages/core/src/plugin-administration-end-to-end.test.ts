@@ -11,7 +11,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import axe from "axe-core";
 import type { Subprocess } from "bun";
-import { type Browser, chromium, type Page, type Route } from "playwright";
+import {
+	type Browser,
+	chromium,
+	type Locator,
+	type Page,
+	type Route,
+} from "playwright";
 import { z } from "zod";
 import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
@@ -555,6 +561,20 @@ async function untilAvailablePluginsListed(page: Page): Promise<void> {
 		.waitFor();
 }
 
+function sourcesOf(page: Page): Locator {
+	return page.getByRole("region", { name: "Sources" });
+}
+
+async function listedSources(page: Page): Promise<string[][]> {
+	const items = sourcesOf(page).getByRole("listitem");
+	return Promise.all(
+		(await items.all()).map(async (item) => [
+			(await item.getByRole("heading").textContent()) ?? "",
+			(await item.locator("dd").textContent()) ?? "",
+		]),
+	);
+}
+
 async function rowsOf(page: Page, table: string): Promise<string[][]> {
 	const rows = page.getByRole("table", { name: table }).locator("tbody tr");
 	return Promise.all(
@@ -823,7 +843,7 @@ describe("the plugin administration in a browser", () => {
 
 			await untilAvailablePluginsListed(page);
 			expect({
-				sources: (await rowsOf(page, "Sources")).map((row) => row.slice(0, 2)),
+				sources: await listedSources(page),
 				available: await rowsOf(page, "Available plugins"),
 				violations: await wcagViolations(page),
 			}).toEqual({
@@ -1017,13 +1037,11 @@ describe("the plugin administration in a browser", () => {
 				source.urlOf("broken/workbench-source.json"),
 			);
 
-			await page
-				.getByRole("status")
+			await sourcesOf(page)
+				.getByRole("alert")
 				.getByText("The source answered with a server error.")
 				.waitFor();
-			expect(await page.getByRole("table", { name: "Sources" }).count()).toBe(
-				0,
-			);
+			expect(await listedSources(page)).toEqual([]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
@@ -1053,12 +1071,8 @@ describe("the plugin administration in a browser", () => {
 			await page
 				.getByRole("button", { name: "Change URL of the source acme" })
 				.click();
-			await page
-				.getByRole("table", { name: "Sources" })
-				.getByRole("cell", {
-					name: source.urlOf(MOVED_SOURCE_FILE).href,
-					exact: true,
-				})
+			await sourcesOf(page)
+				.getByText(source.urlOf(MOVED_SOURCE_FILE).href, { exact: true })
 				.waitFor();
 
 			await page
@@ -1068,11 +1082,11 @@ describe("the plugin administration in a browser", () => {
 			await updatesOf(page, GALLERY).getByText("No more updates").waitFor();
 			expect({
 				updatesBeforeRemoving,
-				sources: await page.getByRole("table", { name: "Sources" }).count(),
+				sources: await listedSources(page),
 				galleryState: await stateOf(page, GALLERY).textContent(),
 			}).toEqual({
 				updatesBeforeRemoving: "",
-				sources: 0,
+				sources: [],
 				galleryState: "Inactive",
 			});
 		},
@@ -1136,7 +1150,8 @@ describe("the plugin administration in a browser", () => {
 			const heldCheck = Promise.withResolvers<Route>();
 			await page.route(UPDATES_CHECK, (route) => heldCheck.resolve(route));
 			await page.route(PLUGIN_DEACTIVATION, (route) => route.abort());
-			const status = page.getByRole("status");
+			// The sources section has a status of its own after the page's.
+			const status = page.getByRole("status").first();
 			await page.getByRole("button", { name: "Check for updates" }).click();
 			const check = await heldCheck.promise;
 			await page
