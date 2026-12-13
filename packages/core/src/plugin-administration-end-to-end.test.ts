@@ -144,6 +144,8 @@ const PLUGIN_DEACTIVATION = "**/api/operations/core.deactivatePlugin";
 
 const INSTALLED_PLUGINS = "**/api/operations/core.listInstalledPlugins";
 
+const SOURCE_TOKEN_CHANGE = "**/api/operations/core.changeSourceToken";
+
 const WCAG_2_2_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const SETUP_TIMEOUT_MS = 120_000;
@@ -1168,6 +1170,60 @@ describe("the plugin administration in a browser", () => {
 			expect(await status.textContent()).toContain(
 				`The plugin ${REFERENCE} could not be changed.`,
 			);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps a token dialog checking when a check the admin left with Esc succeeds afterwards",
+		async () => {
+			const instance = await startInstance([LAYOUT]);
+			const source = startGallerySource();
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await addSourceByKeyboard(page, source.urlOf(SOURCE_FILE));
+			await untilAvailablePluginsListed(page);
+			const heldChecks = [
+				Promise.withResolvers<Route>(),
+				Promise.withResolvers<Route>(),
+			];
+			let receivedChecks = 0;
+			await page.route(SOURCE_TOKEN_CHANGE, (route) => {
+				heldChecks[receivedChecks]?.resolve(route);
+				receivedChecks += 1;
+			});
+			const dialog = page.getByRole("dialog", {
+				name: "Set a token for the source acme",
+			});
+			const setToken = page.getByRole("button", {
+				name: "Set token (source acme)",
+			});
+			await setToken.click();
+			await dialog.getByLabel("New token").fill("first-token");
+			await dialog.getByLabel("New token").press("Enter");
+			const leftCheck = await heldChecks[0]?.promise;
+			await page.keyboard.press("Escape");
+			await dialog.waitFor({ state: "hidden" });
+			await setToken.click();
+			await dialog.getByLabel("New token").fill("second-token");
+			await dialog.getByLabel("New token").press("Enter");
+			await heldChecks[1]?.promise;
+
+			await leftCheck?.continue();
+
+			await page
+				.getByRole("status")
+				.getByText(
+					"The token of the source acme is changed; the instance fetches the source with it from now on.",
+				)
+				.waitFor();
+			expect({
+				isOpen: await dialog.isVisible(),
+				button: await dialog
+					.getByRole("button", { name: "Checking the token…" })
+					.count(),
+			}).toEqual({ isOpen: true, button: 1 });
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

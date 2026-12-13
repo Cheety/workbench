@@ -1,11 +1,5 @@
 import { Button, Input, Label } from "@workbench/ui";
-import {
-	type FormEvent,
-	type RefObject,
-	useId,
-	useReducer,
-	useRef,
-} from "react";
+import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { filled, type ShellMessages } from "./messages.ts";
 import type { Source } from "./plugin-administration-api.ts";
@@ -50,10 +44,17 @@ export const ENTERING_SOURCE_TOKEN: SourceTokenDialogState = {
 };
 
 /**
- * The state of the dialog after `event`. A failed check counts only while it
- * is the very one being checked: the answer to a check the user has left by
- * closing the dialog is ignored.
+ * Whether `check` is the very one the dialog is checking. The answer to a
+ * check the user has left by closing the dialog counts no longer.
  */
+export function isCurrentCheck(
+	state: SourceTokenDialogState,
+	check: SourceTokenCheck,
+): boolean {
+	return state.kind === "checking" && state.check === check;
+}
+
+/** The state of the dialog after `event`; a failed check counts only while current. */
 export function sourceTokenDialogAfter(
 	state: SourceTokenDialogState,
 	event: SourceTokenDialogEvent,
@@ -62,7 +63,7 @@ export function sourceTokenDialogAfter(
 		case "checkStarted":
 			return { kind: "checking", check: event.check };
 		case "checkFailed":
-			return state.kind === "checking" && state.check === event.check
+			return isCurrentCheck(state, event.check)
 				? { kind: "failed", problemCode: event.problemCode }
 				: state;
 		case "tokenRefused":
@@ -107,10 +108,16 @@ export function ChangeSourceTokenDialog({
 }: ChangeSourceTokenDialogProps) {
 	const headingId = useId();
 	const explainedId = useId();
-	const [state, dispatch] = useReducer(
-		sourceTokenDialogAfter,
-		ENTERING_SOURCE_TOKEN,
-	);
+	const [state, setState] = useState(ENTERING_SOURCE_TOKEN);
+	// Answers arrive after the form that sent them may be gone; they ask the
+	// state of now, not the one their form rendered with.
+	const latest = useRef(ENTERING_SOURCE_TOKEN);
+	const dispatch = (event: SourceTokenDialogEvent) => {
+		latest.current = sourceTokenDialogAfter(latest.current, event);
+		setState(latest.current);
+	};
+	const isCurrent = (check: SourceTokenCheck) =>
+		isCurrentCheck(latest.current, check);
 	return (
 		<dialog
 			ref={dialog}
@@ -127,6 +134,7 @@ export function ChangeSourceTokenDialog({
 					messages={messages}
 					state={state}
 					dispatch={dispatch}
+					isCurrent={isCurrent}
 					headingId={headingId}
 					explainedId={explainedId}
 					onConfirm={onConfirm}
@@ -142,6 +150,7 @@ function SourceTokenForm({
 	messages,
 	state,
 	dispatch,
+	isCurrent,
 	headingId,
 	explainedId,
 	onConfirm,
@@ -151,6 +160,7 @@ function SourceTokenForm({
 	readonly messages: ShellMessages;
 	readonly state: SourceTokenDialogState;
 	readonly dispatch: (event: SourceTokenDialogEvent) => void;
+	readonly isCurrent: (check: SourceTokenCheck) => boolean;
 	readonly headingId: string;
 	readonly explainedId: string;
 	readonly onConfirm: ChangeSourceTokenDialogProps["onConfirm"];
@@ -180,7 +190,7 @@ function SourceTokenForm({
 		dispatch({ kind: "checkStarted", check });
 		void onConfirm(publisher, token).then((answer) => {
 			if (answer.kind === "changed") {
-				dialog.current?.close();
+				if (isCurrent(check)) dialog.current?.close();
 				return;
 			}
 			refocus({ kind: "checkFailed", check, problemCode: answer.problemCode });
