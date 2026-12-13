@@ -72,7 +72,11 @@ export const PASSWORD_CHECK_LIMITS: PasswordCheckLimits = {
 	waiting: 64,
 };
 
-const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
+/**
+ * The password checks of every instance: Argon2id at 64 MiB, 2 passes and
+ * 1 thread, for known and unknown names alike (ADR-0025).
+ */
+export const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
 	verify: (password, hash) => Bun.password.verify(password, hash),
 	hash: hashPassword,
 	hashOfNoUser: () => hashPassword(PASSWORD_OF_NO_USER),

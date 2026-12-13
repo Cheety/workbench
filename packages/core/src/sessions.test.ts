@@ -1,13 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { Secret } from "./config.ts";
-import { createSessionsWithPasswordChecks } from "./sessions.ts";
+import {
+	ARGON2ID_PASSWORD_CHECKS,
+	createSessionsWithPasswordChecks,
+} from "./sessions.ts";
 import { type ApiInstance, startApiInstance } from "./testing/api-instance.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
 const PASSWORD = "correct horse battery staple";
 
 const SESSION_PATH = "/api/session";
+
+const PRODUCTION_ARGON2ID_PREFIX = "$argon2id$v=19$m=65536,t=2,p=1$";
 
 const SESSION_COOKIE = "__Host-workbench-session";
 
@@ -642,5 +647,17 @@ describe("the password checks of logins", () => {
 
 		expect(login).toEqual({ loggedIn: false, reason: "invalid_credentials" });
 		expect(checkedHashes).toEqual(["$argon2id$of-no-user"]);
+	});
+
+	test("check a login under an unknown name at the Argon2id cost of a known one", async () => {
+		const hashOfNoUser = await ARGON2ID_PASSWORD_CHECKS.hashOfNoUser();
+
+		expect(hashOfNoUser).toStartWith(PRODUCTION_ARGON2ID_PREFIX);
+	});
+
+	test("hash the password of a redeemed invitation at the production Argon2id cost", async () => {
+		const hash = await ARGON2ID_PASSWORD_CHECKS.hash(PASSWORD);
+
+		expect(hash).toStartWith(PRODUCTION_ARGON2ID_PREFIX);
 	});
 });
