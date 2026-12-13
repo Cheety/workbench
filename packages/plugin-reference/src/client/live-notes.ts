@@ -205,15 +205,26 @@ export function editNoteBody(
 			showStatus();
 		},
 	);
-	const body = session.doc.getText(NOTE_BODY_TEXT);
-	readBody = () => body.toString();
-	showStatus();
 	const showChange = () => {
 		if (status === "opened" || status === "read_only") showStatus();
 	};
+	let body = session.doc.getText(NOTE_BODY_TEXT);
 	body.observe(showChange);
+	// The shell replaces `session.doc` once the stored document was replaced,
+	// as by a restored Snapshot, so the body is read from the current one.
+	const currentBody = () => {
+		const current = session.doc.getText(NOTE_BODY_TEXT);
+		if (current === body) return current;
+		body.unobserve(showChange);
+		current.observe(showChange);
+		body = current;
+		return current;
+	};
+	readBody = () => currentBody().toString();
+	showStatus();
 	return {
 		change: (shown, edited) => {
+			const body = currentBody();
 			const edit = differenceOf(shown, edited);
 			const other = differenceOf(shown, body.toString());
 			const start = startAfter(edit.start, other);

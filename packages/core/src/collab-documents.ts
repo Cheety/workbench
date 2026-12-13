@@ -227,6 +227,7 @@ export function collabReaderOf({
 
 export type OpenedCollabDocument = {
 	readonly kind: "opened";
+	readonly documentId: DocumentId;
 	readonly update: Uint8Array;
 	readonly stateVector: Uint8Array;
 	readonly isEditable: boolean;
@@ -241,20 +242,48 @@ export type CollabEdit =
 	| "stored"
 	| "document_not_found"
 	| "document_full"
-	| "missing_right";
+	| "missing_right"
+	| "document_replaced";
+
+/**
+ * What a client holds of a document: the state vector of its Yjs state and the
+ * id of the stored document that state came from, `null` if it knows none.
+ */
+export type HeldDocumentState = {
+	readonly stateVector: Uint8Array;
+	readonly documentId: DocumentId | null;
+};
 
 export type CollabStore = {
+	/**
+	 * Opens the stored document of the object with what the client lacks of it;
+	 * the whole state if the client's state came from a document since replaced.
+	 */
 	open(
 		document: AddressedObject,
 		actor: Actor,
-		stateVector: Uint8Array,
+		held: HeldDocumentState,
 	): Promise<CollabOpening>;
+	/**
+	 * Stores an update unless the client addressed it to a document since
+	 * replaced (`document_replaced`); `documentId` `null` addresses the current one.
+	 */
 	edit(
 		document: AddressedObject,
 		actor: Actor,
 		update: Uint8Array,
+		documentId: DocumentId | null,
 	): Promise<CollabEdit>;
 };
+
+const EMPTY_STATE_VECTOR = Y.encodeStateVector(new Y.Doc());
+
+function isReplaced(
+	document: BoundDocument,
+	documentId: DocumentId | null,
+): boolean {
+	return documentId !== null && documentId !== document.id;
+}
 
 export type StartRolesGranting = (right: string) => ReadonlySet<StartRole>;
 
@@ -364,7 +393,7 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 	};
 
 	return {
-		open: (addressed, actor, stateVector) =>
+		open: (addressed, actor, held) =>
 			sql.begin("read only", async (transaction): Promise<CollabOpening> => {
 				const document = await findDocument(
 					statementsIn(transaction),
@@ -384,9 +413,13 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 				const merged = Y.mergeUpdates(
 					await storedUpdatesOf(statementsIn(transaction), document.id),
 				);
+				const known = isReplaced(document, held.documentId)
+					? EMPTY_STATE_VECTOR
+					: held.stateVector;
 				return {
 					kind: "opened",
-					update: Y.diffUpdate(merged, stateVector),
+					documentId: document.id,
+					update: Y.diffUpdate(merged, known),
 					stateVector: Y.encodeStateVectorFromUpdate(merged),
 					isEditable: await roleGrants(
 						transaction,
@@ -395,7 +428,7 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 					),
 				};
 			}),
-		edit: async (addressed, actor, update) => {
+		edit: async (addressed, actor, update, documentId) => {
 			const { workspace, object } = addressed;
 			const outcome = await sql.begin(
 				async (transaction): Promise<CollabEdit> => {
@@ -410,6 +443,7 @@ export function createCollabStore(options: CollabStoreOptions): CollabStore {
 						))
 					)
 						return "missing_right";
+					if (isReplaced(document, documentId)) return "document_replaced";
 					const stored = await store(transaction, document, update);
 					if (stored === "document_full") return stored;
 					await recordEventFor(

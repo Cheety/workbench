@@ -11,6 +11,7 @@ import type { SQL } from "bun";
 import type { ScopeList } from "./api-tokens.ts";
 import {
 	type CollabStore,
+	type HeldDocumentState,
 	isValidStateVector,
 	isValidUpdate,
 	type OpenedCollabDocument,
@@ -88,12 +89,13 @@ export type RealtimeConnection = {
 	openDocument(
 		workspace: string,
 		object: ObjectRef,
-		stateVector: Uint8Array,
+		held: HeldDocumentState,
 	): Promise<void>;
 	editDocument(
 		workspace: string,
 		object: ObjectRef,
 		update: Uint8Array,
+		documentId: string | null,
 	): Promise<void>;
 	closeDocument(workspace: string, object: ObjectRef): void;
 	close(): void;
@@ -532,24 +534,24 @@ export function createRealtimeHub({
 	const readAsMember = async (
 		subscriber: Subscriber,
 		addressed: AddressedObject,
-		stateVector: Uint8Array,
+		held: HeldDocumentState,
 	): Promise<DocumentAdmission> => {
 		const { actor } = subscriber.caller;
 		if (!(await mayAccess(sql, actor, addressed.workspace)))
 			return refusedAs("workspace_not_found");
-		const opening = await documents.open(addressed, actor, stateVector);
+		const opening = await documents.open(addressed, actor, held);
 		return opening.kind === "opened" ? opening : refusedAs(opening.kind);
 	};
 
 	const admitToDocument = async (
 		subscriber: Subscriber,
 		addressed: AddressedObject,
-		stateVector: Uint8Array,
+		held: HeldDocumentState,
 	): Promise<DocumentAdmission> => {
 		await listen();
 		for (let checks = 0; checks < MAX_ACCESS_CHECKS; checks += 1) {
 			const revocationsBefore = revocationsReceived;
-			const admission = await readAsMember(subscriber, addressed, stateVector);
+			const admission = await readAsMember(subscriber, addressed, held);
 			if (revocationsBefore === revocationsReceived) return admission;
 		}
 		return refusedAs("access_check_overtaken");
@@ -671,6 +673,7 @@ export function createRealtimeHub({
 			update: base64Of(opened.update),
 			stateVector: base64Of(opened.stateVector),
 			editable: opened.isEditable,
+			documentId: opened.documentId,
 		});
 
 	const sendEdited = (
@@ -690,13 +693,9 @@ export function createRealtimeHub({
 	const reopenDocument = async (
 		subscriber: Subscriber,
 		opened: AddressedObject,
-		stateVector: Uint8Array,
+		held: HeldDocumentState,
 	): Promise<void> => {
-		const opening = await documents.open(
-			opened,
-			subscriber.caller.actor,
-			stateVector,
-		);
+		const opening = await documents.open(opened, subscriber.caller.actor, held);
 		if (!isStillOpen(subscriber, opened)) return;
 		if (opening.kind !== "opened") {
 			closeDocument(subscriber, opened);
@@ -722,18 +721,18 @@ export function createRealtimeHub({
 	const openDocument = async (
 		subscriber: Subscriber,
 		addressed: AddressedObject,
-		stateVector: Uint8Array,
+		held: HeldDocumentState,
 	): Promise<void> => {
 		const refuse = (reason: DocumentRefusal) =>
 			refuseDocument(subscriber, addressed, reason);
 		if (!isValidObjectRef(addressed.object)) return refuse("invalid_object");
-		if (!isValidStateVector(stateVector)) return refuse("invalid_state_vector");
+		if (!isValidStateVector(held.stateVector))
+			return refuse("invalid_state_vector");
 		const key = objectKeyOf(addressed);
 		const checks = subscriber.checkingDocuments;
 		if (checks.find(key) !== undefined) return;
 		const opened = subscriber.documents.get(key);
-		if (opened !== undefined)
-			return reopenDocument(subscriber, opened, stateVector);
+		if (opened !== undefined) return reopenDocument(subscriber, opened, held);
 		if (
 			subscriber.documents.size + checks.running >=
 			MAX_DOCUMENTS_PER_CONNECTION
@@ -744,7 +743,7 @@ export function createRealtimeHub({
 		const check = startOpening(key);
 		try {
 			const admission = await checks.run(key, check, () =>
-				admitToDocument(subscriber, addressed, stateVector),
+				admitToDocument(subscriber, addressed, held),
 			);
 			if (admission === "withdrawn") return;
 			if (admission.kind === "refused") return refuse(admission.reason);
@@ -764,6 +763,7 @@ export function createRealtimeHub({
 		subscriber: Subscriber,
 		addressed: AddressedObject,
 		update: Uint8Array,
+		documentId: string | null,
 	): Promise<void> => {
 		const key = objectKeyOf(addressed);
 		const opened = subscriber.documents.get(key);
@@ -773,7 +773,12 @@ export function createRealtimeHub({
 			closeDocument(subscriber, opened);
 			return refuseDocument(subscriber, addressed, "invalid_update");
 		}
-		const edit = await documents.edit(opened, subscriber.caller.actor, update);
+		const edit = await documents.edit(
+			opened,
+			subscriber.caller.actor,
+			update,
+			documentId,
+		);
 		if (edit !== "stored") {
 			if (!isStillOpen(subscriber, opened)) return;
 			closeDocument(subscriber, opened);
@@ -808,10 +813,10 @@ export function createRealtimeHub({
 					enter(subscriber, { workspace, object }, state),
 				leave: (workspace, object) =>
 					leavePresence(subscriber, { workspace, object }),
-				openDocument: (workspace, object, stateVector) =>
-					openDocument(subscriber, { workspace, object }, stateVector),
-				editDocument: (workspace, object, update) =>
-					editDocument(subscriber, { workspace, object }, update),
+				openDocument: (workspace, object, held) =>
+					openDocument(subscriber, { workspace, object }, held),
+				editDocument: (workspace, object, update, documentId) =>
+					editDocument(subscriber, { workspace, object }, update, documentId),
 				closeDocument: (workspace, object) =>
 					closeDocument(subscriber, { workspace, object }),
 				close: () => {

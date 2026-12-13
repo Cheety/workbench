@@ -150,11 +150,10 @@ function receive(
 			return;
 		case "open_document":
 			connection
-				.openDocument(
-					frame.workspace,
-					frame.object,
-					bytesOfBase64(frame.stateVector),
-				)
+				.openDocument(frame.workspace, frame.object, {
+					stateVector: bytesOfBase64(frame.stateVector),
+					documentId: frame.documentId ?? null,
+				})
 				.catch((error: unknown) => failDocument(socket, error));
 			return;
 		case "edit_document":
@@ -163,6 +162,7 @@ function receive(
 					frame.workspace,
 					frame.object,
 					bytesOfBase64(frame.update),
+					frame.documentId ?? null,
 				)
 				.catch((error: unknown) => failDocument(socket, error));
 			return;

@@ -86,7 +86,7 @@ type HeldDocument = {
 	openedAs: DocumentStatus | null;
 };
 
-const STATUS_AFTER_REFUSAL: Record<DocumentRefusal, DocumentStatus> = {
+const STATUS_AFTER_REFUSAL: Record<DocumentRefusal, DocumentStatus | null> = {
 	invalid_object: "refused",
 	invalid_state_vector: "refused",
 	workspace_not_found: "refused",
@@ -98,6 +98,7 @@ const STATUS_AFTER_REFUSAL: Record<DocumentRefusal, DocumentStatus> = {
 	invalid_update: "refused",
 	document_full: "full",
 	missing_right: "refused",
+	document_replaced: null,
 };
 
 const STATUS_AFTER_END: Record<RealtimeEnd, DocumentStatus | null> = {
@@ -240,7 +241,9 @@ export class RealtimeChannels {
 			this.#connect();
 		} else if (held.openedAs !== null) onStatus(held.openedAs);
 		return {
-			doc: held.sync.doc,
+			get doc() {
+				return held.sync.doc;
+			},
 			close: () => {
 				if (this.#documents.get(key) !== held) return;
 				held.entries.delete(entry);
@@ -474,18 +477,28 @@ export class RealtimeChannels {
 			case "document_edited":
 				return;
 			case "document_refused":
-				this.#endDocument(key, held, STATUS_AFTER_REFUSAL[frame.reason]);
+				this.#endOrReopenDocument(
+					key,
+					held,
+					STATUS_AFTER_REFUSAL[frame.reason],
+				);
 				return;
-			case "document_ended": {
-				const status = STATUS_AFTER_END[frame.reason];
-				if (status !== null) {
-					this.#endDocument(key, held, status);
-					return;
-				}
-				held.openedAs = null;
-				this.#send(held.sync.openFrame());
-			}
+			case "document_ended":
+				this.#endOrReopenDocument(key, held, STATUS_AFTER_END[frame.reason]);
 		}
+	}
+
+	#endOrReopenDocument(
+		key: string,
+		held: HeldDocument,
+		status: DocumentStatus | null,
+	): void {
+		if (status !== null) {
+			this.#endDocument(key, held, status);
+			return;
+		}
+		held.openedAs = null;
+		this.#send(held.sync.openFrame());
 	}
 
 	#endDocument(key: string, held: HeldDocument, status: DocumentStatus): void {

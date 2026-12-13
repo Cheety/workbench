@@ -49,7 +49,12 @@ export type DocumentStatus =
 	| "full";
 
 export type DocumentSession = {
-	/** Shared Yjs document; local edits sync to the instance and remote edits arrive while open. */
+	/**
+	 * Shared Yjs document; local edits sync to the instance and remote edits arrive while open.
+	 * The shell replaces it by a new one holding the stored state, and reports `"opened"` or
+	 * `"read_only"` again, once the instance replaced the stored document, as a restored
+	 * Snapshot does (ADR-0081); edits to the replaced one are dropped. Read it anew on each status.
+	 */
 	readonly doc: CollabDoc;
 	/** Ends this session, closing the document on the connection once no other session holds it open. */
 	readonly close: () => void;
