@@ -54,10 +54,11 @@ Journeys are files in `scripts/journeys/`:
 | `client-command`   | client command "Zusammenfassung der Referenz zeigen" run from the palette: status "erledigt.", summary view shown, rerun   | [command-palette-and-shortcuts](features/command-palette-and-shortcuts.md) |
 | `settings-theme`   | theme stored in `core.user_setting_values`, `data-theme=dark` applied and kept across a reload, switched back              | [settings](features/settings.md)                                           |
 | `plugin-sources`   | public and private sources against a fake source, token refused/wrong/right, token dialog, removal, secrets and audit rows | [plugin-administration](features/plugin-administration.md)                 |
+| `plugin-downgrade` | desktop, fresh run: install, update, downgrade of `acme/notes`; Snapshot format 2 restores note document and shortcut      | [plugin-administration](features/plugin-administration.md)                 |
 
 `drive.ts` runs the journey once per viewport (390x844, 768x1024, 1440x900, touch and device scale as in ui-kit `newContext`), each in a fresh browser context with a Playwright video. A journey with `session: "admin"` gets a freshly signed-in admin per viewport through the real form, so a journey that signs out cannot break the next one. Exit code 1 if any proof failed.
 
-A journey is a default export `{ title, session, run(harness) }` (see `drive.ts` for the `Harness` type): `capture(name)` writes `NN-name.png` and `NN-name.aria.txt`; `proves(description, assertion)` retries the assertion for up to 10 s, records it in `result.json`, and on failure captures the page and stops the viewport; `observe(text)` records a note that is no proof; `query(sql)` reads the run's database. Write new journeys the same way and add them to the feature file.
+A journey is a default export `{ title, session, run(harness) }` (see `drive.ts` for the `Harness` type): `capture(name)` writes `NN-name.png` and `NN-name.aria.txt`, `captureTab(tab, name)` the same for a second tab the journey opened (its video becomes `tab-N.webm`); `proves(description, assertion)` retries the assertion for up to 10 s, records it in `result.json`, and on failure captures the page and stops the viewport; `observe(text)` records a note that is no proof; `query(sql)` reads the run's database. Write new journeys the same way and add them to the feature file.
 
 For states a journey does not need to script (static screens, dark mode, contrast, responsive widths) use the ui-kit directly against the running instance. Log in once and reuse the storage state:
 
@@ -87,7 +88,7 @@ Evidence goes to `${VERIFY_EVIDENCE_DIR:-$HOME/.local/state/verify-workbench/evi
 
 Proof standards:
 
-- Drive the real user path (form, buttons, palette, shortcut). No test-only endpoints, no internal setters. The only API calls outside the UI are the workspace seed in `launch.sh` and the two `GET /api/session` checks of the session cookie in `sign-in-sign-out` (200 before, 401 after sign-out). The only stand-in for an external system is the fake plugin source that `plugin-sources` starts on `127.0.0.1` in its own process and stops at the end of each viewport.
+- Drive the real user path (form, buttons, palette, shortcut). No test-only endpoints, no internal setters. The only API calls outside the UI are the workspace seed in `launch.sh` and the two `GET /api/session` checks of the session cookie in `sign-in-sign-out` (200 before, 401 after sign-out). The only stand-ins for an external system are the plugin sources that `plugin-sources` (fake documents) and `plugin-downgrade` (artifacts built by `build-notes-source.sh`) start on `127.0.0.1` in their own process. `plugin-downgrade` restarts the server with `restart.sh` in place of "Instanz neu starten", which needs a restart policy the daemon lacks.
 - Capture the action and the state it produced, not just the final screen.
 - Check side effects next to what is visible: audit rows in `core.audit_entries`, note rows in `plugin_workbench__reference.notes`, setting values in `core.user_setting_values`, the cookie flags.
 - A passed proof only counts for the viewport and journey it ran in. Report what was not driven as not verified; never report a skipped entry point as verified through another.
@@ -104,11 +105,13 @@ Stops the server by its recorded PID, drops `workbench_verify_<run-id>`, removes
 
 ## Helpers
 
-| Script                                | Use                                         |
-| ------------------------------------- | ------------------------------------------- |
-| `scripts/launch.sh [run-id]`          | start an isolated instance, see Launch      |
-| `scripts/doctor.sh <run-id>`          | is this instance worth driving, see Doctor  |
-| `scripts/drive.ts <run-id> <journey>` | run a journey at three viewports, see Drive |
-| `scripts/cleanup.sh <run-id>`         | tear down, keep evidence, see Cleanup       |
+| Script                                   | Use                                                                                            |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `scripts/launch.sh [run-id]`             | start an isolated instance, see Launch                                                         |
+| `scripts/doctor.sh <run-id>`             | is this instance worth driving, see Doctor                                                     |
+| `scripts/drive.ts <run-id> <journey>`    | run a journey at three viewports, see Drive                                                    |
+| `scripts/cleanup.sh <run-id>`            | tear down, keep evidence, see Cleanup                                                          |
+| `scripts/restart.sh <run-id>`            | restart this run's server on its port (by PID, same identity check as cleanup), wait for ready |
+| `scripts/build-notes-source.sh <run-id>` | build `acme/notes` 0.1.0 and 0.2.0 into the run dir for `plugin-downgrade`                     |
 
 Maintain the feature map with `/maintain-verification-skill` when the app changes.

@@ -35,4 +35,4 @@ Each feature file starts with an H1 and one paragraph. Then exactly four H2s in 
 | [Settings](settings.md)                                           | `settings-theme`                              | settings dialog, theme, note order, instance settings                              |
 | [Shell and navigation](shell-navigation.md)                       | none yet                                      | regions, views, workspace switcher, layouts, responsive behaviour                  |
 | [Command palette and shortcuts](command-palette-and-shortcuts.md) | `client-command`, partly in `reference-notes` | `Commands`, `Alt+Shift+N`, shortcut dialog                                         |
-| [Plugin administration](plugin-administration.md)                 | `plugin-sources`                              | `/?page=plugins`, sources public and private, token dialog; install is NEEDS USER  |
+| [Plugin administration](plugin-administration.md)                 | `plugin-sources`, `plugin-downgrade`          | `/?page=plugins`, sources, token dialog, install, update, downgrade with Snapshot  |

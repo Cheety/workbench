@@ -61,6 +61,8 @@ export type Harness = {
 	readonly adminPassword: string;
 	/** Screenshot `NN-<name>.png` and ARIA snapshot `NN-<name>.aria.txt` of the whole page. */
 	capture(name: string): Promise<void>;
+	/** The same for `tab`, a second page of the same context (a tab kept open while `page` does something else). */
+	captureTab(tab: Page, name: string): Promise<void>;
 	/**
 	 * Hold or fail: runs `assertion` until it stops throwing (at most 10 s) and records the result.
 	 * A failed proof captures the page and ends the journey for this viewport.
@@ -188,16 +190,21 @@ async function runViewport({
 	const observations: string[] = [];
 	let captures = 0;
 
-	const capture = async (name: string): Promise<void> => {
+	const captureOf = async (shown: Page, name: string): Promise<void> => {
 		captures += 1;
 		const base = join(directory, `${pad(captures)}-${name}`);
-		await waitUntilReady(page, { name, target: page.url(), allowError: true });
-		await page.screenshot({ path: `${base}.png` });
+		await waitUntilReady(shown, {
+			name,
+			target: shown.url(),
+			allowError: true,
+		});
+		await shown.screenshot({ path: `${base}.png` });
 		writeFileSync(
 			`${base}.aria.txt`,
-			`${await page.locator("body").ariaSnapshot()}\n`,
+			`${await shown.locator("body").ariaSnapshot()}\n`,
 		);
 	};
+	const capture = (name: string): Promise<void> => captureOf(page, name);
 
 	const harness: Harness = {
 		page,
@@ -206,6 +213,7 @@ async function runViewport({
 		state,
 		adminPassword,
 		capture,
+		captureTab: captureOf,
 		observe: (text) => {
 			observations.push(text);
 		},
@@ -252,11 +260,23 @@ async function runViewport({
 		await database.close();
 		await context.close();
 	}
-	const video = readdirSync(videoDirectory).find((file) =>
-		file.endsWith(".webm"),
-	);
-	if (video !== undefined)
-		renameSync(join(videoDirectory, video), join(directory, "journey.webm"));
+	// The first page's video is the journey; a second tab a journey opened gets its own file next to it.
+	const journeyVideo = await page
+		.video()
+		?.path()
+		.catch(() => undefined);
+	let tabs = 0;
+	for (const file of readdirSync(videoDirectory).filter((name) =>
+		name.endsWith(".webm"),
+	)) {
+		const isJourney =
+			journeyVideo === undefined || join(videoDirectory, file) === journeyVideo;
+		if (!isJourney) tabs += 1;
+		renameSync(
+			join(videoDirectory, file),
+			join(directory, isJourney ? "journey.webm" : `tab-${tabs + 1}.webm`),
+		);
+	}
 	return { proofs, observations };
 }
 
