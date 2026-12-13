@@ -13,6 +13,7 @@ import {
 	type CollabStore,
 	collabOf,
 	createCollabStore,
+	type HeldDocumentState,
 } from "./collab-documents.ts";
 import { Secret } from "./config.ts";
 import { CORE_EVENTS } from "./core-events.ts";
@@ -1188,10 +1189,10 @@ function startHoldingHubOn(database: FreshDatabase): HoldingHub {
 		logger,
 		setTimer: setSystemTimer,
 		documents: {
-			open: (document, actor, stateVector) =>
-				nextOpen.pass(() => stored.open(document, actor, stateVector)),
-			edit: (document, actor, update) =>
-				nextEdit.pass(() => stored.edit(document, actor, update)),
+			open: (document, actor, held) =>
+				nextOpen.pass(() => stored.open(document, actor, held)),
+			edit: (document, actor, update, documentId) =>
+				nextEdit.pass(() => stored.edit(document, actor, update, documentId)),
 		},
 	});
 	const stop = async () => {
@@ -1217,12 +1218,16 @@ const editedFrame = z.object({
 	update: z.string(),
 });
 
+function heldStateOf(doc: Y.Doc): HeldDocumentState {
+	return { stateVector: Y.encodeStateVector(doc), documentId: null };
+}
+
 async function openedState(
 	connection: RealtimeConnection,
 	frames: ReceivedFrames<ServerFrame>,
 	doc: Y.Doc,
 ): Promise<void> {
-	await connection.openDocument(WORKSPACE, OBJECT, Y.encodeStateVector(doc));
+	await connection.openDocument(WORKSPACE, OBJECT, heldStateOf(doc));
 	const opened = openedFrame.parse(await frames.next());
 	Y.applyUpdate(doc, bytesOfBase64(opened.update));
 }
@@ -1238,6 +1243,7 @@ async function typeInto(
 		WORKSPACE,
 		OBJECT,
 		Y.encodeStateAsUpdate(doc, before),
+		null,
 	);
 }
 
@@ -1259,6 +1265,7 @@ async function removeAllFrom(
 		WORKSPACE,
 		OBJECT,
 		Y.encodeStateAsUpdate(doc, before),
+		null,
 	);
 }
 
@@ -1307,7 +1314,7 @@ describe("collab documents in the realtime hub", () => {
 		const repeating = reader.openDocument(
 			WORKSPACE,
 			OBJECT,
-			Y.encodeStateVector(new Y.Doc()),
+			heldStateOf(new Y.Doc()),
 		);
 		await hold.hasResult;
 		reader.closeDocument(WORKSPACE, OBJECT);
@@ -1342,7 +1349,7 @@ describe("collab documents in the realtime hub", () => {
 		const opening = reader.openDocument(
 			WORKSPACE,
 			OBJECT,
-			Y.encodeStateVector(new Y.Doc()),
+			heldStateOf(new Y.Doc()),
 		);
 		await hold.hasResult;
 

@@ -731,6 +731,21 @@ function documentOpened(stored: Y.Doc, clientStateVector: Uint8Array) {
 	};
 }
 
+function documentOpenedAs(
+	documentId: string,
+	stored: Y.Doc,
+	clientStateVector: Uint8Array,
+) {
+	return { ...documentOpened(stored, clientStateVector), documentId };
+}
+
+function editedFrom(stored: Y.Doc, text: string): Y.Doc {
+	const edited = new Y.Doc();
+	Y.applyUpdate(edited, Y.encodeStateAsUpdate(stored));
+	edited.getText("body").insert(edited.getText("body").length, text);
+	return edited;
+}
+
 const PASTE_TOO_LARGE_FOR_A_FRAME = "x".repeat(400_000);
 
 const sentFrame = z.object({ type: z.string() }).loose();
@@ -740,12 +755,15 @@ const sentEdit = z.object({
 	workspace: z.string(),
 	object: z.object({ plugin: z.string(), type: z.string(), id: z.string() }),
 	update: z.string(),
+	documentId: z.string().optional(),
 });
 
 const sentOpen = z.object({
 	type: z.literal("open_document"),
 	stateVector: z.string(),
 });
+
+const sentOpenOf = sentOpen.extend({ documentId: z.string() });
 
 function editsIn(sent: readonly unknown[]) {
 	return sent
@@ -959,6 +977,83 @@ describe("the collab documents of the shell", () => {
 			reason: "interrupted",
 		});
 
+		expect(
+			server.latest.sent.map((frame) => sentFrame.parse(frame).type),
+		).toEqual(["open_document", "open_document"]);
+	});
+
+	test("replaces the doc by the stored state and sends nothing of the old one when the reconnected instance opens it as another document", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const statuses: string[] = [];
+		const session = channels.openDocument(WORKSPACE, OBJECT, (status) =>
+			statuses.push(status),
+		);
+		server.accept();
+		const restored = stateOf("Snapshot");
+		server.answer(
+			documentOpenedAs(
+				"1",
+				editedFrom(restored, " edited"),
+				new Uint8Array([0]),
+			),
+		);
+		server.drop();
+		timer.expire();
+		server.accept();
+		const reopening = sentOpenOf.parse(server.latest.sent[0]);
+
+		server.answer(documentOpenedAs("2", restored, new Uint8Array([0])));
+
+		expect(reopening.documentId).toBe("1");
+		expect(session.doc.getText("body").toString()).toBe("Snapshot");
+		expect(editsIn(server.latest.sent)).toEqual([]);
+		expect(statuses).toEqual(["opened", "opened"]);
+	});
+
+	test("sends the local changes of a replaced doc as edits of the document the instance opened it as", () => {
+		const server = new FakeServer();
+		const { channels, timer } = channelsOf(server);
+		const session = channels.openDocument(WORKSPACE, OBJECT, () => {});
+		server.accept();
+		const restored = stateOf("Snapshot");
+		server.answer(
+			documentOpenedAs(
+				"1",
+				editedFrom(restored, " edited"),
+				new Uint8Array([0]),
+			),
+		);
+		server.drop();
+		timer.expire();
+		server.accept();
+		server.answer(documentOpenedAs("2", restored, new Uint8Array([0])));
+
+		session.doc.getText("body").insert(8, "!");
+		const [edit, ...moreEdits] = editsIn(server.latest.sent);
+		if (edit !== undefined) Y.applyUpdate(restored, bytesOfBase64(edit.update));
+
+		expect(edit?.documentId).toBe("2");
+		expect(moreEdits).toEqual([]);
+		expect(restored.getText("body").toString()).toBe("Snapshot!");
+	});
+
+	test("opens the document again when the core refuses an edit addressed to a document it replaced", () => {
+		const server = new FakeServer();
+		const { channels } = channelsOf(server);
+		const statuses: string[] = [];
+		channels.openDocument(WORKSPACE, OBJECT, (status) => statuses.push(status));
+		server.accept();
+		server.answer(documentOpenedAs("1", stateOf("Draft"), new Uint8Array([0])));
+
+		server.answer({
+			type: "document_refused",
+			workspace: WORKSPACE,
+			object: OBJECT,
+			reason: "document_replaced",
+		});
+
+		expect(statuses).toEqual(["opened"]);
 		expect(
 			server.latest.sent.map((frame) => sentFrame.parse(frame).type),
 		).toEqual(["open_document", "open_document"]);

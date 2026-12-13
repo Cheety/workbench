@@ -367,6 +367,8 @@ async function restoreCoreRows(
 	);
 }
 
+// A restored document gets a new document_id, so that a client holding the
+// state of the replaced one learns of the replacement (ADR-0081).
 async function restoreDocuments(
 	sql: SQL,
 	plugin: PluginId,
@@ -374,16 +376,26 @@ async function restoreDocuments(
 ): Promise<void> {
 	await sql`DELETE FROM core.collab_documents WHERE plugin = ${plugin}`;
 	await sql.unsafe(
-		`INSERT INTO core.collab_documents OVERRIDING SYSTEM VALUE ${keptRows("collab_documents")}
-		AND EXISTS (
+		`INSERT INTO core.collab_documents (plugin, type, id, workspace_id, stored_bytes, stored_updates,
+			read_right, edit_right, bound_at)
+		SELECT kept_document.plugin, kept_document.type, kept_document.id, kept_document.workspace_id,
+			kept_document.stored_bytes, kept_document.stored_updates, kept_document.read_right,
+			kept_document.edit_right, kept_document.bound_at
+		FROM (${keptRows("collab_documents")}) kept_document
+		WHERE EXISTS (
 			SELECT FROM core.objects object
 			WHERE (object.plugin, object.type, object.id, object.workspace_id)
-				= (restored.plugin, restored.type, restored.id, restored.workspace_id))`,
+				= (kept_document.plugin, kept_document.type, kept_document.id, kept_document.workspace_id))`,
 		[snapshot],
 	);
 	await sql.unsafe(
-		`INSERT INTO core.collab_updates OVERRIDING SYSTEM VALUE ${keptRows("collab_updates")}
-		AND EXISTS (SELECT FROM core.collab_documents document WHERE document.document_id = restored.document_id)`,
+		`INSERT INTO core.collab_updates (sequence, document_id, content, stored_at) OVERRIDING SYSTEM VALUE
+		SELECT kept_update.sequence, document.document_id, kept_update.content, kept_update.stored_at
+		FROM (${keptRows("collab_updates")}) kept_update
+		JOIN (${keptRows("collab_documents")}) kept_document USING (document_id)
+		JOIN core.collab_documents document
+			ON (document.plugin, document.type, document.id)
+				= (kept_document.plugin, kept_document.type, kept_document.id)`,
 		[snapshot],
 	);
 }

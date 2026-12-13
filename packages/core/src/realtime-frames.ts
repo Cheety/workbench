@@ -45,6 +45,7 @@ export const DOCUMENT_REFUSALS = [
 	"invalid_update",
 	"document_full",
 	"missing_right",
+	"document_replaced",
 ] as const;
 
 export type DocumentRefusal = (typeof DOCUMENT_REFUSALS)[number];
@@ -72,6 +73,9 @@ export type AddressedObject = {
 	readonly object: ObjectRef;
 };
 
+// `documentId` names the stored document a frame belongs to; a restored
+// Snapshot replaces it by another (ADR-0081). It stays optional so that frames
+// of a shell or instance from before it still parse.
 export type ClientFrame =
 	| ({ readonly type: "subscribe" } & AddressedChannel)
 	| ({ readonly type: "unsubscribe" } & AddressedChannel)
@@ -80,10 +84,12 @@ export type ClientFrame =
 	| ({
 			readonly type: "open_document";
 			readonly stateVector: string;
+			readonly documentId?: string;
 	  } & AddressedObject)
 	| ({
 			readonly type: "edit_document";
 			readonly update: string;
+			readonly documentId?: string;
 	  } & AddressedObject)
 	| ({ readonly type: "close_document" } & AddressedObject);
 
@@ -118,6 +124,7 @@ export type ServerFrame =
 			readonly update: string;
 			readonly stateVector: string;
 			readonly editable: boolean;
+			readonly documentId?: string;
 	  } & AddressedObject)
 	| ({
 			readonly type: "document_edited";
@@ -167,11 +174,13 @@ export const clientFrameSchema = z.discriminatedUnion("type", [
 		type: z.literal("open_document"),
 		...addressedObject,
 		stateVector: z.base64(),
+		documentId: z.string().exactOptional(),
 	}),
 	z.object({
 		type: z.literal("edit_document"),
 		...addressedObject,
 		update: z.base64(),
+		documentId: z.string().exactOptional(),
 	}),
 	z.object({ type: z.literal("close_document"), ...addressedObject }),
 ]) satisfies z.ZodType<ClientFrame>;
@@ -210,6 +219,7 @@ export const serverFrameSchema = z.discriminatedUnion("type", [
 		update: z.base64(),
 		stateVector: z.base64(),
 		editable: z.boolean(),
+		documentId: z.string().exactOptional(),
 	}),
 	z.object({
 		type: z.literal("document_edited"),

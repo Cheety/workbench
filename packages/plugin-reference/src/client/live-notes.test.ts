@@ -54,7 +54,7 @@ type Call = {
 
 type OpenedDocument = {
 	readonly object: ObjectRef;
-	readonly doc: Y.Doc;
+	doc: Y.Doc;
 	readonly onStatus: (status: DocumentStatus) => void;
 	isClosed: boolean;
 };
@@ -129,13 +129,24 @@ class FakeWorkspace {
 				onStatus("opened");
 			}
 			return {
-				doc: opened.doc,
+				get doc() {
+					return opened.doc;
+				},
 				close: () => {
 					opened.isClosed = true;
 				},
 			};
 		},
 	};
+
+	replaceDoc(text: string): Y.Text {
+		const replaced = new Y.Doc();
+		const body = replaced.getText(NOTE_BODY_TEXT);
+		body.insert(0, text);
+		this.document.doc = replaced;
+		this.document.onStatus("opened");
+		return body;
+	}
 
 	get document(): OpenedDocument {
 		const opened = this.documents.at(-1);
@@ -525,5 +536,22 @@ describe("the body of a note in the reference view", () => {
 
 		expect(fake.document.isClosed).toBe(true);
 		expect(seen.at(-1)).toEqual({ kind: "editable", text: "Hello" });
+	});
+
+	test("shows and edits the body of the doc the shell replaced the old one with", () => {
+		const fake = new FakeWorkspace();
+		const { seen, editor } = editedBody(fake);
+		const old = openedWith(fake, "Snapshot edited");
+		const body = fake.replaceDoc("Snapshot");
+
+		editor.change("Snapshot", "Snapshot!");
+		body.insert(0, ">");
+		old.insert(0, "Late ");
+
+		expect(seen.slice(2)).toEqual([
+			{ kind: "editable", text: "Snapshot" },
+			{ kind: "editable", text: "Snapshot!" },
+			{ kind: "editable", text: ">Snapshot!" },
+		]);
 	});
 });

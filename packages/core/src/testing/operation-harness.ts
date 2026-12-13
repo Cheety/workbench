@@ -438,7 +438,14 @@ function harnessOf(
 							...addressed,
 							update: base64Of(update),
 						});
-					return { frame: await frames.next(), doc: sync.doc, sendEdit, close };
+					return {
+						frame: await frames.next(),
+						get doc() {
+							return sync.doc;
+						},
+						sendEdit,
+						close,
+					};
 				},
 				settled: () => settle(handling),
 				next: () => frames.next(),
@@ -483,16 +490,16 @@ async function handle(
 		case "leave":
 			return connection.leave(frame.workspace, frame.object);
 		case "open_document":
-			return connection.openDocument(
-				frame.workspace,
-				frame.object,
-				bytesOfBase64(frame.stateVector),
-			);
+			return connection.openDocument(frame.workspace, frame.object, {
+				stateVector: bytesOfBase64(frame.stateVector),
+				documentId: frame.documentId ?? null,
+			});
 		case "edit_document":
 			return connection.editDocument(
 				frame.workspace,
 				frame.object,
 				bytesOfBase64(frame.update),
+				frame.documentId ?? null,
 			);
 		case "close_document":
 			return connection.closeDocument(frame.workspace, frame.object);

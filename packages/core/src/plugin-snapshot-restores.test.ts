@@ -1,13 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { workspaceId } from "@workbench/sdk";
-import type { SQL } from "bun";
+import { actorId, workspaceId } from "@workbench/sdk";
+import { SQL } from "bun";
+import * as Y from "yjs";
 import { z } from "zod";
+import { ScopeList } from "./api-tokens.ts";
 import type { ArtifactDescription } from "./artifact-format.ts";
+import { createCollabStore } from "./collab-documents.ts";
+import { CollabDocumentSync, isDocumentFrame } from "./collab-sync.ts";
 import { Secret } from "./config.ts";
+import { CORE_EVENTS } from "./core-events.ts";
+import { registerEvents } from "./event-registry.ts";
+import { setSystemTimer } from "./hook-timeout.ts";
+import { grantMembership } from "./memberships.ts";
 import { type Migration, readMigrations } from "./migration-files.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
 import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import {
+	bytesOfBase64,
+	type ClientFrame,
+	type ServerFrame,
+} from "./realtime-frames.ts";
+import { createRealtimeHub, type RealtimeConnection } from "./realtime-hub.ts";
+import { roleName } from "./role-name.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
 	type MigrationRunner,
@@ -1003,5 +1018,167 @@ describe("restoring a Snapshot taken before migration 0075", () => {
 				},
 			],
 		});
+	});
+});
+
+const CURATOR = actorId("00000000-0000-4000-8000-0000000000a3");
+
+const SUNSET = { plugin: GALLERY, type: "picture", id: "sunset" } as const;
+
+function typedBody(text: string): Uint8Array {
+	const doc = new Y.Doc();
+	doc.getText("body").insert(0, text);
+	return Y.encodeStateAsUpdate(doc);
+}
+
+type Tab = {
+	readonly sync: CollabDocumentSync;
+	readonly frames: readonly ServerFrame[];
+	connect(): Promise<void>;
+	settled(): Promise<void>;
+};
+
+function relayed(
+	connection: RealtimeConnection,
+	frame: ClientFrame,
+): Promise<void> {
+	if (frame.type === "open_document")
+		return connection.openDocument(frame.workspace, frame.object, {
+			stateVector: bytesOfBase64(frame.stateVector),
+			documentId: frame.documentId ?? null,
+		});
+	if (frame.type === "edit_document")
+		return connection.editDocument(
+			frame.workspace,
+			frame.object,
+			bytesOfBase64(frame.update),
+			frame.documentId ?? null,
+		);
+	throw new Error(`the tab sent the unexpected frame ${frame.type}`);
+}
+
+async function tabOfACurator({ harness, workspace }: Gallery): Promise<Tab> {
+	await harness.sql`
+		INSERT INTO core.users (id, name, password_hash, created_at)
+		VALUES (${CURATOR}, 'curator', NULL, ${INSTALLED_AT})`;
+	await grantMembership(harness.sql, {
+		workspace: workspaceId(workspace),
+		actor: { kind: "user", id: CURATOR },
+		role: roleName("viewer"),
+		createdAt: INSTALLED_AT,
+	});
+	const { logger } = recordingLogger();
+	const sql = new SQL(harness.databaseUrl, { max: 2 });
+	const hub = createRealtimeHub({
+		sql,
+		logger,
+		setTimer: setSystemTimer,
+		documents: createCollabStore({
+			sql,
+			events: registerEvents({ active: [CORE_EVENTS], notActive: [] }),
+			startRolesGranting: () => new Set(["viewer"]),
+			now: () => RESTORED_AT,
+			newId: () => crypto.randomUUID(),
+			eventsCommitted: () => {},
+		}),
+	});
+	stops.unshift(async () => {
+		await hub.stop();
+		await sql.close();
+	});
+	const frames: ServerFrame[] = [];
+	const handling: Promise<void>[] = [];
+	let connection: RealtimeConnection | null = null;
+	const sync = new CollabDocumentSync(
+		{ workspace, object: SUNSET },
+		(frame) => {
+			if (connection !== null) handling.push(relayed(connection, frame));
+		},
+		() => {},
+	);
+	const settled = async () => {
+		for (
+			let next = handling.shift();
+			next !== undefined;
+			next = handling.shift()
+		)
+			await next;
+	};
+	return {
+		sync,
+		frames,
+		connect: () => {
+			connection?.close();
+			const connected = hub.connect(
+				{
+					actor: { kind: "user", id: CURATOR },
+					workspaces: ScopeList.UNLIMITED,
+				},
+				(frame) => {
+					frames.push(frame);
+					if (isDocumentFrame(frame)) sync.receive(frame);
+				},
+				logger,
+			);
+			connection = connected;
+			handling.push(relayed(connected, sync.openFrame()));
+			return settled();
+		},
+		settled,
+	};
+}
+
+async function storedBodyOfSunset({ harness }: Gallery): Promise<string> {
+	const rows = z.array(z.object({ content: z.instanceof(Uint8Array) })).parse([
+		...(await harness.sql`
+			SELECT updated.content FROM core.collab_updates updated
+			JOIN core.collab_documents document USING (document_id)
+			WHERE document.id = 'sunset'
+			ORDER BY updated.sequence`),
+	]);
+	const doc = new Y.Doc();
+	for (const { content } of rows) Y.applyUpdate(doc, content);
+	return doc.getText("body").toString();
+}
+
+async function tabThatSawTheDocumentAfterTheSnapshot(): Promise<{
+	readonly gallery: Gallery;
+	readonly tab: Tab;
+}> {
+	const gallery = await startWithGalleryInVersion1();
+	await bindDocument(gallery, "sunset", [typedBody("Snapshot")]);
+	await updateToVersion2(gallery);
+	const tab = await tabOfACurator(gallery);
+	await tab.connect();
+	tab.sync.doc.getText("body").insert(8, " edited");
+	await tab.settled();
+	await downgradeToVersion1(gallery);
+	await restore(gallery);
+	return { gallery, tab };
+}
+
+describe("a document a browser tab holds open while its plugin is downgraded", () => {
+	test("keeps the content of the Snapshot when the tab opens it again after the restore, and brings the tab to that content", async () => {
+		const { gallery, tab } = await tabThatSawTheDocumentAfterTheSnapshot();
+
+		await tab.connect();
+
+		expect(tab.sync.doc.getText("body").toString()).toBe("Snapshot");
+		expect(await storedBodyOfSunset(gallery)).toBe("Snapshot");
+	});
+
+	test("refuses an edit the tab addressed to the document from before the restore and stores nothing of it", async () => {
+		const { gallery, tab } = await tabThatSawTheDocumentAfterTheSnapshot();
+
+		tab.sync.doc.getText("body").insert(0, "Stale ");
+		await tab.settled();
+
+		expect(tab.frames.at(-1)).toEqual({
+			type: "document_refused",
+			workspace: gallery.workspace,
+			object: SUNSET,
+			reason: "document_replaced",
+		});
+		expect(await storedBodyOfSunset(gallery)).toBe("Snapshot");
 	});
 });

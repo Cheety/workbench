@@ -69,7 +69,8 @@ function hasNewChanges(missing: Uint8Array, instance: Uint8Array): boolean {
 }
 
 export class CollabDocumentSync {
-	readonly doc = new Y.Doc();
+	#doc = new Y.Doc();
+	#documentId: string | null = null;
 	readonly #addressed: AddressedObject;
 	readonly #send: (frame: ClientFrame) => void;
 	readonly #onEditTooLarge: () => void;
@@ -83,7 +84,16 @@ export class CollabDocumentSync {
 		this.#addressed = addressed;
 		this.#send = send;
 		this.#onEditTooLarge = onEditTooLarge;
-		this.doc.on("update", this.#sendLocal);
+		this.#doc.on("update", this.#sendLocal);
+	}
+
+	/**
+	 * The synchronized Yjs document. Replaced by a fresh one holding the stored
+	 * state once the instance opens the object as another stored document than
+	 * the one this state came from, as after a restored Snapshot (ADR-0081).
+	 */
+	get doc(): Y.Doc {
+		return this.#doc;
 	}
 
 	openFrame(): ClientFrame {
@@ -91,7 +101,8 @@ export class CollabDocumentSync {
 		return {
 			type: "open_document",
 			...this.#addressed,
-			stateVector: base64Of(Y.encodeStateVector(this.doc)),
+			stateVector: base64Of(Y.encodeStateVector(this.#doc)),
+			...this.#addressedDocument(),
 		};
 	}
 
@@ -103,18 +114,23 @@ export class CollabDocumentSync {
 		switch (frame.type) {
 			case "document_opened": {
 				const update = bytesOfBase64(frame.update);
-				Y.applyUpdate(this.doc, update, RECEIVED);
+				const documentId = frame.documentId ?? null;
+				const isReplaced =
+					this.#documentId !== null && documentId !== this.#documentId;
+				this.#documentId = documentId;
+				if (isReplaced) this.#replaceDoc();
+				Y.applyUpdate(this.#doc, update, RECEIVED);
 				this.#sendsEdits = frame.editable;
-				if (!frame.editable) return;
+				if (!frame.editable || isReplaced) return;
 				const missing = Y.encodeStateAsUpdate(
-					this.doc,
+					this.#doc,
 					bytesOfBase64(frame.stateVector),
 				);
 				if (hasNewChanges(missing, update)) this.#sendEdit(missing);
 				return;
 			}
 			case "document_edited":
-				Y.applyUpdate(this.doc, bytesOfBase64(frame.update), RECEIVED);
+				Y.applyUpdate(this.#doc, bytesOfBase64(frame.update), RECEIVED);
 				return;
 			case "document_refused":
 			case "document_ended":
@@ -124,7 +140,19 @@ export class CollabDocumentSync {
 
 	stop(): void {
 		this.#sendsEdits = false;
-		this.doc.off("update", this.#sendLocal);
+		this.#doc.off("update", this.#sendLocal);
+	}
+
+	// A Yjs document cannot forget updates it applied, so the state of a
+	// replaced stored document lives on only in a new one.
+	#replaceDoc(): void {
+		this.#doc.off("update", this.#sendLocal);
+		this.#doc = new Y.Doc();
+		this.#doc.on("update", this.#sendLocal);
+	}
+
+	#addressedDocument(): { readonly documentId?: string } {
+		return this.#documentId === null ? {} : { documentId: this.#documentId };
 	}
 
 	readonly #sendLocal = (update: Uint8Array, origin: unknown): void => {
@@ -137,6 +165,7 @@ export class CollabDocumentSync {
 			type: "edit_document",
 			...this.#addressed,
 			update: base64Of(update),
+			...this.#addressedDocument(),
 		};
 		if (fitsClientFrame(edit)) {
 			this.#send(edit);
