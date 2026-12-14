@@ -6,7 +6,7 @@ import type {
 	UpdatesCheck,
 } from "./plugin-administration-api.ts";
 import {
-	activatedText,
+	noticeText,
 	updatesCheckedText,
 } from "./plugin-administration-page.tsx";
 
@@ -111,9 +111,13 @@ describe("the notice after activating a plugin", () => {
 		"in %s promises the restart only while one is pending (%p)",
 		(locale, isRestartPending, expected) => {
 			expect(
-				activatedText(
-					{ ...ACTIVATED, isRestartPending },
+				noticeText(
+					{
+						kind: "activated",
+						activated: { ...ACTIVATED, isRestartPending },
+					},
 					SHELL_MESSAGES[locale],
+					locale,
 				),
 			).toBe(expected);
 		},

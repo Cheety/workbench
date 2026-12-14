@@ -695,7 +695,7 @@ function listingText(listing: ListingState, messages: ShellMessages): string {
 	}
 }
 
-function noticeText(
+export function noticeText(
 	notice: Exclude<ActionNotice, { readonly kind: "none" }>,
 	messages: ShellMessages,
 	locale: Locale,
@@ -783,7 +783,7 @@ function installedText(
 	});
 }
 
-export function activatedText(
+function activatedText(
 	{ plugin, isRestartPending }: ActivatedPlugin,
 	messages: ShellMessages,
 ): string {
