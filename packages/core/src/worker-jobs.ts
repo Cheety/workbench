@@ -11,16 +11,23 @@ export const PROCESS_ROLES = ["main", "worker"] as const;
 export type ProcessRole = (typeof PROCESS_ROLES)[number];
 
 /**
- * The jobs the operator moves into Worker-Prozesse: the jobs of every plugin
- * whose manifest suggests one of `jobClasses`, and every job of `plugins`.
- * Jobs of the core always stay in the main process.
+ * The jobs the operator moves into Worker-Prozesse: every job of `plugins`,
+ * and the jobs of every plugin whose manifest suggests one of `jobClasses`
+ * unless `mainPlugins` keeps the plugin in the main process. Jobs of the core
+ * always stay in the main process. `plugins` and `mainPlugins` never share a
+ * plugin ID; the configuration rejects that.
  */
 export type WorkerJobs = {
 	readonly jobClasses: readonly string[];
 	readonly plugins: readonly string[];
+	readonly mainPlugins: readonly string[];
 };
 
-export const NO_WORKER_JOBS: WorkerJobs = { jobClasses: [], plugins: [] };
+export const NO_WORKER_JOBS: WorkerJobs = {
+	jobClasses: [],
+	plugins: [],
+	mainPlugins: [],
+};
 
 /** The jobs a process takes from the Job-Queue. */
 export type JobShare = {
@@ -51,6 +58,7 @@ export function isJobClass(value: unknown): value is string {
 function isWorkerJob(workerJobs: WorkerJobs, plugin: JobPlugin | null) {
 	if (plugin === null) return false;
 	if (workerJobs.plugins.includes(plugin.name)) return true;
+	if (workerJobs.mainPlugins.includes(plugin.name)) return false;
 	return (
 		plugin.jobClass !== null && workerJobs.jobClasses.includes(plugin.jobClass)
 	);

@@ -36,3 +36,4 @@ Each feature file starts with an H1 and one paragraph. Then exactly four H2s in 
 | [Shell and navigation](shell-navigation.md)                       | `shell-reflow`                                | regions, views, workspace switcher, layouts, responsive behaviour                                      |
 | [Command palette and shortcuts](command-palette-and-shortcuts.md) | `client-command`, partly in `reference-notes` | `Commands`, `Alt+Shift+N`, shortcut dialog                                                             |
 | [Plugin administration](plugin-administration.md)                 | `plugin-sources`, `plugin-downgrade`          | `/?page=plugins`, sources, token dialog, install, update, downgrade with Snapshot                      |
+| [Worker-Prozesse](worker-processes.md)                            | `worker-job-routing`                          | which process runs a job: `WORKER_JOB_CLASSES`, `MAIN_PLUGINS`, startup refusal; no UI                 |
