@@ -13,7 +13,7 @@ The maintained source for verifying what a user of the Workbench sees. Read this
 
 - UI text is German. Use ARIA roles and accessible names (`getByRole("button", { name: "Commands" })`), not CSS or DOM position.
 - Start each journey from the baseline; journeys are written to be repeatable in one run (they compare counts before and after, and sign in fresh).
-- Mobile (390) and tablet (768) lay out the shell compactly: views can render as "<Name>-Plugin, kompakt" without their content, and on 390 px the shell is wider than the viewport (see shell-navigation). A journey that depends on the wide layout says so with `observe`.
+- Below 768 px the shell stacks its regions in one column (navigation, main, sidebar), so on mobile (390) the main region is full width and the Referenz view shows its notes. From 768 px the three columns return and the main region is narrow on tablet (768): views can render as "<Name>-Plugin, kompakt" without their content. A view in the narrow sidebar is compact at every width. A journey that depends on the wide layout says so with `observe`.
 - Dark mode is `data-theme="dark"` on `<html>`.
 
 ## Proof and skip reporting
@@ -33,6 +33,6 @@ Each feature file starts with an H1 and one paragraph. Then exactly four H2s in 
 | [Sign-in and sign-out](sign-in-sign-out.md)                       | `sign-in-sign-out`, `login-refusals`          | form, refused and valid login, operator-made user, session cookie, audit, sign-out; OIDC is NEEDS USER |
 | [Reference notes](reference-notes.md)                             | `reference-notes`                             | the Referenz view, creating and editing notes, persistence                                             |
 | [Settings](settings.md)                                           | `settings-theme`                              | settings dialog, theme, note order, instance settings                                                  |
-| [Shell and navigation](shell-navigation.md)                       | none yet                                      | regions, views, workspace switcher, layouts, responsive behaviour                                      |
+| [Shell and navigation](shell-navigation.md)                       | `shell-reflow`                                | regions, views, workspace switcher, layouts, responsive behaviour                                      |
 | [Command palette and shortcuts](command-palette-and-shortcuts.md) | `client-command`, partly in `reference-notes` | `Commands`, `Alt+Shift+N`, shortcut dialog                                                             |
 | [Plugin administration](plugin-administration.md)                 | `plugin-sources`, `plugin-downgrade`          | `/?page=plugins`, sources, token dialog, install, update, downgrade with Snapshot                      |
