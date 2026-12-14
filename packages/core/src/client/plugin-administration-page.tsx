@@ -702,9 +702,7 @@ function noticeText(
 ): string {
 	switch (notice.kind) {
 		case "activated":
-			return filled(messages.pluginActivated, {
-				plugin: notice.activated.plugin,
-			});
+			return activatedText(notice.activated, messages);
 		case "plugin_required":
 			return filled(messages.pluginRequired, { plugin: notice.plugin });
 		case "change_failed":
@@ -783,6 +781,18 @@ function installedText(
 			.map((required) => `${required.plugin} ${required.range}`)
 			.join(", "),
 	});
+}
+
+export function activatedText(
+	{ plugin, isRestartPending }: ActivatedPlugin,
+	messages: ShellMessages,
+): string {
+	return filled(
+		isRestartPending
+			? messages.pluginActivated
+			: messages.pluginActivatedNoRestartPending,
+		{ plugin },
+	);
 }
 
 export function updatesCheckedText(

@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Locale } from "@workbench/sdk/client";
 import { SHELL_MESSAGES } from "./messages.ts";
-import type { UpdatesCheck } from "./plugin-administration-api.ts";
-import { updatesCheckedText } from "./plugin-administration-page.tsx";
+import type {
+	ActivatedPlugin,
+	UpdatesCheck,
+} from "./plugin-administration-api.ts";
+import {
+	activatedText,
+	updatesCheckedText,
+} from "./plugin-administration-page.tsx";
 
 const CHECKED_SOURCE: UpdatesCheck["sources"][number] = {
 	publisher: "acme",
@@ -65,6 +71,51 @@ describe("the notice after checking sources for updates", () => {
 			expect(updatesCheckedText(check, SHELL_MESSAGES[locale], locale)).toBe(
 				expected,
 			);
+		},
+	);
+});
+
+const ACTIVATED: ActivatedPlugin = {
+	plugin: "acme/notes",
+	version: "1.0.0",
+	digest: "digest",
+	source: null,
+	isMarkedActive: true,
+	isRestartPending: true,
+	optionalDependencies: [],
+};
+
+describe("the notice after activating a plugin", () => {
+	test.each<[Locale, boolean, string]>([
+		[
+			"en",
+			true,
+			"acme/notes is marked active and will be loaded after the restart.",
+		],
+		[
+			"de",
+			true,
+			"acme/notes ist als aktiv markiert und wird nach dem Neustart geladen.",
+		],
+		[
+			"en",
+			false,
+			"acme/notes is marked active again; no restart is pending for it.",
+		],
+		[
+			"de",
+			false,
+			"acme/notes ist wieder als aktiv markiert; dafür steht kein Neustart aus.",
+		],
+	])(
+		"in %s promises the restart only while one is pending (%p)",
+		(locale, isRestartPending, expected) => {
+			expect(
+				activatedText(
+					{ ...ACTIVATED, isRestartPending },
+					SHELL_MESSAGES[locale],
+				),
+			).toBe(expected);
 		},
 	);
 });
