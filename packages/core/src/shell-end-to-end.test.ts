@@ -902,7 +902,7 @@ describe("the shell in a browser", () => {
 					isLogOutInside: box !== null && box.left >= 0 && box.right <= viewport,
 					buttonsOutsideTheirRegion: buttons
 						.filter((element) => {
-							const region = element.closest("header, nav, main, aside, footer");
+							const region = element.closest("header, nav, main, aside, footer, section");
 							if (region === null || !element.checkVisibility()) return false;
 							const own = element.getBoundingClientRect();
 							const around = region.getBoundingClientRect();
