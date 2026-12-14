@@ -13,7 +13,7 @@ Der Audit der Code-Regeln fand heuristisch 286 von 1496 Exporten, die außerhalb
 ## Erwogen und verworfen
 
 - **Eine Biome-Regel.** Biome 2.6 hat keine, die über Dateigrenzen prüft; `noUnusedVariables` sieht nur die eigene Datei.
-- **Ein eigener Architekturtest.** Er müsste Importe, Re-Exporte, Typ-Importe und die Einstiegspunkte der Pakete selbst auflösen, also knip nachbauen; der Audit zeigt mit seiner Heuristik (286 statt der 87, die knip findet), wie leicht das danebengeht.
+- **Ein eigener Architekturtest.** Er müsste Importe, Re-Exporte, Typ-Importe und die Einstiegspunkte der Pakete selbst auflösen, also knip nachbauen; der Audit zeigt mit seiner Heuristik (286 statt der 132, die knip findet), wie leicht das danebengeht.
 - **`ts-unused-exports`.** Es kennt keine Workspaces und keine Einstiegspunkte aus `package.json`; jede öffentliche API müsste von Hand ausgenommen werden.
 
 ## Folgen

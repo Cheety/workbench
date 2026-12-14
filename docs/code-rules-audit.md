@@ -20,7 +20,7 @@ Der Branch `refactor/code-rules-audit` hat die Befunde in vier Gruppen geteilt. 
 | Fehlermodell        | ERR-11, ERR-12, ERR-14, ERR-15, ERR-17, ERR-19                                                                                                      |
 | Wissen einer Stelle | DRY-1, DRY-2, DRY-8, DRY-9                                                                                                                          |
 | Struktur und Doku   | STRUCT-3 bis STRUCT-8, STRUCT-11, STRUCT-12, NAME-2, DOC-2 bis DOC-6                                                                                |
-| Ungenutzte Exporte  | LINT-44, YAGNI-1 (`knip` in `bun run check`, ADR-0082; die 87 gemeldeten Exporte und exportierten Typen sind entfernt)                              |
+| Ungenutzte Exporte  | LINT-44, YAGNI-1 (`knip` in `bun run check`, ADR-0082; die 132 gemeldeten Exporte und exportierten Typen sind entfernt)                             |
 
 Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed-rejection.grit` gilt außerhalb von Tests, auch in `secrets-key.ts`. `noImportCycles` zählt Typ-Importe mit. Zu STRUCT-8 bleiben die geteilten Grenzdateien aus `SHARED_CORE_FILES` (ADR-0077), die zehn Effekt-Hooks aus `biome.json` (LINT-32), die Einstiegspunkte (`dev-instance.ts`, `write-openapi.ts`, `client/theme-hint.ts`), die Zyklusbrecher (`operation-call.ts`, `api-request.ts`, `workspace-id.ts`, `client/notice.tsx`; DEC-6) sowie eigenständige Einzelkonzepte (`durations.ts`, `secret.ts`, `login-failure-audit-removal.ts`, `transaction-statements.ts`, `workbench-version.ts`, `core-events.ts`, `core-settings.ts`, `client/latest-request.ts`, `client/held-value.ts`) bewusst getrennt.
 
