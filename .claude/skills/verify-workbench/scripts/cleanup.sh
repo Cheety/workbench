@@ -14,6 +14,18 @@ RUN_ID="${1:?usage: cleanup.sh <run-id>}"
 RUN_DIR="/tmp/verify-workbench/$RUN_ID"
 DB="workbench_verify_$RUN_ID"
 
+# A Worker-Prozess started by worker.sh: same identity check, plus its role.
+if [ -f "$RUN_DIR/worker.pid" ]; then
+	PID="$(cat "$RUN_DIR/worker.pid")"
+	if [ -r "/proc/$PID/cmdline" ] && tr '\0' ' ' < "/proc/$PID/cmdline" | grep -q 'packages/core/src/main.ts' &&
+		tr '\0' '\n' < "/proc/$PID/environ" 2>/dev/null | grep -qx "DATABASE_URL=.*/$DB" &&
+		tr '\0' '\n' < "/proc/$PID/environ" 2>/dev/null | grep -qx "PROCESS_ROLE=worker"; then
+		kill -TERM "$PID"
+		for _ in $(seq 1 60); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done
+		kill -0 "$PID" 2>/dev/null && { echo "worker $PID still running after 30 s" >&2; exit 1; }
+	fi
+fi
+
 if [ -f "$RUN_DIR/server.pid" ]; then
 	PID="$(cat "$RUN_DIR/server.pid")"
 	# Only signal a process that still is this run's server: every Workbench server of every worktree runs

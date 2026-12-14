@@ -12,6 +12,7 @@
  */
 import {
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -337,6 +338,9 @@ async function main(): Promise<number> {
 		await browser.close();
 		mkdirSync(base, { recursive: true });
 		copyFileSync(state.SERVER_LOG, join(base, "server.log"));
+		const workerLog = join(state.RUN_DIR, "worker.log");
+		if (existsSync(workerLog))
+			copyFileSync(workerLog, join(base, "worker.log"));
 	}
 	return failed ? 1 : 0;
 }

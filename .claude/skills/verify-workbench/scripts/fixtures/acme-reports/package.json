@@ -1,0 +1,17 @@
+{
+	"name": "@acme/plugin-reports",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"workbench": {
+		"plugin": {
+			"name": "acme/reports",
+			"entry": "./src/plugin.ts",
+			"migrations": "./migrations"
+		}
+	},
+	"dependencies": {
+		"@workbench/sdk": "workspace:*",
+		"zod": "4.6.7"
+	}
+}
