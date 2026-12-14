@@ -892,6 +892,14 @@ describe("the shell in a browser", () => {
 			await page
 				.getByRole("button", { name: "Als Kopie übernehmen" })
 				.waitFor();
+			const publishedName = `published${width}`.padEnd(100, "x");
+			await page.getByLabel("Name des Workspace-Layouts").fill(publishedName);
+			await page
+				.getByRole("button", { name: "Layout veröffentlichen" })
+				.click();
+			await page
+				.getByText(`Als Workspace-Layout „${publishedName}“ veröffentlicht.`)
+				.waitFor();
 
 			const fit = await page.evaluate(`(() => {
 				const viewport = document.documentElement.clientWidth;

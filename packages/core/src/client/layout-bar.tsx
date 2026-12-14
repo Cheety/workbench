@@ -168,7 +168,9 @@ export function LayoutBar({
 			<p role="status">
 				{isWorkspaceLayoutMissing ? messages.workspaceLayoutMissing : ""}
 			</p>
-			<p role="status">{publicationText(messages, publication)}</p>
+			<p role="status" className="min-w-0 wrap-anywhere">
+				{publicationText(messages, publication)}
+			</p>
 			<p role="status">{isSaveFailed ? messages.layoutNotSaved : ""}</p>
 		</section>
 	);
