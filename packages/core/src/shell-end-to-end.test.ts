@@ -866,19 +866,24 @@ describe("the shell in a browser", () => {
 	test.each(REFLOW_WIDTHS)(
 		"fits a workspace into a viewport %i px wide without horizontal scrolling, with the log-out button and every button inside its region",
 		async (width) => {
+			const reader = {
+				name: `reflowreader${width}`.padEnd(60, "x"),
+				password: "correct horse staple battery reflow",
+			};
+			const readerId = await createShellUser(reader);
 			const workspace = await createWorkspace(`Reflow ${width}`, [
-				{ user: publisherId, role: "editor" },
+				{ user: readerId, role: "editor" },
 			]);
 			await createWorkspace(
 				`Reflow ${width} with a name as long as a sentence `.repeat(3),
-				[{ user: publisherId, role: "viewer" }],
+				[{ user: readerId, role: "viewer" }],
 			);
 			const page = await openShellAt(
 				"de-DE",
 				width,
 				inWorkspace(shellUrl, workspace),
 			);
-			await logInInGermanByKeyboard(page, PUBLISHER);
+			await logInInGermanByKeyboard(page, reader);
 			await page.getByLabel("Name des Workspace-Layouts").waitFor();
 
 			const fit = await page.evaluate(`(() => {

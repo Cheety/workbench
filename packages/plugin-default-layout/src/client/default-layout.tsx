@@ -62,7 +62,7 @@ export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
 				<div className="h-20 min-w-0 flex-1">
 					<Region region="statusBar" />
 				</div>
-				<p>
+				<p className="min-w-0 wrap-anywhere">
 					{messages.signedInAs} <span className="font-medium">{user.name}</span>
 				</p>
 			</footer>
