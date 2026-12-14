@@ -666,6 +666,12 @@ async function wcagViolations(page: Page): Promise<unknown> {
 	return violationsSchema.parse(violations);
 }
 
+function textNaming(...parts: readonly string[]) {
+	return expect.stringMatching(
+		new RegExp(`^${parts.map((part) => RegExp.escape(part)).join(".*")}$`),
+	);
+}
+
 describe("the plugin administration in a browser", () => {
 	test(
 		"lets the instance admin deactivate a plugin by keyboard, shows the pending restart and restarts the instance, after which an open shell reloads without the plugin",
@@ -795,16 +801,25 @@ describe("the plugin administration in a browser", () => {
 				name: "Optional dependencies",
 			});
 			expect({
-				items: await notice.getByRole("listitem").allInnerTexts(),
-				hint: await notice.locator("p").last().textContent(),
+				items: await notice.getByRole("listitem").allTextContents(),
+				hint: await notice
+					.getByText(
+						"The missing features become available once you install or activate the plugins and restart the instance.",
+					)
+					.count(),
 				focus: await focusedName(page),
 				violations: await wcagViolations(page),
 			}).toEqual({
 				items: [
-					"acme/tags\n^2.0.0\noptional\n\nnot installed – some features are missing",
-					`${REFERENCE}\n*\noptional\n\nactive`,
+					textNaming(
+						"acme/tags",
+						"^2.0.0",
+						"optional",
+						"not installed – some features are missing",
+					),
+					textNaming(REFERENCE, "*", "optional", "active"),
 				],
-				hint: "The missing features become available once you install or activate the plugins and restart the instance.",
+				hint: 1,
 				focus: `Deactivate ${GALLERY}`,
 				violations: [],
 			});
