@@ -1,6 +1,10 @@
 import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
+import {
+	InvalidArtifactError,
+	UnsafeArtifactError,
+} from "./artifact-archive.ts";
 import type { Logger } from "./logger.ts";
 import type { Migration } from "./migration-files.ts";
 import { migrationsInArtifact } from "./plugin-artifacts.ts";
@@ -25,6 +29,16 @@ class PluginSnapshotNotRestorableError extends Error {
 		);
 		this.name = "PluginSnapshotNotRestorableError";
 		this.plugin = plugin;
+	}
+
+	static causedBy(
+		plugin: PluginId,
+		reason: string,
+		cause: unknown,
+	): PluginSnapshotNotRestorableError {
+		const error = new PluginSnapshotNotRestorableError(plugin, reason);
+		Object.defineProperty(error, "cause", { value: cause });
+		return error;
 	}
 }
 
@@ -155,7 +169,7 @@ async function rebuildSchema(
 	schema: SchemaName,
 	snapshot: QueuedSnapshot,
 ): Promise<void> {
-	const { migrations, missing } = await migrationsToRestore(
+	const { migrations, missing } = await restorableMigrations(
 		sql,
 		plugin,
 		snapshot,
@@ -172,6 +186,27 @@ async function rebuildSchema(
 		await sql.unsafe(migration.sql);
 	}
 	await sql.unsafe("SET LOCAL search_path TO DEFAULT");
+}
+
+async function restorableMigrations(
+	sql: SQL,
+	plugin: PluginId,
+	snapshot: QueuedSnapshot,
+): Promise<MigrationsToRestore> {
+	try {
+		return await migrationsToRestore(sql, plugin, snapshot);
+	} catch (error) {
+		if (
+			!(error instanceof InvalidArtifactError) &&
+			!(error instanceof UnsafeArtifactError)
+		)
+			throw error;
+		throw PluginSnapshotNotRestorableError.causedBy(
+			plugin,
+			error.message,
+			error,
+		);
+	}
 }
 
 type SnapshotArtifact = {
