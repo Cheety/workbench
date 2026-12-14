@@ -1,0 +1,29 @@
+{
+	"$schema": "https://unpkg.com/knip@6.56.0/schema.json",
+	"include": ["exports", "types", "nsExports", "nsTypes", "duplicates"],
+	"workspaces": {
+		".": {
+			"entry": [
+				".claude/hooks/*.ts",
+				".claude/skills/*/scripts/drive.ts",
+				".claude/skills/*/scripts/journeys/*.ts",
+				".claude/skills/*/scripts/fixtures/*/src/plugin.ts"
+			],
+			"project": [".claude/**/*.ts"]
+		},
+		"packages/core": {
+			"entry": [
+				"src/{main,cli,dev,build-client,write-openapi,create-plugin,create-service-account,create-user,link-oidc-identity}.ts",
+				"src/client/{start-shell.tsx,theme-hint.ts,service-worker.ts}",
+				"src/testing/plugins/*/{plugin.ts,client.tsx,catalog.ts}"
+			]
+		},
+		"packages/plugin-*": {
+			"entry": [
+				"src/plugin.ts",
+				"src/client/index.tsx",
+				"src/client/catalog.ts"
+			]
+		}
+	}
+}
