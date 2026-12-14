@@ -1765,10 +1765,24 @@ const MAILER_2_0: JobPlugin = { ...MAILER_1_0, version: "2.0.0" };
 
 const HEAVY_WORKER: JobShare = {
 	role: "worker",
-	workerJobs: { jobClasses: ["heavy"], plugins: [] },
+	workerJobs: { jobClasses: ["heavy"], plugins: [], mainPlugins: [] },
 };
 
 const MAIN_BESIDE_HEAVY_WORKER: JobShare = { ...HEAVY_WORKER, role: "main" };
+
+const HEAVY_WORKER_WITHOUT_MAILER: JobShare = {
+	role: "worker",
+	workerJobs: {
+		jobClasses: ["heavy"],
+		plugins: [],
+		mainPlugins: ["acme/mailer"],
+	},
+};
+
+const MAIN_KEEPING_MAILER: JobShare = {
+	...HEAVY_WORKER_WITHOUT_MAILER,
+	role: "main",
+};
 
 function recordingReminders(ran: string[]): SendReminder {
 	return sendingReminders(async (job) => {
@@ -1857,13 +1871,34 @@ describe("a Worker-Prozess", () => {
 			jobs,
 			share: {
 				role: "worker",
-				workerJobs: { jobClasses: [], plugins: ["acme/mailer"] },
+				workerJobs: {
+					jobClasses: [],
+					plugins: ["acme/mailer"],
+					mainPlugins: [],
+				},
 			},
 		});
 
 		await queue.runDue(NOT_STOPPED);
 
 		expect(ran).toEqual([JOB]);
+	});
+
+	test("leaves the jobs of a plugin in MAIN_PLUGINS to the main process, whatever Job-Klasse it suggests", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		const jobs = mailerJobs(MAILER_1_0, recordingReminders(ran));
+		await enqueueReminder(database.sql, jobs, JOB);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+			share: HEAVY_WORKER_WITHOUT_MAILER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(ran).toEqual([]);
 	});
 
 	test("leaves the jobs of other Job-Klassen to the main process", async () => {
@@ -1943,6 +1978,23 @@ describe("the main process beside a Worker-Prozess", () => {
 		await queue.runDue(NOT_STOPPED);
 
 		expect(ran).toEqual([]);
+	});
+
+	test("runs the jobs of a plugin in MAIN_PLUGINS although its Job-Klasse belongs to the worker", async () => {
+		const database = await migratedDatabase();
+		const ran: string[] = [];
+		const jobs = mailerJobs(MAILER_1_0, recordingReminders(ran));
+		await enqueueReminder(database.sql, jobs, JOB);
+		const { queue } = queueOf({
+			sql: database.sql,
+			cancellation: database.cancellation,
+			jobs,
+			share: MAIN_KEEPING_MAILER,
+		});
+
+		await queue.runDue(NOT_STOPPED);
+
+		expect(ran).toEqual([JOB]);
 	});
 
 	test("runs the jobs of other Job-Klassen whatever plugin version they carry", async () => {

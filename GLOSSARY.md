@@ -219,7 +219,7 @@ Ein Prozess aus demselben Image wie der Hauptprozess (`PROCESS_ROLE=worker`), de
 _Avoid_: Worker (allein), Hintergrunddienst, Sidecar
 
 **Job-Klasse**:
-Ein Name, den ein Plugin im Manifest (`jobClass`) für alle seine Jobs und Cron-Jobs angibt, etwa `heavy`; der Betreiber weist eine Job-Klasse mit `WORKER_JOB_CLASSES` den Worker-Prozessen zu, ohne die Plugins einzeln zu nennen.
+Ein Name, den ein Plugin im Manifest (`jobClass`) für alle seine Jobs und Cron-Jobs angibt, etwa `heavy`; der Betreiber weist eine Job-Klasse mit `WORKER_JOB_CLASSES` den Worker-Prozessen zu, ohne die Plugins einzeln zu nennen, und hält einzelne Plugins mit `MAIN_PLUGINS` im Hauptprozess.
 _Avoid_: Queue, Kanal, Priorität
 
 **Job-Anteil**:

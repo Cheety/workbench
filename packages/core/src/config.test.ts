@@ -632,7 +632,7 @@ describe("loadConfig with Worker-Prozesse", () => {
 
 		expect(config.jobShare).toEqual({
 			role: "main",
-			workerJobs: { jobClasses: [], plugins: [] },
+			workerJobs: { jobClasses: [], plugins: [], mainPlugins: [] },
 		});
 	});
 
@@ -644,6 +644,7 @@ describe("loadConfig with Worker-Prozesse", () => {
 				PROCESS_ROLE: "worker",
 				WORKER_JOB_CLASSES: "heavy, media",
 				WORKER_PLUGINS: "acme/gallery",
+				MAIN_PLUGINS: "acme/thumbnails, acme/export",
 			},
 			readSecretFile: noSecretFiles,
 			randomBytes: countingRandomBytes(),
@@ -651,9 +652,33 @@ describe("loadConfig with Worker-Prozesse", () => {
 
 		expect(config.jobShare).toEqual({
 			role: "worker",
-			workerJobs: { jobClasses: ["heavy", "media"], plugins: ["acme/gallery"] },
+			workerJobs: {
+				jobClasses: ["heavy", "media"],
+				plugins: ["acme/gallery"],
+				mainPlugins: ["acme/thumbnails", "acme/export"],
+			},
 		});
 	});
+
+	test.each(["main", "worker"])(
+		"refuses to start a %s process whose WORKER_PLUGINS and MAIN_PLUGINS name the same plugin",
+		(role) => {
+			const error = captureInvalidConfig({
+				DATABASE_URL,
+				SECRETS_KEY,
+				PROCESS_ROLE: role,
+				WORKER_PLUGINS: "acme/gallery, acme/export",
+				MAIN_PLUGINS: "acme/export",
+			});
+
+			expect(error.issues).toEqual([
+				{
+					variable: "MAIN_PLUGINS",
+					problem: "must not name a plugin that WORKER_PLUGINS names",
+				},
+			]);
+		},
+	);
 
 	test("refuses to start a Worker-Prozess that was given no jobs", () => {
 		const error = captureInvalidConfig({
@@ -692,6 +717,8 @@ describe("loadConfig with Worker-Prozesse", () => {
 		["WORKER_JOB_CLASSES", "heavy, ,media", JOB_CLASSES_PROBLEM],
 		["WORKER_PLUGINS", "gallery", PLUGINS_PROBLEM],
 		["WORKER_PLUGINS", "acme/heavy,,", PLUGINS_PROBLEM],
+		["MAIN_PLUGINS", "gallery", PLUGINS_PROBLEM],
+		["MAIN_PLUGINS", "acme/heavy,,", PLUGINS_PROBLEM],
 	])("rejects %s=%s", (variable, value, problem) => {
 		const error = captureInvalidConfig({
 			DATABASE_URL,

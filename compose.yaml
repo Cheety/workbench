@@ -19,6 +19,7 @@ services:
       INSTANCE_ADMIN_USERS: ${INSTANCE_ADMIN_USERS:-}
       WORKER_JOB_CLASSES: ${WORKER_JOB_CLASSES:-}
       WORKER_PLUGINS: ${WORKER_PLUGINS:-}
+      MAIN_PLUGINS: ${MAIN_PLUGINS:-}
     secrets:
       - database_url
       - secrets_key
@@ -62,6 +63,7 @@ services:
       PLUGIN_HOOK_TIMEOUT_MS: ${PLUGIN_HOOK_TIMEOUT_MS:-}
       WORKER_JOB_CLASSES: ${WORKER_JOB_CLASSES:-}
       WORKER_PLUGINS: ${WORKER_PLUGINS:-}
+      MAIN_PLUGINS: ${MAIN_PLUGINS:-}
     secrets:
       - database_url
       - secrets_key

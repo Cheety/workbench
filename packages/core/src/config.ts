@@ -200,6 +200,9 @@ const schema = z.object({
 	WORKER_PLUGINS: commaList()
 		.pipe(z.array(z.string().refine(isPluginId)))
 		.default([]),
+	MAIN_PLUGINS: commaList()
+		.pipe(z.array(z.string().refine(isPluginId)))
+		.default([]),
 });
 
 const OIDC_VARIABLES = [
@@ -236,6 +239,7 @@ const EXPECTATIONS: Record<Variable, string> = {
 	PROCESS_ROLE: `must be one of ${PROCESS_ROLES.join(", ")}`,
 	WORKER_JOB_CLASSES: `must be a comma-separated list of Job-Klassen, each ${JOB_CLASS_EXPECTATION}`,
 	WORKER_PLUGINS: `must be a comma-separated list of plugin IDs, such as ${quote("acme/gallery")}`,
+	MAIN_PLUGINS: `must be a comma-separated list of plugin IDs, such as ${quote("acme/gallery")}`,
 };
 
 type ValueOrigin = "variable" | "secretFile";
@@ -330,6 +334,7 @@ function resolveVariables(
 		PROCESS_ROLE: resolvePlain(source, "PROCESS_ROLE"),
 		WORKER_JOB_CLASSES: resolvePlain(source, "WORKER_JOB_CLASSES"),
 		WORKER_PLUGINS: resolvePlain(source, "WORKER_PLUGINS"),
+		MAIN_PLUGINS: resolvePlain(source, "MAIN_PLUGINS"),
 	};
 }
 
@@ -366,6 +371,20 @@ function idleWorkerIssues(
 	return [{ variable: "WORKER_JOB_CLASSES", problem: IDLE_WORKER_PROBLEM }];
 }
 
+const CONTESTED_PLUGIN_PROBLEM =
+	"must not name a plugin that WORKER_PLUGINS names";
+
+function contestedPluginIssues(
+	parsed: z.output<typeof schema> | undefined,
+): ConfigIssue[] {
+	if (parsed === undefined) return [];
+	const isContested = parsed.MAIN_PLUGINS.some((plugin) =>
+		parsed.WORKER_PLUGINS.includes(plugin),
+	);
+	if (!isContested) return [];
+	return [{ variable: "MAIN_PLUGINS", problem: CONTESTED_PLUGIN_PROBLEM }];
+}
+
 export function loadConfig(source: ConfigSource): LoadedConfig {
 	const variables = resolveVariables(source);
 	const resolved = Object.entries(variables);
@@ -397,6 +416,7 @@ export function loadConfig(source: ConfigSource): LoadedConfig {
 		...issues,
 		...incompleteOidcIssues(variables),
 		...idleWorkerIssues(parsed.success ? parsed.data : undefined),
+		...contestedPluginIssues(parsed.success ? parsed.data : undefined),
 	];
 	if (!parsed.success || allIssues.length > 0)
 		return { valid: false, issues: allIssues };
@@ -446,6 +466,7 @@ export function loadConfig(source: ConfigSource): LoadedConfig {
 				workerJobs: {
 					jobClasses: parsed.data.WORKER_JOB_CLASSES,
 					plugins: parsed.data.WORKER_PLUGINS,
+					mainPlugins: parsed.data.MAIN_PLUGINS,
 				},
 			},
 		},
