@@ -64,7 +64,7 @@ describe("the notice of optional dependencies after activating a plugin", () => 
 		);
 
 		expect({
-			heading: markup.match(/<h2[^>]*>([^<]*)<\/h2>/)?.[1],
+			heading: textOf(markup.match(/<h2[^>]*>(.*?)<\/h2>/s)?.[1] ?? ""),
 			items: markup.match(/<li/g)?.length,
 			text: textOf(markup),
 		}).toEqual({
