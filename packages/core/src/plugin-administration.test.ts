@@ -112,6 +112,7 @@ type InstalledPlugin = {
 	readonly digest: string;
 	readonly isMarkedActive: boolean;
 	readonly requires: Readonly<Record<string, string>> | "not_described";
+	readonly optional?: Readonly<Record<string, string>>;
 };
 
 const INSTALLED: readonly InstalledPlugin[] = [
@@ -188,6 +189,7 @@ function artifactOf({
 	id,
 	version,
 	requires,
+	optional,
 }: InstalledPlugin): Uint8Array<ArrayBuffer> {
 	const description: ArtifactDescription = {
 		format: 1,
@@ -195,6 +197,7 @@ function artifactOf({
 		version,
 		essential: false,
 		...(requires === "not_described" ? {} : { requires }),
+		...(optional === undefined ? {} : { optional }),
 		server: "server/plugin.js",
 		migrations: [],
 		client: null,
@@ -650,6 +653,74 @@ describe("activating a plugin", () => {
 			source: null,
 			isMarkedActive: true,
 			isRestartPending: true,
+			optionalDependencies: [],
+		});
+	});
+
+	test.each([
+		{
+			state: "active",
+			case: "is marked active in a matching version",
+			dependency: { plugin: "acme/notes", range: "^1.0.0" },
+		},
+		{
+			state: "inactive",
+			case: "is installed but not marked active",
+			dependency: { plugin: "acme/weather", range: "^2.0.0" },
+		},
+		{
+			state: "not_installed",
+			case: "is not installed",
+			dependency: { plugin: "acme/radar", range: "^1.0.0" },
+		},
+		{
+			state: "version_mismatch",
+			case: "is marked active in a version outside the range",
+			dependency: { plugin: "acme/notes", range: "^2.0.0" },
+		},
+	])(
+		"succeeds and names an optional dependency that $case as $state",
+		async ({ state, dependency }) => {
+			const harness = await startInstance();
+			await install(harness, {
+				...forecast({}),
+				optional: { [dependency.plugin]: dependency.range },
+			});
+
+			const output = await succeeded(
+				call(harness, ADMIN, "core.activatePlugin", {
+					plugin: "acme/forecast",
+				}),
+			);
+
+			expect({
+				output,
+				isMarkedActive: await isMarkedActive(harness, "acme/forecast"),
+			}).toEqual({
+				output: expect.objectContaining({
+					optionalDependencies: [{ ...dependency, state }],
+				}),
+				isMarkedActive: true,
+			});
+		},
+	);
+
+	test("names its optional dependencies in the order of their plugin IDs, apart from the plugins it requires", async () => {
+		const harness = await startInstance();
+		await install(harness, {
+			...forecast({ "acme/notes": "^1.0.0" }),
+			optional: { "acme/weather": "^2.0.0", "acme/board": "^1.0.0" },
+		});
+
+		const output = await succeeded(
+			call(harness, ADMIN, "core.activatePlugin", { plugin: "acme/forecast" }),
+		);
+
+		expect(output).toMatchObject({
+			optionalDependencies: [
+				{ plugin: "acme/board", range: "^1.0.0", state: "active" },
+				{ plugin: "acme/weather", range: "^2.0.0", state: "inactive" },
+			],
 		});
 	});
 
@@ -769,6 +840,7 @@ describe("activating a plugin", () => {
 			source: { publisher: "globex", url: sourceUrl },
 			isMarkedActive: true,
 			isRestartPending: true,
+			optionalDependencies: [],
 		});
 		expect(removed).toEqual({ publisher: "globex", url: sourceUrl });
 		const { entries } = listedAuditEntries.parse(await auditEntries(harness));

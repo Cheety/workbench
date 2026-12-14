@@ -103,6 +103,29 @@ const markedPlugin = z.object({
 
 type MarkedPlugin = z.infer<typeof markedPlugin>;
 
+const OPTIONAL_DEPENDENCY_STATES = [
+	"active",
+	"inactive",
+	"not_installed",
+	"version_mismatch",
+] as const;
+
+type OptionalDependencyState = (typeof OPTIONAL_DEPENDENCY_STATES)[number];
+
+export const activatedPlugin = markedPlugin.extend({
+	optionalDependencies: z.array(
+		z.object({
+			plugin: z.string(),
+			range: z.string(),
+			state: z.enum(OPTIONAL_DEPENDENCY_STATES),
+		}),
+	),
+});
+
+type OptionalDependency = z.infer<
+	typeof activatedPlugin
+>["optionalDependencies"][number];
+
 const markedRow = z.object({ version: z.string(), digest: z.string() });
 
 const installedRow = z.object({
@@ -122,6 +145,11 @@ const artifactRow = z.object({
 type ArtifactRow = z.infer<typeof artifactRow>;
 
 const NO_REQUIREMENTS: Requirements = {};
+
+type Dependencies = {
+	readonly requires: Requirements;
+	readonly optional: Requirements;
+};
 
 const listedRow = z.object({
 	publisher: z.string(),
@@ -259,10 +287,10 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			isRestartPending: isRestartPending({ plugin, isMarkedActive }),
 		};
 	};
-	const unmetRequirements = async (
+	const dependenciesOf = async (
 		sql: Sql,
 		plugin: PluginId,
-	): Promise<readonly string[]> => {
+	): Promise<Dependencies> => {
 		const { publisher, name } = pluginIdParts(plugin);
 		const [target] = z.tuple([artifactRow]).parse([
 			...(await sql`
@@ -270,24 +298,21 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 				FROM core.plugins
 				WHERE publisher = ${publisher} AND name = ${name}`),
 		]);
-		const requires = Object.entries(await requirementsOf(target, loaded));
+		return dependenciesOfArtifact(target, loaded);
+	};
+	const unmetRequirements = async (
+		sql: Sql,
+		plugin: PluginId,
+		requirements: Requirements,
+	): Promise<readonly string[]> => {
+		const requires = Object.entries(requirements);
 		if (requires.length === 0) return [];
-		const installed = new Map(
-			z
-				.array(installedRow)
-				.parse(
-					await sql`
-						SELECT publisher || '/' || name AS plugin, version, active
-						FROM core.plugins`,
-				)
-				.map((row) => [row.plugin, row]),
-		);
+		const installed = await installedPluginsOf(sql);
 		return requires
 			.toSorted(([left], [right]) => comparePluginIds(left, right))
 			.flatMap(([required, range]) => {
 				const requirement = `${quote(required)} (${range})`;
-				if (required === target.plugin)
-					return [`${requirement} is the plugin itself`];
+				if (required === plugin) return [`${requirement} is the plugin itself`];
 				const found = installed.get(required);
 				if (found === undefined) return [`${requirement} is not installed`];
 				if (!found.active) return [`${requirement} is not marked active`];
@@ -365,19 +390,26 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			kind: "mutation",
 			right: pluginManage.name,
 			input: namedPlugin,
-			output: markedPlugin,
+			output: activatedPlugin,
 			errors: activatePluginErrors,
 			auditSubject: markedPluginAudit,
 			execute: async ({ plugin }, ctx) => {
 				const marked = await mark(ctx.sql, plugin, "active");
-				const unmet = await unmetRequirements(ctx.sql, plugin);
+				const { requires, optional } = await dependenciesOf(ctx.sql, plugin);
+				const unmet = await unmetRequirements(ctx.sql, plugin, requires);
 				if (unmet.length > 0)
 					throw new OperationError(
 						"conflict",
 						"plugin_requirements_unmet",
 						`the plugin ${quote(plugin)} stays inactive while plugins it requires are not active in a matching version: ${unmet.join(", ")}; activate them first`,
 					);
-				return marked;
+				return {
+					...marked,
+					optionalDependencies: optionalDependenciesOf(
+						optional,
+						await installedPluginsOf(ctx.sql),
+					),
+				};
 			},
 		}),
 		deactivatePlugin: defineInstanceOperation({
@@ -416,6 +448,46 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 			},
 		}),
 	};
+}
+
+type InstalledRow = z.infer<typeof installedRow>;
+
+async function installedPluginsOf(
+	sql: Sql,
+): Promise<ReadonlyMap<string, InstalledRow>> {
+	return new Map(
+		z
+			.array(installedRow)
+			.parse(
+				await sql`
+					SELECT publisher || '/' || name AS plugin, version, active
+					FROM core.plugins`,
+			)
+			.map((row) => [row.plugin, row]),
+	);
+}
+
+function optionalDependenciesOf(
+	optional: Requirements,
+	installed: ReadonlyMap<string, InstalledRow>,
+): readonly OptionalDependency[] {
+	return Object.entries(optional)
+		.toSorted(([left], [right]) => comparePluginIds(left, right))
+		.map(([plugin, range]) => ({
+			plugin,
+			range,
+			state: optionalDependencyState(installed.get(plugin), range),
+		}));
+}
+
+function optionalDependencyState(
+	found: InstalledRow | undefined,
+	range: string,
+): OptionalDependencyState {
+	if (found === undefined) return "not_installed";
+	if (!found.active) return "inactive";
+	if (!Bun.semver.satisfies(found.version, range)) return "version_mismatch";
+	return "active";
 }
 
 async function downgradesOf(
@@ -483,32 +555,45 @@ async function requirementsOf(
 	row: ArtifactRow,
 	loaded: readonly LoadedPlugin[],
 ): Promise<Requirements> {
-	const described = await describedRequirements(row);
-	if (described !== undefined) return described;
-	return (
-		loaded.find((running) => running.plugin === row.plugin)?.requires ??
-		NO_REQUIREMENTS
-	);
+	return (await dependenciesOfArtifact(row, loaded)).requires;
 }
 
-async function describedRequirements({
+async function dependenciesOfArtifact(
+	row: ArtifactRow,
+	loaded: readonly LoadedPlugin[],
+): Promise<Dependencies> {
+	const described = await describedDependencies(row);
+	return {
+		requires:
+			described.requires ??
+			loaded.find((running) => running.plugin === row.plugin)?.requires ??
+			NO_REQUIREMENTS,
+		optional: described.optional ?? NO_REQUIREMENTS,
+	};
+}
+
+type DescribedDependencies = {
+	readonly requires: Requirements | undefined;
+	readonly optional: Requirements | undefined;
+};
+
+async function describedDependencies({
 	plugin,
 	version,
 	artifact,
-}: ArtifactRow): Promise<Requirements | undefined> {
+}: ArtifactRow): Promise<DescribedDependencies> {
 	try {
-		return (
-			await verifyArtifactDescription(artifact, {
-				pluginId: plugin,
-				version,
-			})
-		).requires;
+		const { requires, optional } = await verifyArtifactDescription(artifact, {
+			pluginId: plugin,
+			version,
+		});
+		return { requires, optional };
 	} catch (error) {
 		if (
 			error instanceof InvalidArtifactError ||
 			error instanceof UnsafeArtifactError
 		)
-			return NO_REQUIREMENTS;
+			return { requires: NO_REQUIREMENTS, optional: NO_REQUIREMENTS };
 		throw error;
 	}
 }
