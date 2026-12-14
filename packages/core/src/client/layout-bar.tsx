@@ -84,7 +84,7 @@ export function LayoutBar({
 			{workspace === null ? (
 				<p>{messages.noWorkspace}</p>
 			) : (
-				<div className="flex items-center gap-2">
+				<div className="flex min-w-0 max-w-full items-center gap-2">
 					<label htmlFor={workspaceId}>{messages.workspace}</label>
 					<select
 						id={workspaceId}
@@ -95,7 +95,7 @@ export function LayoutBar({
 							);
 							if (chosen !== undefined) onSwitchWorkspace(chosen.id);
 						}}
-						className="h-8 rounded-md border border-input bg-background px-2"
+						className="h-8 min-w-0 max-w-full rounded-md border border-input bg-background px-2"
 					>
 						{workspaces.map(({ id, name }) => (
 							<option key={id} value={id}>
@@ -117,8 +117,10 @@ export function LayoutBar({
 				{messages.resetLayout}
 			</Button>
 			{opened === null ? null : (
-				<div className="flex items-center gap-2">
-					<p>{withName(messages.workspaceLayoutOpened, opened.name)}</p>
+				<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+					<p className="min-w-0 wrap-anywhere">
+						{withName(messages.workspaceLayoutOpened, opened.name)}
+					</p>
 					<Button variant="outline" size="sm" onClick={onAdopt}>
 						{messages.adoptWorkspaceLayout}
 					</Button>
@@ -134,7 +136,7 @@ export function LayoutBar({
 										workspace,
 										workspaceLayout: id,
 									})}
-									className="underline"
+									className="underline wrap-anywhere"
 								>
 									{name}
 								</a>
@@ -144,7 +146,7 @@ export function LayoutBar({
 				</nav>
 			)}
 			{workspace === null ? null : (
-				<form className="flex items-center gap-2" onSubmit={publish}>
+				<form className="flex flex-wrap items-center gap-2" onSubmit={publish}>
 					<Label htmlFor={nameId}>{messages.workspaceLayoutName}</Label>
 					<Input
 						id={nameId}
@@ -166,7 +168,9 @@ export function LayoutBar({
 			<p role="status">
 				{isWorkspaceLayoutMissing ? messages.workspaceLayoutMissing : ""}
 			</p>
-			<p role="status">{publicationText(messages, publication)}</p>
+			<p role="status" className="min-w-0 wrap-anywhere">
+				{publicationText(messages, publication)}
+			</p>
 			<p role="status">{isSaveFailed ? messages.layoutNotSaved : ""}</p>
 		</section>
 	);

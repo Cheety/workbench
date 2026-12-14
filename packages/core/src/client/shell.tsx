@@ -451,7 +451,7 @@ function ReadyShell({
 			);
 		case "shown":
 			return (
-				<div className="grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto_auto]">
+				<div className="grid min-h-screen md:h-screen grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto_auto]">
 					<div className="min-h-0">
 						<ShellWorkspaceProvider value={workspace}>
 							<RegionContributionsProvider

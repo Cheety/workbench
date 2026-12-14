@@ -111,6 +111,9 @@ const THEME_CHOICES: Readonly<Record<Theme, string>> = {
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
 
+/** Widths from the smallest WCAG 1.4.10 reflow width to a desktop. */
+const REFLOW_WIDTHS = [320, 390, 440, 560, 639, 768, 1024, 1440];
+
 const SETUP_TIMEOUT_MS = 120_000;
 
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
@@ -341,6 +344,25 @@ async function openShell(locale: string, url = shellUrl): Promise<Page> {
 	return page;
 }
 
+async function openShellAt(
+	locale: string,
+	width: number,
+	url: string,
+	height = 844,
+): Promise<Page> {
+	if (browser === undefined) throw new Error("the browser did not start");
+	const context = await browser.newContext({
+		locale,
+		viewport: { width, height },
+		isMobile: width < 768,
+		hasTouch: width < 1024,
+		deviceScaleFactor: width < 1024 ? 2 : 1,
+	});
+	const page = await context.newPage();
+	await page.goto(url);
+	return page;
+}
+
 async function createWorkspaceOfMember(name: string): Promise<string> {
 	if (database === undefined) throw new Error("the database is missing");
 	const id = crypto.randomUUID();
@@ -454,6 +476,21 @@ async function submitLoginByKeyboard(
 	await page.keyboard.press("Tab");
 	await page.keyboard.type(user.password);
 	await page.keyboard.press("Enter");
+}
+
+async function logInInGermanByKeyboard(
+	page: Page,
+	user: ShellUser,
+): Promise<void> {
+	await page
+		.getByRole("heading", { name: "Bei der Workbench anmelden" })
+		.waitFor();
+	await page.keyboard.press("Tab");
+	await page.keyboard.type(user.name);
+	await page.keyboard.press("Tab");
+	await page.keyboard.type(user.password);
+	await page.keyboard.press("Enter");
+	await page.getByRole("navigation", { name: "Navigation" }).waitFor();
 }
 
 async function logInByKeyboard(page: Page, user = USER): Promise<void> {
@@ -821,6 +858,127 @@ describe("the shell in a browser", () => {
 
 			await page
 				.getByRole("heading", { name: "Log in to the Workbench" })
+				.waitFor();
+			expect(await page.getByRole("navigation").count()).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each(REFLOW_WIDTHS)(
+		"fits a workspace into a viewport %i px wide without horizontal scrolling, with the log-out button and every button inside its region",
+		async (width) => {
+			if (database === undefined) throw new Error("the database is missing");
+			const reader = {
+				name: `reflowreader${width}`.padEnd(60, "x"),
+				password: "correct horse staple battery reflow",
+			};
+			const readerId = await createShellUser(reader);
+			const workspace = await createWorkspace(`Reflow ${width}`, [
+				{ user: readerId, role: "editor" },
+			]);
+			await createWorkspace(
+				`Reflow ${width} with a name as long as a sentence `.repeat(3),
+				[{ user: readerId, role: "viewer" }],
+			);
+			const workspaceLayout = crypto.randomUUID();
+			const workspaceLayoutName = `layout${width}`.padEnd(100, "x");
+			await database.sql`INSERT INTO core.workspace_layouts (id, workspace_id, name, layout_plugin, regions, published_at) VALUES (${workspaceLayout}, ${workspace}, ${workspaceLayoutName}, 'workbench/default-layout', '{}', now())`;
+			const page = await openShellAt(
+				"de-DE",
+				width,
+				`${inWorkspace(shellUrl, workspace)}&layout=${workspaceLayout}`,
+			);
+			await logInInGermanByKeyboard(page, reader);
+			await page
+				.getByRole("button", { name: "Als Kopie übernehmen" })
+				.waitFor();
+			const publishedName = `published${width}`.padEnd(100, "x");
+			await page.getByLabel("Name des Workspace-Layouts").fill(publishedName);
+			await page
+				.getByRole("button", { name: "Layout veröffentlichen" })
+				.click();
+			await page
+				.getByText(`Als Workspace-Layout „${publishedName}“ veröffentlicht.`)
+				.waitFor();
+
+			const fit = await page.evaluate(`(() => {
+				const viewport = document.documentElement.clientWidth;
+				const buttons = [...document.querySelectorAll("button")];
+				const logOut = buttons.find((element) => element.textContent === "Abmelden");
+				const box = logOut === undefined ? null : logOut.getBoundingClientRect();
+				const measured = {
+					overflow: document.documentElement.scrollWidth - viewport,
+					isLogOutInside: box !== null && box.left >= 0 && box.right <= viewport,
+					buttonsOutsideTheirRegion: buttons
+						.filter((element) => {
+							const region = element.closest("header, nav, main, aside, footer, section");
+							if (region === null || !element.checkVisibility()) return false;
+							const own = element.getBoundingClientRect();
+							const around = region.getBoundingClientRect();
+							return own.left < around.left - 1 || own.right > around.right + 1;
+						})
+						.map((element) => element.textContent),
+				};
+				const buttonsHiddenFromPointer = buttons
+					.filter((element) => element.checkVisibility())
+					.filter((element) => {
+						element.scrollIntoView({ block: "nearest", inline: "nearest" });
+						const own = element.getBoundingClientRect();
+						const hit = document.elementFromPoint(own.left + own.width / 2, own.top + own.height / 2);
+						return hit === null || !element.contains(hit);
+					})
+					.map((element) => element.textContent);
+				return { ...measured, buttonsHiddenFromPointer, scrolledX: window.scrollX };
+			})()`);
+
+			expect(fit).toEqual({
+				overflow: 0,
+				isLogOutInside: true,
+				buttonsOutsideTheirRegion: [],
+				buttonsHiddenFromPointer: [],
+				scrolledX: 0,
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps every region of the stacked workspace usable in a viewport 320 × 568 px",
+		async () => {
+			const page = await openShellAt("de-DE", 320, shellUrl, 568);
+			await logInInGermanByKeyboard(page, USER);
+
+			const tooShort = await page.evaluate(`(() => {
+				const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+				const minimumRem = {
+					'nav[aria-label="Navigation"]': 10,
+					main: 20,
+					'aside[aria-label="Rechte Sidebar"]': 10,
+				};
+				return Object.entries(minimumRem)
+					.map(([selector, minimum]) => ({
+						selector,
+						minimum,
+						heightRem: document.querySelector(selector).getBoundingClientRect().height / rem,
+					}))
+					.filter((region) => region.heightRem < region.minimum);
+			})()`);
+
+			expect(tooShort).toEqual([]);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each([390, 768, 1440])(
+		"logs out by pointer in a viewport %i px wide",
+		async (width) => {
+			const page = await openShellAt("de-DE", width, shellUrl);
+			await logInInGermanByKeyboard(page, USER);
+
+			await page.getByRole("button", { name: "Abmelden" }).click();
+
+			await page
+				.getByRole("heading", { name: "Bei der Workbench anmelden" })
 				.waitFor();
 			expect(await page.getByRole("navigation").count()).toBe(0);
 		},

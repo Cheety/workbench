@@ -158,17 +158,27 @@ const journey: Journey = {
 		await capture("after-reload");
 
 		const signOut = page.getByRole("button", { name: "Abmelden" });
-		const box = await signOut.boundingBox();
-		const viewportWidth = page.viewportSize()?.width ?? 0;
-		if (box !== null && box.x + box.width > viewportWidth) {
-			observe(
-				`"Abmelden" ends at ${Math.round(box.x + box.width)} px but the viewport is ${viewportWidth} px wide: a pointer cannot reach it without panning, so the journey uses focus + Enter`,
-			);
-			await signOut.focus();
-			await page.keyboard.press("Enter");
-		} else {
-			await signOut.click();
-		}
+		// Playwright's click scrolls its target into view first, so a passing click alone would not show that the button was reachable without panning.
+		await proves(
+			'the page has no horizontal overflow and "Abmelden" lies fully in the viewport',
+			async () => {
+				const fit = await page.evaluate(() => {
+					const viewport = document.documentElement.clientWidth;
+					const button = [...document.querySelectorAll("button")].find(
+						(element) => element.textContent?.trim() === "Abmelden",
+					);
+					const box = button?.getBoundingClientRect();
+					return {
+						overflow: document.documentElement.scrollWidth - viewport,
+						isInViewport:
+							box !== undefined && box.left >= 0 && box.right <= viewport,
+					};
+				});
+				if (fit.overflow !== 0 || !fit.isInViewport)
+					throw new Error(JSON.stringify(fit));
+			},
+		);
+		await signOut.click();
 		await proves("signing out returns to the sign-in form", async () => {
 			await page
 				.getByText("Bei der Workbench anmelden")
