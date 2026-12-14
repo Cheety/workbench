@@ -8,13 +8,13 @@ An operator moves expensive jobs out of the main process into Worker-Prozesse (R
 - `worker-plugins` a job of a plugin in `WORKER_PLUGINS` runs in a Worker-Prozess, whatever its class.
 - `main-plugins` a job of a plugin in `MAIN_PLUGINS` runs in the main process even if its class is in `WORKER_JOB_CLASSES`.
 - `no-takeover` the main process never takes a job that belongs to the Worker-Prozesse, even when none runs; the job stays `pending`.
-- `contested-plugin` the same plugin ID in `WORKER_PLUGINS` and `MAIN_PLUGINS`: no process starts, stderr `invalid configuration, not starting` with `{"variable":"MAIN_PLUGINS","problem":"must not name a plugin that WORKER_PLUGINS names"}`, exit code 1.
-- `idle-worker` a worker without `WORKER_JOB_CLASSES` and `WORKER_PLUGINS` does not start (`WORKER_JOB_CLASSES or WORKER_PLUGINS is required when PROCESS_ROLE is worker`).
+- `contested-plugin` the same plugin ID in `WORKER_PLUGINS` and `MAIN_PLUGINS`: no process starts, stderr `invalid configuration, not starting` with the `issues` entry `{"variable":"MAIN_PLUGINS","problem":"must not name a plugin that WORKER_PLUGINS names"}`, exit code 1.
+- `idle-worker` a worker without `WORKER_JOB_CLASSES` and `WORKER_PLUGINS` does not start: stderr `invalid configuration, not starting` with the entry `{"variable":"WORKER_JOB_CLASSES","problem":"or WORKER_PLUGINS is required when PROCESS_ROLE is worker"}` in `issues`, exit code 1.
 - `worker-restart` a worker ends with exit code 0 when the active plugins change (`active plugins changed, shutting down worker`).
 
 ## How to get to it (user POV)
 
-- Environment of the processes; with Compose the profile `worker` starts the service `worker` (README "Compose"). Locally: `$S/restart.sh <run-id>` for the main process and `$S/worker.sh <run-id> start|stop` for one Worker-Prozess, both reading `WORKER_JOB_CLASSES`, `WORKER_PLUGINS`, `MAIN_PLUGINS` and `LOG_LEVEL` from the caller's environment. `worker.sh` logs to `$RUN_DIR/worker.log`, PID in `$RUN_DIR/worker.pid`; `cleanup.sh` stops it too.
+- Environment of the processes; with Compose the profile `worker` starts the service `worker` (README "Compose"). Locally: `$S/restart.sh <run-id>` for the main process and `$S/worker.sh <run-id> start|stop` for one Worker-Prozess; both pass `WORKER_JOB_CLASSES`, `WORKER_PLUGINS`, `MAIN_PLUGINS` and `LOG_LEVEL` on from the caller's environment (`restart.sh` passes the whole environment, so unset a stray `PROCESS_ROLE` first). `worker.sh` logs to `$RUN_DIR/worker.log`, PID in `$RUN_DIR/worker.pid`; `cleanup.sh` stops it too.
 
 ## Driving it with drive.ts
 
@@ -26,6 +26,15 @@ Preconditions: a fresh run (`acme/reports` not installed), then `$S/build-report
   3. `MAIN_PLUGINS=acme/reports` for both, main restarted, worker started (its `worker started` log names `mainPlugins`): the open job and a new one run in the main process (PID, `completed`, only in the server log);
   4. worker stopped again: a new job still runs in the main process;
   5. `main.ts` started in the foreground with `acme/reports` in `WORKER_PLUGINS` and `MAIN_PLUGINS`, once per role: exit code 1, the log entry above on stderr, no `server started`/`worker started`/`instance started`. The full stderr line is in `result.json` as an observation.
+- **Idle worker, by hand** (no journey): `main.ts` in the foreground with the run's environment, `PROCESS_ROLE=worker` and no lists. `state.env` has no `SECRETS_KEY`; without it the start is refused for that instead, so take it and the admin from `worker.sh`:
+
+  ```sh
+  set -a; . /tmp/verify-workbench/<run-id>/state.env; set +a
+  eval "$(grep '^SECRETS_KEY=' $S/worker.sh)"; export SECRETS_KEY
+  PROCESS_ROLE=worker INSTANCE_ADMIN_USERS=$ADMIN_ID bun packages/core/src/main.ts; echo $?
+  ```
+
+  Expect exit code 1 and the `idle-worker` entry above; save the output under the evidence directory. Works on any run, the running server is not touched.
 - Evidence: screenshots of the install dialog and the plugin list, `journey.webm`, `result.json`, `server.log` and `worker.log` copied next to the viewport directories.
 
 ## Gotchas
@@ -35,4 +44,4 @@ Preconditions: a fresh run (`acme/reports` not installed), then `$S/build-report
 - The PID in `built_by_pid` is the Bun process that ran the job; plugins run in-process. `restart.sh` gives the main process a new PID, so the journey reads `server.pid` after each restart.
 - `job completed` is a debug entry: without `LOG_LEVEL=debug` the logs show no job at all.
 - The 5 s "stays open" proof is bounded: it shows the main process did not take the job in that time, not forever. The later proof that the main process takes it right after the restart with `MAIN_PLUGINS` is the contrast.
-- Not driven: `worker-plugins` on its own, `idle-worker`, `worker-restart`, several workers sharing jobs, cron jobs of a worker Job-Klasse, the Compose profile `worker` (no Compose services beyond the dev Postgres). The PR's tests (`config.test.ts`, `job-queue.test.ts`) cover the list logic.
+- Not driven by a journey: `worker-plugins` on its own, `idle-worker` (by hand above), `worker-restart`, several workers sharing jobs, cron jobs of a worker Job-Klasse, the Compose profile `worker` (no Compose services beyond the dev Postgres). The PR's tests (`config.test.ts`, `job-queue.test.ts`) cover the list logic.
