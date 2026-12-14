@@ -2,13 +2,13 @@ import type { Logger } from "./logger.ts";
 
 const SHUTDOWN_SIGNALS = ["SIGTERM", "SIGINT"] as const;
 
-export type ShutdownSignal = (typeof SHUTDOWN_SIGNALS)[number];
+type ShutdownSignal = (typeof SHUTDOWN_SIGNALS)[number];
 
 export type ShutdownCause =
 	| { readonly signal: ShutdownSignal }
 	| { readonly reason: "restart" };
 
-export type SignalSource = {
+type SignalSource = {
 	on(signal: ShutdownSignal, listener: () => void): unknown;
 };
 

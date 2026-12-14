@@ -12,7 +12,7 @@ export type SettingName = string & z.$brand<"SettingName">;
 
 const settingNameSchema = z.string().regex(SETTING_NAME).brand<"SettingName">();
 
-export class InvalidSettingNameError extends Error {
+class InvalidSettingNameError extends Error {
 	constructor(value: string) {
 		super(
 			`setting name ${quote(value)} must be "core" or a plugin ID and a key in camelCase, joined by a dot`,

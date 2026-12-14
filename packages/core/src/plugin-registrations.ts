@@ -24,7 +24,7 @@ const pluginRegistrations = z.object({
 	subscriptions: z.array(z.object({ event: z.string() })),
 });
 
-export type PluginRegistrations = z.infer<typeof pluginRegistrations>;
+type PluginRegistrations = z.infer<typeof pluginRegistrations>;
 
 export type ActiveRegistrations = readonly PluginRegistrations[];
 

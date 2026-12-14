@@ -51,7 +51,7 @@ declare const semVerVersionBrand: unique symbol;
 declare const semVerRangeBrand: unique symbol;
 
 /** A version such as `1.2.0`, as isSemVerVersion accepts it. */
-export type SemVerVersion = string & { readonly [semVerVersionBrand]: true };
+type SemVerVersion = string & { readonly [semVerVersionBrand]: true };
 
 /** A range such as `^1.2.0`, as isSemVerRange accepts it. */
 export type SemVerRange = string & { readonly [semVerRangeBrand]: true };

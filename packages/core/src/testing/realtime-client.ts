@@ -1,7 +1,7 @@
 import type { ObjectRef, PresenceState } from "@workbench/sdk";
 import { ReceivedFrames } from "./received-frames.ts";
 
-export class RealtimeClientClosedError extends Error {
+class RealtimeClientClosedError extends Error {
 	constructor(code: number) {
 		super(`the realtime connection closed with code ${code}`);
 		this.name = "RealtimeClientClosedError";

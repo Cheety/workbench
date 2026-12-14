@@ -2,9 +2,9 @@ import { defineCronJob } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
 
-export const MOST_FAILED_LOGINS = 5;
+const MOST_FAILED_LOGINS = 5;
 
-export const LOGIN_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
 
 const MOST_REMOVED_PER_RUN = 10_000;
 

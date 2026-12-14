@@ -74,20 +74,20 @@ export type ApiInstanceOptions = {
 	readonly pluginClients?: ReadonlyMap<string, PluginClient>;
 };
 
-export class OidcIdentityNotLinkedError extends Error {
+class OidcIdentityNotLinkedError extends Error {
 	constructor(reason: string) {
 		super(`the OIDC identity was not linked: ${reason}`);
 		this.name = "OidcIdentityNotLinkedError";
 	}
 }
 
-export type IdentifiedToken = {
+type IdentifiedToken = {
 	readonly token: string;
 	readonly serviceAccountId: ActorId;
 	readonly apiTokenId: string;
 };
 
-export class UnidentifiedApiTokenError extends Error {
+class UnidentifiedApiTokenError extends Error {
 	constructor(tokensFound: number) {
 		super(
 			`the new service account has ${tokensFound} API tokens, expected exactly one`,

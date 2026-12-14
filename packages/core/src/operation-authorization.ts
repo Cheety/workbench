@@ -83,7 +83,7 @@ export function scopedCallOf(
 	}
 }
 
-export type ReauthorizationSources = {
+type ReauthorizationSources = {
 	readonly registry: OperationRegistry;
 	readonly isInstanceAdmin: (actor: Actor) => boolean;
 } & AuditEntrySources;

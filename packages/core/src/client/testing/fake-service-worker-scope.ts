@@ -4,7 +4,7 @@ import type {
 	ServiceWorkerScope,
 } from "../service-worker.ts";
 
-export const FAKE_ORIGIN = "https://workbench.example";
+const FAKE_ORIGIN = "https://workbench.example";
 
 export type FakeServiceWorkerScope = {
 	readonly scope: ServiceWorkerScope;
@@ -15,7 +15,7 @@ export type FakeServiceWorkerScope = {
 	cachedPaths(): Readonly<Record<string, readonly string[]>>;
 };
 
-export type FetchMode = "navigate" | "cors";
+type FetchMode = "navigate" | "cors";
 
 type Listeners = {
 	readonly [Type in keyof ServiceWorkerEvents]: ((

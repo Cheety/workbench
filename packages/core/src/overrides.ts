@@ -17,7 +17,7 @@ import {
 } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 
-export const MAX_OVERRIDES_OF_A_PLUGIN = 50;
+const MAX_OVERRIDES_OF_A_PLUGIN = 50;
 
 const MAX_OVERRIDE_ID_LENGTH = 64;
 

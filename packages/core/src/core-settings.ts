@@ -5,14 +5,14 @@ import { CORE_OWNER_NAME } from "./owner.ts";
 import { type DeclaredSetting, readSettings } from "./settings.ts";
 
 /** The theme of the shell, `core.theme`: one of the themes the design system ships. */
-export const THEME_SETTING = defineSetting({
+const THEME_SETTING = defineSetting({
 	key: "theme",
 	schema: z.enum(THEMES).meta({ title: "Theme" }),
 	levels: ["instance", "user"],
 	default: DEFAULT_THEME,
 });
 
-export class InvalidCoreSettingError extends Error {
+class InvalidCoreSettingError extends Error {
 	constructor(problems: readonly string[]) {
 		super(`the core declares an invalid setting: ${problems.join("; ")}`);
 		this.name = "InvalidCoreSettingError";

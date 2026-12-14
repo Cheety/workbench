@@ -6,13 +6,13 @@ import type { SetTimer } from "./hook-timeout.ts";
 import { type JsonText, parseJsonText } from "./json-text.ts";
 import { isPluginId, PUBLISHER_PATTERN, pluginIdParts } from "./plugin-id.ts";
 
-export const SOURCE_LIMITS = {
+const SOURCE_LIMITS = {
 	connectTimeoutMs: 5_000,
 	totalTimeoutMs: 15_000,
 	maxBytes: 1024 * 1024,
 } as const;
 
-export const ARTIFACT_TRANSFER_LIMITS = {
+const ARTIFACT_TRANSFER_LIMITS = {
 	connectTimeoutMs: 5_000,
 	totalTimeoutMs: 60_000,
 } as const;
@@ -55,7 +55,7 @@ export type SourceFetch =
 
 export type ArtifactFailureReason = Exclude<SourceFailureReason, "invalid">;
 
-export type ArtifactFetch =
+type ArtifactFetch =
 	| { readonly kind: "fetched"; readonly bytes: Uint8Array }
 	| {
 			readonly kind: "failed";

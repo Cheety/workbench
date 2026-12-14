@@ -59,7 +59,7 @@ export type FakeOidcProvider = {
 	failDiscovery(): void;
 };
 
-export class UnexpectedOidcRequestError extends Error {
+class UnexpectedOidcRequestError extends Error {
 	constructor(url: string) {
 		super(`the fake OIDC provider has no endpoint ${url}`);
 		this.name = "UnexpectedOidcRequestError";

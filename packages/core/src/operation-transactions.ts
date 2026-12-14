@@ -12,7 +12,7 @@ const BEGIN_TRANSACTION: Record<
 	mutation: (sql, body) => sql.begin("isolation level read committed", body),
 };
 
-export type CallBody = (transaction: SQL) => Promise<unknown>;
+type CallBody = (transaction: SQL) => Promise<unknown>;
 
 export type BeginCall = (
 	operation: RegisteredOperation,

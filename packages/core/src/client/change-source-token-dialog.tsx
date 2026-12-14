@@ -47,7 +47,7 @@ export const ENTERING_SOURCE_TOKEN: SourceTokenDialogState = {
  * Whether `check` is the very one the dialog is checking. The answer to a
  * check the user has left by closing the dialog counts no longer.
  */
-export function isCurrentCheck(
+function isCurrentCheck(
 	state: SourceTokenDialogState,
 	check: SourceTokenCheck,
 ): boolean {

@@ -8,7 +8,7 @@ import {
 // In the order in which the uses on one line are reported.
 const GLOBAL_APIS = ["environment", "clock", "randomness", "timer"] as const;
 
-export type GlobalApi = (typeof GLOBAL_APIS)[number];
+type GlobalApi = (typeof GLOBAL_APIS)[number];
 
 /** Files, relative to the packages directory, that may use each global API. */
 export type GlobalApiOwners = Readonly<Record<GlobalApi, readonly string[]>>;

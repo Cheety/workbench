@@ -120,7 +120,7 @@ import {
 	workspaceRestore,
 } from "./workspaces.ts";
 
-export class InvalidCoreOperationsError extends Error {
+class InvalidCoreOperationsError extends Error {
 	constructor(problems: readonly string[]) {
 		super(`the operations of the core are invalid: ${problems.join("; ")}`);
 		this.name = "InvalidCoreOperationsError";

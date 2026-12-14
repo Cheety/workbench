@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { isRecord } from "./record.ts";
 
-export type WorkflowJobRef = { readonly file: string; readonly job: string };
+type WorkflowJobRef = { readonly file: string; readonly job: string };
 
 export type WorkflowViolation =
 	| (WorkflowJobRef & {

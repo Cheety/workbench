@@ -12,7 +12,7 @@ import { checkForUpdatesJob, type SourceReading } from "./plugin-updates.ts";
 import { removeExpiredSessions } from "./sessions.ts";
 import { PURGE_LIMITS, purgeElapsedWorkspaces } from "./workspace-purge.ts";
 
-export class InvalidCoreJobsError extends Error {
+class InvalidCoreJobsError extends Error {
 	constructor(problems: readonly string[]) {
 		super(`the jobs of the core are invalid: ${problems.join("; ")}`);
 		this.name = "InvalidCoreJobsError";

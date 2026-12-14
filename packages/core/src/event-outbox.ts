@@ -9,7 +9,7 @@ import { quote } from "./quote.ts";
 import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 
-export class UndeclaredEventError extends Error {
+class UndeclaredEventError extends Error {
 	constructor(publisher: string, event: string) {
 		super(
 			`${quote(publisher)} published the event ${quote(event)}, which it does not declare among its events`,
@@ -18,7 +18,7 @@ export class UndeclaredEventError extends Error {
 	}
 }
 
-export class InvalidEventPayloadError extends Error {
+class InvalidEventPayloadError extends Error {
 	readonly issues: readonly ValidationIssue[];
 
 	constructor(event: string, issues: readonly ValidationIssue[]) {
@@ -39,7 +39,7 @@ export type EventPublication = {
 	readonly workspace: WorkspaceId;
 };
 
-export type EventOccurrence = {
+type EventOccurrence = {
 	readonly id: string;
 	readonly workspace: WorkspaceId;
 };

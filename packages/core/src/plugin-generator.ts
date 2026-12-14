@@ -25,7 +25,7 @@ export type PluginPackageRequest = {
 	readonly pluginId: string;
 };
 
-export type PluginPackageRefusal =
+type PluginPackageRefusal =
 	| "invalid_plugin_id"
 	| "reserved_publisher"
 	| "plugin_id_taken"

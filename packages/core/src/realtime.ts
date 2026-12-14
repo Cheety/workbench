@@ -34,7 +34,7 @@ const QUALIFIED_CHANNEL_NAME = new RegExp(
 
 const MAX_QUALIFIED_CHANNEL_NAME_LENGTH = 300;
 
-export class InvalidChannelNameError extends Error {
+class InvalidChannelNameError extends Error {
 	constructor(channel: string) {
 		super(
 			`the channel ${quote(channel)} must consist of lowercase letters and digits with single hyphens, dots or underscores between them, at most ${MAX_CHANNEL_NAME_LENGTH} characters`,
@@ -43,7 +43,7 @@ export class InvalidChannelNameError extends Error {
 	}
 }
 
-export class RealtimePublishedByQueryError extends Error {
+class RealtimePublishedByQueryError extends Error {
 	constructor(operation: string) {
 		super(
 			`the query ${quote(operation)} published a realtime message; only a mutation publishes them`,
@@ -52,7 +52,7 @@ export class RealtimePublishedByQueryError extends Error {
 	}
 }
 
-export class InvalidPresenceObjectError extends Error {
+class InvalidPresenceObjectError extends Error {
 	constructor(object: ObjectRef) {
 		super(
 			`the object ${quote(JSON.stringify(object))} must name a plugin by its ID, a type in camelCase and an id`,
@@ -78,7 +78,7 @@ export const committedMessageSchema = z.object({
 	payload: z.json(),
 });
 
-export type CommittedMessage = {
+type CommittedMessage = {
 	readonly workspace: WorkspaceId;
 	readonly channel: string;
 	readonly payload: JsonValue;

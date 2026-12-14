@@ -47,7 +47,7 @@ export type LoadedPlugins = {
 	readonly files: ReadonlyMap<string, BunFile>;
 };
 
-export type VerifiedArtifact = {
+type VerifiedArtifact = {
 	readonly description: VerifiedDescription;
 	readonly archive: ReadonlyMap<string, Uint8Array>;
 	readonly catalog: ValidClientCatalog | undefined;
@@ -83,11 +83,11 @@ export function sha256Of(bytes: Uint8Array): string {
 	return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
-export function artifactName(pluginId: string, version: string): string {
+function artifactName(pluginId: string, version: string): string {
 	return `${pluginId.replace("/", "-")}-${version}.tar.gz`;
 }
 
-export async function verifyArtifact(
+async function verifyArtifact(
 	bytes: Uint8Array,
 	expected: { readonly pluginId: string; readonly version: string },
 ): Promise<VerifiedArtifact> {

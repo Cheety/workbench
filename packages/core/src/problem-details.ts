@@ -185,8 +185,6 @@ export const REQUEST_PROBLEMS = keyedByCode({
 	),
 });
 
-export type RequestProblemCode = keyof typeof REQUEST_PROBLEMS;
-
 const PROBLEM_TYPE_PREFIX = "urn:workbench:problem:";
 
 const STATUS_OF: Record<

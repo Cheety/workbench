@@ -44,7 +44,7 @@ export const NO_SOURCES_NOTICE: SourcesNotice = { kind: "none" };
 
 type NoticeText = { readonly role: "status" | "alert"; readonly text: string };
 
-export function sourcesNoticeText(
+function sourcesNoticeText(
 	notice: SourcesNotice,
 	messages: ShellMessages,
 ): NoticeText | null {

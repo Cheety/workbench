@@ -44,7 +44,7 @@ const DockingContext = createContext<DockingLayout | null>(null);
 
 const RegionContext = createContext<Region | null>(null);
 
-export class OutsideDockingLayoutError extends Error {
+class OutsideDockingLayoutError extends Error {
 	constructor() {
 		super("a region or a view was rendered outside of the docking layout");
 		this.name = "OutsideDockingLayoutError";

@@ -36,7 +36,7 @@ export type StartedPlugins = Pick<
 	readonly files: ReadonlyMap<string, BunFile>;
 };
 
-export type PluginClients = Pick<ReadonlyMap<string, PluginClient>, "get">;
+type PluginClients = Pick<ReadonlyMap<string, PluginClient>, "get">;
 
 export type PluginStartSteps<Plugins extends Pick<StartedPlugins, "active">> = {
 	readonly startPlugins: (stopSignal: AbortSignal) => Promise<Plugins>;

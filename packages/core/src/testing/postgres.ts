@@ -11,7 +11,7 @@ const DEFAULT_TEST_DATABASE_URL =
 export const TEST_DATABASE_URL: string =
 	process.env.TEST_DATABASE_URL ?? DEFAULT_TEST_DATABASE_URL;
 
-export const SUPPORTED_POSTGRES_MAJOR = 17;
+const SUPPORTED_POSTGRES_MAJOR = 17;
 
 const SERVER_VERSION_NUMS_PER_MAJOR = 10000;
 
@@ -56,7 +56,7 @@ function oncePerProcess(run: () => Promise<void>): () => Promise<void> {
 
 const testDatabaseIsSupported = oncePerProcess(assertTestDatabaseIsSupported);
 
-export class TestDatabaseWithoutTlsError extends Error {
+class TestDatabaseWithoutTlsError extends Error {
 	constructor() {
 		super(
 			"test database has ssl off, recreate it with: docker compose -f compose.dev.yaml up --detach --wait --force-recreate",

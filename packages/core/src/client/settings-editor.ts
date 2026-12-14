@@ -303,7 +303,7 @@ export class SettingsEditor {
 }
 
 /** A value of the workspace was asked for while the settings show no workspace. */
-export class NoWorkspaceOpenError extends Error {
+class NoWorkspaceOpenError extends Error {
 	constructor() {
 		super("the settings show no workspace to change a value in");
 		this.name = "NoWorkspaceOpenError";

@@ -55,7 +55,6 @@ import { type DeclaredSettings, declaredSettingsOf } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
 
 export type {
-	PluginDiscovery,
 	PluginPackage,
 	UnreadablePackage,
 } from "./discovered-plugins.ts";
@@ -81,7 +80,7 @@ export type KernelOptions = {
 	readonly logger: Logger;
 };
 
-export type DeactivationOutcome = "clean" | "incomplete";
+type DeactivationOutcome = "clean" | "incomplete";
 
 export type RunningPlugins = {
 	readonly active: readonly string[];

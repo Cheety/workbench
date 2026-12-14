@@ -11,7 +11,7 @@ const UNAUTHORIZED = 401;
 
 const FOUND: RedirectStatus = 302;
 
-export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
+type RedirectStatus = 301 | 302 | 303 | 307 | 308;
 
 export type FakeSource = {
 	urlOf(path: string): URL;

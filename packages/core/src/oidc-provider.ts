@@ -32,11 +32,11 @@ export type OidcProviderFailure = "provider_unreachable" | "provider_error";
 
 type OidcIdentificationFailure = "invalid_token_response" | OidcProviderFailure;
 
-export type AuthorizationRedirect =
+type AuthorizationRedirect =
 	| { readonly found: true; readonly url: URL }
 	| { readonly found: false; readonly reason: OidcProviderFailure };
 
-export type OidcIdentification =
+type OidcIdentification =
 	| {
 			readonly identified: true;
 			readonly identity: OidcIdentity;

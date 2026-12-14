@@ -6,7 +6,7 @@ import {
 import { type EventParticipant, readEvents } from "./event-registry.ts";
 import { CORE_OWNER_NAME } from "./owner.ts";
 
-export class InvalidCoreEventsError extends Error {
+class InvalidCoreEventsError extends Error {
 	constructor(problems: readonly string[]) {
 		super(`the events of the core are invalid: ${problems.join("; ")}`);
 		this.name = "InvalidCoreEventsError";

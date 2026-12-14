@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join, parse, relative, resolve } from "node:path";
 import { z } from "zod";
 
-export const PUBLISHED_PACKAGES = ["sdk", "ui", "build"] as const;
+const PUBLISHED_PACKAGES = ["sdk", "ui", "build"] as const;
 
 export type PublishedPackageName = (typeof PUBLISHED_PACKAGES)[number];
 
@@ -50,7 +50,7 @@ const workspaceManifestSchema = z.object({
 
 type WorkspaceManifest = z.infer<typeof workspaceManifestSchema>;
 
-export type PublishedManifest = {
+type PublishedManifest = {
 	readonly name: string;
 	readonly version: string;
 	readonly license: string;

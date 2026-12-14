@@ -61,7 +61,7 @@ export class IdempotencyKeyReusedError extends Error {
 
 const MOST_CLAIMS = 2;
 
-export class IdempotencyKeyKeptRemovedError extends Error {
+class IdempotencyKeyKeptRemovedError extends Error {
 	constructor() {
 		super(
 			`the idempotency key was removed each of the ${MOST_CLAIMS} times it was found claimed`,
