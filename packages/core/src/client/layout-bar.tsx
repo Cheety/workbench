@@ -84,7 +84,7 @@ export function LayoutBar({
 			{workspace === null ? (
 				<p>{messages.noWorkspace}</p>
 			) : (
-				<div className="flex items-center gap-2">
+				<div className="flex min-w-0 max-w-full items-center gap-2">
 					<label htmlFor={workspaceId}>{messages.workspace}</label>
 					<select
 						id={workspaceId}
@@ -95,7 +95,7 @@ export function LayoutBar({
 							);
 							if (chosen !== undefined) onSwitchWorkspace(chosen.id);
 						}}
-						className="h-8 rounded-md border border-input bg-background px-2"
+						className="h-8 min-w-0 max-w-full rounded-md border border-input bg-background px-2"
 					>
 						{workspaces.map(({ id, name }) => (
 							<option key={id} value={id}>

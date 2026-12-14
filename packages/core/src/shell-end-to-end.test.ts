@@ -869,6 +869,10 @@ describe("the shell in a browser", () => {
 			const workspace = await createWorkspace(`Reflow ${width}`, [
 				{ user: publisherId, role: "editor" },
 			]);
+			await createWorkspace(
+				`Reflow ${width} with a name as long as a sentence `.repeat(3),
+				[{ user: publisherId, role: "viewer" }],
+			);
 			const page = await openShellAt(
 				"de-DE",
 				width,
