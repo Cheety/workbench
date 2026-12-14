@@ -813,6 +813,33 @@ describe("the plugin administration in a browser", () => {
 	);
 
 	test(
+		"confirms an activation of a plugin without optional dependencies without a block of optional dependencies",
+		async () => {
+			const prepared = await prepareDatabase([LAYOUT, REFERENCE]);
+			await installInactiveGalleryUsing(prepared.database, {});
+			const instance = await startOn(prepared);
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+
+			await page.getByRole("button", { name: `Activate ${GALLERY}` }).click();
+
+			const status = page.getByRole("status");
+			await status
+				.getByText(
+					`${GALLERY} is marked active and will be loaded after the restart.`,
+				)
+				.waitFor();
+			expect(
+				await status
+					.getByRole("region", { name: "Optional dependencies" })
+					.count(),
+			).toBe(0);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
 		"shows a plugin marked active whose dependency is missing as could not be loaded",
 		async () => {
 			const prepared = await prepareDatabase([LAYOUT]);
