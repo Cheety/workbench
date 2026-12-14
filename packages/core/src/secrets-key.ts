@@ -12,7 +12,7 @@ export const SECRETS_KEY_BYTES = 32;
 
 export const SECRET_NONCE_BYTES = 12;
 
-export const SECRET_TAG_BYTES = 16;
+const SECRET_TAG_BYTES = 16;
 
 const BASE64_OF_32_BYTES = /^[A-Za-z0-9+/]{43}=$/;
 

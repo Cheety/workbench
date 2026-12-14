@@ -81,7 +81,7 @@ function announcementText(
 	}
 }
 
-export class NoWorkspaceShownError extends Error {
+class NoWorkspaceShownError extends Error {
 	constructor(operation: string) {
 		super(`the operation ${operation} needs a workspace, and none is shown`);
 		this.name = "NoWorkspaceShownError";

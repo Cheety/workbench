@@ -39,7 +39,7 @@ export function findJsonSchemaReaderOf(
 	};
 }
 
-export class InvalidJsonSchemaError extends Error {
+class InvalidJsonSchemaError extends Error {
 	constructor(direction: SchemaDirection) {
 		super(
 			`the ${direction} schema described itself as something other than a JSON Schema object`,

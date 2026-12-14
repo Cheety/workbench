@@ -10,7 +10,7 @@ export type PluginServiceAccountSources = {
 	readonly newId: () => string;
 };
 
-export class PluginServiceAccountNotFoundError extends Error {
+class PluginServiceAccountNotFoundError extends Error {
 	constructor(owner: Owner) {
 		super(`${quote(ownerName(owner))} has no plugin service account`);
 		this.name = "PluginServiceAccountNotFoundError";

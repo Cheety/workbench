@@ -344,7 +344,7 @@ async function userValues(
 	);
 }
 
-export class UndeclaredSettingError extends Error {
+class UndeclaredSettingError extends Error {
 	constructor(setting: SettingName) {
 		super(
 			`the plugin does not declare the setting ${quote(setting)}; a plugin reads only the settings it declares`,
@@ -353,7 +353,7 @@ export class UndeclaredSettingError extends Error {
 	}
 }
 
-export class RejectedEffectiveValueError extends Error {
+class RejectedEffectiveValueError extends Error {
 	constructor(setting: SettingName) {
 		super(
 			`the schema of the setting ${quote(setting)} rejects its effective value, although the core accepted it`,

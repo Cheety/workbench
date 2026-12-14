@@ -24,15 +24,15 @@ import { type RoleName, roleNameSchema } from "./role-name.ts";
 import { shareRole } from "./roles.ts";
 import { workspaceIdInputSchema, workspaceIdSchema } from "./workspace-id.ts";
 
-export const INVITATION_TOKEN_PREFIX = "wbi_";
+const INVITATION_TOKEN_PREFIX = "wbi_";
 
 const INVITATION_TOKEN_BYTES = 32;
 
-export const MAX_INVITATION_VALID_DAYS = 30;
+const MAX_INVITATION_VALID_DAYS = 30;
 
-export const MOST_REDEMPTION_ATTEMPTS = 5;
+const MOST_REDEMPTION_ATTEMPTS = 5;
 
-export const REDEMPTION_THROTTLE_WINDOW_MS = 15 * MINUTE_MS;
+const REDEMPTION_THROTTLE_WINDOW_MS = 15 * MINUTE_MS;
 
 const RETENTION_MS = 30 * DAY_MS;
 
@@ -49,7 +49,7 @@ export type InvitationRefusal =
 	| "invitation_expired"
 	| "workspace_not_found";
 
-export type RedeemableInvitation = {
+type RedeemableInvitation = {
 	readonly id: string;
 	readonly workspace: WorkspaceId;
 	readonly role: RoleName;
@@ -340,7 +340,7 @@ export async function findRedeemableInvitation(
 	};
 }
 
-export class InvitationNotRedeemedError extends Error {
+class InvitationNotRedeemedError extends Error {
 	constructor(invitation: string) {
 		super(
 			`the invitation ${quote(invitation)} was redeemed or revoked during its redemption`,

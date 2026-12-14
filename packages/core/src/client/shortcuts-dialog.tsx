@@ -25,7 +25,7 @@ const NOT_LOADED_TEXTS: Readonly<
 const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
 	new Map();
 
-export type RecordingProblem =
+type RecordingProblem =
 	| { readonly kind: "needs_modifier" }
 	| {
 			readonly kind: "taken";

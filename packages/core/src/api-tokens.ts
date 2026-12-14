@@ -4,11 +4,11 @@ import { actorIdSchema } from "./actor-id.ts";
 import { Secret } from "./config.ts";
 import { DAY_MS } from "./durations.ts";
 
-export const API_TOKEN_PREFIX = "wbt_";
+const API_TOKEN_PREFIX = "wbt_";
 
 const API_TOKEN_BYTES = 32;
 
-export type RejectedTokenReason =
+type RejectedTokenReason =
 	| "unknown_token"
 	| "expired_token"
 	| "revoked_token"

@@ -66,7 +66,7 @@ export class UnexpectedResponseError extends Error {
  * A request got no answer: the instance could not be reached, or the connection
  * broke before its answer began. It says nothing about the code that asked.
  */
-export class UnreachableInstanceError extends Error {
+class UnreachableInstanceError extends Error {
 	constructor(path: string, options: { readonly cause: unknown }) {
 		super(`${path} gave no answer`, options);
 		this.name = "UnreachableInstanceError";

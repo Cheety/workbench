@@ -45,7 +45,7 @@ export type LoginFailure = (typeof LOGIN_FAILURES)[number];
 
 export const LOGIN_SUCCESSES = ["logged_in", "user_created"] as const;
 
-export type FailedLogin = {
+type FailedLogin = {
 	readonly result: "login_failed";
 	readonly user: ActorId | null;
 	readonly reason: LoginFailure;

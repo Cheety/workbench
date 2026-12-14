@@ -7,11 +7,11 @@ const INSTALLED_DEPENDENCIES = "node_modules";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 
-export type InstanceProcess = {
+type InstanceProcess = {
 	stop(): Promise<void>;
 };
 
-export type DevelopmentBuild =
+type DevelopmentBuild =
 	| { readonly built: true }
 	| { readonly built: false; readonly problems: readonly string[] };
 

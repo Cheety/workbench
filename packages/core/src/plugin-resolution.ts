@@ -4,7 +4,7 @@ import type { ValidPlugin } from "./plugin-manifest.ts";
 import { quote } from "./quote.ts";
 import { unmetWorkbenchRange } from "./workbench-version.ts";
 
-export type LoadWarning = {
+type LoadWarning = {
 	readonly plugin: string;
 	readonly reason: "optional_dependency_mismatch";
 	readonly detail: string;

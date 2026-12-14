@@ -17,13 +17,13 @@ export type ProcessRole = (typeof PROCESS_ROLES)[number];
  * always stay in the main process. `plugins` and `mainPlugins` never share a
  * plugin ID; the configuration rejects that.
  */
-export type WorkerJobs = {
+type WorkerJobs = {
 	readonly jobClasses: readonly string[];
 	readonly plugins: readonly string[];
 	readonly mainPlugins: readonly string[];
 };
 
-export const NO_WORKER_JOBS: WorkerJobs = {
+const NO_WORKER_JOBS: WorkerJobs = {
 	jobClasses: [],
 	plugins: [],
 	mainPlugins: [],
@@ -41,9 +41,9 @@ export const EVERY_JOB: JobShare = {
 	workerJobs: NO_WORKER_JOBS,
 };
 
-export const JOB_CLASS_PATTERN = new RegExp(`^${PLUGIN_ID_SEGMENT_PATTERN}$`);
+const JOB_CLASS_PATTERN = new RegExp(`^${PLUGIN_ID_SEGMENT_PATTERN}$`);
 
-export const MAX_JOB_CLASS_LENGTH = 63;
+const MAX_JOB_CLASS_LENGTH = 63;
 
 export const JOB_CLASS_EXPECTATION = `of lowercase letters and digits, single hyphens between them, such as "heavy", with at most ${MAX_JOB_CLASS_LENGTH} characters`;
 

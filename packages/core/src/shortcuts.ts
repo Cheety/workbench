@@ -12,7 +12,7 @@ import { defineInstanceOperation } from "./operation-registry.ts";
 import { PALETTE_SHORTCUT } from "./palette-shortcut.ts";
 import { quote } from "./quote.ts";
 
-export const MAX_SHORTCUTS_OF_AN_ACTOR = 500;
+const MAX_SHORTCUTS_OF_AN_ACTOR = 500;
 
 const MAX_COMMAND_LENGTH = 200;
 

@@ -36,7 +36,7 @@ import {
 	insertHashedUser,
 } from "./users.ts";
 
-export const SESSION_TOKEN_PREFIX = "wbs_";
+const SESSION_TOKEN_PREFIX = "wbs_";
 
 const SESSION_TOKEN_BYTES = 32;
 
@@ -83,12 +83,12 @@ export const ARGON2ID_PASSWORD_CHECKS: PasswordChecks = {
 	limits: PASSWORD_CHECK_LIMITS,
 };
 
-export type Credentials = {
+type Credentials = {
 	readonly name: string;
 	readonly password: Secret;
 };
 
-export type SessionUser = {
+type SessionUser = {
 	readonly id: ActorId;
 	readonly name: string;
 };
@@ -117,7 +117,7 @@ export type LogInResult =
 			readonly retryAfterMs: number;
 	  };
 
-export type OidcLogInResult =
+type OidcLogInResult =
 	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
 	| { readonly loggedIn: false; readonly reason: OidcUserRefusal };
 
@@ -126,7 +126,7 @@ export type OidcUserRefusal =
 	| "no_user_name"
 	| "deactivated_user";
 
-export type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
+type UntrustedOidcResponse = "invalid_state" | "invalid_token_response";
 
 type LoggedLoginFailure =
 	| Exclude<LoginFailure, "invalid_oidc_response" | "invalid_invitation">
@@ -151,15 +151,13 @@ const AUDITED_LOGIN_FAILURES: Record<LoggedLoginFailure, LoginFailure> = {
 	deactivated_user: "deactivated_user",
 };
 
-export type InvitedUser = {
+type InvitedUser = {
 	readonly token: Secret;
 	readonly name: string;
 	readonly password: Secret;
 };
 
-export type InvitationRedemptionRefusal =
-	| "invalid_invitation"
-	| "user_name_taken";
+type InvitationRedemptionRefusal = "invalid_invitation" | "user_name_taken";
 
 export type InvitationRedemptionResult =
 	| ({ readonly loggedIn: true } & OpenedSessionWithToken)
@@ -173,12 +171,12 @@ export type InvitationRedemptionResult =
 			readonly retryAfterMs: number;
 	  };
 
-export type RejectedSessionReason =
+type RejectedSessionReason =
 	| "unknown_session"
 	| "expired_session"
 	| "deactivated_user";
 
-export type SessionAuthentication =
+type SessionAuthentication =
 	| ({ readonly authenticated: true; readonly actor: Actor } & OpenedSession)
 	| { readonly authenticated: false; readonly reason: RejectedSessionReason };
 

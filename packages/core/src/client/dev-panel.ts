@@ -2,7 +2,7 @@ import type { ClientPlugins } from "./client-plugins.ts";
 import type { ListedOverride } from "./overrides.ts";
 import type { ListedRegistrations } from "./registrations-api.ts";
 
-export type ShownRegistration = {
+type ShownRegistration = {
 	readonly name: string;
 	readonly title: string;
 };

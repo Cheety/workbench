@@ -86,7 +86,7 @@ export function stagingDirectoryOf(
 	);
 }
 
-export function isStagingDirectory(directory: string): boolean {
+function isStagingDirectory(directory: string): boolean {
 	const name = basename(directory);
 	return name.startsWith(STAGING_PREFIX) && name.endsWith(STAGING_SUFFIX);
 }

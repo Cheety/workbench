@@ -77,10 +77,6 @@ import type { SettingLookup } from "./settings.ts";
 import type { SourcesClient } from "./sources-client.ts";
 import { statementsIn } from "./transaction-statements.ts";
 
-export type {
-	ExecutableOperationsRequest,
-	ExecutableOperationsResult,
-} from "./operation-authorization.ts";
 export {
 	denialsOf,
 	INVALID_IDEMPOTENCY_KEY,

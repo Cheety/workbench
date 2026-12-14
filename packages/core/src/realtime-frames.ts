@@ -8,7 +8,7 @@ import {
 } from "@workbench/sdk";
 import { z } from "zod";
 
-export const SUBSCRIPTION_REFUSALS = [
+const SUBSCRIPTION_REFUSALS = [
 	"invalid_channel",
 	"workspace_not_found",
 	"workspace_outside_token_scope",
@@ -18,7 +18,7 @@ export const SUBSCRIPTION_REFUSALS = [
 
 export type SubscriptionRefusal = (typeof SUBSCRIPTION_REFUSALS)[number];
 
-export const PRESENCE_REFUSALS = [
+const PRESENCE_REFUSALS = [
 	"invalid_object",
 	"workspace_not_found",
 	"workspace_outside_token_scope",
@@ -33,7 +33,7 @@ export type PresenceRefusal = (typeof PRESENCE_REFUSALS)[number];
 
 export const MAX_PRESENCES_PER_CONNECTION = 100;
 
-export const DOCUMENT_REFUSALS = [
+const DOCUMENT_REFUSALS = [
 	"invalid_object",
 	"invalid_state_vector",
 	"workspace_not_found",
@@ -59,7 +59,7 @@ export function fitsClientFrame(frame: ClientFrame): boolean {
 	return bytes <= MAX_CLIENT_FRAME_BYTES;
 }
 
-export const REALTIME_ENDS = ["access_revoked", "interrupted"] as const;
+const REALTIME_ENDS = ["access_revoked", "interrupted"] as const;
 
 export type RealtimeEnd = (typeof REALTIME_ENDS)[number];
 

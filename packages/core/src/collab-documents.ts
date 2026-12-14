@@ -29,7 +29,7 @@ const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
 const MAX_STORED_UPDATES = 50;
 
-export class CollabBoundByQueryError extends Error {
+class CollabBoundByQueryError extends Error {
 	constructor(operation: string) {
 		super(
 			`the query ${quote(operation)} bound a collab document; only a mutation binds them`,
@@ -38,7 +38,7 @@ export class CollabBoundByQueryError extends Error {
 	}
 }
 
-export class UnregisteredCollabObjectError extends Error {
+class UnregisteredCollabObjectError extends Error {
 	constructor(plugin: string, object: ObjectKey) {
 		super(
 			`plugin ${quote(plugin)} bound a collab document to the object ${quote(`${object.type} ${object.id}`)}, which it has not registered in the workspace`,
@@ -47,7 +47,7 @@ export class UnregisteredCollabObjectError extends Error {
 	}
 }
 
-export class InvalidCollabObjectError extends Error {
+class InvalidCollabObjectError extends Error {
 	constructor(plugin: string) {
 		super(
 			`plugin ${quote(plugin)} named a collab document by an invalid object key`,
@@ -56,7 +56,7 @@ export class InvalidCollabObjectError extends Error {
 	}
 }
 
-export class UnknownCollabRightError extends Error {
+class UnknownCollabRightError extends Error {
 	constructor(plugin: string, right: string) {
 		super(
 			`plugin ${quote(plugin)} bound a collab document with the right ${quote(right)}, which no operation of the plugin requires`,
@@ -233,12 +233,12 @@ export type OpenedCollabDocument = {
 	readonly isEditable: boolean;
 };
 
-export type CollabOpening =
+type CollabOpening =
 	| OpenedCollabDocument
 	| { readonly kind: "document_not_found" }
 	| { readonly kind: "missing_right" };
 
-export type CollabEdit =
+type CollabEdit =
 	| "stored"
 	| "document_not_found"
 	| "document_full"
@@ -285,7 +285,7 @@ function isReplaced(
 	return documentId !== null && documentId !== document.id;
 }
 
-export type StartRolesGranting = (right: string) => ReadonlySet<StartRole>;
+type StartRolesGranting = (right: string) => ReadonlySet<StartRole>;
 
 export type CollabStoreOptions = {
 	readonly sql: SQL;

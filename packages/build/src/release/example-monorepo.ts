@@ -13,7 +13,7 @@ const WORKSPACE_ROOT = resolve(import.meta.dir, "..", "..", "..", "..");
 
 const BASE_URL = "https://example.org/acme/plugins/releases/download/v1.2.0/";
 
-export type CommandRun = {
+type CommandRun = {
 	readonly exitCode: number;
 	readonly stdout: string;
 	readonly stderr: string;

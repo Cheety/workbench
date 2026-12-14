@@ -49,7 +49,7 @@ const objectRegistration = objectKey.extend({
 	title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
 });
 
-export class ObjectRegisterChangedByQueryError extends Error {
+class ObjectRegisterChangedByQueryError extends Error {
 	constructor(operation: string) {
 		super(
 			`the query ${quote(operation)} changed the object register; only a mutation registers and unregisters objects`,

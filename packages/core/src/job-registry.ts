@@ -10,7 +10,7 @@ import { type Owner, ownerName } from "./owner.ts";
 import { quote } from "./quote.ts";
 import { type Validator, validatorOf } from "./schema-validation.ts";
 
-export type RegisteredEnqueuedJob = {
+type RegisteredEnqueuedJob = {
 	readonly kind: "enqueued";
 	readonly owner: Owner;
 	readonly name: string;
@@ -48,7 +48,7 @@ export type JobRegistry = {
 	pluginOf(name: string): JobPlugin | null;
 };
 
-export class JobNotRegisteredError extends Error {
+class JobNotRegisteredError extends Error {
 	constructor(job: string) {
 		super(`no active plugin declares the job ${quote(job)}`);
 		this.name = "JobNotRegisteredError";

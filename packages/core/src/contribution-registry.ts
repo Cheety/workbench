@@ -54,7 +54,7 @@ export type ContributionRegistry = {
 	): Promise<readonly AcceptedContribution<Contribution>[]>;
 };
 
-export class UndeclaredExtensionPointError extends Error {
+class UndeclaredExtensionPointError extends Error {
 	constructor(plugin: string, extensionPoint: string) {
 		super(
 			`plugin ${quote(plugin)} does not declare the extension point ${quote(extensionPoint)}`,

@@ -1,6 +1,6 @@
 const BLOCK = 512;
 
-export type TarEntryType = "0" | "1" | "2" | "3" | "5" | "6" | "x";
+type TarEntryType = "0" | "1" | "2" | "3" | "5" | "6" | "x";
 
 export type TarEntry = {
 	readonly path: string;

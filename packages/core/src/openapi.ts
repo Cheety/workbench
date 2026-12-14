@@ -133,7 +133,7 @@ export type OpenApiDocument = {
 	};
 };
 
-export class HttpApiDescriptionError extends Error {
+class HttpApiDescriptionError extends Error {
 	constructor(detail: string) {
 		super(`the HTTP API cannot be described: ${detail}`);
 		this.name = "HttpApiDescriptionError";

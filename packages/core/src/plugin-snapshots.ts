@@ -9,7 +9,7 @@ import {
 	pluginSchemaName,
 } from "./plugin-id.ts";
 
-export const KEPT_SNAPSHOTS_PER_PLUGIN = 3;
+const KEPT_SNAPSHOTS_PER_PLUGIN = 3;
 
 /**
  * What a Snapshot holds: format 1 (ADR-0072) lacks the documents, shortcuts,

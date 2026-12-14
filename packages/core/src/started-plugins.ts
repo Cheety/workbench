@@ -65,7 +65,7 @@ async function readStartedPlugins(sql: SQL): Promise<readonly LoadedPlugin[]> {
 	);
 }
 
-export function isSamePlugins(
+function isSamePlugins(
 	some: readonly LoadedPlugin[],
 	others: readonly LoadedPlugin[],
 ): boolean {

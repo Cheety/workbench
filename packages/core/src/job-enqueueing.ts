@@ -14,7 +14,7 @@ import type { ValidationIssue } from "./schema-validation.ts";
 import { storedPayloadOf } from "./stored-payload.ts";
 import { isInShare, type JobShare } from "./worker-jobs.ts";
 
-export class UndeclaredJobError extends Error {
+class UndeclaredJobError extends Error {
 	constructor(enqueuer: string, job: string) {
 		super(
 			`${quote(enqueuer)} enqueued the job ${quote(job)}, which it does not declare among its jobs`,
@@ -23,7 +23,7 @@ export class UndeclaredJobError extends Error {
 	}
 }
 
-export class InvalidJobPayloadError extends Error {
+class InvalidJobPayloadError extends Error {
 	readonly issues: readonly ValidationIssue[];
 
 	constructor(job: string, issues: readonly ValidationIssue[]) {
@@ -35,7 +35,7 @@ export class InvalidJobPayloadError extends Error {
 	}
 }
 
-export type JobTrigger = {
+type JobTrigger = {
 	readonly actor: Actor;
 	readonly operation: string;
 };

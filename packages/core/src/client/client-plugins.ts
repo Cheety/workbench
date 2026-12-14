@@ -60,7 +60,7 @@ export type SettingLabels = {
 /** The labels of the settings of the active plugins by their name, `<plugin>.<key>`. */
 export type SettingLabelsByName = ReadonlyMap<string, SettingLabels>;
 
-export type CommandAction =
+type CommandAction =
 	| {
 			readonly kind: "operation";
 			readonly operation: string;

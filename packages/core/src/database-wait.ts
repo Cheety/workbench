@@ -29,7 +29,7 @@ export async function untilDatabaseReachable(
 	return "stopped";
 }
 
-export function pauseUnlessStopped(
+function pauseUnlessStopped(
 	delayMs: number,
 	setTimer: SetTimer,
 	stopSignal: AbortSignal,

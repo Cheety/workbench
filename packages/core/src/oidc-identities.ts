@@ -25,7 +25,7 @@ export type NewOidcUser = {
 	readonly createdAt: Date;
 };
 
-export type OidcUser = Pick<StoredUser, "id" | "name">;
+type OidcUser = Pick<StoredUser, "id" | "name">;
 
 export type LinkedOidcUser = Pick<StoredUser, "id" | "name" | "isDeactivated">;
 
@@ -39,7 +39,7 @@ export type NewOidcIdentityLink = {
 	readonly createdAt: Date;
 };
 
-export type OidcIdentityLinkFailure =
+type OidcIdentityLinkFailure =
 	| "unknown_user"
 	| "identity_linked_already"
 	| "user_linked_already";

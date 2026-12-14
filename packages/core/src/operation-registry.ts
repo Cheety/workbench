@@ -32,7 +32,7 @@ import { type Validator, validatorOf } from "./schema-validation.ts";
 import type { SecretsKey } from "./secrets-key.ts";
 import type { SourcesClient } from "./sources-client.ts";
 
-export type RoleGrant = {
+type RoleGrant = {
 	readonly by: "role";
 	readonly grantedTo: ReadonlySet<StartRole>;
 };
@@ -81,7 +81,7 @@ export type PreparationContext = {
 };
 
 /** The domain errors an operation declares, by their code without the prefix of the owner. */
-export type DeclaredErrors = ReadonlyMap<string, DeclaredOperationError>;
+type DeclaredErrors = ReadonlyMap<string, DeclaredOperationError>;
 
 type DescribedOperation = {
 	readonly name: OperationName;
@@ -121,7 +121,7 @@ export type RegisteredOperation = WorkspaceOperation | InstanceOperation;
 
 export type OperationScope = RegisteredOperation["scope"];
 
-export type AuditedBy<Input, Output> =
+type AuditedBy<Input, Output> =
 	| { readonly kind: "query" }
 	| {
 			readonly kind: "mutation";
@@ -157,7 +157,7 @@ export function defineInstanceAdminWorkspaceOperation<Input, Output>(
 	return definition;
 }
 
-export class InvalidCoreOperationError extends Error {
+class InvalidCoreOperationError extends Error {
 	constructor(name: string) {
 		super(
 			`the core operation ${quote(name)} must be named in camelCase, name a right of its owner, declare its input and output as schemas and its errors, if any, by their code`,
@@ -276,9 +276,9 @@ export type OperationsRead = {
 	readonly problems: readonly string[];
 };
 
-export const OPERATION_NAME = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
+const OPERATION_NAME = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
 
-export const OPERATION_NAME_SEPARATOR = ".";
+const OPERATION_NAME_SEPARATOR = ".";
 
 const MCP_TOOL_PUBLISHER_SEPARATOR = "__";
 

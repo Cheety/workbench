@@ -30,7 +30,7 @@ export type SettingField =
 	| { readonly kind: "json" }
 	| { readonly kind: "unsupported" };
 
-export type JsonScalar = string | number | boolean | null;
+type JsonScalar = string | number | boolean | null;
 
 const choices = z
 	.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))

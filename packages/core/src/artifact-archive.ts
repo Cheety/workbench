@@ -16,7 +16,7 @@ const PREFIX = [345, 500] as const;
 
 export const MAX_ARTIFACT_ARCHIVE_BYTES = 128 * 1024 * 1024;
 
-export type ArtifactEntryKind =
+type ArtifactEntryKind =
 	| "file"
 	| "directory"
 	| "symlink"
@@ -95,12 +95,12 @@ const KINDS: Readonly<Record<string, ArtifactEntryKind>> = {
 
 const decoder = new TextDecoder();
 
-export type ArchiveEntry = {
+type ArchiveEntry = {
 	readonly path: string;
 	readonly size: number;
 };
 
-export type ArchiveFileConsumer = (content: Uint8Array) => void;
+type ArchiveFileConsumer = (content: Uint8Array) => void;
 
 export type ArchiveEntrySelector = (
 	entry: ArchiveEntry,
