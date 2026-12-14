@@ -882,7 +882,7 @@ describe("the shell in a browser", () => {
 				const buttons = [...document.querySelectorAll("button")];
 				const logOut = buttons.find((element) => element.textContent === "Abmelden");
 				const box = logOut === undefined ? null : logOut.getBoundingClientRect();
-				return {
+				const measured = {
 					overflow: document.documentElement.scrollWidth - viewport,
 					isLogOutInside: box !== null && box.left >= 0 && box.right <= viewport,
 					buttonsOutsideTheirRegion: buttons
@@ -895,12 +895,24 @@ describe("the shell in a browser", () => {
 						})
 						.map((element) => element.textContent),
 				};
+				const buttonsHiddenFromPointer = buttons
+					.filter((element) => element.checkVisibility())
+					.filter((element) => {
+						element.scrollIntoView({ block: "nearest", inline: "nearest" });
+						const own = element.getBoundingClientRect();
+						const hit = document.elementFromPoint(own.left + own.width / 2, own.top + own.height / 2);
+						return hit === null || !element.contains(hit);
+					})
+					.map((element) => element.textContent);
+				return { ...measured, buttonsHiddenFromPointer, scrolledX: window.scrollX };
 			})()`);
 
 			expect(fit).toEqual({
 				overflow: 0,
 				isLogOutInside: true,
 				buttonsOutsideTheirRegion: [],
+				buttonsHiddenFromPointer: [],
+				scrolledX: 0,
 			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,

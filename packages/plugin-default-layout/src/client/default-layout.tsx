@@ -23,7 +23,7 @@ export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
 			<div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] md:grid-cols-[14rem_minmax(0,1fr)_16rem] md:grid-rows-none">
 				<nav
 					aria-label={messages.navigation}
-					className="flex min-h-0 flex-col gap-2 border-b md:border-r md:border-b-0"
+					className="flex min-h-0 flex-col gap-2 overflow-y-auto border-b md:border-r md:border-b-0"
 				>
 					<h2 className="px-2 pt-2 font-semibold text-sm">{messages.views}</h2>
 					{views.length === 0 ? (
