@@ -1,4 +1,5 @@
 import { createGunzip } from "node:zlib";
+import type { LoadFailureReason } from "./load-failures.ts";
 
 const BLOCK = 512;
 
@@ -28,15 +29,6 @@ export type ArtifactEntry = {
 	readonly kind: ArtifactEntryKind;
 };
 
-export class UnsafeArtifactError extends Error {
-	readonly reason = "unsafe_artifact";
-
-	constructor(problem: string) {
-		super(`the artifact is unsafe: ${problem}`);
-		this.name = "UnsafeArtifactError";
-	}
-}
-
 export type InvalidArtifactProblem =
 	| "malformed"
 	| "too_large"
@@ -44,14 +36,63 @@ export type InvalidArtifactProblem =
 	| "version_mismatch"
 	| "catalog_invalid";
 
+/**
+ * Why the instance refuses an artifact. `message` is the sentence an operator
+ * reads in a load failure or an API answer.
+ */
+export type ArtifactRejection =
+	| {
+			readonly kind: "invalid";
+			readonly problem: InvalidArtifactProblem;
+			readonly message: string;
+	  }
+	| { readonly kind: "unsafe"; readonly message: string };
+
+export const ARTIFACT_REJECTION_REASONS = {
+	invalid: "invalid_artifact",
+	unsafe: "unsafe_artifact",
+} as const satisfies Record<ArtifactRejection["kind"], LoadFailureReason>;
+
+function invalidArtifactMessage(problem: string): string {
+	return `the artifact is invalid: ${problem}`;
+}
+
+function unsafeArtifactMessage(problem: string): string {
+	return `the artifact is unsafe: ${problem}`;
+}
+
+export function invalidArtifact(
+	kind: InvalidArtifactProblem,
+	problem: string,
+): ArtifactRejection {
+	return {
+		kind: "invalid",
+		problem: kind,
+		message: invalidArtifactMessage(problem),
+	};
+}
+
+export function unsafeArtifact(problem: string): ArtifactRejection {
+	return { kind: "unsafe", message: unsafeArtifactMessage(problem) };
+}
+
+export class UnsafeArtifactError extends Error {
+	readonly reason = ARTIFACT_REJECTION_REASONS.unsafe;
+
+	constructor(problem: string) {
+		super(unsafeArtifactMessage(problem));
+		this.name = "UnsafeArtifactError";
+	}
+}
+
 export class InvalidArtifactError extends Error {
-	readonly reason = "invalid_artifact";
+	readonly reason = ARTIFACT_REJECTION_REASONS.invalid;
 
 	constructor(
 		problem: string,
 		readonly kind: InvalidArtifactProblem,
 	) {
-		super(`the artifact is invalid: ${problem}`);
+		super(invalidArtifactMessage(problem));
 		this.name = "InvalidArtifactError";
 	}
 
@@ -63,9 +104,25 @@ export class InvalidArtifactError extends Error {
 	}
 }
 
+/**
+ * The rejection that reading an archive threw. The reader aborts its stream by
+ * throwing; every error other than a rejection is thrown on unchanged.
+ */
+export function rejectionOfThrown(error: unknown): ArtifactRejection {
+	if (error instanceof InvalidArtifactError)
+		return { kind: "invalid", problem: error.kind, message: error.message };
+	if (error instanceof UnsafeArtifactError)
+		return { kind: "unsafe", message: error.message };
+	throw error;
+}
+
 const UNSAFE_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
 
-function artifactEntryProblem({ path, kind }: ArtifactEntry): string | null {
+/** What makes the entry unsafe to unpack, or `null` if nothing does. */
+export function artifactEntryProblem({
+	path,
+	kind,
+}: ArtifactEntry): string | null {
 	const shown = JSON.stringify(path);
 	if (kind !== "file" && kind !== "directory")
 		return `the entry ${shown} is a ${kind}`;

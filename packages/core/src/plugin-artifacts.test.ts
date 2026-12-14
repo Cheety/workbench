@@ -57,8 +57,14 @@ describe("verifying the description of an artifact without unpacking every file"
 			{ pluginId: "acme/notes", version: "1.0.0" },
 		);
 
-		expect(catalogAfter.plugin).toBe("acme/notes");
-		expect(catalogBefore.plugin).toBe("acme/notes");
+		expect(catalogAfter).toMatchObject({
+			kind: "verified",
+			description: { plugin: "acme/notes" },
+		});
+		expect(catalogBefore).toMatchObject({
+			kind: "verified",
+			description: { plugin: "acme/notes" },
+		});
 	});
 
 	test("rejects an invalid catalog even when it appears before artifact.json", async () => {
@@ -72,12 +78,7 @@ describe("verifying the description of an artifact without unpacking every file"
 				pluginId: "acme/notes",
 				version: "1.0.0",
 			}),
-		).rejects.toThrow(
-			expect.objectContaining({
-				name: "InvalidArtifactError",
-				kind: "catalog_invalid",
-			}),
-		);
+		).resolves.toMatchObject({ kind: "invalid", problem: "catalog_invalid" });
 	});
 
 	test("rejects a private catalog path placed inside client/", async () => {
@@ -99,12 +100,10 @@ describe("verifying the description of an artifact without unpacking every file"
 				pluginId: "acme/notes",
 				version: "1.0.0",
 			}),
-		).rejects.toThrow(
-			expect.objectContaining({
-				name: "InvalidArtifactError",
-				kind: "malformed",
-				message: expect.stringContaining("lies inside client/"),
-			}),
-		);
+		).resolves.toMatchObject({
+			kind: "invalid",
+			problem: "malformed",
+			message: expect.stringContaining("lies inside client/"),
+		});
 	});
 });

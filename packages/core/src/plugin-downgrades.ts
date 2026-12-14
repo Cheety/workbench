@@ -130,13 +130,22 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 						LIMIT 1`,
 				);
 			if (snapshot === undefined) throw snapshotNotFound(plugin, version);
-			const { missing } = await migrationsToRestore(ctx.sql, plugin, {
+			const restorable = await migrationsToRestore(ctx.sql, plugin, {
 				id: snapshot.id,
 				version,
 				artifact: snapshot.artifact,
 			});
-			if (missing.length > 0)
-				throw snapshotNotRestorable(plugin, version, missing);
+			switch (restorable.kind) {
+				case "invalid":
+				case "unsafe":
+					throw new Error(
+						`the artifact of the Snapshot of ${quote(plugin)} ${version} was verified when it was installed, but now: ${restorable.message}`,
+					);
+				case "read":
+					break;
+			}
+			if (restorable.missing.length > 0)
+				throw snapshotNotRestorable(plugin, version, restorable.missing);
 			await failOnBrokenDependents(ctx.sql, attempted, plugin, version);
 			await ctx.sql`
 				UPDATE core.plugins

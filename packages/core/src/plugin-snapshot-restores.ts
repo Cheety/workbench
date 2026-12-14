@@ -1,10 +1,7 @@
 import type { Sql } from "@workbench/sdk";
 import type { SQL } from "bun";
 import { z } from "zod";
-import {
-	InvalidArtifactError,
-	UnsafeArtifactError,
-} from "./artifact-archive.ts";
+import type { ArtifactRejection } from "./artifact-archive.ts";
 import type { Logger } from "./logger.ts";
 import type { Migration } from "./migration-files.ts";
 import { migrationsInArtifact } from "./plugin-artifacts.ts";
@@ -29,16 +26,6 @@ class PluginSnapshotNotRestorableError extends Error {
 		);
 		this.name = "PluginSnapshotNotRestorableError";
 		this.plugin = plugin;
-	}
-
-	static causedBy(
-		plugin: PluginId,
-		reason: string,
-		cause: unknown,
-	): PluginSnapshotNotRestorableError {
-		const error = new PluginSnapshotNotRestorableError(plugin, reason);
-		Object.defineProperty(error, "cause", { value: cause });
-		return error;
 	}
 }
 
@@ -169,11 +156,15 @@ async function rebuildSchema(
 	schema: SchemaName,
 	snapshot: QueuedSnapshot,
 ): Promise<void> {
-	const { migrations, missing } = await restorableMigrations(
-		sql,
-		plugin,
-		snapshot,
-	);
+	const restorable = await migrationsToRestore(sql, plugin, snapshot);
+	switch (restorable.kind) {
+		case "invalid":
+		case "unsafe":
+			throw new PluginSnapshotNotRestorableError(plugin, restorable.message);
+		case "read":
+			break;
+	}
+	const { migrations, missing } = restorable;
 	if (missing.length > 0)
 		throw new PluginSnapshotNotRestorableError(
 			plugin,
@@ -188,37 +179,19 @@ async function rebuildSchema(
 	await sql.unsafe("SET LOCAL search_path TO DEFAULT");
 }
 
-async function restorableMigrations(
-	sql: SQL,
-	plugin: PluginId,
-	snapshot: QueuedSnapshot,
-): Promise<MigrationsToRestore> {
-	try {
-		return await migrationsToRestore(sql, plugin, snapshot);
-	} catch (error) {
-		if (
-			!(error instanceof InvalidArtifactError) &&
-			!(error instanceof UnsafeArtifactError)
-		)
-			throw error;
-		throw PluginSnapshotNotRestorableError.causedBy(
-			plugin,
-			error.message,
-			error,
-		);
-	}
-}
-
 type SnapshotArtifact = {
 	readonly id: string;
 	readonly version: string;
 	readonly artifact: Uint8Array;
 };
 
-type MigrationsToRestore = {
-	readonly migrations: readonly Migration[];
-	readonly missing: readonly string[];
-};
+type MigrationsToRestore =
+	| {
+			readonly kind: "read";
+			readonly migrations: readonly Migration[];
+			readonly missing: readonly string[];
+	  }
+	| ArtifactRejection;
 
 export async function migrationsToRestore(
 	sql: Sql,
@@ -233,16 +206,24 @@ export async function migrationsToRestore(
 				WHERE snapshot_id = ${snapshot.id}::bigint AND relation = 'core.migrations'`,
 		)
 		.map(({ migration }) => migration);
-	const migrations = (
-		await migrationsInArtifact(snapshot.artifact, {
-			pluginId: plugin,
-			version: snapshot.version,
-		})
-	).filter(({ name }) => applied.includes(name));
-	const missing = applied.filter(
-		(name) => !migrations.some((migration) => migration.name === name),
-	);
-	return { migrations, missing };
+	const inArtifact = await migrationsInArtifact(snapshot.artifact, {
+		pluginId: plugin,
+		version: snapshot.version,
+	});
+	switch (inArtifact.kind) {
+		case "invalid":
+		case "unsafe":
+			return inArtifact;
+		case "verified": {
+			const migrations = inArtifact.migrations.filter(({ name }) =>
+				applied.includes(name),
+			);
+			const missing = applied.filter(
+				(name) => !migrations.some((migration) => migration.name === name),
+			);
+			return { kind: "read", migrations, missing };
+		}
+	}
 }
 
 async function restoreSchemaRows(
