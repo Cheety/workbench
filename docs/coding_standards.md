@@ -1,10 +1,10 @@
 # Coding-Standards
 
-Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `bun run check` (Biome, `tsc`, Tests, Architekturtests); das Verhalten der Instanz beschreibt die [README](../README.md), die Entscheidungen stehen in [adr/](adr/).
+Die Ermessensfragen, die keine Prüfung entscheidet. Alles Mechanische prüft `bun run check` (Biome, knip, `tsc`, Tests, Architekturtests); das Verhalten der Instanz beschreibt die [README](../README.md), die Entscheidungen stehen in [adr/](adr/).
 
 ## Prüfungen
 
-- `bun run check` wird grün, indem der Code korrekt wird. Regeln in `biome.json`, die GritQL-Plugins unter `lint/`, Flags in `tsconfig.json`, die Architekturtests in `packages/architecture` und die Tests selbst bleiben, wie sie sind. Muss eine Regel sich ändern, geschieht das in einem eigenen Commit mit Begründung und nach Rückfrage. Eine Warnung von Biome lässt das Gate scheitern wie ein Fehler (`biome ci --error-on-warnings`).
+- `bun run check` wird grün, indem der Code korrekt wird. Regeln in `biome.json`, die GritQL-Plugins unter `lint/`, Flags in `tsconfig.json`, die Architekturtests in `packages/architecture` und die Tests selbst bleiben, wie sie sind. Muss eine Regel sich ändern, geschieht das in einem eigenen Commit mit Begründung und nach Rückfrage. Eine Warnung von Biome lässt das Gate scheitern wie ein Fehler (`biome ci --error-on-warnings`). Einen Export, den knip als ungenutzt meldet, löst man durch Entfernen von `export` oder des Codes, nicht durch einen Eintrag in `knip.json`; dort stehen nur Einstiegspunkte (ADR-0082).
 - Ein Biome-Update ist ein eigener Commit: die Version in `package.json` und das `$schema` in `biome.json` gemeinsam anheben, `bunx biome migrate --write` ausführen, die `nursery`-Regeln im Changelog prüfen und das Gate grün sehen; der Architekturtest `biome-version.ts` hält beide gleich (ADR-0009).
 - Strenger machen ist erwünscht: Wer ein fachliches Plugin anlegt, trägt dessen Kernbegriffe in Einzahl und Mehrzahl in `packages/architecture/src/domain-language.ts` ein (ADR-0009).
 - Wer denselben Fehler zum zweiten Mal korrigiert, bei einem Menschen oder einem Agenten, macht daraus eine Prüfung (Biome-Regel, Architekturtest, Typ) statt eines weiteren Satzes in dieser Datei. Die Meldung der Prüfung nennt den richtigen Weg.

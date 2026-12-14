@@ -6,9 +6,10 @@
 		"packages/*"
 	],
 	"scripts": {
-		"check": "bun run style && bun run typecheck && bun run test",
+		"check": "bun run style && bun run knip && bun run typecheck && bun run test",
 		"style": "biome ci --error-on-warnings .",
 		"format": "biome check --write .",
+		"knip": "knip",
 		"typecheck": "tsc --noEmit && tsc --noEmit --project tsconfig.client.json",
 		"test": "bun test",
 		"build": "bun packages/core/src/build-client.ts",
