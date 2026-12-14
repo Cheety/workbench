@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugins – Workbench (Prototyp #180)</title>
+<style>
+/* Tokens 1:1 aus packages/ui/src/theme.css */
+:root {
+	--radius: 0.625rem;
+	--background: oklch(1 0 0);
+	--foreground: oklch(0.145 0 0);
+	--card: oklch(1 0 0);
+	--card-foreground: oklch(0.145 0 0);
+	--primary: oklch(0.205 0 0);
+	--primary-foreground: oklch(0.985 0 0);
+	--secondary: oklch(0.97 0 0);
+	--secondary-foreground: oklch(0.205 0 0);
+	--muted: oklch(0.97 0 0);
+	--muted-foreground: oklch(0.46 0 0);
+	--accent: oklch(0.97 0 0);
+	--accent-foreground: oklch(0.205 0 0);
+	--destructive: oklch(0.5 0.2 27);
+	--border: oklch(0.922 0 0);
+	--input: oklch(0.6 0 0);
+	--ring: oklch(0.45 0.18 260);
+	color-scheme: light;
+}
+[data-theme="dark"] {
+	--background: oklch(0.145 0 0);
+	--foreground: oklch(0.985 0 0);
+	--card: oklch(0.205 0 0);
+	--card-foreground: oklch(0.985 0 0);
+	--primary: oklch(0.922 0 0);
+	--primary-foreground: oklch(0.205 0 0);
+	--secondary: oklch(0.269 0 0);
+	--secondary-foreground: oklch(0.985 0 0);
+	--muted: oklch(0.269 0 0);
+	--muted-foreground: oklch(0.75 0 0);
+	--accent: oklch(0.269 0 0);
+	--accent-foreground: oklch(0.985 0 0);
+	--destructive: oklch(0.75 0.16 22);
+	--border: oklch(0.32 0 0);
+	--input: oklch(0.6 0 0);
+	--ring: oklch(0.75 0.13 260);
+	color-scheme: dark;
+}
+*, ::before, ::after { box-sizing: border-box; border: 0 solid var(--border); margin: 0; padding: 0; }
+body {
+	background: var(--background); color: var(--foreground);
+	font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+	line-height: 1.5;
+}
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+a { color: inherit; text-decoration: underline; }
+/* main: mx-auto grid max-w-4xl gap-4 p-4 text-sm */
+main { margin: 0 auto; display: grid; max-width: 56rem; gap: 1rem; padding: 1rem; font-size: .875rem; line-height: 1.25rem; }
+h1 { font-weight: 600; font-size: 1.125rem; line-height: 1.75rem; }
+h2 { font-weight: 600; font-size: inherit; }
+/* Button outline sm / default */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; white-space: nowrap;
+	border-radius: calc(var(--radius) - 2px); font: inherit; font-weight: 500; font-size: .875rem; cursor: pointer;
+	height: 2.25rem; padding: .5rem 1rem; background: var(--primary); color: var(--primary-foreground); }
+.btn.outline { border: 1px solid var(--input); background: var(--background); color: var(--foreground); }
+.btn.outline:hover { background: var(--accent); color: var(--accent-foreground); }
+.btn.sm { height: 2rem; padding: 0 .75rem; gap: .375rem; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; }
+td .row { flex-wrap: nowrap; }
+.scroll { max-width: 100%; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+caption { margin-bottom: .5rem; text-align: left; font-weight: 600; }
+tr { border-bottom: 1px solid var(--border); }
+th, td { padding: .25rem 1rem .25rem 0; vertical-align: middle; }
+th:last-child, td:last-child { padding-right: 0; }
+.muted { color: var(--muted-foreground); }
+
+/* NEU: Block „Optionale Abhängigkeiten“ im Hinweis nach dem Aktivieren.
+   Nur vorhandene Tokens (border, muted, muted-foreground, foreground); bewusst kein destructive. */
+.optional { display: grid; gap: .5rem; margin-top: .5rem; padding: .75rem 1rem;
+	border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); }
+.optional ul { list-style: none; display: grid; gap: .5rem; }
+.optional li { display: grid; grid-template-columns: 1rem 1fr; column-gap: .5rem; align-items: start; }
+.optional li svg { width: 1rem; height: 1rem; margin-top: .125rem; }
+.dep { display: flex; flex-wrap: wrap; column-gap: .5rem; row-gap: .125rem; align-items: baseline; min-width: 0; }
+.dep-id { font-weight: 500; overflow-wrap: anywhere; }
+.dep-range { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8125rem; color: var(--muted-foreground); }
+.dep-state { flex-basis: 100%; color: var(--muted-foreground); }
+.dep-state.ok { color: var(--foreground); }
+.tag { display: inline-block; border: 1px solid var(--input); border-radius: 999px; padding: 0 .5rem;
+	font-size: .75rem; line-height: 1.125rem; color: var(--muted-foreground); }
+/* Variante B: Detailzeile unter der Tabellenzeile */
+tr.detail td { padding: .25rem 0 .75rem; }
+tr.detail .optional { margin-top: 0; }
+
+/* Prototyp-Umschalter (nicht Teil des Designs) */
+[data-prototype-ui] { position: fixed; right: .5rem; bottom: .5rem; z-index: 50; display: flex; gap: .25rem; align-items: center;
+	padding: .25rem .5rem; border-radius: .5rem; background: #6d28d9; color: #fff; font: 12px/1.4 system-ui, sans-serif; }
+[data-prototype-ui] select { font: inherit; max-width: 11rem; }
+@media print { [data-prototype-ui] { display: none; } }
+.shot [data-prototype-ui] { display: none; }
+</style>
+</head>
+<body>
+<main aria-labelledby="page-h" id="app"></main>
+<div data-prototype-ui aria-label="Prototyp-Zustand" role="group">
+	<label for="state-pick">Zustand</label>
+	<select id="state-pick"></select>
+	<button type="button" id="theme-pick">Hell/Dunkel</button>
+</div>
+<script>
+const PLUGIN = "acme/routenplanung";
+const ICON_OK = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+const ICON_INFO = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4"/><circle cx="8" cy="4.9" r=".4" fill="currentColor"/></svg>';
+
+const STATE_TEXT = {
+	active: "aktiv",
+	inactive: "installiert, aber nicht aktiv – einige Funktionen fehlen",
+	not_installed: "nicht installiert – einige Funktionen fehlen",
+	version_mismatch: "installierte Version passt nicht – einige Funktionen fehlen",
+};
+
+const BASE = [
+	["workbench", "default-layout", "0.1.0", "Aktiv", true],
+	["workbench", "reference", "0.1.0", "Aktiv", true],
+	["workbench", "tasks", "0.1.0", "Inaktiv", false],
+	["acme", "karten", "2.3.1", "Inaktiv", false],
+	["acme", "kalender", "1.4.0", "Aktiv", true],
+	["acme", "routenplanung", "1.2.0", "Inaktiv", false],
+	["werkstatt-mueller", "benutzerkontoeinstellungen", "2.9.0", "Aktiv", true],
+];
+
+const S = {
+	"vorher": { label: "1 · Vor dem Aktivieren", activated: null },
+	"ohne-optional": { label: "2 · Aktiviert, keine optionalen", activated: "workbench/tasks", deps: [] },
+	"alle-aktiv": { label: "3 · Optionale alle aktiv", activated: PLUGIN, deps: [["acme/kalender", "^1.0.0", "active"]] },
+	"inaktiv": { label: "4 · Optionale inaktiv", activated: PLUGIN, deps: [["acme/karten", "^2.0.0", "inactive"]] },
+	"nicht-installiert": { label: "5 · Optionale nicht installiert", activated: PLUGIN, deps: [["acme/verkehrslage", "^1.0.0", "not_installed"]] },
+	"version-passt-nicht": { label: "6 · Version passt nicht", activated: PLUGIN, deps: [["acme/kalender", "^2.0.0", "version_mismatch"]] },
+	"gemischt-lang": { label: "7 · Gemischt, viele, lang", activated: PLUGIN, deps: [
+		["acme/kalender", "^1.0.0", "active"],
+		["workbench/tasks", "^0.1.0", "active"],
+		["acme/karten", "^2.0.0", "inactive"],
+		["acme/verkehrslage", "^1.0.0", "not_installed"],
+		["werkstatt-mueller/benutzerkontoeinstellungen", ">=3.0.0 <4.0.0", "version_mismatch"],
+		["acme/fahrzeugverwaltung-und-wartungsplanung", "^1.2.0", "not_installed"],
+	], tasks: true },
+	"pflicht-fehlt": { label: "8 · Pflicht fehlt (Kontrast)", failed: PLUGIN },
+	"variante-b": { label: "B · Variante Detailzeile", activated: PLUGIN, variant: "b", deps: [
+		["acme/kalender", "^1.0.0", "active"],
+		["acme/karten", "^2.0.0", "inactive"],
+		["acme/verkehrslage", "^1.0.0", "not_installed"],
+	] },
+};
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function optionalBlock(plugin, deps, headingId) {
+	const missing = deps.some(([, , st]) => st !== "active");
+	const items = deps.map(([id, range, st]) => `
+		<li>${st === "active" ? ICON_OK : ICON_INFO}
+			<span class="dep"><span class="dep-id">${esc(id)}</span><span class="dep-range">${esc(range)}</span><span class="tag">optional</span>
+			<span class="dep-state${st === "active" ? " ok" : ""}">${STATE_TEXT[st]}</span></span>
+		</li>`).join("");
+	return `<section class="optional" aria-labelledby="${headingId}">
+		<h2 id="${headingId}">Optionale Abhängigkeiten</h2>
+		<p class="muted">${esc(plugin)} nutzt diese Plugins, wenn sie aktiv sind, setzt sie aber nicht voraus.</p>
+		<ul>${items}</ul>
+		${missing ? `<p class="muted">Die fehlenden Funktionen kommen hinzu, sobald du die Plugins installierst oder aktivierst und die Instanz neu startest.</p>` : ""}
+	</section>`;
+}
+
+function render(name) {
+	const st = S[name] ?? S["vorher"];
+	const active = st.activated;
+	const pending = Boolean(active);
+	const rows = BASE.map(([pub, n, v, state, isActive]) => {
+		const id = `${pub}/${n}`;
+		let s = state, a = isActive;
+		if (id === active) { s = "Aktiv nach dem Neustart"; a = true; }
+		if (st.karten && id === "acme/karten") { s = "Aktiv"; a = true; }
+		if (st.tasks && id === "workbench/tasks") { s = "Aktiv"; a = true; }
+		let tr = `<tr><td>${pub}</td><td>${n}</td><td>${v}</td><td>${s}</td><td></td>
+			<td><div class="row">
+				<button class="btn outline sm" type="button" aria-label="${id} ${a ? "deaktivieren" : "aktivieren"}" ${id === PLUGIN ? 'id="target"' : ""}>${a ? "Deaktivieren" : "Aktivieren"}</button>
+				<button class="btn outline sm" type="button" aria-label="${id} deinstallieren">Deinstallieren</button>
+			</div></td></tr>`;
+		if (st.variant === "b" && id === active)
+			tr += `<tr class="detail"><td colspan="6">${optionalBlock(active, st.deps, "opt-b")}</td></tr>`;
+		return tr;
+	}).join("");
+
+	let notice = "";
+	if (active) {
+		notice = `<p>${esc(active)} ist als aktiv markiert und wird nach dem Neustart geladen.</p>`;
+		if (st.variant !== "b" && st.deps.length > 0) notice += optionalBlock(active, st.deps, "opt-h");
+	}
+	if (st.failed) notice = `<p>Das Plugin ${esc(st.failed)} konnte nicht geändert werden.</p>`;
+
+	document.getElementById("app").innerHTML = `
+		<h1 id="page-h">Plugins</h1>
+		<p><a href="#">Zurück zur Workbench</a></p>
+		<p>Aktivieren und Deaktivieren eines Plugins wirkt erst, wenn die Instanz neu startet.</p>
+		<div role="status" aria-busy="false">
+			<p>${pending ? "Ein Neustart steht aus: Die als aktiv markierten Plugins weichen von denen ab, die die Instanz bei ihrem letzten Start zu laden versucht hat." : "Kein Neustart steht aus."}</p>
+			${notice}
+		</div>
+		<div class="scroll">
+			<table>
+				<caption>Installierte Plugins</caption>
+				<thead><tr><th scope="col">Herausgeber</th><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Zustand</th><th scope="col">Updates</th><th scope="col">Aktion</th></tr></thead>
+				<tbody>${rows}</tbody>
+			</table>
+		</div>
+		<div class="row">
+			<button class="btn" type="button">Instanz neu starten</button>
+			<button class="btn outline" type="button">Nach Updates suchen</button>
+		</div>
+		<section aria-labelledby="src-h" style="display:grid;gap:.5rem">
+			<h2 id="src-h">Quellen</h2>
+			<p>Eine Quelle bietet die Plugins eines Herausgebers an. Eine hinzugefügte Quelle zeigt ihre Plugins; installiert sind sie damit nicht. Eine private Quelle braucht ein Token.</p>
+			<p class="muted">(unverändert, im Prototyp gekürzt)</p>
+		</section>`;
+}
+
+const params = new URLSearchParams(location.search);
+const pick = document.getElementById("state-pick");
+for (const [k, v] of Object.entries(S)) pick.add(new Option(v.label, k));
+const initial = S[params.get("state")] ? params.get("state") : "vorher";
+pick.value = initial;
+render(initial);
+pick.addEventListener("change", () => {
+	render(pick.value);
+	const u = new URL(location.href); u.searchParams.set("state", pick.value); history.replaceState(null, "", u);
+});
+if (params.get("theme") === "dark") document.documentElement.dataset.theme = "dark";
+document.getElementById("theme-pick").addEventListener("click", () => {
+	const d = document.documentElement;
+	d.dataset.theme = d.dataset.theme === "dark" ? "light" : "dark";
+});
+if (params.has("shot")) document.body.classList.add("shot");
+</script>
+</body>
+</html>
