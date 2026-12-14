@@ -33,6 +33,32 @@ export type InstalledPlugins = z.infer<typeof installedPluginsSchema>;
 
 export type InstalledPlugin = InstalledPlugins["plugins"][number];
 
+export const activatedPluginSchema = z.object({
+	plugin: z.string(),
+	version: z.string(),
+	digest: z.string(),
+	source: z.object({ publisher: z.string(), url: z.string() }).nullable(),
+	isMarkedActive: z.boolean(),
+	isRestartPending: z.boolean(),
+	optionalDependencies: z.array(
+		z.object({
+			plugin: z.string(),
+			range: z.string(),
+			state: z.enum([
+				"active",
+				"inactive",
+				"not_installed",
+				"version_mismatch",
+			]),
+		}),
+	),
+});
+
+export type ActivatedPlugin = z.infer<typeof activatedPluginSchema>;
+
+export type OptionalDependency =
+	ActivatedPlugin["optionalDependencies"][number];
+
 export const sourcesSchema = z.object({
 	sources: z.array(
 		z.object({
@@ -158,10 +184,12 @@ export async function listInstalledPlugins(
 export async function activatePlugin(
 	session: Session,
 	plugin: string,
-): Promise<void> {
-	await callOperation(session, instanceOperationPath("core.activatePlugin"), {
-		plugin,
-	});
+): Promise<ActivatedPlugin> {
+	return activatedPluginSchema.parse(
+		await callOperation(session, instanceOperationPath("core.activatePlugin"), {
+			plugin,
+		}),
+	);
 }
 
 export async function deactivatePlugin(

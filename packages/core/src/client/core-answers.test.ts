@@ -9,6 +9,7 @@ import { linkPage } from "../links.ts";
 import { objectPage } from "../object-register.ts";
 import { listedOverrides, NO_OVERRIDES } from "../overrides.ts";
 import {
+	activatedPlugin,
 	installedPlugins,
 	NO_ATTEMPTED_PLUGINS,
 } from "../plugin-administration.ts";
@@ -38,6 +39,7 @@ import { personalShortcutsSchema } from "./commands-api.ts";
 import { foundObjectsSchema, linkPageSchema } from "./links-api.ts";
 import { overrideListSchema } from "./overrides.ts";
 import {
+	activatedPluginSchema,
 	downgradedPluginSchema,
 	installedFromSourceSchema,
 	installedPluginsSchema,
@@ -84,6 +86,7 @@ const PAIRS: readonly AnswerPair[] = [
 		"core.listInstalledPlugins",
 		installedPlugins,
 	),
+	parsedBy(activatedPluginSchema, "core.activatePlugin", activatedPlugin),
 	parsedBy(sourcesSchema, "core.listSources", listedSources),
 	parsedBy(sourceSummarySchema, "core.addSource", sourceSummary),
 	parsedBy(sourceSummarySchema, "core.addPrivateSource", sourceSummary),

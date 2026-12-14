@@ -30,6 +30,25 @@ export function FieldErrorIcon() {
 	);
 }
 
+/** Marks a state the text beside it names as fine, hence hidden. */
+export function CheckIcon() {
+	return (
+		<Icon className="mt-0.5 size-4 shrink-0">
+			<path d="M5 12.5l4.5 4.5L19 7.5" />
+		</Icon>
+	);
+}
+
+/** Marks a hint the text beside it names, hence hidden; no warning sign. */
+export function InfoIcon() {
+	return (
+		<Icon className="mt-0.5 size-4 shrink-0">
+			<circle cx="12" cy="12" r="9" />
+			<path d="M12 11v5.5M12 7.5v.5" />
+		</Icon>
+	);
+}
+
 /** Turns while a request runs; stands still for reduced motion. */
 export function PendingSpinner() {
 	return (

@@ -305,11 +305,18 @@ async function prepareDatabase(
 }
 
 function galleryArtifact(): Uint8Array {
+	return galleryArtifactUsing({});
+}
+
+function galleryArtifactUsing(
+	optional: Readonly<Record<string, string>>,
+): Uint8Array {
 	const description: ArtifactDescription = {
 		format: 1,
 		plugin: GALLERY,
 		version: GALLERY_VERSION,
 		essential: false,
+		optional,
 		server: "server/plugin.js",
 		migrations: [],
 		client: null,
@@ -330,6 +337,16 @@ async function markActiveGalleryRequiringMissingMaps(
 	await database.sql`
 		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
 		VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${sha256Of(artifact)}, 'built_in', true, ${artifact}, ${GALLERY_INSTALLED_AT})`;
+}
+
+async function installInactiveGalleryUsing(
+	database: FreshDatabase,
+	optional: Readonly<Record<string, string>>,
+): Promise<void> {
+	const artifact = galleryArtifactUsing(optional);
+	await database.sql`
+		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+		VALUES ('acme', 'gallery', ${GALLERY_VERSION}, ${sha256Of(artifact)}, 'built_in', false, ${artifact}, ${GALLERY_INSTALLED_AT})`;
 }
 
 async function installGalleryFromItsSource(
@@ -747,6 +764,50 @@ describe("the plugin administration in a browser", () => {
 					`fetch("/api/plugins").then(() => window.isShellDocumentKept === true)`,
 				),
 			).toBe(true);
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"confirms an activation by keyboard and names the optional dependencies of the plugin as a hint, keeping the focus on its button",
+		async () => {
+			const prepared = await prepareDatabase([LAYOUT, REFERENCE]);
+			await installInactiveGalleryUsing(prepared.database, {
+				[REFERENCE]: "*",
+				"acme/tags": "^2.0.0",
+			});
+			const instance = await startOn(prepared);
+			const page = await openPage(`${instance.url}${PLUGIN_ADMINISTRATION}`);
+			await logInByKeyboard(page, INSTANCE_ADMIN);
+			await untilPluginsListed(page);
+			await page.getByRole("button", { name: `Activate ${GALLERY}` }).focus();
+
+			await page.keyboard.press("Enter");
+
+			const status = page.getByRole("status").filter({
+				hasText: `${GALLERY} is marked active and will be loaded after the restart.`,
+			});
+			await status.waitFor();
+			await stateOf(page, GALLERY)
+				.getByText("Active after the restart")
+				.waitFor();
+			const notice = status.getByRole("region", {
+				name: "Optional dependencies",
+			});
+			expect({
+				items: await notice.getByRole("listitem").allInnerTexts(),
+				hint: await notice.locator("p").last().textContent(),
+				focus: await focusedName(page),
+				violations: await wcagViolations(page),
+			}).toEqual({
+				items: [
+					"acme/tags\n^2.0.0\noptional\n\nnot installed – some features are missing",
+					`${REFERENCE}\n*\noptional\n\nactive`,
+				],
+				hint: "The missing features become available once you install or activate the plugins and restart the instance.",
+				focus: `Deactivate ${GALLERY}`,
+				violations: [],
+			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

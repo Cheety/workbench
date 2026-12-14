@@ -321,5 +321,14 @@
 	"pluginDowngradeNotOlder": "Die installierte Version ist nicht neuer als diese; lade die Seite neu.",
 	"pluginSnapshotNotFound": "Von dieser Version ist kein Snapshot mehr vorhanden; lade die Seite neu.",
 	"pluginDataDeletionPending": "Die Daten dieses Plugins werden beim nächsten Start gelöscht, mit seinen Snapshots; starte die Instanz neu.",
-	"pluginSnapshotNotRestorable": "Der Snapshot dieser Version nennt Migrationen, die seinem Artefakt fehlen; er lässt sich nicht zurückspielen."
+	"pluginSnapshotNotRestorable": "Der Snapshot dieser Version nennt Migrationen, die seinem Artefakt fehlen; er lässt sich nicht zurückspielen.",
+	"pluginActivated": "{plugin} ist als aktiv markiert und wird nach dem Neustart geladen.",
+	"optionalDependencies": "Optionale Abhängigkeiten",
+	"optionalDependenciesIntro": "{plugin} nutzt diese Plugins, wenn sie aktiv sind, setzt sie aber nicht voraus.",
+	"optionalDependencyMarker": "optional",
+	"optionalDependencyActive": "aktiv",
+	"optionalDependencyInactive": "installiert, aber nicht aktiv – einige Funktionen fehlen",
+	"optionalDependencyNotInstalled": "nicht installiert – einige Funktionen fehlen",
+	"optionalDependencyVersionMismatch": "installierte Version passt nicht – einige Funktionen fehlen",
+	"optionalDependenciesMissingHint": "Die fehlenden Funktionen kommen hinzu, sobald du die Plugins installierst oder aktivierst und die Instanz neu startest."
 }
