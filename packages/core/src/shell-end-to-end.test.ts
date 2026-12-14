@@ -866,6 +866,7 @@ describe("the shell in a browser", () => {
 	test.each(REFLOW_WIDTHS)(
 		"fits a workspace into a viewport %i px wide without horizontal scrolling, with the log-out button and every button inside its region",
 		async (width) => {
+			if (database === undefined) throw new Error("the database is missing");
 			const reader = {
 				name: `reflowreader${width}`.padEnd(60, "x"),
 				password: "correct horse staple battery reflow",
@@ -878,13 +879,18 @@ describe("the shell in a browser", () => {
 				`Reflow ${width} with a name as long as a sentence `.repeat(3),
 				[{ user: readerId, role: "viewer" }],
 			);
+			const workspaceLayout = crypto.randomUUID();
+			const workspaceLayoutName = `layout${width}`.padEnd(100, "x");
+			await database.sql`INSERT INTO core.workspace_layouts (id, workspace_id, name, layout_plugin, regions, published_at) VALUES (${workspaceLayout}, ${workspace}, ${workspaceLayoutName}, 'workbench/default-layout', '{}', now())`;
 			const page = await openShellAt(
 				"de-DE",
 				width,
-				inWorkspace(shellUrl, workspace),
+				`${inWorkspace(shellUrl, workspace)}&layout=${workspaceLayout}`,
 			);
 			await logInInGermanByKeyboard(page, reader);
-			await page.getByLabel("Name des Workspace-Layouts").waitFor();
+			await page
+				.getByRole("button", { name: "Als Kopie übernehmen" })
+				.waitFor();
 
 			const fit = await page.evaluate(`(() => {
 				const viewport = document.documentElement.clientWidth;

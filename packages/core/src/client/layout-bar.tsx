@@ -117,8 +117,10 @@ export function LayoutBar({
 				{messages.resetLayout}
 			</Button>
 			{opened === null ? null : (
-				<div className="flex items-center gap-2">
-					<p>{withName(messages.workspaceLayoutOpened, opened.name)}</p>
+				<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+					<p className="min-w-0 wrap-anywhere">
+						{withName(messages.workspaceLayoutOpened, opened.name)}
+					</p>
 					<Button variant="outline" size="sm" onClick={onAdopt}>
 						{messages.adoptWorkspaceLayout}
 					</Button>
@@ -134,7 +136,7 @@ export function LayoutBar({
 										workspace,
 										workspaceLayout: id,
 									})}
-									className="underline"
+									className="underline wrap-anywhere"
 								>
 									{name}
 								</a>
