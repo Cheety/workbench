@@ -796,6 +796,34 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 		).toEqual([{ is_queued: true }]);
 	});
 
+	test("fails naming the plugin and the reason, changes nothing and keeps the Snapshot queued when its artifact is invalid", async () => {
+		const gallery = await startDowngradedGallery();
+		await gallery.harness.sql`
+			UPDATE core.plugin_snapshots SET artifact = '\\x010203'::bytea`;
+
+		const restoring = restore(gallery);
+
+		await expect(restoring).rejects.toThrow(
+			'the Snapshot of plugin "acme/gallery" is not restored, because the artifact is invalid: the archive is not gzip-compressed',
+		);
+		expect(
+			await rows(
+				gallery,
+				"SELECT title FROM plugin_acme__gallery.pictures ORDER BY id",
+			),
+		).toEqual([
+			{ title: "Placeholder" },
+			{ title: "Sunrise" },
+			{ title: "Noon" },
+		]);
+		expect(
+			await rows(
+				gallery,
+				"SELECT snapshot_to_restore IS NOT NULL AS is_queued FROM core.plugins",
+			),
+		).toEqual([{ is_queued: true }]);
+	});
+
 	test("fails and changes nothing when the schema it rebuilt lacks a table the Snapshot holds", async () => {
 		const gallery = await startWithGalleryInVersion1();
 		await gallery.harness.sql.unsafe(`

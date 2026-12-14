@@ -5,10 +5,6 @@ import {
 	type Sql,
 } from "@workbench/sdk";
 import { z } from "zod";
-import {
-	InvalidArtifactError,
-	UnsafeArtifactError,
-} from "./artifact-archive.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
 	findInstalledPluginSource,
@@ -582,19 +578,18 @@ async function describedDependencies({
 	version,
 	artifact,
 }: ArtifactRow): Promise<DescribedDependencies> {
-	try {
-		const { requires, optional } = await verifyArtifactDescription(artifact, {
-			pluginId: plugin,
-			version,
-		});
-		return { requires, optional };
-	} catch (error) {
-		if (
-			error instanceof InvalidArtifactError ||
-			error instanceof UnsafeArtifactError
-		)
+	const verification = await verifyArtifactDescription(artifact, {
+		pluginId: plugin,
+		version,
+	});
+	switch (verification.kind) {
+		case "verified": {
+			const { requires, optional } = verification.description;
+			return { requires, optional };
+		}
+		case "invalid":
+		case "unsafe":
 			return { requires: NO_REQUIREMENTS, optional: NO_REQUIREMENTS };
-		throw error;
 	}
 }
 

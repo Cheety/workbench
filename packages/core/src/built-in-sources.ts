@@ -2,9 +2,11 @@ import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import {
-	checkArtifactEntry,
-	InvalidArtifactError,
-	UnsafeArtifactError,
+	ARTIFACT_REJECTION_REASONS,
+	type ArtifactRejection,
+	artifactEntryProblem,
+	invalidArtifact,
+	unsafeArtifact,
 } from "./artifact-archive.ts";
 import {
 	SOURCE_FILE,
@@ -194,27 +196,26 @@ type ArtifactOffer = {
 async function readArtifact(offer: ArtifactOffer): Promise<ArtifactRead> {
 	const { url } = offer.plugin.artifact;
 	const named = artifactFileName(url);
-	if (named.kind === "undecodable")
-		return rejected(
-			offer,
-			url,
-			new InvalidArtifactError(
-				"its URL names a file that cannot be decoded",
-				"malformed",
-			),
-		);
-	try {
-		return {
-			kind: "offered",
-			artifact: await offeredArtifact(offer, named.fileName),
-		};
-	} catch (error) {
-		if (
-			!(error instanceof InvalidArtifactError) &&
-			!(error instanceof UnsafeArtifactError)
-		)
-			throw error;
-		return rejected(offer, named.fileName, error);
+	switch (named.kind) {
+		case "undecodable":
+			return rejected(
+				offer,
+				url,
+				invalidArtifact(
+					"malformed",
+					"its URL names a file that cannot be decoded",
+				),
+			);
+		case "named":
+			break;
+	}
+	const offered = await offeredArtifact(offer, named.fileName);
+	switch (offered.kind) {
+		case "offered":
+			return offered;
+		case "invalid":
+		case "unsafe":
+			return rejected(offer, named.fileName, offered);
 	}
 }
 
@@ -237,57 +238,72 @@ function artifactFileName(url: string): ArtifactFileName {
 function rejected(
 	{ source, plugin }: ArtifactOffer,
 	shown: string,
-	error: InvalidArtifactError | UnsafeArtifactError,
+	rejection: ArtifactRejection,
 ): ArtifactRead {
 	return {
 		kind: "rejected",
 		failure: {
 			plugin: plugin.id,
-			reason: error.reason,
-			detail: `the artifact ${quote(shown)} of the source ${quote(source.publisher)}: ${error.message}`,
+			reason: ARTIFACT_REJECTION_REASONS[rejection.kind],
+			detail: `the artifact ${quote(shown)} of the source ${quote(source.publisher)}: ${rejection.message}`,
 		},
 	};
 }
 
+type OfferedArtifactCheck =
+	| { readonly kind: "offered"; readonly artifact: OfferedArtifact }
+	| ArtifactRejection;
+
 async function offeredArtifact(
 	{ directory, source, plugin }: ArtifactOffer,
 	fileName: string,
-): Promise<OfferedArtifact> {
+): Promise<OfferedArtifactCheck> {
 	if (!plugin.id.startsWith(`${source.publisher}/`))
-		throw new InvalidArtifactError(
-			`the source of the publisher ${quote(source.publisher)} offers the plugin ${quote(plugin.id)}`,
+		return invalidArtifact(
 			"malformed",
+			`the source of the publisher ${quote(source.publisher)} offers the plugin ${quote(plugin.id)}`,
 		);
-	checkArtifactEntry({ path: fileName, kind: "file" });
-	const bytes = await artifactBytes(join(directory, fileName));
+	const unsafe = artifactEntryProblem({ path: fileName, kind: "file" });
+	if (unsafe !== null) return unsafeArtifact(unsafe);
+	const read = await artifactBytes(join(directory, fileName));
+	if (read.kind !== "read") return read;
+	const { bytes } = read;
 	const digest = sha256Of(bytes);
 	if (digest !== plugin.artifact.sha256)
-		throw new InvalidArtifactError(
-			`its SHA-256 digest ${digest} is not the ${plugin.artifact.sha256} the source names`,
+		return invalidArtifact(
 			"malformed",
+			`its SHA-256 digest ${digest} is not the ${plugin.artifact.sha256} the source names`,
 		);
-	const description = await verifyArtifactDescription(bytes, {
+	const verification = await verifyArtifactDescription(bytes, {
 		pluginId: plugin.id,
 		version: plugin.version,
 	});
+	if (verification.kind !== "verified") return verification;
 	return {
-		pluginId: plugin.id,
-		version: plugin.version,
-		digest,
-		essential: description.essential,
-		bytes,
+		kind: "offered",
+		artifact: {
+			pluginId: plugin.id,
+			version: plugin.version,
+			digest,
+			essential: verification.description.essential,
+			bytes,
+		},
 	};
 }
 
-async function artifactBytes(file: string): Promise<Uint8Array<ArrayBuffer>> {
+type ArtifactBytes =
+	| { readonly kind: "read"; readonly bytes: Uint8Array<ArrayBuffer> }
+	| ArtifactRejection;
+
+async function artifactBytes(file: string): Promise<ArtifactBytes> {
 	try {
-		return await Bun.file(file).bytes();
+		return { kind: "read", bytes: await Bun.file(file).bytes() };
 	} catch (error) {
-		throw InvalidArtifactError.causedBy(
+		return invalidArtifact(
+			"malformed",
 			systemFailureReason(error) === "ENOENT"
 				? "the file is missing in the source directory"
 				: `the file cannot be read (${systemFailureReason(error)})`,
-			error,
 		);
 	}
 }

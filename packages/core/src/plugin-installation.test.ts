@@ -644,17 +644,30 @@ describe("the checks of an artifact", () => {
 		expect(instance.source.requestedPaths()).not.toContain("secret-target");
 	});
 
-	test.each<[string, TarEntry]>([
-		["with ..", { path: "client/../../escape.js", content: "x" }],
-		["absolute", { path: "/etc/escape.js", content: "x" }],
-		["absolute with a drive", { path: "C:/escape.js", content: "x" }],
+	test.each<[string, TarEntry, string]>([
+		[
+			"with ..",
+			{ path: "client/../../escape.js", content: "x" },
+			'the artifact is unsafe: the path "client/../../escape.js" has an empty, . or .. segment',
+		],
+		[
+			"absolute",
+			{ path: "/etc/escape.js", content: "x" },
+			'the artifact is unsafe: the path "/etc/escape.js" is absolute',
+		],
+		[
+			"absolute with a drive",
+			{ path: "C:/escape.js", content: "x" },
+			'the artifact is unsafe: the path "C:/escape.js" is absolute',
+		],
 		[
 			"of a symlink",
 			{ path: "client/link.js", type: "2", linkTarget: "/etc/passwd" },
+			'the artifact is unsafe: the entry "client/link.js" is a symlink',
 		],
 	])(
 		"reject an artifact with a path outside its directory, %s",
-		async (_case, entry) => {
+		async (_case, entry, detail) => {
 			const instance = await startInstance();
 			const bytes = artifactOf({ extraEntries: [entry] });
 			const digest = await offerGallery(instance, bytes, {});
@@ -663,7 +676,11 @@ describe("the checks of an artifact", () => {
 
 			expect(result).toMatchObject({
 				ok: false,
-				failure: { kind: "rejected", code: "core.artifact_unsafe_path" },
+				failure: {
+					kind: "rejected",
+					code: "core.artifact_unsafe_path",
+					detail,
+				},
 			});
 			expect(await installedPlugins(instance.harness)).toEqual([]);
 		},

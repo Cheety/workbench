@@ -3,12 +3,16 @@ import { basename, dirname, join } from "node:path";
 import type { BunFile } from "bun";
 import { z } from "zod";
 import {
-	checkArtifactEntry,
-	InvalidArtifactError,
+	ARTIFACT_REJECTION_REASONS,
+	type ArchiveEntrySelector,
+	type ArtifactRejection,
+	artifactEntryProblem,
 	type InvalidArtifactProblem,
+	invalidArtifact,
 	readArtifactArchive,
+	rejectionOfThrown,
 	scanArtifactArchive,
-	UnsafeArtifactError,
+	unsafeArtifact,
 } from "./artifact-archive.ts";
 import {
 	ARTIFACT_CLIENT_DIRECTORY,
@@ -53,6 +57,20 @@ type VerifiedArtifact = {
 	readonly catalog: ValidClientCatalog | undefined;
 };
 
+type ArtifactVerification =
+	| { readonly kind: "verified"; readonly artifact: VerifiedArtifact }
+	| ArtifactRejection;
+
+/** The outcome of verifyArtifactDescription. */
+export type DescriptionVerification =
+	| { readonly kind: "verified"; readonly description: VerifiedDescription }
+	| ArtifactRejection;
+
+/** The outcome of migrationsInArtifact. */
+export type MigrationsVerification =
+	| { readonly kind: "verified"; readonly migrations: readonly Migration[] }
+	| ArtifactRejection;
+
 const pluginRangesSchema = z.record(
 	z.string().refine(isPluginId, "Not a plugin ID such as workbench/reference"),
 	z.string().refine(isSemVerRange, "Not a SemVer range such as ^1.2.0"),
@@ -87,23 +105,50 @@ function artifactName(pluginId: string, version: string): string {
 	return `${pluginId.replace("/", "-")}-${version}.tar.gz`;
 }
 
+type ExpectedArtifact = {
+	readonly pluginId: string;
+	readonly version: string;
+};
+
 async function verifyArtifact(
 	bytes: Uint8Array,
-	expected: { readonly pluginId: string; readonly version: string },
-): Promise<VerifiedArtifact> {
-	const archive = await readArtifactArchive(bytes);
-	const scanned: ScannedArchive = { paths: archive, files: archive };
-	const description = describedArtifact(scanned, expected);
-	return { description, archive, catalog: catalogOf(scanned, description) };
+	expected: ExpectedArtifact,
+): Promise<ArtifactVerification> {
+	const read = await archiveOf(bytes);
+	if (read.kind !== "read") return read;
+	const { archive } = read;
+	const contents = checkedContents(
+		{ paths: archive, files: archive },
+		expected,
+	);
+	if (contents.kind !== "verified") return contents;
+	const { description, catalog } = contents;
+	return { kind: "verified", artifact: { description, archive, catalog } };
 }
 
+type ArchiveRead =
+	| { readonly kind: "read"; readonly archive: ReadonlyMap<string, Uint8Array> }
+	| ArtifactRejection;
+
+async function archiveOf(bytes: Uint8Array): Promise<ArchiveRead> {
+	try {
+		return { kind: "read", archive: await readArtifactArchive(bytes) };
+	} catch (error) {
+		return rejectionOfThrown(error);
+	}
+}
+
+/**
+ * Checks the description and the client catalog of an artifact without
+ * unpacking its other files.
+ */
 export async function verifyArtifactDescription(
 	bytes: Uint8Array,
-	expected: { readonly pluginId: string; readonly version: string },
-): Promise<VerifiedDescription> {
+	expected: ExpectedArtifact,
+): Promise<DescriptionVerification> {
 	const files = new Map<string, Uint8Array>();
 	let catalogPath: string | null | undefined;
-	const paths = await scanArtifactArchive(bytes, ({ path }) => {
+	const scan = await pathsOf(bytes, ({ path }) => {
 		if (path.startsWith(CLIENT_DIRECTORY)) return null;
 		if (path === ARTIFACT_DESCRIPTION_FILE) {
 			return (content) => {
@@ -125,18 +170,44 @@ export async function verifyArtifactDescription(
 		}
 		return null;
 	});
-	const scanned: ScannedArchive = { paths, files };
-	const description = describedArtifact(scanned, expected);
-	catalogOf(scanned, description);
-	return description;
+	if (scan.kind !== "scanned") return scan;
+	const contents = checkedContents({ paths: scan.paths, files }, expected);
+	if (contents.kind !== "verified") return contents;
+	return { kind: "verified", description: contents.description };
+}
+
+type ArchiveScan =
+	| { readonly kind: "scanned"; readonly paths: ReadonlySet<string> }
+	| ArtifactRejection;
+
+async function pathsOf(
+	bytes: Uint8Array,
+	onFile: ArchiveEntrySelector,
+): Promise<ArchiveScan> {
+	try {
+		return { kind: "scanned", paths: await scanArtifactArchive(bytes, onFile) };
+	} catch (error) {
+		return rejectionOfThrown(error);
+	}
 }
 
 export async function migrationsInArtifact(
 	bytes: Uint8Array,
-	expected: { readonly pluginId: string; readonly version: string },
-): Promise<readonly Migration[]> {
-	const { description, archive } = await verifyArtifact(bytes, expected);
-	return migrationsOf(archive, description);
+	expected: ExpectedArtifact,
+): Promise<MigrationsVerification> {
+	const verification = await verifyArtifact(bytes, expected);
+	switch (verification.kind) {
+		case "invalid":
+		case "unsafe":
+			return verification;
+		case "verified": {
+			const { archive, description } = verification.artifact;
+			return {
+				kind: "verified",
+				migrations: migrationsOf(archive, description),
+			};
+		}
+	}
 }
 
 export async function loadArtifacts(
@@ -198,62 +269,76 @@ async function readStoredArtifact(
 	cache: ArtifactCache,
 	artifact: StoredArtifact,
 ): Promise<ArtifactRead> {
-	try {
-		return {
-			kind: "extracted",
-			artifact: await extractArtifact(cache, artifact),
-		};
-	} catch (error) {
-		if (
-			!(error instanceof InvalidArtifactError) &&
-			!(error instanceof UnsafeArtifactError)
-		)
-			throw error;
-		return {
-			kind: "rejected",
-			failure: {
-				plugin: artifact.pluginId,
-				reason: error.reason,
-				detail: `the artifact ${quote(artifactName(artifact.pluginId, artifact.version))}: ${error.message}`,
-			},
-		};
+	const extraction = await extractArtifact(cache, artifact);
+	switch (extraction.kind) {
+		case "extracted":
+			return extraction;
+		case "invalid":
+		case "unsafe":
+			return {
+				kind: "rejected",
+				failure: rejectedArtifactFailure(
+					artifact.pluginId,
+					artifactName(artifact.pluginId, artifact.version),
+					extraction,
+				),
+			};
 	}
 }
+
+function rejectedArtifactFailure(
+	plugin: string,
+	shownArtifact: string,
+	rejection: ArtifactRejection,
+): LoadFailure {
+	return {
+		plugin,
+		reason: ARTIFACT_REJECTION_REASONS[rejection.kind],
+		detail: `the artifact ${quote(shownArtifact)}: ${rejection.message}`,
+	};
+}
+
+type ArtifactExtraction =
+	| { readonly kind: "extracted"; readonly artifact: ExtractedArtifact }
+	| ArtifactRejection;
 
 async function extractArtifact(
 	cache: ArtifactCache,
 	{ pluginId, version, digest, bytes }: StoredArtifact,
-): Promise<ExtractedArtifact> {
+): Promise<ArtifactExtraction> {
 	const actual = sha256Of(bytes);
 	if (actual !== digest)
-		throw new InvalidArtifactError(
-			`its SHA-256 digest ${actual} is not the ${digest} recorded when it was installed`,
+		return invalidArtifact(
 			"malformed",
+			`its SHA-256 digest ${actual} is not the ${digest} recorded when it was installed`,
 		);
-	const { description, archive, catalog } = await verifyArtifact(bytes, {
-		pluginId,
-		version,
-	});
+	const verification = await verifyArtifact(bytes, { pluginId, version });
+	if (verification.kind !== "verified") return verification;
+	const { description, archive, catalog } = verification.artifact;
 	const extracted = join(cache.directory, digest);
 	await writeArchive(extracted, archive);
 	return {
-		digest,
-		pluginPackage: {
-			packageName: artifactName(pluginId, version),
-			pluginId,
-			version: description.version,
-			loadDefinition: () => importDefault(join(extracted, description.server)),
-			...(description.migrations.length === 0
-				? {}
-				: { loadMigrations: async () => migrationsOf(archive, description) }),
+		kind: "extracted",
+		artifact: {
+			digest,
+			pluginPackage: {
+				packageName: artifactName(pluginId, version),
+				pluginId,
+				version: description.version,
+				loadDefinition: () =>
+					importDefault(join(extracted, description.server)),
+				...(description.migrations.length === 0
+					? {}
+					: { loadMigrations: async () => migrationsOf(archive, description) }),
+			},
+			client: clientOf(description, catalog, digest),
+			files: new Map(
+				servedPaths(archive, description).map((path) => [
+					servedPathOf(digest, belowClient(path)),
+					Bun.file(join(extracted, path)),
+				]),
+			),
 		},
-		client: clientOf(description, catalog, digest),
-		files: new Map(
-			servedPaths(archive, description).map((path) => [
-				servedPathOf(digest, belowClient(path)),
-				Bun.file(join(extracted, path)),
-			]),
-		),
 	};
 }
 
@@ -266,15 +351,14 @@ function collisionFailure({
 	readonly holder: ExtractedArtifact;
 	readonly directory: string;
 }): LoadFailure {
-	const error = new InvalidArtifactError(
-		`its client files would lie below ${quote(directory)}, where those of ${quote(holder.pluginPackage.pluginId)} lie`,
-		"malformed",
+	return rejectedArtifactFailure(
+		artifact.pluginPackage.pluginId,
+		artifact.pluginPackage.packageName,
+		invalidArtifact(
+			"malformed",
+			`its client files would lie below ${quote(directory)}, where those of ${quote(holder.pluginPackage.pluginId)} lie`,
+		),
 	);
-	return {
-		plugin: artifact.pluginPackage.pluginId,
-		reason: error.reason,
-		detail: `the artifact ${quote(artifact.pluginPackage.packageName)}: ${error.message}`,
-	};
 }
 
 type ScannedArchive = {
@@ -289,24 +373,48 @@ function catalogPathInDescription(content: Uint8Array): string | null {
 	return parsed.success ? (parsed.data.client?.catalog ?? null) : null;
 }
 
+type CheckedContents =
+	| {
+			readonly kind: "verified";
+			readonly description: VerifiedDescription;
+			readonly catalog: ValidClientCatalog | undefined;
+	  }
+	| ArtifactRejection;
+
+function checkedContents(
+	archive: ScannedArchive,
+	expected: ExpectedArtifact,
+): CheckedContents {
+	const described = describedArtifact(archive, expected);
+	if (described.kind !== "verified") return described;
+	const { description } = described;
+	const catalog = catalogOf(archive, description);
+	if (catalog.kind !== "verified") return catalog;
+	return { kind: "verified", description, catalog: catalog.catalog };
+}
+
+type DescribedArtifact =
+	| { readonly kind: "verified"; readonly description: VerifiedDescription }
+	| ArtifactRejection;
+
 function describedArtifact(
 	archive: ScannedArchive,
-	expected: { readonly pluginId: string; readonly version: string },
-): VerifiedDescription {
-	const parsed = descriptionSchema.safeParse(
-		jsonIn(archive.files, ARTIFACT_DESCRIPTION_FILE, "malformed"),
-	);
+	expected: ExpectedArtifact,
+): DescribedArtifact {
+	const json = jsonIn(archive.files, ARTIFACT_DESCRIPTION_FILE, "malformed");
+	if (json.kind !== "parsed") return json;
+	const parsed = descriptionSchema.safeParse(json.value);
 	if (!parsed.success)
-		throw new InvalidArtifactError(
-			`${ARTIFACT_DESCRIPTION_FILE} is no valid description: ${z.prettifyError(parsed.error)}`,
+		return invalidArtifact(
 			"malformed",
+			`${ARTIFACT_DESCRIPTION_FILE} is no valid description: ${z.prettifyError(parsed.error)}`,
 		);
 	const description = parsed.data;
 	const mismatch = `${ARTIFACT_DESCRIPTION_FILE} describes ${quote(description.plugin)} ${description.version}, the source offers ${quote(expected.pluginId)} ${expected.version}`;
 	if (description.plugin !== expected.pluginId)
-		throw new InvalidArtifactError(mismatch, "name_mismatch");
+		return invalidArtifact("name_mismatch", mismatch);
 	if (description.version !== expected.version)
-		throw new InvalidArtifactError(mismatch, "version_mismatch");
+		return invalidArtifact("version_mismatch", mismatch);
 	const named = [
 		description.server,
 		...description.migrations,
@@ -319,11 +427,12 @@ function describedArtifact(
 				]),
 	];
 	for (const path of named) {
-		checkArtifactEntry({ path, kind: "file" });
+		const unsafe = artifactEntryProblem({ path, kind: "file" });
+		if (unsafe !== null) return unsafeArtifact(unsafe);
 		if (!archive.paths.has(path))
-			throw new InvalidArtifactError(
-				`${ARTIFACT_DESCRIPTION_FILE} names ${quote(path)}, which the archive lacks`,
+			return invalidArtifact(
 				"malformed",
+				`${ARTIFACT_DESCRIPTION_FILE} names ${quote(path)}, which the archive lacks`,
 			);
 	}
 	const privateFiles = [
@@ -333,40 +442,48 @@ function describedArtifact(
 	];
 	const served = privateFiles.find((path) => path.startsWith(CLIENT_DIRECTORY));
 	if (served !== undefined)
-		throw new InvalidArtifactError(
-			`${quote(served)} lies inside ${CLIENT_DIRECTORY}, which the browser can fetch`,
+		return invalidArtifact(
 			"malformed",
+			`${quote(served)} lies inside ${CLIENT_DIRECTORY}, which the browser can fetch`,
 		);
-	if (description.client === null) return description;
+	if (description.client === null) return { kind: "verified", description };
 	const { entry, stylesheet } = description.client;
 	if (!entry.startsWith(CLIENT_DIRECTORY))
-		throw new InvalidArtifactError(
-			`the client entry ${quote(entry)} lies outside ${CLIENT_DIRECTORY}`,
+		return invalidArtifact(
 			"malformed",
+			`the client entry ${quote(entry)} lies outside ${CLIENT_DIRECTORY}`,
 		);
 	if (!stylesheet.startsWith(CLIENT_DIRECTORY))
-		throw new InvalidArtifactError(
-			`the stylesheet ${quote(stylesheet)} lies outside ${CLIENT_DIRECTORY}`,
+		return invalidArtifact(
 			"malformed",
+			`the stylesheet ${quote(stylesheet)} lies outside ${CLIENT_DIRECTORY}`,
 		);
-	return description;
+	return { kind: "verified", description };
 }
+
+type CatalogCheck =
+	| {
+			readonly kind: "verified";
+			readonly catalog: ValidClientCatalog | undefined;
+	  }
+	| ArtifactRejection;
 
 function catalogOf(
 	archive: ScannedArchive,
 	description: ArtifactDescription,
-): ValidClientCatalog | undefined {
-	if (description.client === null) return undefined;
+): CatalogCheck {
+	if (description.client === null)
+		return { kind: "verified", catalog: undefined };
 	const { catalog } = description.client;
-	const checked = checkClientCatalog(
-		jsonIn(archive.files, catalog, "catalog_invalid"),
-	);
+	const json = jsonIn(archive.files, catalog, "catalog_invalid");
+	if (json.kind !== "parsed") return json;
+	const checked = checkClientCatalog(json.value);
 	if (checked.catalog === undefined)
-		throw new InvalidArtifactError(
-			`the catalog ${quote(catalog)} is invalid: ${checked.problem}`,
+		return invalidArtifact(
 			"catalog_invalid",
+			`the catalog ${quote(catalog)} is invalid: ${checked.problem}`,
 		);
-	return checked.catalog;
+	return { kind: "verified", catalog: checked.catalog };
 }
 
 function clientOf(
@@ -399,18 +516,22 @@ function servedPaths(
 
 const decoder = new TextDecoder();
 
+type JsonInArchive =
+	| { readonly kind: "parsed"; readonly value: unknown }
+	| ArtifactRejection;
+
 function jsonIn(
 	archive: Pick<ReadonlyMap<string, Uint8Array>, "get">,
 	path: string,
 	problem: InvalidArtifactProblem,
-): unknown {
+): JsonInArchive {
 	const bytes = archive.get(path);
 	if (bytes === undefined)
-		throw new InvalidArtifactError(`the archive lacks ${quote(path)}`, problem);
+		return invalidArtifact(problem, `the archive lacks ${quote(path)}`);
 	const json = parseJsonText(decoder.decode(bytes));
 	if (!json.parsed)
-		throw new InvalidArtifactError(`${quote(path)} is not valid JSON`, problem);
-	return json.value;
+		return invalidArtifact(problem, `${quote(path)} is not valid JSON`);
+	return { kind: "parsed", value: json.value };
 }
 
 function migrationsOf(

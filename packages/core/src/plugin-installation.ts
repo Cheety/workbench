@@ -1,10 +1,6 @@
 import { OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
-import {
-	InvalidArtifactError,
-	type InvalidArtifactProblem,
-	UnsafeArtifactError,
-} from "./artifact-archive.ts";
+import type { InvalidArtifactProblem } from "./artifact-archive.ts";
 import { sha256Digest } from "./artifact-format.ts";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
@@ -221,24 +217,25 @@ async function verifiedDescriptionOf(
 	bytes: Uint8Array,
 	{ id, version }: SourcePluginOffer,
 ): Promise<VerifiedDescription> {
-	try {
-		return await verifyArtifactDescription(bytes, { pluginId: id, version });
-	} catch (error) {
-		if (error instanceof UnsafeArtifactError)
-			throw OperationError.causedBy(
+	const verification = await verifyArtifactDescription(bytes, {
+		pluginId: id,
+		version,
+	});
+	switch (verification.kind) {
+		case "verified":
+			return verification.description;
+		case "unsafe":
+			throw new OperationError(
 				"rejected",
 				"artifact_unsafe_path",
-				error.message,
-				error,
+				verification.message,
 			);
-		if (error instanceof InvalidArtifactError)
-			throw OperationError.causedBy(
+		case "invalid":
+			throw new OperationError(
 				"rejected",
-				INVALID_ARTIFACT_CODES[error.kind],
-				error.message,
-				error,
+				INVALID_ARTIFACT_CODES[verification.problem],
+				verification.message,
 			);
-		throw error;
 	}
 }
 
