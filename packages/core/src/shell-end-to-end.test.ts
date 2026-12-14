@@ -111,7 +111,7 @@ const THEME_CHOICES: Readonly<Record<Theme, string>> = {
 
 const TABBABLE_CONTROLS = `Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter((element) => element.checkVisibility()).length`;
 
-/** Widths from the smallest WCAG 1.4.10 reflow width to a desktop, including those the UI review saw overflow. */
+/** Widths from the smallest WCAG 1.4.10 reflow width to a desktop. */
 const REFLOW_WIDTHS = [320, 390, 440, 560, 639, 768, 1024, 1440];
 
 const SETUP_TIMEOUT_MS = 120_000;
