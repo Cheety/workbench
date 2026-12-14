@@ -321,5 +321,14 @@
 	"pluginDowngradeNotOlder": "The installed version is not newer than this one; reload the page.",
 	"pluginSnapshotNotFound": "No Snapshot of this version is kept any more; reload the page.",
 	"pluginDataDeletionPending": "The data of this plugin is deleted at the next start, together with its Snapshots; restart the instance.",
-	"pluginSnapshotNotRestorable": "The Snapshot of this version names migrations its artifact lacks; it cannot be restored."
+	"pluginSnapshotNotRestorable": "The Snapshot of this version names migrations its artifact lacks; it cannot be restored.",
+	"pluginActivated": "{plugin} is marked active and will be loaded after the restart.",
+	"optionalDependencies": "Optional dependencies",
+	"optionalDependenciesIntro": "{plugin} uses these plugins when they are active but does not require them.",
+	"optionalDependencyMarker": "optional",
+	"optionalDependencyActive": "active",
+	"optionalDependencyInactive": "installed but not active – some features are missing",
+	"optionalDependencyNotInstalled": "not installed – some features are missing",
+	"optionalDependencyVersionMismatch": "installed version does not match – some features are missing",
+	"optionalDependenciesMissingHint": "The missing features become available once you install or activate the plugins and restart the instance."
 }

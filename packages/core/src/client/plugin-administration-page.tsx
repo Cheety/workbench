@@ -24,7 +24,9 @@ import {
 	SHELL_MESSAGES,
 	type ShellMessages,
 } from "./messages.ts";
+import { OptionalDependenciesNotice } from "./optional-dependencies-notice.tsx";
 import {
+	type ActivatedPlugin,
 	activatePlugin,
 	addPrivateSource,
 	addSource,
@@ -72,6 +74,7 @@ import { UpdatePluginDialog } from "./update-plugin-dialog.tsx";
 
 type ActionNotice =
 	| { readonly kind: "none" }
+	| { readonly kind: "activated"; readonly activated: ActivatedPlugin }
 	| { readonly kind: "plugin_required"; readonly plugin: string }
 	| { readonly kind: "change_failed"; readonly plugin: string }
 	| { readonly kind: "restarting" }
@@ -193,15 +196,22 @@ export function PluginAdministrationPage({
 
 	const change = ({ plugin, isMarkedActive }: InstalledPlugin) => {
 		setNotice({ kind: "none" });
-		const mark = isMarkedActive ? deactivatePlugin : activatePlugin;
-		mark(session, plugin).then(list, (error: unknown) => {
+		const failed = (error: unknown) => {
 			reportDefect(error, reportError);
 			setNotice(
 				isPluginRequired(error)
 					? { kind: "plugin_required", plugin }
 					: { kind: "change_failed", plugin },
 			);
-		});
+		};
+		if (isMarkedActive) {
+			deactivatePlugin(session, plugin).then(list, failed);
+			return;
+		}
+		activatePlugin(session, plugin).then((activated) => {
+			setNotice({ kind: "activated", activated });
+			list();
+		}, failed);
 	};
 
 	const changeSources = (run: () => Promise<void>) => {
@@ -408,6 +418,13 @@ export function PluginAdministrationPage({
 				{notice.kind === "none" ? null : (
 					<p>{noticeText(notice, messages, locale)}</p>
 				)}
+				{notice.kind === "activated" ? (
+					<OptionalDependenciesNotice
+						plugin={notice.activated.plugin}
+						optionalDependencies={notice.activated.optionalDependencies}
+						messages={messages}
+					/>
+				) : null}
 			</div>
 			{listing.kind === "shown" ? (
 				<InstalledPluginsTable
@@ -684,6 +701,10 @@ function noticeText(
 	locale: Locale,
 ): string {
 	switch (notice.kind) {
+		case "activated":
+			return filled(messages.pluginActivated, {
+				plugin: notice.activated.plugin,
+			});
 		case "plugin_required":
 			return filled(messages.pluginRequired, { plugin: notice.plugin });
 		case "change_failed":

@@ -24,6 +24,8 @@ Die Auflösung ist eine reine Regel (`resolvePlugins`) über die geladenen Plugi
 
 **Installation.** Optionale Abhängigkeiten werden angeboten, nicht verlangt: Die Installation prüft sie nicht und nennt sie nicht in `missingRequirements`. Das Verhalten für vorausgesetzte Plugins aus #91 bleibt unverändert.
 
+**Aktivierung.** `core.activatePlugin` nennt die optionalen Abhängigkeiten des Plugins in einem eigenen Feld `optionalDependencies`, getrennt von `requires`, je mit `plugin`, `range` und `state` (`active`, `inactive`, `not_installed`, `version_mismatch`). Die Zustände kommen aus `core.plugins`, nicht aus den geladenen Plugins: `active` heißt als aktiv markiert und in passender Version, geladen wird die Abhängigkeit erst mit dem nächsten Start. Keiner der Zustände lässt das Aktivieren scheitern, anders als eine fehlende Voraussetzung (`core.plugin_requirements_unmet`). Die Plugin-Verwaltung zeigt sie nach dem Aktivieren als Hinweis mit dem Kennzeichen „optional“, nicht als Fehler (#180). Verworfen: die optionalen Abhängigkeiten in die Meldung von `plugin_requirements_unmet` oder in ein gemeinsames Feld mit `requires` zu mischen; dann läse der Instanz-Admin eine fehlende optionale Abhängigkeit als Grund, nicht zu aktivieren.
+
 ## Erwogen und verworfen
 
 - **Die Range gegen die Version des SDK prüfen, das das Plugin importiert.** Ein Artefakt bündelt das SDK nicht, es importiert das der Instanz; welche Version es beim Bauen sah, wüsste die Instanz nur aus einem zusätzlichen Feld, und die UI hätte eine dritte Version. Eine gemeinsame Version ist das, was ein Autor in einer Range ausdrücken kann.

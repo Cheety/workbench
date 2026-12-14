@@ -1172,7 +1172,28 @@
 											]
 										},
 										"isMarkedActive": { "type": "boolean" },
-										"isRestartPending": { "type": "boolean" }
+										"isRestartPending": { "type": "boolean" },
+										"optionalDependencies": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"plugin": { "type": "string" },
+													"range": { "type": "string" },
+													"state": {
+														"type": "string",
+														"enum": [
+															"active",
+															"inactive",
+															"not_installed",
+															"version_mismatch"
+														]
+													}
+												},
+												"required": ["plugin", "range", "state"],
+												"additionalProperties": false
+											}
+										}
 									},
 									"required": [
 										"plugin",
@@ -1180,7 +1201,8 @@
 										"digest",
 										"source",
 										"isMarkedActive",
-										"isRestartPending"
+										"isRestartPending",
+										"optionalDependencies"
 									],
 									"additionalProperties": false
 								}

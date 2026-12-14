@@ -1,0 +1,15 @@
+{
+	"name": "@acme/plugin-gallery",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"workbench": {
+		"plugin": {
+			"name": "acme/gallery",
+			"entry": "./src/plugin.ts"
+		}
+	},
+	"dependencies": {
+		"@workbench/sdk": "workspace:*"
+	}
+}
