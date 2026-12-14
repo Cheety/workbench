@@ -78,7 +78,13 @@ describe("verifying the description of an artifact without unpacking every file"
 				pluginId: "acme/notes",
 				version: "1.0.0",
 			}),
-		).resolves.toMatchObject({ kind: "invalid", problem: "catalog_invalid" });
+		).resolves.toEqual({
+			kind: "invalid",
+			problem: "catalog_invalid",
+			message: expect.stringMatching(
+				/^the artifact is invalid: the catalog "catalog\.json" is invalid: .*views\[0\]\.id/s,
+			),
+		});
 	});
 
 	test("rejects a private catalog path placed inside client/", async () => {
