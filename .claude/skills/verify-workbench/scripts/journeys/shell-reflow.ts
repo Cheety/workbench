@@ -9,7 +9,8 @@ type Fit = {
 };
 
 /**
- * Measures the page as a user sees it without scrolling: horizontal overflow of the document, whether "Abmelden" lies
+ * Measures the page as a user sees it once "Abmelden" is scrolled into view (below md the stacked shell scrolls
+ * vertically): horizontal overflow of the document, whether "Abmelden" lies
  * fully in the viewport and is the element a pointer at its centre hits, every visible control that sticks out of the
  * viewport, and every "… öffnen" button that sticks out of the navigation.
  */
@@ -42,7 +43,11 @@ async function measureFit(page: Harness["page"]): Promise<Fit> {
 		return {
 			overflow: document.documentElement.scrollWidth - viewport,
 			isLogOutInViewport:
-				box !== undefined && box.left >= 0 && box.right <= viewport,
+				box !== undefined &&
+				box.left >= 0 &&
+				box.right <= viewport &&
+				box.top >= 0 &&
+				box.bottom <= window.innerHeight,
 			isLogOutHitByPointer:
 				logOut !== undefined && hit !== null && logOut.contains(hit),
 			controlsOutsideViewport: [
@@ -77,6 +82,9 @@ async function provesFit(
 	await harness.proves(
 		`${where}: no horizontal overflow, "Abmelden" in the viewport and reachable by pointer, every control in the viewport, every view button in the navigation`,
 		async () => {
+			await harness.page
+				.getByRole("button", { name: "Abmelden" })
+				.scrollIntoViewIfNeeded({ timeout: 1_000 });
 			const fit = await measureFit(harness.page);
 			const expected: Fit = {
 				overflow: 0,
@@ -157,6 +165,9 @@ const journey: Journey = {
 				if (rows !== 1) throw new Error(`workspace_layouts rows: ${rows}`);
 			},
 		);
+		await page
+			.getByText(`Als Workspace-Layout „${layoutName}“ veröffentlicht.`)
+			.scrollIntoViewIfNeeded();
 		await capture("layout-published");
 		await provesFit({ page, proves }, "after publishing");
 

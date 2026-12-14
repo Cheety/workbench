@@ -27,7 +27,7 @@ Preconditions: baseline run. The scripted journey is `bun $S/drive.ts <run-id> s
 
 ## Gotchas
 
-- The confirmation "Als Workspace-Layout „<name>“ veröffentlicht." (`p[role=status]` in the layout bar) does not wrap a long name without spaces: at 390 px a 100-character name makes the document 686 px wide, so `shell-reflow` fails on mobile at "after publishing" (found on PR #197). Names with spaces wrap, and so do the layout link and the "ist geöffnet" message.
+- Below 768 px the stacked shell grows taller than the viewport and scrolls vertically (WCAG 1.4.10 allows that); publishing scrolls the page to the layout bar at the bottom, so "Abmelden" in the banner leaves the viewport. The fit check in `shell-reflow` scrolls "Abmelden" into view before it probes the pointer hit, and the `layout-published` shot scrolls to the confirmation first.
 - With more notes than the stacked main region holds (below 768 px), `responsive.ts` reports the note buttons of the Referenz view overlapping the sidebar tab "Referenz-Zusammenfassung". That is a false positive: the list sits in the panel's `overflow-auto` container, is clipped at the region edge, and scrolls.
 - On `/?page=plugins` at 320 and 390 px the buttons "Aktivieren" and "Deinstallieren" lie outside the viewport inside their row, without document overflow. `shell-reflow` checks only that the link leads there; the page has no fit check yet.
 - A fresh run has no workspace; `launch.sh` seeds `Verify` and an owner membership via the API because the shell has no UI to create a workspace.
