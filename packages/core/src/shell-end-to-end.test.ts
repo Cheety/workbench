@@ -348,11 +348,12 @@ async function openShellAt(
 	locale: string,
 	width: number,
 	url: string,
+	height = 844,
 ): Promise<Page> {
 	if (browser === undefined) throw new Error("the browser did not start");
 	const context = await browser.newContext({
 		locale,
-		viewport: { width, height: 844 },
+		viewport: { width, height },
 		isMobile: width < 768,
 		hasTouch: width < 1024,
 		deviceScaleFactor: width < 1024 ? 2 : 1,
@@ -929,6 +930,33 @@ describe("the shell in a browser", () => {
 				buttonsHiddenFromPointer: [],
 				scrolledX: 0,
 			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"keeps every region of the stacked workspace usable in a viewport 320 × 568 px",
+		async () => {
+			const page = await openShellAt("de-DE", 320, shellUrl, 568);
+			await logInInGermanByKeyboard(page, USER);
+
+			const tooShort = await page.evaluate(`(() => {
+				const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+				const minimumRem = {
+					'nav[aria-label="Navigation"]': 10,
+					main: 20,
+					'aside[aria-label="Rechte Sidebar"]': 10,
+				};
+				return Object.entries(minimumRem)
+					.map(([selector, minimum]) => ({
+						selector,
+						minimum,
+						heightRem: document.querySelector(selector).getBoundingClientRect().height / rem,
+					}))
+					.filter((region) => region.heightRem < region.minimum);
+			})()`);
+
+			expect(tooShort).toEqual([]);
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);

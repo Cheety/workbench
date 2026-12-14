@@ -20,7 +20,7 @@ export function DefaultLayout({ views, user, logOut, layout }: LayoutProps) {
 					{messages.logOut}
 				</Button>
 			</header>
-			<div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] md:grid-cols-[14rem_minmax(0,1fr)_16rem] md:grid-rows-none">
+			<div className="grid min-h-0 grid-rows-[minmax(10rem,1fr)_minmax(20rem,2fr)_minmax(10rem,1fr)] md:grid-cols-[14rem_minmax(0,1fr)_16rem] md:grid-rows-none">
 				<nav
 					aria-label={messages.navigation}
 					className="flex min-h-0 flex-col gap-2 overflow-y-auto border-b md:border-r md:border-b-0"
