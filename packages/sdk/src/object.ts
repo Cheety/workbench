@@ -42,7 +42,11 @@ export class ObjectRegisteredInAnotherWorkspaceError extends Error {
 export type ObjectRegister = {
 	/**
 	 * Registers the objects of the calling plugin in the workspace, or
-	 * replaces the title of one it registered there already. Throws
+	 * replaces the title of one it registered there already. The register
+	 * keeps a copy of the title that the core cannot reconcile, so a plugin
+	 * must call it with the new title in every mutation that changes the
+	 * title of a registered object; otherwise search finds the object under
+	 * its old title (ADR-0083). Throws
 	 * `InvalidObjectRegistrationError`, before anything is written, for more
 	 * than 1000 objects, an object named twice, or a type, id or title outside
 	 * the rules of the register; and `ObjectRegisteredInAnotherWorkspaceError`

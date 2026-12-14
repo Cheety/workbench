@@ -26,15 +26,17 @@ Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed
 
 ### Entscheidungen
 
-| Kennung | Entscheidung                                                                           | Umgesetzt durch                                                                                                                                                  |
-| ------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DEC-1   | eigener Store über `useSyncExternalStore`, keine neue Abhängigkeit                     | `client/loadable.ts`                                                                                                                                             |
-| DEC-2   | Der Core bleibt flach; Shell und Instanz trennt ein Architekturtest                    | ADR-0077, `packages/architecture/src/shell-boundary.ts`                                                                                                          |
-| DEC-3   | Brands und engere Typen dürfen in die öffentliche SDK-API                              | `WorkspaceId`, `ActorId`, `OperationName`, `Capabilities`, `CapabilityName` (`PluginManifest.capabilities` als `readonly CapabilityName[]`), `OperationContract` |
-| DEC-4   | Client und Instanz behalten getrennte Schemas; ein Test gleicht sie ab                 | `client/core-answers.test.ts`                                                                                                                                    |
-| DEC-5   | Fachliche Fehler bleiben Ausnahmen; eine Operation deklariert ihre Codes additiv       | ADR-0078, Feld `errors`                                                                                                                                          |
-| DEC-6   | Typ-Zyklen sind verboten                                                               | `noImportCycles` mit `ignoreTypes: false`                                                                                                                        |
-| DEC-7   | Der React Compiler wird nicht eingebaut (damit ist REACT-6 entschieden, nicht behoben) | ADR-0079                                                                                                                                                         |
+| Kennung | Entscheidung                                                                                                                                          | Umgesetzt durch                                                                                                                                                  |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DEC-1   | eigener Store über `useSyncExternalStore`, keine neue Abhängigkeit                                                                                    | `client/loadable.ts`                                                                                                                                             |
+| DEC-2   | Der Core bleibt flach; Shell und Instanz trennt ein Architekturtest                                                                                   | ADR-0077, `packages/architecture/src/shell-boundary.ts`                                                                                                          |
+| DEC-3   | Brands und engere Typen dürfen in die öffentliche SDK-API                                                                                             | `WorkspaceId`, `ActorId`, `OperationName`, `Capabilities`, `CapabilityName` (`PluginManifest.capabilities` als `readonly CapabilityName[]`), `OperationContract` |
+| DEC-4   | Client und Instanz behalten getrennte Schemas; ein Test gleicht sie ab                                                                                | `client/core-answers.test.ts`                                                                                                                                    |
+| DEC-5   | Fachliche Fehler bleiben Ausnahmen; eine Operation deklariert ihre Codes additiv                                                                      | ADR-0078, Feld `errors`                                                                                                                                          |
+| DEC-6   | Typ-Zyklen sind verboten                                                                                                                              | `noImportCycles` mit `ignoreTypes: false`                                                                                                                        |
+| DEC-7   | Der React Compiler wird nicht eingebaut (damit ist REACT-6 entschieden, nicht behoben)                                                                | ADR-0079                                                                                                                                                         |
+| DEC-8   | Verlaufsdaten nennen ihren Akteur ohne Fremdschlüssel, Akteursdaten mit (damit ist DATA-1 entschieden; die fünf abweichenden Tabellen stellt #204 um) | ADR-0083                                                                                                                                                         |
+| DEC-9   | Der Objekttitel bleibt eine Kopie; ein Plugin ruft `ctx.objects.register` bei jeder Titeländerung auf (damit ist DATA-2 entschieden, nicht behoben)   | ADR-0083, Vertrag von `register` in `packages/sdk/src/object.ts`                                                                                                 |
 
 ### Teilweise behoben
 
@@ -66,11 +68,11 @@ Die Freigabeliste von `lint/no-type-assertion.grit` ist leer. `lint/no-swallowed
 
 ### Offen
 
-| Grund                                      | Kennungen                                                                                                                                    |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Regel hat Fehlalarme oder zu viele Befunde | LINT-16, LINT-17, LINT-39                                                                                                                    |
-| Abgewogen und gelassen                     | STRUCT-1 (DEC-2), REACT-6 (DEC-7), DRY-3 (ein Helfer für drei SQL-Wörter verdeckt die Abfrage), DRY-6, RED-3, RED-4                          |
-| Nicht angegangen                           | alles Übrige, darunter LINT-18 bis LINT-20, STRUCT-9, STRUCT-10, REACT-5, NAME-1, NAME-3, DATA-1 bis DATA-3, TEST-1 bis TEST-3, DOC-1, DOC-7 |
+| Grund                                      | Kennungen                                                                                                                         |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Regel hat Fehlalarme oder zu viele Befunde | LINT-16, LINT-17, LINT-39                                                                                                         |
+| Abgewogen und gelassen                     | STRUCT-1 (DEC-2), REACT-6 (DEC-7), DRY-3 (ein Helfer für drei SQL-Wörter verdeckt die Abfrage), DRY-6, RED-3, RED-4               |
+| Nicht angegangen                           | alles Übrige, darunter LINT-18 bis LINT-20, STRUCT-9, STRUCT-10, REACT-5, NAME-1, NAME-3, DATA-3, TEST-1 bis TEST-3, DOC-1, DOC-7 |
 
 ## Wie belastbar die Befunde sind
 
