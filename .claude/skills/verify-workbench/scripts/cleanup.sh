@@ -44,5 +44,8 @@ if ! docker compose -f compose.dev.yaml exec -T postgres psql -U workbench -d wo
 	echo "could not drop database $DB; kept $RUN_DIR, rerun cleanup.sh $RUN_ID once Postgres is up" >&2
 	exit 1
 fi
+# The upgraded checkout of upgrade-instance.sh is a git worktree; deregister it before the directory goes.
+[ -d "$RUN_DIR/upgraded-repo" ] && git worktree remove --force "$RUN_DIR/upgraded-repo" 2>/dev/null
 rm -rf "$RUN_DIR"
+git worktree prune
 echo "run $RUN_ID cleaned up (evidence kept)"

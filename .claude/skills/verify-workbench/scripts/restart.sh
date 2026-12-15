@@ -38,6 +38,9 @@ ss -ltn "sport = :$PORT" | grep -q LISTEN && { echo "port $PORT is taken by anot
 
 STARTS_BEFORE="$(grep -c '"message":"instance started"' "$SERVER_LOG" || true)"
 rm -f "$SERVER_PID_FILE"
+CHECKOUT="$REPO"
+[ -f "$RUN_DIR/checkout" ] && CHECKOUT="$(cat "$RUN_DIR/checkout")"
+cd "$CHECKOUT"
 DATABASE_URL="$DATABASE_URL" SECRETS_KEY="$SECRETS_KEY" PORT="$PORT" INSTANCE_ADMIN_USERS="$ADMIN_ID" \
 	CLIENT_DIRECTORY="$RUN_DIR/client" BUILT_IN_SOURCES_DIRECTORY="$RUN_DIR/sources" \
 	PLUGIN_CACHE_DIRECTORY="$RUN_DIR/plugin-cache" \

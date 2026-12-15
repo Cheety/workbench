@@ -3,7 +3,10 @@
 # (German labels "Acme-…", shortcut Alt+Shift+M, view text "Version <v>.") in versions 0.1.0 and 0.2.0, as
 # artifacts of @workbench/build with their workbench-source.json.
 #
-#   build-notes-source.sh <run-id>
+#   build-notes-source.sh <run-id> [<workbench range of 0.1.0>]
+#
+# With a range, 0.1.0 names it under `workbench` in its manifest (journey `plugin-downgrade-workbench-range`);
+# 0.2.0 never names one.
 #
 # Writes $RUN_DIR/notes-source/{0.1.0,0.2.0}/ (removed by cleanup.sh with the run directory). The copy is made in
 # a detached scratch worktree of HEAD under the run directory, so the checkout and its bun.lock stay untouched;
@@ -22,6 +25,7 @@ RUN_DIR="/tmp/verify-workbench/$RUN_ID"
 OUT="$RUN_DIR/notes-source"
 COPY="$RUN_DIR/notes-repo"
 BASE_URL="http://127.0.0.1:9/"
+OLD_RANGE="${2:-}"
 
 remove_copy() { git -C "$REPO" worktree remove --force "$COPY" 2>/dev/null || rm -rf "$COPY"; git -C "$REPO" worktree prune; }
 trap remove_copy EXIT
@@ -41,6 +45,12 @@ sed -i 's/Alt+Shift+N/Alt+Shift+M/' "$PLUGIN/src/client/catalog.ts"
 
 for VERSION in 0.1.0 0.2.0; do
 	sed -i -E "s/\"version\": \"[^\"]+\"/\"version\": \"$VERSION\"/" "$PLUGIN/package.json"
+	# The range goes into the plugin's manifest (definePlugin), from which @workbench/build writes artifact.json.
+	sed -i '/^\t\tworkbench: "/d' "$PLUGIN/src/plugin.ts"
+	if [ "$VERSION" = 0.1.0 ] && [ -n "$OLD_RANGE" ]; then
+		sed -i "s/^\t\tname: REFERENCE_PLUGIN,\$/&\n\t\tworkbench: \"$OLD_RANGE\",/" "$PLUGIN/src/plugin.ts"
+		grep -q "^		workbench: \"$OLD_RANGE\"," "$PLUGIN/src/plugin.ts" || { echo "no manifest name line in plugin.ts" >&2; exit 1; }
+	fi
 	sed -i -E "s/eine View beiträgt\.( Version [0-9.]+\.)?\"/eine View beiträgt. Version $VERSION.\"/" "$PLUGIN/src/client/messages/de.json"
 	(cd "$COPY" && bun packages/build/src/cli.ts --output "$OUT/$VERSION" --base-url "$BASE_URL" --publisher acme) >&2
 done
