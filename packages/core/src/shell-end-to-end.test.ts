@@ -373,6 +373,22 @@ async function createWorkspaceOfMember(name: string): Promise<string> {
 
 type WorkspaceMember = { readonly user: string; readonly role: string };
 
+// The server tests have no DOM lib, so this names only what a measurement in the browser reads.
+type MeasuredElement = {
+	readonly textContent: string | null;
+	readonly scrollWidth: number;
+	readonly clientWidth: number;
+	getBoundingClientRect(): { readonly left: number; readonly right: number };
+	checkVisibility(): boolean;
+	querySelectorAll(selectors: string): Iterable<MeasuredElement>;
+};
+
+type MeasuredFit = {
+	readonly overflow: number;
+	readonly outsideTheDialog: readonly (string | null)[];
+	readonly overflowingThemselves: readonly (string | null)[];
+};
+
 async function createWorkspace(
 	name: string,
 	members: readonly WorkspaceMember[],
@@ -2892,12 +2908,17 @@ describe("the keyboard shortcuts in a browser", () => {
 				.getByText("Ctrl+K öffnet die Commands und lässt sich nicht wählen.")
 				.waitFor();
 
-			const fit = await page.evaluate(`(() => {
-				const dialog = document.querySelector("dialog[open]");
-				const around = dialog.getBoundingClientRect();
-				const elements = [...dialog.querySelectorAll("*")].filter((element) => element.checkVisibility());
+			const fit = await dialog.evaluate<
+				MeasuredFit,
+				void,
+				HTMLElement & MeasuredElement
+			>((shown) => {
+				const around = shown.getBoundingClientRect();
+				const elements = [...shown.querySelectorAll("*")].filter((element) =>
+					element.checkVisibility(),
+				);
 				return {
-					overflow: dialog.scrollWidth - dialog.clientWidth,
+					overflow: shown.scrollWidth - shown.clientWidth,
 					outsideTheDialog: elements
 						.filter((element) => {
 							const own = element.getBoundingClientRect();
@@ -2905,10 +2926,14 @@ describe("the keyboard shortcuts in a browser", () => {
 						})
 						.map((element) => element.textContent),
 					overflowingThemselves: elements
-						.filter((element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)
+						.filter(
+							(element) =>
+								element.scrollWidth > element.clientWidth + 1 &&
+								element.clientWidth > 0,
+						)
 						.map((element) => element.textContent),
 				};
-			})()`);
+			});
 
 			expect(fit).toEqual({
 				overflow: 0,
