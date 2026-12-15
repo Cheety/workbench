@@ -153,7 +153,7 @@ export function coreOperations({
 	attempted,
 	workbenchVersion,
 }: CoreOperationsInput): readonly RegisteredOperation[] {
-	const plugin = pluginAdministrationOperationsOf(attempted);
+	const plugin = pluginAdministrationOperationsOf(attempted, workbenchVersion);
 	const uninstallation = pluginUninstallationOperationsOf(attempted);
 	const setting = settingOperationsOf(settings);
 	const link = linkOperationsOf(linkTypes);
@@ -351,7 +351,7 @@ export function coreOperations({
 		),
 		instanceOperationOf(
 			CORE_OWNER,
-			downgradePluginOperationOf(attempted),
+			downgradePluginOperationOf(attempted, workbenchVersion),
 			INSTANCE_ADMIN,
 		),
 		instanceOperationOf(

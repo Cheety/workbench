@@ -28,6 +28,7 @@ import {
 import { findAvailableUpdates } from "./plugin-update-offers.ts";
 import { quote } from "./quote.ts";
 import { notifyInstalledPluginsChanged } from "./started-plugins.ts";
+import { unmetWorkbenchRange } from "./workbench-version.ts";
 
 type Requirements = Readonly<Record<string, string>>;
 
@@ -177,6 +178,7 @@ const installedPlugin = z.object({
 const downgradeRow = z.object({
 	plugin: z.string(),
 	version: z.string(),
+	artifact: z.instanceof(Uint8Array),
 	taken_at: z.date(),
 });
 
@@ -210,7 +212,10 @@ const markedPluginAudit = (
 	source,
 });
 
-export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
+export function pluginAdministrationOperationsOf(
+	attempted: AttemptedPlugins,
+	workbenchVersion: string,
+) {
 	const { loaded, rejected } = attempted;
 	const isLoaded = (plugin: string): boolean =>
 		loaded.some((running) => running.plugin === plugin);
@@ -332,7 +337,7 @@ export function pluginAdministrationOperationsOf(attempted: AttemptedPlugins) {
 						({ plugin, version, digest }) => [plugin, { version, digest }],
 					),
 				);
-				const downgrades = await downgradesOf(ctx.sql);
+				const downgrades = await downgradesOf(ctx.sql, workbenchVersion);
 				const plugins = z
 					.array(listedRow)
 					.parse(
@@ -488,19 +493,26 @@ function optionalDependencyState(
 
 async function downgradesOf(
 	sql: Sql,
+	workbenchVersion: string,
 ): Promise<ReadonlyMap<string, readonly Downgrade[]>> {
 	const kept = z.array(downgradeRow).parse(
 		await sql`
-			SELECT DISTINCT ON (plugin, version) plugin, version, taken_at
+			SELECT DISTINCT ON (plugin, version) plugin, version, artifact, taken_at
 			FROM core.plugin_snapshots
 			ORDER BY plugin, version, taken_at DESC, id DESC`,
 	);
 	const byPlugin = new Map<string, Downgrade[]>();
-	for (const { plugin, version, taken_at } of kept)
+	for (const { plugin, version, artifact, taken_at } of kept) {
+		const unmet = await findUnmetWorkbenchRange(
+			{ plugin, version, artifact },
+			workbenchVersion,
+		);
+		if (unmet !== undefined) continue;
 		byPlugin.set(plugin, [
 			...(byPlugin.get(plugin) ?? []),
 			{ version, takenAt: taken_at.toISOString() },
 		]);
+	}
 	return new Map(
 		[...byPlugin].map(([plugin, versions]) => [
 			plugin,
@@ -509,6 +521,31 @@ async function downgradesOf(
 			),
 		]),
 	);
+}
+
+/**
+ * Why the version of the instance misses the workbench range the artifact names,
+ * or `undefined` if it names none, meets it or cannot be read; reading is left to
+ * the checks that report an unreadable artifact.
+ */
+export async function findUnmetWorkbenchRange(
+	{ plugin, version, artifact }: ArtifactRow,
+	workbenchVersion: string,
+): Promise<string | undefined> {
+	const verification = await verifyArtifactDescription(artifact, {
+		pluginId: plugin,
+		version,
+	});
+	switch (verification.kind) {
+		case "verified": {
+			const { workbench } = verification.description;
+			if (workbench === undefined) return undefined;
+			return unmetWorkbenchRange(workbench, workbenchVersion);
+		}
+		case "invalid":
+		case "unsafe":
+			return undefined;
+	}
 }
 
 type ActiveRequirement = {
