@@ -1,6 +1,7 @@
 import type { Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { comparePluginIds } from "./plugin-id.ts";
+import { isSemVerVersion } from "./semver-version.ts";
 
 export type AvailableUpdate = {
 	readonly plugin: string;
@@ -34,7 +35,10 @@ export async function findAvailableUpdates(
 				AND offer.sha256 IS NOT NULL`,
 	);
 	const newest = new Map<string, AvailableUpdate>();
-	for (const offer of offers) {
+	// A source fetched before its offers had to be SemVer may still hold others.
+	for (const offer of offers.filter(({ version }) =>
+		isSemVerVersion(version),
+	)) {
 		const newerThan =
 			newest.get(offer.plugin)?.version ?? offer.installed_version;
 		if (Bun.semver.order(offer.version, newerThan) > 0)

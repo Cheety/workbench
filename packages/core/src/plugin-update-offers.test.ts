@@ -127,6 +127,27 @@ async function startWithGalleryInstalled(): Promise<Instance> {
 	return instance;
 }
 
+function offerOf(version: string): Readonly<Record<string, unknown>> {
+	return {
+		id: GALLERY,
+		version,
+		description: null,
+		requires: {},
+		optional: {},
+		sha256: sha256Of(galleryOf(version)),
+	};
+}
+
+async function storeGalleryOffers(
+	{ harness }: Instance,
+	versions: readonly string[],
+): Promise<void> {
+	await harness.sql`
+		UPDATE core.plugin_sources
+		SET offered = ${JSON.stringify(versions.map(offerOf))}::text::jsonb
+		WHERE publisher = 'acme'`;
+}
+
 describe("the available updates", () => {
 	test("name a plugin offered in several newer versions once, with the newest version by SemVer", async () => {
 		const instance = await startWithGalleryInstalled();
@@ -153,5 +174,48 @@ describe("the available updates", () => {
 		const updates = await findAvailableUpdates(instance.harness.sql);
 
 		expect(updates).toEqual([]);
+	});
+
+	describe("with a stored offer whose version is not SemVer", () => {
+		test("leave the plugin list working with the SemVer offer as update", async () => {
+			const instance = await startWithGalleryInstalled();
+			await storeGalleryOffers(instance, ["1.0.0", "nightly", "2.0.0"]);
+
+			const listed = await call(instance, "core.listInstalledPlugins", {});
+
+			expect(listed).toMatchObject({
+				plugins: [
+					{
+						plugin: GALLERY,
+						availableUpdate: {
+							version: "2.0.0",
+							digest: sha256Of(galleryOf("2.0.0")),
+						},
+					},
+				],
+			});
+		});
+
+		test("leave the update check working with the SemVer offer as update", async () => {
+			const instance = await startWithGalleryInstalled();
+			offerGallery(instance, ["1.0.0", "nightly", "2.0.0"]);
+			await storeGalleryOffers(instance, ["1.0.0", "nightly", "2.0.0"]);
+
+			const checked = await call(instance, "core.checkForUpdates", {});
+
+			expect(checked).toMatchObject({
+				sources: [
+					{ publisher: "acme", failure: { code: "core.source_invalid" } },
+				],
+				updates: [
+					{
+						plugin: GALLERY,
+						installedVersion: "1.0.0",
+						version: "2.0.0",
+						digest: sha256Of(galleryOf("2.0.0")),
+					},
+				],
+			});
+		});
 	});
 });

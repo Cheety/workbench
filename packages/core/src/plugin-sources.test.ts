@@ -444,6 +444,27 @@ describe("adding a source", () => {
 		expect(await listSources(instance.harness)).toEqual({ sources: [] });
 	});
 
+	test("rejects a source that offers a version that is not SemVer", async () => {
+		const instance = await startInstance();
+		instance.source.serve(
+			SOURCE_FILE,
+			sourceOf("acme", [
+				offered("acme/notes", "1.2.0"),
+				offered("acme/notes", "nightly"),
+			]),
+		);
+
+		const result = await call(instance.harness, ADMIN, "core.addSource", {
+			url: instance.source.urlOf(SOURCE_FILE).href,
+		});
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: { kind: "rejected", code: "core.source_invalid" },
+		});
+		expect(await listSources(instance.harness)).toEqual({ sources: [] });
+	});
+
 	test("rejects a source that cannot be reached", async () => {
 		const instance = await startInstance();
 		const gone = startFakeSource();
