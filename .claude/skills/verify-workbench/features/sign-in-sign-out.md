@@ -1,11 +1,11 @@
 # Sign-in and sign-out
 
-A user opens the Workbench, signs in with name and password, works in the shell and signs out. A refused login says so without revealing whether the name exists; every outcome is audited.
+A user opens the Workbench, signs in with name and password, works in the shell and signs out. A refused login says so without revealing whether the name exists; every login and every refusal of the credentials is audited.
 
 ## Sub-features
 
 - `login-form` anonymous visitors see "Bei der Workbench anmelden" with the fields Name and Passwort.
-- `login-refused` unknown name or wrong password shows "Name oder Passwort ist falsch." and writes a `login_failed` audit entry.
+- `login-refused` unknown name, wrong password or a deactivated user shows "Name oder Passwort ist falsch." and writes a `login_failed` audit entry (`unknown_user`, `wrong_password`, `deactivated_user`).
 - `login-ok` valid credentials open the shell ("Angemeldet als admin") and write `logged_in`.
 - `operator-user` a user the operator makes with `bun run create-user` is stored as Argon2id at production cost (`$argon2id$v=19$m=65536,t=2,p=1$`) and can sign in.
 - `refusals-alike` an unknown name and a wrong password get the same status, the same message and about the same response time (the unknown name is checked against a hash of no user at production cost); the wrong password is audited as `wrong_password` of that user.
@@ -37,4 +37,6 @@ Preconditions: baseline run, doctor all `ok`.
 - Use `localhost`, not `127.0.0.1`, or the `__Host-` cookie is rejected.
 - `login-refusals` makes one new user per viewport and run and gives it three wrong passwords, below the throttle of about five; it never sends a wrong password for `admin`. The time proof only catches a cheap hash of no user (well under 1 ms against about 100 ms); it is no timing-attack measurement.
 - NEEDS USER, `login-oidc`: the OIDC sign-in needs an OpenID Connect provider and all four OIDC variables on the server, or none (`packages/core/src/config.ts`; a partial set stops the start): `OIDC_ISSUER` an `https://` URL with a host, without query or fragment, at most 2048 characters; `OIDC_CLIENT_ID` at most 255 characters; `OIDC_CLIENT_SECRET` (or `OIDC_CLIENT_SECRET_FILE`); `OIDC_REDIRECT_URL` an `https://` URL with a host and exactly the path `/api/session/oidc/callback`, without query or fragment. The provider registers the instance as a confidential client with the code flow, `client_secret_basic`, scopes `openid profile email` and exactly that redirect URL (README "Anmelden über den OIDC-Provider"). So the instance must also be reachable over https at the redirect URL's host; `launch.sh` serves plain http on `localhost:<port>`. None of this is available locally; the `desk-verify-oidc` container on this machine belongs to another project and is not configured for the Workbench. Not driven, not verified.
+- A login refused because too many password checks already run (`too_many_password_checks`, `packages/core/src/sessions.ts`) is only logged (`login failed`), not audited. It needs parallel load to provoke; not driven.
+- Not driven: `deactivated_user` (the shell has no UI to deactivate a user).
 - NEEDS USER: invitation redemption (a user created by invitation) has no UI path in the shell; only the API. Not driven.
