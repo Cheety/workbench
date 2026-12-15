@@ -8,13 +8,13 @@
  *   "… ist als aktiv markiert und wird nach dem Neustart geladen.", the answer says `isRestartPending: true`.
  *   It is deactivated again, so "Kein Neustart steht aus." returns.
  * - `workbench/reference`, active and loaded: deactivated without a restart (row, restart pending,
- *   `core.plugins.active`, audit `core.deactivatePlugin`) and activated again, it keeps running. The status says "… ist wieder als aktiv markiert; dafür steht kein Neustart aus." and promises
- *   no restart, the answer says `isRestartPending: false`, the row is "Aktiv" and no restart is pending.
+ *   `core.plugins.active`, audit `core.deactivatePlugin`) and activated again, it keeps running. The status
+ *   says "… ist wieder als aktiv markiert; dafür steht kein Neustart aus." and promises no restart, the
+ *   answer says `isRestartPending: false`, the row is "Aktiv" and no restart is pending.
  * - The same reactivation in a second browser context with an English `navigator.languages` shows the
  *   English text.
  *
- * A missing `core.plugins` row fails a check instead of counting as inactive. Every viewport ends on the
- * baseline (`default-layout` and `reference` active, `tasks` inactive).
+ * Every viewport ends on the baseline (`default-layout` and `reference` active, `tasks` inactive).
  */
 import type { Harness, Journey, Locator, Page } from "../drive.ts";
 
