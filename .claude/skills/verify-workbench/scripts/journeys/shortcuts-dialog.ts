@@ -24,6 +24,36 @@ async function noteRows({ query }: Harness): Promise<number> {
 	return Number(row?.n ?? 0);
 }
 
+/**
+ * A run that failed between saving the own key and restoring the default
+ * leaves the own key in `core.shortcuts`; it would replace Alt+Shift+N for
+ * this journey and for `reference-notes`. Undo it the way a user does.
+ */
+async function restoreDefaultLeftBehind(h: Harness): Promise<void> {
+	const leftover = await ownShortcut(h);
+	if (leftover === undefined) return;
+	h.observe(
+		`${COMMAND} had the own shortcut ${String(leftover)} left behind; restored the default first`,
+	);
+	const shortcuts = h.page.getByRole("dialog", { name: "Tastenkürzel" });
+	await h.page
+		.getByRole("button", { name: "Tastenkürzel", exact: true })
+		.click();
+	await shortcuts
+		.getByRole("button", { name: `Default-Kürzel von ${COMMAND} verwenden` })
+		.click();
+	await shortcuts
+		.getByText("Das Tastenkürzel ist gespeichert.")
+		.waitFor({ timeout: 5_000 });
+	await shortcuts.getByRole("button", { name: "Schließen" }).click();
+	const stored = await ownShortcut(h);
+	if (stored !== undefined)
+		throw new Error(
+			`core.shortcuts still holds ${String(stored)} for ${COMMAND}`,
+		);
+	await h.page.getByText(`Angemeldet als ${h.state.ADMIN_NAME}`).click();
+}
+
 const journey: Journey = {
 	title:
 		"Open the palette with Ctrl+K, give Notiz anlegen an own shortcut in the Tastenkürzel dialog, see taken and reserved keys refused, run it by the new key, restore the default",
@@ -35,6 +65,7 @@ const journey: Journey = {
 
 		await page.goto(state.URL);
 		await page.getByText(`Angemeldet als ${state.ADMIN_NAME}`).click();
+		await restoreDefaultLeftBehind(h);
 		await page.keyboard.press("Control+K");
 		await proves("Ctrl+K opens the palette", async () => {
 			await page
