@@ -461,6 +461,49 @@ describe("downgrading a plugin", () => {
 		});
 	});
 
+	test("to the running version of a queued update ignores the workbench range of the Snapshot's artifact", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+		await restoreAtNextStart(instance);
+		await queueGalleryUpdate(instance, "2.0.0", GALLERY_2);
+		await keepSnapshotArtifact(
+			instance,
+			"1.0.0",
+			artifactOf(GALLERY, "1.0.0", { workbench: "^9.0.0" }),
+		);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "1.0.0", digest: sha256Of(GALLERY_1), artifact: GALLERY_1 },
+		]);
+	});
+
+	test("to the running version of a queued update ignores migrations its Snapshot names but the Snapshot's artifact lacks", async () => {
+		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+		await instance.harness.sql`
+			INSERT INTO core.migrations (schema_name, migration)
+			VALUES (${pluginSchemaName(GALLERY)}, '0001_create_pictures.sql')`;
+		await takeSnapshots(instance);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.uninstallPlugin", {
+				plugin: GALLERY,
+				data: "keep",
+			}),
+		);
+		offer(instance, [
+			{ id: GALLERY, version: "1.0.0", requires: {}, bytes: GALLERY_1 },
+		]);
+		await installAndActivate(instance, GALLERY, "1.0.0", GALLERY_1);
+		await queueGalleryUpdate(instance, "2.0.0", GALLERY_2);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "1.0.0", digest: sha256Of(GALLERY_1), artifact: GALLERY_1 },
+		]);
+	});
+
 	test("tells the Worker-Prozesse that the active plugins changed", async () => {
 		const instance = await startWithGalleryUpdated();
 		const change = await listenForActivePluginsChange(instance.harness.sql);
@@ -800,6 +843,33 @@ describe("the confirmation of a downgrade", () => {
 			},
 		]);
 		expect(await restoreAtNextStart(instance)).toEqual([]);
+	});
+
+	test("is refused when taking back a queued update to a version whose artifact has a workbench range the version of the instance misses", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+		await restoreAtNextStart(instance);
+		await queueGalleryUpdate(instance, "2.0.0", GALLERY_2);
+		const incompatible = artifactOf(GALLERY, "1.0.0", { workbench: "^9.0.0" });
+		await instance.harness.sql`
+			UPDATE core.plugins
+			SET replaced_artifact = ${incompatible},
+				replaced_digest = ${sha256Of(incompatible)}
+			WHERE publisher = 'acme' AND name = 'gallery'`;
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.plugin_incompatible_workbench",
+				detail: expect.stringContaining("this instance is 2.4.0"),
+			},
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
+		]);
 	});
 
 	test("is refused for a plugin that is not installed", async () => {
