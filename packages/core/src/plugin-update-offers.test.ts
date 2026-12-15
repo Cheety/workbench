@@ -204,6 +204,9 @@ describe("the available updates", () => {
 			const checked = await call(instance, "core.checkForUpdates", {});
 
 			expect(checked).toMatchObject({
+				sources: [
+					{ publisher: "acme", failure: { code: "core.source_invalid" } },
+				],
 				updates: [
 					{
 						plugin: GALLERY,
