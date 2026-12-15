@@ -1,6 +1,6 @@
 /**
  * Installing a plugin whose artifact fails the checks is refused with the problem code of the check and a
- * German notice per code (README "Plugins installieren"); nothing is installed. A source on 127.0.0.1 offers,
+ * German notice per code (README "Plugins aus einer Quelle installieren"); nothing is installed. A source on 127.0.0.1 offers,
  * under its own publisher, three plugins whose artifacts match the digest the source names, so each passes the
  * download and fails one artifact check:
  *
