@@ -2,8 +2,8 @@
  * A downgrade to a Snapshot whose artifact names a `workbench` range the instance no longer meets (ADR-0073,
  * ADR-0074): the instance takes the Snapshot of `acme/notes` 0.1.0 (range `^0.1.0`) at Workbench 0.1.0, is
  * upgraded to 0.2.0, and then offers no downgrade, also not in a tab opened before the upgrade (it re-lists on
- * reconnect); `core.downgradePlugin` through the HTTP API is refused with `core.plugin_incompatible_workbench` and
- * nothing changes. The shell's notice for that code is not reachable this way.
+ * reconnect). A confirmation dialog left open across the upgrade and `core.downgradePlugin` through the HTTP API
+ * are refused with `core.plugin_incompatible_workbench`, the shell shows its notice, and nothing changes.
  *
  * Needs a fresh run and `build-notes-source.sh <run-id> '^0.1.0'` before. Runs at desktop only: the upgrade
  * cannot be undone inside one run; the other viewports record an observation. Restarts the instance with
@@ -20,6 +20,8 @@ const SNAPSHOT_RANGE = "^0.1.0";
 const UPGRADED_WORKBENCH = "0.2.0";
 const COMMAND = "Acme-Notiz anlegen";
 const DOWNGRADE_BUTTON = `${PLUGIN} auf 0.1.0 zurückrollen`;
+const REFUSAL =
+	"Diese Version des Plugins passt nicht zur Version dieser Workbench.";
 
 type Offer = { readonly plugins: readonly unknown[] };
 
@@ -328,6 +330,14 @@ const journey: Journey = {
 				},
 			);
 			await h.captureTab(stale, "offered-before-upgrade");
+			// The admin opens the confirmation before the upgrade and confirms it only afterwards.
+			await stale.getByRole("button", { name: DOWNGRADE_BUTTON }).click();
+			await stale
+				.getByRole("button", {
+					name: "Datenverlust hinnehmen und zurückrollen",
+				})
+				.waitFor();
+			await h.captureTab(stale, "dialog-open-before-upgrade");
 
 			// 5. The operator upgrades the Workbench; this tab keeps the old offer.
 			runScript("upgrade-instance.sh", [state.RUN_ID, UPGRADED_WORKBENCH]);
@@ -366,9 +376,45 @@ const journey: Journey = {
 			);
 			await h.capture("not-offered-after-upgrade");
 
-			// 7. The tab opened before the upgrade re-lists on reconnect, so the shell offers the downgrade nowhere.
-			// The refusal is driven through the HTTP API in the signed-in session, the path an operator's client takes.
+			// 7. The dialog left open across the upgrade: confirming it is refused, and the shell says why.
 			await stale.bringToFront();
+			const answer = stale.waitForResponse((response) =>
+				response.url().endsWith("/api/operations/core.downgradePlugin"),
+			);
+			await stale
+				.getByRole("button", {
+					name: "Datenverlust hinnehmen und zurückrollen",
+				})
+				.click();
+			const response = await answer;
+			const answerText = await response.text();
+			await h.proves(
+				"confirming the dialog opened before the upgrade gets 422 core.plugin_incompatible_workbench",
+				async () => {
+					expectEqual("status", response.status(), 422);
+					if (!answerText.includes("core.plugin_incompatible_workbench"))
+						throw new Error(`answer ${answerText}`);
+				},
+			);
+			await h.proves(
+				`the page's status shows "${REFUSAL}", no alert`,
+				async () => {
+					await stale
+						.getByRole("status")
+						.filter({ hasText: REFUSAL })
+						.first()
+						.waitFor({ timeout: 1000 });
+					expectEqual(
+						"alerts with the notice",
+						await stale.getByRole("alert").filter({ hasText: REFUSAL }).count(),
+						0,
+					);
+				},
+			);
+			await h.captureTab(stale, "dialog-refused");
+
+			// The same tab re-lists on reconnect and then offers the downgrade nowhere. The refusal is also driven
+			// through the HTTP API in the signed-in session, the path an operator's client takes.
 			await h.proves(
 				"the tab opened before the upgrade drops the offer after its WebSocket reconnects",
 				async () => {
