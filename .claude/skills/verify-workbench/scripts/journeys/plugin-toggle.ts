@@ -1,13 +1,16 @@
-import type { Harness, Journey } from "../drive.ts";
+import type { Harness, Journey, Locator } from "../drive.ts";
 
 const PLUGIN = "workbench/reference";
 const BUILT_IN = ["workbench/default-layout", PLUGIN, "workbench/tasks"];
 
-async function isMarkedActive({ query }: Harness): Promise<boolean> {
+/** `core.plugins.active` of workbench/reference; a missing row is an error, not "inactive". */
+async function storedActive({ query }: Harness): Promise<boolean> {
 	const [row] = await query(
 		"SELECT active FROM core.plugins WHERE publisher = 'workbench' AND name = 'reference'",
 	);
-	return row?.active === true;
+	if (typeof row?.active !== "boolean")
+		throw new Error(`core.plugins has no row for ${PLUGIN}`);
+	return row.active;
 }
 
 async function succeeded(
@@ -19,6 +22,12 @@ async function succeeded(
 		WHERE operation = '${operation}' AND result = 'succeeded' AND subject_plugin = '${PLUGIN}'`,
 	);
 	return Number(row?.n ?? 0);
+}
+
+/** The text of the column "Zustand" (fourth cell) of a row in "Installierte Plugins". */
+async function stateOf(row: Locator): Promise<string> {
+	const cells = await row.getByRole("cell").allTextContents();
+	return cells[3]?.trim() ?? "";
 }
 
 const journey: Journey = {
@@ -59,7 +68,7 @@ const journey: Journey = {
 				await page
 					.getByText("Ein Neustart steht aus:", { exact: false })
 					.waitFor({ timeout: 1_000 });
-				if (await isMarkedActive(h))
+				if (await storedActive(h))
 					throw new Error("core.plugins still marks it active");
 				const after = await succeeded(h, "core.deactivatePlugin");
 				if (after !== deactivationsBefore + 1)
@@ -70,9 +79,10 @@ const journey: Journey = {
 		);
 		await capture("restart-pending");
 
+		const activationsBefore = await succeeded(h, "core.activatePlugin");
 		await page.getByRole("button", { name: `${PLUGIN} aktivieren` }).click();
 		await proves(
-			"activating it again says no restart is pending for it, stores it and leaves no restart pending",
+			"activating it again says no restart is pending for it, marks the row 'Aktiv', stores it and leaves no restart pending",
 			async () => {
 				await page
 					.getByRole("status")
@@ -83,8 +93,16 @@ const journey: Journey = {
 				await page
 					.getByText("Kein Neustart steht aus.")
 					.waitFor({ timeout: 1_000 });
-				if (!(await isMarkedActive(h)))
+				const rowState = await stateOf(row);
+				if (rowState !== "Aktiv")
+					throw new Error(`Zustand: "${rowState}" (expected "Aktiv")`);
+				if (!(await storedActive(h)))
 					throw new Error("core.plugins does not mark it active");
+				const after = await succeeded(h, "core.activatePlugin");
+				if (after !== activationsBefore + 1)
+					throw new Error(
+						`succeeded core.activatePlugin: ${activationsBefore} -> ${after}`,
+					);
 			},
 		);
 		await capture("activated-again");
