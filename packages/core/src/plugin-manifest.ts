@@ -31,12 +31,10 @@ import { pluginOwner } from "./owner.ts";
 import { isPluginId, pluginIdProblem } from "./plugin-id.ts";
 import { quote } from "./quote.ts";
 import { readRights } from "./rights.ts";
+import { isSemVerVersion, type SemVerVersion } from "./semver-version.ts";
 import { type RegisteredService, readServices } from "./service-registry.ts";
 import { type DeclaredSetting, readSettings } from "./settings.ts";
 import { isJobClass, JOB_CLASS_EXPECTATION } from "./worker-jobs.ts";
-
-const SEMVER_VERSION =
-	/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
 
 const VERSION_PART = String.raw`(?:0|[1-9]\d*|[xX*])`;
 const PARTIAL_VERSION = String.raw`${VERSION_PART}(?:\.${VERSION_PART}(?:\.${VERSION_PART}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?)?`;
@@ -47,11 +45,7 @@ const SEMVER_RANGE = new RegExp(
 );
 const MAX_SEMVER_RANGE_LENGTH = 256;
 
-declare const semVerVersionBrand: unique symbol;
 declare const semVerRangeBrand: unique symbol;
-
-/** A version such as `1.2.0`, as isSemVerVersion accepts it. */
-type SemVerVersion = string & { readonly [semVerVersionBrand]: true };
 
 /** A range such as `^1.2.0`, as isSemVerRange accepts it. */
 export type SemVerRange = string & { readonly [semVerRangeBrand]: true };
@@ -372,8 +366,4 @@ export function isSemVerRange(value: unknown): value is SemVerRange {
 		value.length <= MAX_SEMVER_RANGE_LENGTH &&
 		SEMVER_RANGE.test(value)
 	);
-}
-
-function isSemVerVersion(value: unknown): value is SemVerVersion {
-	return typeof value === "string" && SEMVER_VERSION.test(value);
 }
