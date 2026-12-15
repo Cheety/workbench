@@ -7,8 +7,16 @@ const LISTED_NOTES = 20;
 
 type Row = Awaited<ReturnType<Locator["elementHandle"]>>;
 
-async function noteRows(query: Harness["query"]): Promise<number> {
-	const rows = await query(`SELECT count(*)::int AS n FROM ${NOTE_TABLE}`);
+// Only at tablet is the main region narrow enough for the compact form (see features/reference-notes.md).
+const COMPACT_VIEWPORT: Harness["viewport"] = "tablet";
+
+async function noteRows(
+	query: Harness["query"],
+	workspaceId: string,
+): Promise<number> {
+	const rows = await query(
+		`SELECT count(*)::int AS n FROM ${NOTE_TABLE} WHERE workspace_id = '${workspaceId}'`,
+	);
 	return Number(rows[0]?.n);
 }
 
@@ -27,22 +35,33 @@ const journey: Journey = {
 	title:
 		"Create notes in the reference plugin by palette and by shortcut, edit one, find them again after a reload",
 	session: "admin",
-	async run({ page, state, capture, observe, proves, query }) {
+	async run({ page, viewport, state, capture, observe, proves, query }) {
 		const list = page.getByRole("list", { name: "Notizen dieses Workspace" });
 		const notes = list.getByRole("button");
-		const rowsBefore = await noteRows(query);
+		const rowsBefore = await noteRows(query, state.WORKSPACE_ID);
 
 		await page.goto(state.URL);
 		await page.getByRole("button", { name: "Referenz öffnen" }).click();
 		const compact = page.getByText("Referenz-Plugin, kompakt");
+		const empty = page.getByText("Dieser Workspace hat noch keine Notizen.");
 		await proves(
-			"the Referenz view renders, as list when wide and as compact placeholder when narrow",
+			`the Referenz view renders the list, or its empty message while the workspace has no notes; compact only at ${COMPACT_VIEWPORT}`,
 			async () => {
-				await list
-					.or(page.getByText("Dieser Workspace hat noch keine Notizen."))
-					.or(compact)
-					.first()
-					.waitFor({ timeout: 1_000 });
+				await list.or(empty).or(compact).first().waitFor({ timeout: 1_000 });
+				if (await compact.isVisible()) {
+					if (viewport !== COMPACT_VIEWPORT)
+						throw new Error(
+							`the view is compact at ${viewport}, where it must list the notes`,
+						);
+					return;
+				}
+				const shown = rowsBefore === 0 ? empty : list;
+				if (!(await shown.isVisible()))
+					throw new Error(
+						rowsBefore === 0
+							? "the workspace has no notes, but the empty message is not shown"
+							: `the workspace has ${rowsBefore} notes, but their list is not shown`,
+					);
 			},
 		);
 		await capture("reference-view");
@@ -97,7 +116,7 @@ const journey: Journey = {
 					.waitFor({ timeout: 1_000 });
 				await expectListed(listedBefore + 1);
 				await expectPushedDown(topBeforePalette);
-				const rows = await noteRows(query);
+				const rows = await noteRows(query, state.WORKSPACE_ID);
 				if (rows !== rowsBefore + 1)
 					throw new Error(`note rows: ${rowsBefore} -> ${rows}`);
 			},
@@ -105,13 +124,16 @@ const journey: Journey = {
 
 		const topBeforeShortcut = await topRow();
 		await page.keyboard.press("Alt+Shift+N");
-		await proves("the shortcut Alt+Shift+N adds a second note on top", async () => {
-			await expectListed(listedBefore + 2);
-			await expectPushedDown(topBeforeShortcut);
-			const rows = await noteRows(query);
-			if (rows !== rowsBefore + 2)
-				throw new Error(`note rows: ${rowsBefore} -> ${rows}`);
-		});
+		await proves(
+			"the shortcut Alt+Shift+N adds a second note on top",
+			async () => {
+				await expectListed(listedBefore + 2);
+				await expectPushedDown(topBeforeShortcut);
+				const rows = await noteRows(query, state.WORKSPACE_ID);
+				if (rows !== rowsBefore + 2)
+					throw new Error(`note rows: ${rowsBefore} -> ${rows}`);
+			},
+		);
 		await capture("two-notes-added");
 
 		if (isCompact) return;
