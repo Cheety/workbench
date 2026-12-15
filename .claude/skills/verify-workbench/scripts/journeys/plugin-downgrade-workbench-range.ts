@@ -1,11 +1,12 @@
 /**
  * A downgrade to a Snapshot whose artifact names a `workbench` range the instance no longer meets (ADR-0073,
- * ADR-0074): the instance takes the Snapshot of `acme/notes` 0.1.0 (range `^0.1.0`) at Workbench 0.1.0, is
- * upgraded to 0.2.0, and then offers no downgrade, also not in a tab opened before the upgrade (it re-lists on
+ * ADR-0074): the instance takes the Snapshot of `acme/notes` 0.1.0 (range `~<W>`, W the checkout's Workbench
+ * version) at Workbench W, is upgraded to the next minor version, and then offers no downgrade, also not in a tab opened before the upgrade (it re-lists on
  * reconnect). A confirmation dialog left open across the upgrade and `core.downgradePlugin` through the HTTP API
  * are refused with `core.plugin_incompatible_workbench`, the shell shows its notice, and nothing changes.
  *
- * Needs a fresh run and `build-notes-source.sh <run-id> '^0.1.0'` before. Runs at desktop only: the upgrade
+ * Needs a fresh run and `build-notes-source.sh <run-id> "~$(bun -p 'require("./packages/core/package.json").version')"`
+ * before. Runs at desktop only: the upgrade
  * cannot be undone inside one run; the other viewports record an observation. Restarts the instance with
  * `restart.sh` and upgrades it with `upgrade-instance.sh` (same port and database).
  */
@@ -16,12 +17,28 @@ import type { Harness, Journey, Page } from "../drive.ts";
 
 const PLUGIN = "acme/notes";
 const VERSIONS = ["0.1.0", "0.2.0"] as const;
-const SNAPSHOT_RANGE = "^0.1.0";
-const UPGRADED_WORKBENCH = "0.2.0";
+// Derived from the checkout, so the journey keeps working after a release raises the Workbench version.
+const RUNNING_WORKBENCH = String(
+	JSON.parse(
+		readFileSync(
+			join(import.meta.dir, "../../../../../packages/core/package.json"),
+			"utf8",
+		),
+	).version,
+);
+const SNAPSHOT_RANGE = `~${RUNNING_WORKBENCH}`;
+const UPGRADED_WORKBENCH = nextMinor(RUNNING_WORKBENCH);
 const COMMAND = "Acme-Notiz anlegen";
 const DOWNGRADE_BUTTON = `${PLUGIN} auf 0.1.0 zurückrollen`;
 const REFUSAL =
 	"Diese Version des Plugins passt nicht zur Version dieser Workbench.";
+
+function nextMinor(version: string): string {
+	const [major, minor] = version.split(".").map(Number);
+	if (major === undefined || minor === undefined || Number.isNaN(minor))
+		throw new Error(`not a Workbench version: ${version}`);
+	return `${major}.${minor + 1}.0`;
+}
 
 type Offer = { readonly plugins: readonly unknown[] };
 
@@ -249,7 +266,7 @@ const journey: Journey = {
 				},
 			);
 
-			// 1. Install 0.1.0 at Workbench 0.1.0 (the range is met), activate, restart.
+			// 1. Install 0.1.0 at the checkout's Workbench version (the range is met), activate, restart.
 			await openAdministration(page, state.URL);
 			await page
 				.getByRole("textbox", { name: "URL einer workbench-source.json" })
@@ -315,11 +332,11 @@ const journey: Journey = {
 				expectEqual("notes", (await noteBodies(h)).length, 2);
 			});
 
-			// 4. Control at Workbench 0.1.0: the range is met, so the downgrade is offered.
+			// 4. Control at the checkout's Workbench version: the range is met, so the downgrade is offered.
 			const stale = await h.context.newPage();
 			await openAdministration(stale, state.URL);
 			await h.proves(
-				`at Workbench 0.1.0 the page offers "${DOWNGRADE_BUTTON}" and the API lists 0.1.0`,
+				`at Workbench ${RUNNING_WORKBENCH} the page offers "${DOWNGRADE_BUTTON}" and the API lists 0.1.0`,
 				async () => {
 					await stale
 						.getByRole("button", { name: DOWNGRADE_BUTTON })
@@ -354,7 +371,7 @@ const journey: Journey = {
 				},
 			);
 
-			// 6. A fresh page at Workbench 0.2.0 offers no downgrade to 0.1.0.
+			// 6. A fresh page at the upgraded Workbench offers no downgrade to 0.1.0.
 			await openAdministration(page, state.URL);
 			await h.proves(
 				`at Workbench ${UPGRADED_WORKBENCH} the page offers no downgrade of ${PLUGIN} and the API lists none`,
