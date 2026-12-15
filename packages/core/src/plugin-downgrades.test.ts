@@ -256,7 +256,7 @@ async function reinstallAfterUninstallingWithData({
 	);
 }
 
-async function updateGallery(
+async function queueGalleryUpdate(
 	instance: Instance,
 	version: string,
 	bytes: Uint8Array,
@@ -271,6 +271,14 @@ async function updateGallery(
 			isFullAccessAcknowledged: true,
 		}),
 	);
+}
+
+async function updateGallery(
+	instance: Instance,
+	version: string,
+	bytes: Uint8Array,
+): Promise<void> {
+	await queueGalleryUpdate(instance, version, bytes);
 	await takeSnapshots(instance);
 }
 
@@ -357,6 +365,46 @@ describe("downgrading a plugin", () => {
 				active: true,
 			},
 		]);
+		expect(await restoreAtNextStart(instance)).toMatchObject([
+			{ plugin: GALLERY, version: "1.0.0", takenAt: TAKEN_AT.toISOString() },
+		]);
+	});
+
+	test("to the running version of a queued update takes back only the update and keeps the data since the older Snapshot", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+		await restoreAtNextStart(instance);
+		await instance.harness.sql`
+			INSERT INTO core.instance_setting_values (setting, value, set_at) VALUES
+				('acme/gallery.columns', '5'::jsonb, ${RESTORED_AT})`;
+		await queueGalleryUpdate(instance, "2.0.0", GALLERY_2);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		const restored = await restoreAtNextStart(instance);
+		expect([
+			...(await instance.harness.sql`
+				SELECT setting, value FROM core.instance_setting_values
+				WHERE setting = 'acme/gallery.columns'`),
+		]).toEqual([{ setting: "acme/gallery.columns", value: 5 }]);
+		expect(restored).toEqual([]);
+		expect(await storedGallery(instance)).toEqual([
+			{
+				version: "1.0.0",
+				digest: sha256Of(GALLERY_1),
+				artifact: GALLERY_1,
+				active: true,
+			},
+		]);
+	});
+
+	test("to the version of an update queued after an earlier downgrade keeps the Snapshot of that downgrade queued", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+		await queueGalleryUpdate(instance, "2.0.0", GALLERY_2);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
 		expect(await restoreAtNextStart(instance)).toMatchObject([
 			{ plugin: GALLERY, version: "1.0.0", takenAt: TAKEN_AT.toISOString() },
 		]);

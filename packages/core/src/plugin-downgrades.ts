@@ -1,4 +1,4 @@
-import { OperationError } from "@workbench/sdk";
+import { OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
@@ -40,7 +40,10 @@ export const downgradedPlugin = z.object({
 
 type DowngradedPlugin = z.infer<typeof downgradedPlugin>;
 
-const installedRow = z.object({ version: z.string() });
+const installedRow = z.object({
+	version: z.string(),
+	replaced_version: z.string().nullable(),
+});
 
 const snapshotRow = z.object({
 	id: z.string(),
@@ -127,7 +130,7 @@ export function downgradePluginOperationOf(
 				.max(1)
 				.parse(
 					await ctx.sql`
-						SELECT version FROM core.plugins
+						SELECT version, replaced_version FROM core.plugins
 						WHERE publisher = ${publisher} AND name = ${name}`,
 				);
 			if (installed === undefined) throw pluginNotInstalled(plugin);
@@ -169,26 +172,62 @@ export function downgradePluginOperationOf(
 			if (unmet !== undefined)
 				throw incompatibleWorkbench(plugin, version, unmet);
 			await failOnBrokenDependents(ctx.sql, attempted, plugin, version);
-			await ctx.sql`
-				UPDATE core.plugins
-				SET version = ${version},
-					digest = ${snapshot.digest},
-					artifact = ${snapshot.artifact},
-					snapshot_to_restore = ${snapshot.id}::bigint,
-					replaced_version = NULL,
-					replaced_digest = NULL,
-					replaced_artifact = NULL
-				WHERE publisher = ${publisher} AND name = ${name}`;
+			const digest =
+				installed.replaced_version === version
+					? await takeBackQueuedUpdate(ctx.sql, plugin)
+					: await queueSnapshotRestore(ctx.sql, plugin, version, snapshot);
 			const source = await findInstalledPluginSource(ctx.sql, plugin);
 			await notifyInstalledPluginsChanged(ctx.sql);
 			return {
 				plugin,
 				version,
-				digest: snapshot.digest,
+				digest,
 				replacedVersion: installed.version,
 				source,
 				takenAt: snapshot.taken_at.toISOString(),
 			};
 		},
 	});
+}
+
+async function queueSnapshotRestore(
+	sql: Sql,
+	plugin: PluginId,
+	version: string,
+	snapshot: z.infer<typeof snapshotRow>,
+): Promise<string> {
+	const { publisher, name } = pluginIdParts(plugin);
+	await sql`
+		UPDATE core.plugins
+		SET version = ${version},
+			digest = ${snapshot.digest},
+			artifact = ${snapshot.artifact},
+			snapshot_to_restore = ${snapshot.id}::bigint,
+			replaced_version = NULL,
+			replaced_digest = NULL,
+			replaced_artifact = NULL
+		WHERE publisher = ${publisher} AND name = ${name}`;
+	return snapshot.digest;
+}
+
+// The data belong to the version a queued update replaces, so going back to it
+// restores no Snapshot; a restore an earlier downgrade queued stays queued.
+async function takeBackQueuedUpdate(
+	sql: Sql,
+	plugin: PluginId,
+): Promise<string> {
+	const { publisher, name } = pluginIdParts(plugin);
+	const [restored] = z.tuple([z.object({ digest: z.string() })]).parse([
+		...(await sql`
+			UPDATE core.plugins
+			SET version = replaced_version,
+				digest = replaced_digest,
+				artifact = replaced_artifact,
+				replaced_version = NULL,
+				replaced_digest = NULL,
+				replaced_artifact = NULL
+			WHERE publisher = ${publisher} AND name = ${name}
+			RETURNING digest`),
+	]);
+	return restored.digest;
 }
