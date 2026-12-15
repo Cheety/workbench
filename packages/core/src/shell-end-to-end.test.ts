@@ -2856,6 +2856,69 @@ describe("the keyboard shortcuts in a browser", () => {
 		BROWSER_TEST_TIMEOUT_MS,
 	);
 
+	test.each([320, 390, 768])(
+		"keeps every text and button of the dialog inside it in a viewport %i px wide, with refused keys and an own shortcut",
+		async (width) => {
+			const chooser = {
+				name: `reflowchooser${width}`,
+				password: "correct horse staple battery shortcuts",
+			};
+			const chooserId = await createShellUser(chooser);
+			const workspace = await createWorkspace(`Shortcuts ${width}`, [
+				{ user: chooserId, role: "editor" },
+			]);
+			const page = await openShellAt(
+				"de-DE",
+				width,
+				inWorkspace(shellUrl, workspace),
+			);
+			await logInInGermanByKeyboard(page, chooser);
+			await page.getByRole("button", { name: "Tastenkürzel" }).click();
+			const dialog = page.getByRole("dialog", { name: "Tastenkürzel" });
+			await dialog
+				.getByRole("button", { name: "Tastenkürzel von Notiz anlegen ändern" })
+				.focus();
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Control+Alt+J");
+			await dialog.getByText("Das Tastenkürzel ist gespeichert.").waitFor();
+			await dialog
+				.getByRole("button", {
+					name: "Tastenkürzel von Zusammenfassung der Referenz zeigen ändern",
+				})
+				.focus();
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Control+K");
+			await dialog
+				.getByText("Ctrl+K öffnet die Commands und lässt sich nicht wählen.")
+				.waitFor();
+
+			const fit = await page.evaluate(`(() => {
+				const dialog = document.querySelector("dialog[open]");
+				const around = dialog.getBoundingClientRect();
+				const elements = [...dialog.querySelectorAll("*")].filter((element) => element.checkVisibility());
+				return {
+					overflow: dialog.scrollWidth - dialog.clientWidth,
+					outsideTheDialog: elements
+						.filter((element) => {
+							const own = element.getBoundingClientRect();
+							return own.left < around.left - 1 || own.right > around.right + 1;
+						})
+						.map((element) => element.textContent),
+					overflowingThemselves: elements
+						.filter((element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)
+						.map((element) => element.textContent),
+				};
+			})()`);
+
+			expect(fit).toEqual({
+				overflow: 0,
+				outsideTheDialog: [],
+				overflowingThemselves: [],
+			});
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
 	test(
 		"stops asking for the keys once a shortcut is chosen, while it is being saved",
 		async () => {

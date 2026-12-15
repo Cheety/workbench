@@ -25,6 +25,13 @@ const NOT_LOADED_TEXTS: Readonly<
 const NO_PERSONAL_SHORTCUTS: ReadonlyMap<CommandName, Shortcut | null> =
 	new Map();
 
+/**
+ * A button of the dialog wraps its label: the labels name a command and can be
+ * wider than a narrow viewport (WCAG 2.2 SC 1.4.10).
+ */
+const WRAPPING_BUTTON =
+	"h-auto min-h-8 shrink py-1 whitespace-normal text-left";
+
 type RecordingProblem =
 	| { readonly kind: "needs_modifier" }
 	| {
@@ -258,6 +265,7 @@ export function ShortcutsDialog({
 									<Button
 										variant="outline"
 										size="sm"
+										className={WRAPPING_BUTTON}
 										onClick={() =>
 											dispatch({
 												kind: "recordingStarted",
@@ -273,6 +281,7 @@ export function ShortcutsDialog({
 										<Button
 											variant="outline"
 											size="sm"
+											className={WRAPPING_BUTTON}
 											onClick={() =>
 												change({
 													kind: "own",
@@ -288,6 +297,7 @@ export function ShortcutsDialog({
 										<Button
 											variant="outline"
 											size="sm"
+											className={WRAPPING_BUTTON}
 											onClick={() =>
 												change({ kind: "default", command: command.id })
 											}
@@ -318,6 +328,7 @@ export function ShortcutsDialog({
 								<Button
 									variant="outline"
 									size="sm"
+									className={WRAPPING_BUTTON}
 									onClick={() => change({ kind: "default", command })}
 								>
 									{filled(messages.useDefaultShortcut, {
