@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.1](https://github.com/Cheety/workbench/compare/v0.2.0...v0.2.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **core:** check a take-back of a queued update against the replaced artifact ([23f011f](https://github.com/Cheety/workbench/commit/23f011f5881db3a6bd75cbdd3f4913f55e164e15))
+* **core:** reject request bodies that are not UTF-8 with 400 invalid_input ([368c834](https://github.com/Cheety/workbench/commit/368c834483fb6d69923d6559b745a7df1a10ff53))
+* **core:** take back only a queued update when downgrading to the version it replaces ([d589c4f](https://github.com/Cheety/workbench/commit/d589c4f10c75ce28808d551abb83cf4dc407cd13))
+* **core:** take back only a queued update when downgrading to the version it replaces ([fedbeb5](https://github.com/Cheety/workbench/commit/fedbeb53dc5e9d6277fb78f628f211df55c197be)), closes [#221](https://github.com/Cheety/workbench/issues/221)
+* **core:** wrap the button labels of the keyboard shortcuts dialog ([34e8cde](https://github.com/Cheety/workbench/commit/34e8cded9a9d1eda005f5d50a57823c9d38e2159))
+* **core:** wrap the button labels of the keyboard shortcuts dialog ([038e90b](https://github.com/Cheety/workbench/commit/038e90be2a2485e43f0ab8554124d6fff5dd146e)), closes [#219](https://github.com/Cheety/workbench/issues/219)
+
 ## [0.2.0](https://github.com/Cheety/workbench/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
