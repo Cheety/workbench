@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Drive one journey of the feature map in a real browser at mobile (390), tablet (768) and desktop (1440),
+ * Drive one journey of the feature map in a real browser at mobile (390), tablet (768) and desktop (1440)
+ * (or any other ui-kit viewport named in --viewports, such as reflow at 320 px),
  * with screenshots after every step, an ARIA snapshot per step, a Playwright video per viewport and a
  * result.json with every proof that held or failed.
  *
@@ -281,6 +282,10 @@ async function runViewport({
 	return { proofs, observations };
 }
 
+function isViewportName(name: string): name is ViewportName {
+	return Object.hasOwn(VIEWPORTS, name);
+}
+
 async function main(): Promise<number> {
 	const { values, positionals } = (await import("node:util")).parseArgs({
 		args: Bun.argv.slice(2),
@@ -290,14 +295,23 @@ async function main(): Promise<number> {
 	const [runId, journeyName] = positionals;
 	if (runId === undefined || journeyName === undefined) {
 		process.stderr.write(
-			"usage: drive.ts <run-id> <journey> [--viewports mobile,tablet,desktop]\n",
+			"usage: drive.ts <run-id> <journey> [--viewports mobile,tablet,desktop,reflow]\n",
 		);
 		return 2;
 	}
 	const requested = values.viewports?.split(",") ?? REQUIRED_VIEWPORTS;
-	const viewports = REQUIRED_VIEWPORTS.filter((name) =>
-		requested.includes(name),
-	);
+	const named = requested.filter(isViewportName);
+	if (named.length < requested.length) {
+		process.stderr.write(
+			`unknown viewport in ${requested.join(",")} (known: ${Object.keys(VIEWPORTS).join(", ")})\n`,
+		);
+		return 2;
+	}
+	// Required viewports first, then extra ones such as `reflow` (320 px) in the given order.
+	const viewports = [
+		...REQUIRED_VIEWPORTS.filter((name) => named.includes(name)),
+		...named.filter((name) => !REQUIRED_VIEWPORTS.includes(name)),
+	];
 	const state = readState(runId);
 	const journey: Journey = (await import(`./journeys/${journeyName}.ts`))
 		.default;
