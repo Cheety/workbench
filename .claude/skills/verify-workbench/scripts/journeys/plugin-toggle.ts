@@ -72,12 +72,13 @@ const journey: Journey = {
 
 		await page.getByRole("button", { name: `${PLUGIN} aktivieren` }).click();
 		await proves(
-			"activating it again confirms it, stores it and leaves no restart pending",
+			"activating it again says no restart is pending for it, stores it and leaves no restart pending",
 			async () => {
 				await page
-					.getByText(
-						`${PLUGIN} ist als aktiv markiert und wird nach dem Neustart geladen.`,
-					)
+					.getByRole("status")
+					.filter({
+						hasText: `${PLUGIN} ist wieder als aktiv markiert; dafür steht kein Neustart aus.`,
+					})
 					.waitFor({ timeout: 1_000 });
 				await page
 					.getByText("Kein Neustart steht aus.")
