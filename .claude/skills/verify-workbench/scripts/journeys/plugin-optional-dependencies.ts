@@ -8,7 +8,8 @@
  * prove the status, the region "Optionale Abhängigkeiten" (inside the status, no alert), the items in ID order
  * with marker and state, the closing hint, the focus, the `core.activatePlugin` answer, `core.plugins.active`
  * and the audit row; axe WCAG 2.2 AA in the light and the dark theme. Then a plugin without optional
- * dependencies (`workbench/reference`, deactivated and activated again) shows the status without the region.
+ * dependencies (`workbench/reference`, deactivated and activated again before a restart, so it keeps running)
+ * shows the status without the region and without a restart promise.
  * Last, it deactivates the fixture again, so the next viewport starts from the same state.
  *
  * Needs `build-gallery-source.sh <run-id>` before. Leaves `acme/gallery` installed but inactive and the source
@@ -74,6 +75,8 @@ const EXPECTED = [
 	},
 ] as const;
 const ACTIVATED = `${PLUGIN} ist als aktiv markiert und wird nach dem Neustart geladen.`;
+/** `workbench/reference` keeps running, so `core.activatePlugin` answers `isRestartPending: false`. */
+const ACTIVATED_AGAIN_WITHOUT_OPTIONAL = `${WITHOUT_OPTIONAL} ist wieder als aktiv markiert; dafür steht kein Neustart aus.`;
 const HINT =
 	"Die fehlenden Funktionen kommen hinzu, sobald du die Plugins installierst oder aktivierst und die Instanz neu startest.";
 
@@ -380,10 +383,10 @@ const journey: Journey = {
 				.getByRole("button", { name: `${WITHOUT_OPTIONAL} aktivieren` })
 				.click();
 			const plainStatus = page.getByRole("status").filter({
-				hasText: `${WITHOUT_OPTIONAL} ist als aktiv markiert`,
+				hasText: ACTIVATED_AGAIN_WITHOUT_OPTIONAL,
 			});
 			await h.proves(
-				`activating ${WITHOUT_OPTIONAL} (no optional dependencies) confirms it without a region 'Optionale Abhängigkeiten'`,
+				`activating ${WITHOUT_OPTIONAL} (no optional dependencies) again says "${ACTIVATED_AGAIN_WITHOUT_OPTIONAL}" without a region 'Optionale Abhängigkeiten'`,
 				async () => {
 					await plainStatus.waitFor({ timeout: 1000 });
 					expectEqual(
