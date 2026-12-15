@@ -216,9 +216,15 @@ export async function answerApiRequest(
 			correlationId,
 		);
 	const body = await limitedText(request);
-	if (body === undefined)
-		return problemResponse(REQUEST_PROBLEMS.body_too_large, correlationId);
-	const input = parseJsonText(body);
+	switch (body.kind) {
+		case "too_large":
+			return problemResponse(REQUEST_PROBLEMS.body_too_large, correlationId);
+		case "not_utf8":
+			return problemResponse(REQUEST_PROBLEMS.invalid_input, correlationId);
+		case "read":
+			break;
+	}
+	const input = parseJsonText(body.text);
 	if (!input.parsed)
 		return problemResponse(REQUEST_PROBLEMS.invalid_input, correlationId);
 	const result = await api.pipeline.invoke({

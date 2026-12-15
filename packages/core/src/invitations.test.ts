@@ -152,7 +152,43 @@ async function auditedLoginFailures(
 		.map(({ actor, reason }) => ({ actor, reason }));
 }
 
+describe("the name of a redeemed invitation", () => {
+	test("keeps characters of several UTF-8 bytes unchanged", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token, "editor");
+
+		const response = await redeem(api, invitation.token, "Jürgen 🦊");
+
+		expect(response.status).toBe(200);
+		expect(await userNames(api)).toEqual(["Jürgen 🦊"]);
+	});
+});
+
 describe("redeeming an invitation that cannot be redeemed", () => {
+	test("rejects a body that is not UTF-8 as invalid input and leaves the invitation redeemable", async () => {
+		const api = await startInstance();
+		const admin = await api.issueInstanceAdminToken();
+		const invitation = await createInvitation(api, admin.token, "editor");
+		const latin1Body = Buffer.concat([
+			Buffer.from(`{"token":"${invitation.token}","name":"M`),
+			Buffer.from([0xfc]),
+			Buffer.from(`ller","password":"${PASSWORD}"}`),
+		]);
+
+		const response = await fetch(`${api.url}${INVITATION_PATH}`, {
+			method: "POST",
+			body: latin1Body,
+			headers: { "Content-Type": "application/json" },
+		});
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ code: "invalid_input" });
+		expect(response.headers.has("Set-Cookie")).toBe(false);
+		expect(await userNames(api)).toEqual([]);
+		expect((await redeem(api, invitation.token, "carol")).status).toBe(200);
+	});
+
 	test("rejects an invitation redeemed already and creates no second user", async () => {
 		const api = await startInstance();
 		const admin = await api.issueInstanceAdminToken();
