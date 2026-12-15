@@ -323,6 +323,7 @@
 	"pluginDataDeletionPending": "Die Daten dieses Plugins werden beim nächsten Start gelöscht, mit seinen Snapshots; starte die Instanz neu.",
 	"pluginSnapshotNotRestorable": "Der Snapshot dieser Version nennt Migrationen, die seinem Artefakt fehlen; er lässt sich nicht zurückspielen.",
 	"pluginActivated": "{plugin} ist als aktiv markiert und wird nach dem Neustart geladen.",
+	"pluginActivatedNoRestartPending": "{plugin} ist wieder als aktiv markiert; dafür steht kein Neustart aus.",
 	"optionalDependencies": "Optionale Abhängigkeiten",
 	"optionalDependenciesIntro": "{plugin} nutzt diese Plugins, wenn sie aktiv sind, setzt sie aber nicht voraus.",
 	"optionalDependencyMarker": "optional",
