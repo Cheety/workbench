@@ -5,6 +5,7 @@ import { systemFailureReason } from "./failure-reason.ts";
 import type { SetTimer } from "./hook-timeout.ts";
 import { type JsonText, parseJsonText } from "./json-text.ts";
 import { isPluginId, PUBLISHER_PATTERN, pluginIdParts } from "./plugin-id.ts";
+import { isSemVerVersion } from "./semver-version.ts";
 
 const SOURCE_LIMITS = {
 	connectTimeoutMs: 5_000,
@@ -79,7 +80,7 @@ const sourceSchema = z
 		plugins: z.array(
 			z.object({
 				id: z.string().refine(isPluginId, "Not a plugin ID"),
-				version: z.string().min(1),
+				version: z.string().refine(isSemVerVersion, "Not a SemVer version"),
 				description: z.string().optional(),
 				requires: z.record(z.string(), z.string()).optional(),
 				optional: z.record(z.string(), z.string()).optional(),

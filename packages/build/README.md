@@ -98,7 +98,7 @@ Die Einträge liegen nach Pfad sortiert, ohne Besitzer und Zeitstempel des Baus:
 }
 ```
 
-`plugins` ist nach ID sortiert. `description` ist die `description` der `package.json` des Plugin-Pakets und fehlt, wenn sie keine nennt; `requires` sind die Plugins, die das Manifest verlangt, mit ihrem Versionsbereich, `{}` für keine; `optional` ebenso die Plugins, die das Manifest nutzt, wenn sie da sind. Eine Instanz zeigt alle drei in der Liste der verfügbaren Plugins; fehlt `requires` oder `optional` in einer älteren Quelle, gilt das als keines (ADR-0065, ADR-0074). `signature` ist für eine Signatur der Quelle reserviert und bis dahin `null`.
+`plugins` ist nach ID sortiert. `version` ist eine SemVer-Version wie im Manifest (`1.2.0`, `2.0.0-rc.1`), kein Kanal wie `nightly` oder `latest`; eine Instanz lehnt eine Quelle mit einer anderen als `core.source_invalid` ab. `description` ist die `description` der `package.json` des Plugin-Pakets und fehlt, wenn sie keine nennt; `requires` sind die Plugins, die das Manifest verlangt, mit ihrem Versionsbereich, `{}` für keine; `optional` ebenso die Plugins, die das Manifest nutzt, wenn sie da sind. Eine Instanz zeigt alle drei in der Liste der verfügbaren Plugins; fehlt `requires` oder `optional` in einer älteren Quelle, gilt das als keines (ADR-0065, ADR-0074). `signature` ist für eine Signatur der Quelle reserviert und bis dahin `null`.
 
 ## GitHub-Workflow
 
