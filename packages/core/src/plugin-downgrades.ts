@@ -1,4 +1,4 @@
-import { OperationError } from "@workbench/sdk";
+import { OperationError, type Sql } from "@workbench/sdk";
 import { z } from "zod";
 import { type AuditSubject, NO_AUDIT_SUBJECT } from "./audit-subject.ts";
 import {
@@ -40,7 +40,11 @@ export const downgradedPlugin = z.object({
 
 type DowngradedPlugin = z.infer<typeof downgradedPlugin>;
 
-const installedRow = z.object({ version: z.string() });
+const installedRow = z.object({
+	version: z.string(),
+	replaced_version: z.string().nullable(),
+	replaced_artifact: z.instanceof(Uint8Array).nullable(),
+});
 
 const snapshotRow = z.object({
 	id: z.string(),
@@ -127,7 +131,7 @@ export function downgradePluginOperationOf(
 				.max(1)
 				.parse(
 					await ctx.sql`
-						SELECT version FROM core.plugins
+						SELECT version, replaced_version, replaced_artifact FROM core.plugins
 						WHERE publisher = ${publisher} AND name = ${name}`,
 				);
 			if (installed === undefined) throw pluginNotInstalled(plugin);
@@ -135,6 +139,10 @@ export function downgradePluginOperationOf(
 				throw dataDeletionPending(plugin);
 			if (Bun.semver.order(version, installed.version) >= 0)
 				throw notOlder(plugin, version, installed.version);
+			const takenBackArtifact =
+				installed.replaced_version === version
+					? installed.replaced_artifact
+					: null;
 			const [snapshot] = z
 				.array(snapshotRow)
 				.max(1)
@@ -146,49 +154,95 @@ export function downgradePluginOperationOf(
 						LIMIT 1`,
 				);
 			if (snapshot === undefined) throw snapshotNotFound(plugin, version);
-			const restorable = await migrationsToRestore(ctx.sql, plugin, {
-				id: snapshot.id,
-				version,
-				artifact: snapshot.artifact,
-			});
-			switch (restorable.kind) {
-				case "invalid":
-				case "unsafe":
-					throw new Error(
-						`the artifact of the Snapshot of ${quote(plugin)} ${version} was verified when it was installed, but now: ${restorable.message}`,
-					);
-				case "read":
-					break;
-			}
-			if (restorable.missing.length > 0)
-				throw snapshotNotRestorable(plugin, version, restorable.missing);
+			if (takenBackArtifact === null)
+				await failOnUnrestorableSnapshot(ctx.sql, plugin, version, snapshot);
 			const unmet = await findUnmetWorkbenchRange(
-				{ plugin, version, artifact: snapshot.artifact },
+				{ plugin, version, artifact: takenBackArtifact ?? snapshot.artifact },
 				workbenchVersion,
 			);
 			if (unmet !== undefined)
 				throw incompatibleWorkbench(plugin, version, unmet);
 			await failOnBrokenDependents(ctx.sql, attempted, plugin, version);
-			await ctx.sql`
-				UPDATE core.plugins
-				SET version = ${version},
-					digest = ${snapshot.digest},
-					artifact = ${snapshot.artifact},
-					snapshot_to_restore = ${snapshot.id}::bigint,
-					replaced_version = NULL,
-					replaced_digest = NULL,
-					replaced_artifact = NULL
-				WHERE publisher = ${publisher} AND name = ${name}`;
+			const digest =
+				takenBackArtifact === null
+					? await queueSnapshotRestore(ctx.sql, plugin, version, snapshot)
+					: await takeBackQueuedUpdate(ctx.sql, plugin);
 			const source = await findInstalledPluginSource(ctx.sql, plugin);
 			await notifyInstalledPluginsChanged(ctx.sql);
 			return {
 				plugin,
 				version,
-				digest: snapshot.digest,
+				digest,
 				replacedVersion: installed.version,
 				source,
 				takenAt: snapshot.taken_at.toISOString(),
 			};
 		},
 	});
+}
+
+async function failOnUnrestorableSnapshot(
+	sql: Sql,
+	plugin: PluginId,
+	version: string,
+	snapshot: z.infer<typeof snapshotRow>,
+): Promise<void> {
+	const restorable = await migrationsToRestore(sql, plugin, {
+		id: snapshot.id,
+		version,
+		artifact: snapshot.artifact,
+	});
+	switch (restorable.kind) {
+		case "invalid":
+		case "unsafe":
+			throw new Error(
+				`the artifact of the Snapshot of ${quote(plugin)} ${version} was verified when it was installed, but now: ${restorable.message}`,
+			);
+		case "read":
+			break;
+	}
+	if (restorable.missing.length > 0)
+		throw snapshotNotRestorable(plugin, version, restorable.missing);
+}
+
+async function queueSnapshotRestore(
+	sql: Sql,
+	plugin: PluginId,
+	version: string,
+	snapshot: z.infer<typeof snapshotRow>,
+): Promise<string> {
+	const { publisher, name } = pluginIdParts(plugin);
+	await sql`
+		UPDATE core.plugins
+		SET version = ${version},
+			digest = ${snapshot.digest},
+			artifact = ${snapshot.artifact},
+			snapshot_to_restore = ${snapshot.id}::bigint,
+			replaced_version = NULL,
+			replaced_digest = NULL,
+			replaced_artifact = NULL
+		WHERE publisher = ${publisher} AND name = ${name}`;
+	return snapshot.digest;
+}
+
+// The data belong to the version a queued update replaces, so going back to it
+// restores no Snapshot; a restore an earlier downgrade queued stays queued.
+async function takeBackQueuedUpdate(
+	sql: Sql,
+	plugin: PluginId,
+): Promise<string> {
+	const { publisher, name } = pluginIdParts(plugin);
+	const [restored] = z.tuple([z.object({ digest: z.string() })]).parse([
+		...(await sql`
+			UPDATE core.plugins
+			SET version = replaced_version,
+				digest = replaced_digest,
+				artifact = replaced_artifact,
+				replaced_version = NULL,
+				replaced_digest = NULL,
+				replaced_artifact = NULL
+			WHERE publisher = ${publisher} AND name = ${name}
+			RETURNING digest`),
+	]);
+	return restored.digest;
 }
