@@ -1,4 +1,4 @@
-import type { Harness, Journey } from "../drive.ts";
+import type { Harness, Journey, Locator, Page } from "../drive.ts";
 
 const COMMAND = "Notiz anlegen";
 const COMMAND_ID = "workbench/reference.createNote";
@@ -18,6 +18,79 @@ async function ownShortcut(
 	);
 	if (row === undefined) return undefined;
 	return typeof row.shortcut === "string" ? row.shortcut : null;
+}
+
+/** Tolerance for subpixel rounding of layout boxes. */
+const PIXEL_SLACK = 1;
+
+/**
+ * What of `dialog` reaches past its left or right edge or overflows itself
+ * horizontally, plus horizontal scrolling of the page; empty when everything
+ * fits (WCAG 2.2 SC 1.4.10 Reflow).
+ */
+async function horizontalOverflow(
+	page: Page,
+	dialog: Locator,
+): Promise<string[]> {
+	const problems = await dialog.evaluate((root, slack) => {
+		const found: string[] = [];
+		const box = root.getBoundingClientRect();
+		const name = (element: Element) =>
+			`${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 60)}"`;
+		if (root.scrollWidth > root.clientWidth + slack)
+			found.push(
+				`the dialog scrolls horizontally (${root.scrollWidth} > ${root.clientWidth})`,
+			);
+		for (const element of root.querySelectorAll("*")) {
+			const rect = element.getBoundingClientRect();
+			if (rect.width === 0 || rect.height === 0) continue;
+			const past = Math.max(box.left - rect.left, rect.right - box.right);
+			if (past > slack)
+				found.push(
+					`${name(element)} reaches ${Math.round(past)} px past the dialog edge`,
+				);
+			if (
+				element instanceof HTMLElement &&
+				getComputedStyle(element).position !== "absolute" &&
+				element.scrollWidth > element.clientWidth + slack &&
+				element.clientWidth > 0
+			)
+				found.push(
+					`${name(element)} overflows itself (${element.scrollWidth} > ${element.clientWidth})`,
+				);
+		}
+		return found;
+	}, PIXEL_SLACK);
+	const pageWidth = await page.evaluate(() => ({
+		scroll: document.documentElement.scrollWidth,
+		inner: window.innerWidth,
+	}));
+	if (pageWidth.scroll > pageWidth.inner + PIXEL_SLACK)
+		problems.push(
+			`the page scrolls horizontally (${pageWidth.scroll} > ${pageWidth.inner})`,
+		);
+	return problems;
+}
+
+/** Labels of the buttons in `dialog` that take more than one line. */
+async function wrappedButtonLabels(dialog: Locator): Promise<string[]> {
+	return dialog.evaluate((root) => {
+		const wrapped: string[] = [];
+		for (const button of root.querySelectorAll("button")) {
+			const range = document.createRange();
+			range.selectNodeContents(button);
+			const lines = new Set(
+				[...range.getClientRects()]
+					.filter((rect) => rect.width > 0)
+					.map((rect) => Math.round(rect.top)),
+			);
+			if (lines.size > 1)
+				wrapped.push(
+					`"${(button.textContent ?? "").trim()}" (${lines.size} lines)`,
+				);
+		}
+		return wrapped;
+	});
 }
 
 async function noteRows({ query }: Harness): Promise<number> {
@@ -76,6 +149,14 @@ const journey: Journey = {
 			const count = await locator.count();
 			if (count !== 0) throw new Error(`${what} still shown (${count})`);
 		};
+		const provesDialogFits = (state: string) =>
+			proves(
+				`${state}: every text and button of the dialog stays inside it, nothing scrolls horizontally`,
+				async () => {
+					const problems = await horizontalOverflow(page, shortcuts);
+					if (problems.length > 0) throw new Error(problems.join("\n"));
+				},
+			);
 		const expectNothingStoredFor = async (command: string) => {
 			const stored = await ownShortcut(h, command);
 			if (stored !== undefined)
@@ -130,6 +211,7 @@ const journey: Journey = {
 					throw new Error(`core.shortcuts holds ${String(stored)}`);
 			},
 		);
+		await provesDialogFits("with an own shortcut");
 		await capture("own-shortcut-saved");
 
 		await shortcuts
@@ -153,6 +235,15 @@ const journey: Journey = {
 			);
 			await expectNothingStoredFor(OTHER_COMMAND_ID);
 		});
+		await provesDialogFits("with refused keys");
+		if (h.viewport === "desktop")
+			await proves(
+				"at desktop width every button label of the dialog stays on one line",
+				async () => {
+					const wrapped = await wrappedButtonLabels(shortcuts);
+					if (wrapped.length > 0) throw new Error(wrapped.join("\n"));
+				},
+			);
 		await capture("keys-refused");
 		await shortcuts.getByRole("button", { name: "Schließen" }).click();
 

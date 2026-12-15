@@ -373,6 +373,22 @@ async function createWorkspaceOfMember(name: string): Promise<string> {
 
 type WorkspaceMember = { readonly user: string; readonly role: string };
 
+// The server tests have no DOM lib, so this names only what a measurement in the browser reads.
+type MeasuredElement = {
+	readonly textContent: string | null;
+	readonly scrollWidth: number;
+	readonly clientWidth: number;
+	getBoundingClientRect(): { readonly left: number; readonly right: number };
+	checkVisibility(): boolean;
+	querySelectorAll(selectors: string): Iterable<MeasuredElement>;
+};
+
+type MeasuredFit = {
+	readonly overflow: number;
+	readonly outsideTheDialog: readonly (string | null)[];
+	readonly overflowingThemselves: readonly (string | null)[];
+};
+
 async function createWorkspace(
 	name: string,
 	members: readonly WorkspaceMember[],
@@ -2852,6 +2868,78 @@ describe("the keyboard shortcuts in a browser", () => {
 			await dialog
 				.getByText("Ctrl+K opens the commands and cannot be chosen.")
 				.waitFor();
+		},
+		BROWSER_TEST_TIMEOUT_MS,
+	);
+
+	test.each([320, 390, 768])(
+		"keeps every text and button of the dialog inside it in a viewport %i px wide, with refused keys and an own shortcut",
+		async (width) => {
+			const chooser = {
+				name: `reflowchooser${width}`,
+				password: "correct horse staple battery shortcuts",
+			};
+			const chooserId = await createShellUser(chooser);
+			const workspace = await createWorkspace(`Shortcuts ${width}`, [
+				{ user: chooserId, role: "editor" },
+			]);
+			const page = await openShellAt(
+				"de-DE",
+				width,
+				inWorkspace(shellUrl, workspace),
+			);
+			await logInInGermanByKeyboard(page, chooser);
+			await page.getByRole("button", { name: "Tastenkürzel" }).click();
+			const dialog = page.getByRole("dialog", { name: "Tastenkürzel" });
+			await dialog
+				.getByRole("button", { name: "Tastenkürzel von Notiz anlegen ändern" })
+				.focus();
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Control+Alt+J");
+			await dialog.getByText("Das Tastenkürzel ist gespeichert.").waitFor();
+			await dialog
+				.getByRole("button", {
+					name: "Tastenkürzel von Zusammenfassung der Referenz zeigen ändern",
+				})
+				.focus();
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Control+K");
+			await dialog
+				.getByText("Ctrl+K öffnet die Commands und lässt sich nicht wählen.")
+				.waitFor();
+
+			const fit = await dialog.evaluate<
+				MeasuredFit,
+				void,
+				HTMLElement & MeasuredElement
+			>((shown) => {
+				const around = shown.getBoundingClientRect();
+				const elements = [...shown.querySelectorAll("*")].filter((element) =>
+					element.checkVisibility(),
+				);
+				return {
+					overflow: shown.scrollWidth - shown.clientWidth,
+					outsideTheDialog: elements
+						.filter((element) => {
+							const own = element.getBoundingClientRect();
+							return own.left < around.left - 1 || own.right > around.right + 1;
+						})
+						.map((element) => element.textContent),
+					overflowingThemselves: elements
+						.filter(
+							(element) =>
+								element.scrollWidth > element.clientWidth + 1 &&
+								element.clientWidth > 0,
+						)
+						.map((element) => element.textContent),
+				};
+			});
+
+			expect(fit).toEqual({
+				overflow: 0,
+				outsideTheDialog: [],
+				overflowingThemselves: [],
+			});
 		},
 		BROWSER_TEST_TIMEOUT_MS,
 	);
