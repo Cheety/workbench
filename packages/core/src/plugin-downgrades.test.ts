@@ -410,6 +410,57 @@ describe("downgrading a plugin", () => {
 		]);
 	});
 
+	test("to the running version of a queued update answers with the replaced version and makes no restart pending", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+		await restoreAtNextStart(instance);
+		await queueGalleryUpdate(instance, "2.0.0", GALLERY_2);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.deactivatePlugin", {
+				plugin: GALLERY,
+			}),
+		);
+
+		const downgraded = await succeeded(
+			downgrade(instance, confirmedDowngrade("1.0.0")),
+		);
+
+		expect(downgraded).toMatchObject({
+			plugin: GALLERY,
+			version: "1.0.0",
+			digest: sha256Of(GALLERY_1),
+			replacedVersion: "2.0.0",
+			takenAt: TAKEN_AT.toISOString(),
+		});
+		expect(
+			await succeeded(
+				call(instance.harness, ADMIN, "core.getRestartStatus", {}),
+			),
+		).toEqual({ isRestartPending: false, pendingPlugins: [] });
+	});
+
+	test("to the version of an update queued after an earlier downgrade keeps the restart of that downgrade pending", async () => {
+		const instance = await startWithGalleryUpdated();
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+		await queueGalleryUpdate(instance, "2.0.0", GALLERY_2);
+		await succeeded(
+			call(instance.harness, ADMIN, "core.deactivatePlugin", {
+				plugin: GALLERY,
+			}),
+		);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		expect(
+			await succeeded(
+				call(instance.harness, ADMIN, "core.getRestartStatus", {}),
+			),
+		).toEqual({
+			isRestartPending: true,
+			pendingPlugins: [{ plugin: GALLERY, isMarkedActive: false }],
+		});
+	});
+
 	test("tells the Worker-Prozesse that the active plugins changed", async () => {
 		const instance = await startWithGalleryUpdated();
 		const change = await listenForActivePluginsChange(instance.harness.sql);
