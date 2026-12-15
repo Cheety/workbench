@@ -163,6 +163,12 @@ describe("logging in with a local password", () => {
 			entries: [],
 			nextCursor: null,
 		});
+		expect(
+			await api.database.sql`SELECT * FROM core.login_throttles`,
+		).toHaveLength(0);
+		expect(api.logEntries).not.toContainEqual(
+			expect.objectContaining({ message: "login failed" }),
+		);
 	});
 
 	test("answers a wrong password and an unknown name alike, without a session cookie", async () => {
