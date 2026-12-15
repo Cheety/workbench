@@ -8,6 +8,7 @@ import {
 import { defineInstanceOperation } from "./operation-registry.ts";
 import {
 	type AttemptedPlugins,
+	findUnmetWorkbenchRange,
 	pluginManage,
 	pluginNotInstalled,
 } from "./plugin-administration.ts";
@@ -93,7 +94,22 @@ function snapshotNotRestorable(
 	);
 }
 
-export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
+function incompatibleWorkbench(
+	plugin: PluginId,
+	version: string,
+	unmet: string,
+) {
+	return new OperationError(
+		"rejected",
+		"plugin_incompatible_workbench",
+		`${quote(plugin)} ${version} ${unmet}`,
+	);
+}
+
+export function downgradePluginOperationOf(
+	attempted: AttemptedPlugins,
+	workbenchVersion: string,
+) {
 	return defineInstanceOperation<ConfirmedDowngrade, DowngradedPlugin>({
 		name: "downgradePlugin",
 		kind: "mutation",
@@ -146,6 +162,12 @@ export function downgradePluginOperationOf(attempted: AttemptedPlugins) {
 			}
 			if (restorable.missing.length > 0)
 				throw snapshotNotRestorable(plugin, version, restorable.missing);
+			const unmet = await findUnmetWorkbenchRange(
+				{ plugin, version, artifact: snapshot.artifact },
+				workbenchVersion,
+			);
+			if (unmet !== undefined)
+				throw incompatibleWorkbench(plugin, version, unmet);
 			await failOnBrokenDependents(ctx.sql, attempted, plugin, version);
 			await ctx.sql`
 				UPDATE core.plugins

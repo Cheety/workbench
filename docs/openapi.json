@@ -5130,6 +5130,30 @@
 							}
 						}
 					},
+					"422": {
+						"description": "the operation failed: core.plugin_incompatible_workbench (the version of the instance is outside the workbench range of the Snapshot's artifact)",
+						"headers": {
+							"X-Correlation-ID": {
+								"$ref": "#/components/headers/CorrelationId"
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"allOf": [
+										{ "$ref": "#/components/schemas/ProblemDetails" },
+										{
+											"properties": {
+												"code": {
+													"enum": ["core.plugin_incompatible_workbench"]
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					},
 					"default": {
 						"description": "the operation failed",
 						"headers": {

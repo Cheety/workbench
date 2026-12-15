@@ -50,6 +50,8 @@ const MAPS = "acme/maps";
 
 const NOTES = "acme/notes";
 
+const WORKBENCH_VERSION = "2.4.0";
+
 const INSTALLED_AT = new Date("2026-12-01T08:00:00.000Z");
 
 const TAKEN_AT = new Date("2026-12-02T04:00:00.000Z");
@@ -77,7 +79,12 @@ afterEach(async () => {
 function artifactOf(
 	plugin: string,
 	version: string,
-	requires: Readonly<Record<string, string>> = {},
+	{
+		requires = {},
+		workbench,
+	}: Pick<ArtifactDescription, "workbench"> & {
+		readonly requires?: Readonly<Record<string, string>>;
+	} = {},
 ): Uint8Array<ArrayBuffer> {
 	const description: ArtifactDescription = {
 		format: 1,
@@ -85,6 +92,7 @@ function artifactOf(
 		version,
 		essential: false,
 		requires,
+		...(workbench === undefined ? {} : { workbench }),
 		server: "server/plugin.js",
 		migrations: [],
 		client: null,
@@ -106,7 +114,9 @@ const GALLERY_3 = artifactOf(GALLERY, "3.0.0");
 
 const GALLERY_4 = artifactOf(GALLERY, "4.0.0");
 
-const NOTES_1 = artifactOf(NOTES, "1.0.0", { [GALLERY]: "^2.0.0" });
+const NOTES_1 = artifactOf(NOTES, "1.0.0", {
+	requires: { [GALLERY]: "^2.0.0" },
+});
 
 function call(
 	harness: OperationHarness,
@@ -172,6 +182,7 @@ async function startWithGalleryUpdatedBeforeItsSnapshot(): Promise<Instance> {
 		plugins: [],
 		instanceAdmins: [ADMIN],
 		connections: 2,
+		workbenchVersion: WORKBENCH_VERSION,
 		now: () => INSTALLED_AT,
 		sources: sourcesClientOf({
 			fetch: source.fetch,
@@ -261,6 +272,17 @@ async function updateGallery(
 		}),
 	);
 	await takeSnapshots(instance);
+}
+
+async function keepSnapshotArtifact(
+	{ harness }: Instance,
+	version: string,
+	artifact: Uint8Array,
+): Promise<void> {
+	await harness.sql`
+		UPDATE core.plugin_snapshots
+		SET artifact = ${artifact}, digest = ${sha256Of(artifact)}
+		WHERE plugin = ${GALLERY} AND version = ${version}`;
 }
 
 function confirmedDowngrade(version: string) {
@@ -405,6 +427,35 @@ describe("downgrading a plugin", () => {
 		expect(listed).toMatchObject({
 			plugins: [{ plugin: GALLERY, version: "2.0.0", downgrades: [] }],
 		});
+	});
+
+	test("offers no downgrade to a Snapshot whose workbench range the version of the instance misses", async () => {
+		const instance = await startWithGalleryUpdated();
+		await keepSnapshotArtifact(
+			instance,
+			"1.0.0",
+			artifactOf(GALLERY, "1.0.0", { workbench: "^9.0.0" }),
+		);
+
+		const listed = await succeeded(
+			call(instance.harness, ADMIN, "core.listInstalledPlugins", {}),
+		);
+
+		expect(listed).toMatchObject({
+			plugins: [{ plugin: GALLERY, version: "2.0.0", downgrades: [] }],
+		});
+	});
+
+	test("goes to a Snapshot whose workbench range the version of the instance meets", async () => {
+		const instance = await startWithGalleryUpdated();
+		const compatible = artifactOf(GALLERY, "1.0.0", { workbench: "^2.0.0" });
+		await keepSnapshotArtifact(instance, "1.0.0", compatible);
+
+		await succeeded(downgrade(instance, confirmedDowngrade("1.0.0")));
+
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "1.0.0", digest: sha256Of(compatible) },
+		]);
 	});
 
 	test("records an audit entry naming plugin, restored version, its digest and its source", async () => {
@@ -619,6 +670,35 @@ describe("the confirmation of a downgrade", () => {
 		});
 		expect(await storedGallery(instance)).toMatchObject([
 			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
+		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
+	});
+
+	test("is refused for a Snapshot whose workbench range the version of the instance misses", async () => {
+		const instance = await startWithGalleryUpdated();
+		await keepSnapshotArtifact(
+			instance,
+			"1.0.0",
+			artifactOf(GALLERY, "1.0.0", { workbench: "^9.0.0" }),
+		);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				kind: "rejected",
+				code: "core.plugin_incompatible_workbench",
+				detail: expect.stringContaining("this instance is 2.4.0"),
+			},
+		});
+		expect(await storedGallery(instance)).toEqual([
+			{
+				version: "2.0.0",
+				digest: sha256Of(GALLERY_2),
+				artifact: GALLERY_2,
+				active: true,
+			},
 		]);
 		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});

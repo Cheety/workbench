@@ -139,6 +139,7 @@ const DOWNGRADE_PROBLEMS: Readonly<
 	"core.plugin_snapshot_not_found": "pluginSnapshotNotFound",
 	"core.plugin_data_deletion_pending": "pluginDataDeletionPending",
 	"core.plugin_snapshot_not_restorable": "pluginSnapshotNotRestorable",
+	"core.plugin_incompatible_workbench": "pluginIncompatibleWorkbench",
 	[PLUGIN_REQUIRED]: "pluginStillRequired",
 };
 

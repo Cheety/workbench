@@ -57,6 +57,11 @@ export const downgradePluginErrors = defineOperationErrors({
 		description:
 			"the Snapshot names applied migrations that its artifact lacks",
 	},
+	plugin_incompatible_workbench: {
+		kind: "rejected",
+		description:
+			"the version of the instance is outside the workbench range of the Snapshot's artifact",
+	},
 	plugin_required: PLUGIN_REQUIRED,
 });
 
