@@ -30,7 +30,7 @@ Preconditions: baseline run; the plugin `workbench/reference` is active (doctor 
 ## Gotchas
 
 - New notes are titled "Notiz ohne Titel" and the journey does not change the title; assert counts or the unique content, not titles. Titles are not unique.
-- The journey does not delete notes, so counts grow with each run in one instance; it compares before and after.
+- The journey does not delete notes, so counts grow with each run in one instance (six per drive at three viewports); it compares before and after. The Referenz view lists at most 20 notes (`LISTED_NOTES` in `packages/plugin-reference/src/client/live-notes.ts`), so once a run holds 19 or more the list count stays at 20 and only the database rows prove the new notes; the journey records that as an observation.
 - The presence list ("Anwesend in dieser Notiz") shows a raw user id and a JSON-like cursor, not the user name. That is current behaviour of the reference plugin.
 - The wide layout is decided by the size of the view's panel, not the viewport: below 320 px wide or 160 px high (`isCompactSize` in `packages/core/src/client/docking/region-dock.tsx`) the view is compact, so a narrow region of a wide window shows it compact too.
 - Is not driven here: `notes-summary` (see `client-command`), `notes-order`, "Notiz verlassen", a second user in the same note (presence of another user needs a second account).

@@ -2,6 +2,9 @@ import type { Harness, Journey } from "../drive.ts";
 
 const NOTE_TABLE = "plugin_workbench__reference.notes";
 
+// The Referenz view lists at most this many notes (`LISTED_NOTES` in packages/plugin-reference/src/client/live-notes.ts).
+const LISTED_NOTES = 20;
+
 async function noteRows(query: Harness["query"]): Promise<number> {
 	const rows = await query(`SELECT count(*)::int AS n FROM ${NOTE_TABLE}`);
 	return Number(rows[0]?.n);
@@ -37,11 +40,17 @@ const journey: Journey = {
 			);
 		}
 		const listedBefore = isCompact ? 0 : await notes.count();
+		if (listedBefore + 2 > LISTED_NOTES) {
+			observe(
+				`the list shows at most ${LISTED_NOTES} notes, so from here on the list count only proves the list stays full; the database rows prove the new notes`,
+			);
+		}
 		const expectListed = async (expected: number): Promise<void> => {
 			if (isCompact) return;
 			const listed = await notes.count();
-			if (listed !== expected)
-				throw new Error(`listed notes: expected ${expected}, got ${listed}`);
+			const shown = Math.min(expected, LISTED_NOTES);
+			if (listed !== shown)
+				throw new Error(`listed notes: expected ${shown}, got ${listed}`);
 		};
 
 		await page.getByRole("button", { name: "Commands" }).click();
