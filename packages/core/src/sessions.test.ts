@@ -141,6 +141,30 @@ describe("logging in with a local password", () => {
 		expect(await response.json()).toMatchObject({ code: "invalid_input" });
 	});
 
+	test("refuses a body that is not UTF-8 as invalid input without checking the credentials", async () => {
+		const api = await startInstance();
+		await api.createUser("alice", PASSWORD);
+		const latin1Body = Buffer.concat([
+			Buffer.from('{"name":"alice","password":"gr'),
+			Buffer.from([0xfc]),
+			Buffer.from('n correct horse battery staple"}'),
+		]);
+
+		const response = await fetch(`${api.url}${SESSION_PATH}`, {
+			method: "POST",
+			body: latin1Body,
+			headers: { "Content-Type": "application/json" },
+		});
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ code: "invalid_input" });
+		expect(response.headers.get("Set-Cookie")).toBeNull();
+		expect(await instanceAudit(api)).toEqual({
+			entries: [],
+			nextCursor: null,
+		});
+	});
+
 	test("answers a wrong password and an unknown name alike, without a session cookie", async () => {
 		const api = await startInstance();
 		await api.createUser("alice", PASSWORD);

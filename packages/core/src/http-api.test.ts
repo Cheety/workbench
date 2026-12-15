@@ -639,6 +639,33 @@ describe("a failing call over HTTP", () => {
 		});
 	});
 
+	test("answers 400 problem details and runs nothing when the body is not UTF-8", async () => {
+		const api = await startLedgerInstance();
+		const token = await api.issueToken("owner");
+		const latin1Body = Buffer.concat([
+			Buffer.from('{"amount":42,"memo":"M'),
+			Buffer.from([0xfc]),
+			Buffer.from('ller"}'),
+		]);
+
+		const response = await fetch(
+			`${api.url}${operationPath("acme/ledger.addEntry")}`,
+			{ method: "POST", body: latin1Body, headers: bearer(token) },
+		);
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({
+			code: "invalid_input",
+			issues: [],
+		});
+		expect(
+			await api.database.sql`SELECT id FROM plugin_acme__ledger.entries`,
+		).toEqual([]);
+		expect(await api.database.sql`SELECT id FROM core.audit_entries`).toEqual(
+			[],
+		);
+	});
+
 	test("answers 413 problem details when the body exceeds 1 MiB", async () => {
 		const api = await startLedgerInstance();
 		const token = await api.issueToken("owner");

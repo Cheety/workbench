@@ -65,9 +65,15 @@ export async function answerInvitationRequest(
 			correlationId,
 		);
 	const body = await limitedText(request);
-	if (body === undefined)
-		return problemResponse(REQUEST_PROBLEMS.body_too_large, correlationId);
-	const json = parseJsonText(body);
+	switch (body.kind) {
+		case "too_large":
+			return problemResponse(REQUEST_PROBLEMS.body_too_large, correlationId);
+		case "not_utf8":
+			return problemResponse(REQUEST_PROBLEMS.invalid_input, correlationId);
+		case "read":
+			break;
+	}
+	const json = parseJsonText(body.text);
 	const given = invitedUserSchema.safeParse(
 		json.parsed ? json.value : undefined,
 	);

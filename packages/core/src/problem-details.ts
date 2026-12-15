@@ -159,7 +159,7 @@ export const REQUEST_PROBLEMS = keyedByCode({
 	invalid_input: requestProblem(
 		"invalid_input",
 		"invalid_input",
-		"the request body is not JSON",
+		"the request body is not UTF-8 JSON",
 	),
 	body_too_large: requestProblem(
 		"body_too_large",

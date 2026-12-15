@@ -220,9 +220,18 @@ async function logIn(
 			correlationId,
 		);
 	const body = await limitedText(request);
-	if (body === undefined)
-		return problemResponse(REQUEST_PROBLEMS.body_too_large, correlationId);
-	const json = parseJsonText(body);
+	switch (body.kind) {
+		case "too_large":
+			return problemResponse(REQUEST_PROBLEMS.body_too_large, correlationId);
+		case "not_utf8":
+			return problemResponse(
+				REQUEST_PROBLEMS[UNREADABLE_CREDENTIALS_CODE],
+				correlationId,
+			);
+		case "read":
+			break;
+	}
+	const json = parseJsonText(body.text);
 	const given = credentialsSchema.safeParse(
 		json.parsed ? json.value : undefined,
 	);
