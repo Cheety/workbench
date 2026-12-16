@@ -403,6 +403,34 @@ describe("a replaced version that never started", () => {
 	});
 });
 
+describe("a start that remembers its artifact after a later start", () => {
+	test("leaves the version of the later start as started, so its replacement gets a Snapshot of it", async () => {
+		const harness = await startHarness();
+		await install(harness, {
+			plugin: GALLERY,
+			version: "3.0.0",
+			replacedVersion: null,
+			isMarkedActive: true,
+		});
+		await update(harness, GALLERY, "4.0.0");
+		await takeSnapshots(harness);
+		await start(harness, GALLERY, "4.0.0");
+		await start(harness, GALLERY, "3.0.0");
+		await update(harness, GALLERY, "5.0.0");
+
+		await takeSnapshots(harness);
+
+		expect(await snapshotsOf(harness, GALLERY)).toMatchObject([
+			{ version: "3.0.0", replaced_by_version: "4.0.0" },
+			{
+				version: "4.0.0",
+				digest: sha256Of(artifactOf("4.0.0")),
+				replaced_by_version: "5.0.0",
+			},
+		]);
+	});
+});
+
 describe("a plugin updated before migration 0076", () => {
 	test("gets the Snapshot of the replaced version at the next start", async () => {
 		const database = await createFreshDatabase();

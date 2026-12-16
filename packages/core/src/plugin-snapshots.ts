@@ -128,18 +128,22 @@ async function forgetReplacedVersion(
 
 /**
  * Remembers the artifact each plugin started with, so that a Snapshot is only
- * taken of data a version that started wrote.
+ * taken of data a version that started wrote. An artifact the plugin no
+ * longer has stays unremembered: a later start has replaced it.
  */
 export async function rememberStartedArtifacts(
 	sql: SQL,
 	started: readonly LoadedPlugin[],
 ): Promise<void> {
+	// The start writes outside the migration lock, so a slow process may still
+	// hold an artifact that another process has since replaced and started.
 	await sql`
 		UPDATE core.plugins
 		SET started_digest = started.digest
 		FROM jsonb_to_recordset(${JSON.stringify(started)}::text::jsonb)
 			AS started (plugin text, digest text)
-		WHERE publisher || '/' || name = started.plugin`;
+		WHERE publisher || '/' || name = started.plugin
+			AND started.digest IN (plugins.digest, plugins.replaced_digest)`;
 }
 
 async function keepSchemaRows(
