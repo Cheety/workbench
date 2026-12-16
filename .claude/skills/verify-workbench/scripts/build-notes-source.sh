@@ -8,7 +8,10 @@
 # With a range, 0.1.0 names it under `workbench` in its manifest (journey `plugin-downgrade-workbench-range`);
 # 0.2.0 never names one.
 #
-# Writes $RUN_DIR/notes-source/{0.1.0,0.2.0}/ (removed by cleanup.sh with the run directory). The copy is made in
+# With NOTES_NEVER_STARTED=1 it builds 0.1.0, 0.2.0 and 0.3.0, and 0.2.0's `activate` throws, so that version
+# never starts (`activation_failed`; journey `plugin-downgrade-never-started`).
+#
+# Writes $RUN_DIR/notes-source/<version>/ (removed by cleanup.sh with the run directory). The copy is made in
 # a detached scratch worktree of HEAD under the run directory, so the checkout and its bun.lock stay untouched;
 # the worktree is removed again. Artifact URLs point at a placeholder; the journey's source server rewrites them.
 set -euo pipefail
@@ -43,8 +46,17 @@ sed -i 's/"Referenz"/"Acme-Notizen"/; s/"Notiz anlegen"/"Acme-Notiz anlegen"/; s
 sed -i 's/Alt+Shift+N/Alt+Shift+M/' "$PLUGIN/src/client/catalog.ts"
 (cd "$COPY" && bun install --silent >/dev/null)
 
-for VERSION in 0.1.0 0.2.0; do
+VERSIONS="0.1.0 0.2.0"
+FAILING=""
+if [ "${NOTES_NEVER_STARTED:-}" = 1 ]; then VERSIONS="0.1.0 0.2.0 0.3.0"; FAILING=0.2.0; fi
+
+for VERSION in $VERSIONS; do
 	sed -i -E "s/\"version\": \"[^\"]+\"/\"version\": \"$VERSION\"/" "$PLUGIN/package.json"
+	sed -i '/^\tactivate() {/d' "$PLUGIN/src/plugin.ts"
+	if [ "$VERSION" = "$FAILING" ]; then
+		sed -i "s/^\textensionPoints: \[noteTemplates\],\$/&\n\tactivate() { throw new Error(\"acme\/notes $VERSION fails to activate on purpose\"); },/" "$PLUGIN/src/plugin.ts"
+		grep -q "^	activate() {" "$PLUGIN/src/plugin.ts" || { echo "no extensionPoints line in plugin.ts" >&2; exit 1; }
+	fi
 	# The range goes into the plugin's manifest (definePlugin), from which @workbench/build writes artifact.json.
 	sed -i '/^\t\tworkbench: "/d' "$PLUGIN/src/plugin.ts"
 	if [ "$VERSION" = 0.1.0 ] && [ -n "$OLD_RANGE" ]; then
