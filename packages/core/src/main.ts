@@ -255,10 +255,19 @@ function mainProcessStart(context: ProcessContext): ProcessRoleStart {
 					},
 					stopSignal,
 				);
-				await rememberStartedArtifacts(
-					sql,
-					loaded.filter(({ plugin }) => started.active.includes(plugin)),
-				);
+				try {
+					await rememberStartedArtifacts(
+						sql,
+						loaded.filter(({ plugin }) => started.active.includes(plugin)),
+					);
+				} catch (error) {
+					// The plugins are already active; a throw would leave them active
+					// without a shutdown that deactivates them. A stale digest only
+					// costs the Snapshot of their next update.
+					logger.error("started artifacts not remembered", {
+						error: describeThrown(error),
+					});
+				}
 				return started;
 			},
 			providePluginServiceAccounts: (plugins) =>

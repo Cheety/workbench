@@ -1033,6 +1033,45 @@ describe("plugins of an instance", () => {
 		expect(exitCode).toBe(0);
 	});
 
+	test("keep the start, log why and deactivate on shutdown when the started artifacts cannot be remembered", async () => {
+		const database = await freshDatabase();
+		await markActivePlugins(database, sourcesDirectory, [
+			"workbench/reference",
+		]);
+		await database.sql.unsafe(
+			"ALTER TABLE core.plugins ADD CONSTRAINT reject_started_digest CHECK (started_digest IS NULL) NOT VALID",
+		);
+		const instance = spawnInstance({
+			DATABASE_URL: database.url,
+			SECRETS_KEY: TEST_SECRETS_KEY,
+			PORT: "0",
+		});
+		const log = readLog(instance.stdout);
+
+		const startup = await log.until("instance started");
+		const ready = await fetch(
+			`http://127.0.0.1:${serverStarted(startup).port}/health/ready`,
+		);
+		instance.kill("SIGTERM");
+		const exitCode = await instance.exited;
+		const shutdown = await log.rest();
+
+		expect(startup).toContainEqual(
+			expect.objectContaining({
+				level: "error",
+				message: "started artifacts not remembered",
+			}),
+		);
+		expect(ready.status).toBe(200);
+		expect(shutdown).toContainEqual(
+			expect.objectContaining({
+				message: "plugin deactivated",
+				plugin: "workbench/reference",
+			}),
+		);
+		expect(exitCode).toBe(0);
+	});
+
 	test(
 		"stay loaded after the instance admin deactivates one on the command line, until a restart over HTTP unloads it",
 		async () => {
