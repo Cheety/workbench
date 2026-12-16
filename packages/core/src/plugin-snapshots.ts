@@ -90,6 +90,9 @@ async function takeSnapshot(
 				FOR UPDATE`,
 		);
 	if (replaced === undefined) return undefined;
+	// A Snapshot under a version that never started would offer a downgrade to a
+	// version that never ran. Below any migrations of that version lie the data
+	// of the version that last started, which the newest Snapshot already keeps.
 	if (replaced.replaced_digest !== replaced.started_digest) {
 		await forgetReplacedVersion(sql, plugin);
 		return undefined;
@@ -113,8 +116,6 @@ async function takeSnapshot(
 	return { version: replaced.replaced_version, replacedBy: replaced.version };
 }
 
-// A replaced version that never started wrote no data: the plugin still holds
-// those of the version that last started, which its newest Snapshot keeps.
 async function forgetReplacedVersion(
 	sql: SQL,
 	plugin: PluginId,
