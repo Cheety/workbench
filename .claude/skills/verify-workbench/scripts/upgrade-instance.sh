@@ -7,7 +7,9 @@
 #   upgrade-instance.sh <run-id> <version>
 #
 # Only the version number changes; the code is the checkout's HEAD. The client and built-in sources stay the
-# run's own build.
+# run's own build. With CORE_MIGRATION=<file.sql> the file is added to the core migrations of the scratch
+# worktree, so the upgraded start applies it like a migration of a later Workbench release (journey
+# `plugin-downgrade-restore-blocked-core-column`: a NOT NULL column a Snapshot holds no value for).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,6 +29,10 @@ COPY="$RUN_DIR/upgraded-repo"
 git worktree prune
 git worktree add --quiet --detach "$COPY" HEAD
 sed -i -E "0,/\"version\": \"[^\"]+\"/s//\"version\": \"$VERSION\"/" "$COPY/packages/core/package.json"
+if [ -n "${CORE_MIGRATION:-}" ]; then
+	[ -f "$CORE_MIGRATION" ] || { echo "no file $CORE_MIGRATION" >&2; exit 2; }
+	cp "$CORE_MIGRATION" "$COPY/packages/core/migrations/"
+fi
 (cd "$COPY" && bun install --silent >/dev/null)
 echo "$COPY" > "$RUN_DIR/checkout"
 "$SCRIPT_DIR/restart.sh" "$RUN_ID"
