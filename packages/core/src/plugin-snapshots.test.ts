@@ -356,7 +356,7 @@ describe("taking a Snapshot of an updated plugin", () => {
 });
 
 describe("a replaced version that never started", () => {
-	test("gets no Snapshot, so the newest Snapshot keeps the version that last started and the plugin awaits no restart", async () => {
+	test("gets no Snapshot, so the newest Snapshot keeps the version that last started", async () => {
 		const harness = await startHarness();
 		await install(harness, {
 			plugin: GALLERY,
@@ -372,7 +372,6 @@ describe("a replaced version that never started", () => {
 
 		expect({
 			snapshots: await snapshotsOf(harness, GALLERY),
-			replaced: await replacedVersionOf(harness, GALLERY),
 			entries,
 		}).toMatchObject({
 			snapshots: [
@@ -382,25 +381,57 @@ describe("a replaced version that never started", () => {
 					replaced_by_version: "4.0.0",
 				},
 			],
-			replaced: null,
 			entries: [],
 		});
 	});
 
-	test("of a plugin that never started gets no Snapshot", async () => {
+	test("is forgotten, so the next update after a start gets a Snapshot of the version that started", async () => {
+		const harness = await startHarness();
+		await install(harness, {
+			plugin: GALLERY,
+			version: "3.0.0",
+			replacedVersion: null,
+			isMarkedActive: true,
+		});
+		await update(harness, GALLERY, "4.0.0");
+		await takeSnapshots(harness);
+		await update(harness, GALLERY, "5.0.0");
+		await takeSnapshots(harness);
+		await start(harness, GALLERY, "5.0.0");
+		await update(harness, GALLERY, "6.0.0");
+
+		await takeSnapshots(harness);
+
+		expect(await snapshotsOf(harness, GALLERY)).toMatchObject([
+			{ version: "3.0.0", replaced_by_version: "4.0.0" },
+			{
+				version: "5.0.0",
+				digest: sha256Of(artifactOf("5.0.0")),
+				replaced_by_version: "6.0.0",
+			},
+		]);
+	});
+
+	test("of a plugin that never started gets no Snapshot, and the next update after its first start gets one of the version that started", async () => {
 		const harness = await startHarness();
 		await harness.sql`
 			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
 			VALUES ('acme', 'gallery', '1.0.0', ${sha256Of(artifactOf("1.0.0"))}, 'added', true,
 				${artifactOf("1.0.0")}, ${INSTALLED_AT})`;
 		await update(harness, GALLERY, "2.0.0");
+		await takeSnapshots(harness);
+		await start(harness, GALLERY, "2.0.0");
+		await update(harness, GALLERY, "3.0.0");
 
 		await takeSnapshots(harness);
 
-		expect({
-			snapshots: await snapshotsOf(harness, GALLERY),
-			replaced: await replacedVersionOf(harness, GALLERY),
-		}).toEqual({ snapshots: [], replaced: null });
+		expect(await snapshotsOf(harness, GALLERY)).toMatchObject([
+			{
+				version: "2.0.0",
+				digest: sha256Of(artifactOf("2.0.0")),
+				replaced_by_version: "3.0.0",
+			},
+		]);
 	});
 });
 
