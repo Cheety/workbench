@@ -125,12 +125,9 @@ async function restoreSnapshot(
 		);
 	if (snapshot === undefined) return undefined;
 	const schema = pluginSchemaName(plugin);
-	const dependents = await findDependentsOutside(sql, schema);
-	if (dependents.length > 0)
-		throw new PluginSnapshotNotRestorableError(
-			plugin,
-			`objects outside its schema depend on it: ${dependents.join("; ")}`,
-		);
+	const obstacles = await findRestoreObstacles(sql, plugin, snapshot.id);
+	if (obstacles.length > 0)
+		throw new PluginSnapshotNotRestorableError(plugin, obstacles.join("; "));
 	await rebuildSchema(sql, plugin, schema, snapshot);
 	await restoreSchemaRows(sql, plugin, schema, snapshot.id);
 	await restoreCoreRows(sql, plugin, schema, snapshot.id);
@@ -151,6 +148,54 @@ async function restoreSnapshot(
 				SELECT digest FROM core.plugin_snapshots WHERE id = ${snapshot.id}::bigint)
 		WHERE publisher = ${publisher} AND name = ${name}`;
 	return snapshot;
+}
+
+const addedColumn = z.object({ column: z.string() });
+
+/**
+ * Names what keeps the Snapshot from being restored now, besides its artifact:
+ * objects outside the schema of the plugin that depend on it, and NOT NULL
+ * columns that a core table the restore inserts rows of got after the
+ * Snapshot. Empty when nothing does. Both can change until the restore runs.
+ */
+export async function findRestoreObstacles(
+	sql: Sql,
+	plugin: PluginId,
+	snapshot: string,
+): Promise<readonly string[]> {
+	const obstacles: string[] = [];
+	const dependents = await findDependentsOutside(sql, pluginSchemaName(plugin));
+	if (dependents.length > 0)
+		obstacles.push(
+			`objects outside its schema depend on it: ${dependents.join("; ")}`,
+		);
+	// The core tables the restore inserts rows of; a key the Snapshot lacks
+	// becomes NULL in jsonb_populate_record, whatever the default of the column.
+	const added = z
+		.array(addedColumn)
+		.parse(
+			await sql`
+				SELECT 'core.' || table_name || '.' || attribute.attname AS column
+				FROM (VALUES ('migrations'), ('objects'), ('links'), ('instance_setting_values'),
+					('workspace_setting_values'), ('user_setting_values'), ('setting_locks'), ('jobs'),
+					('collab_documents'), ('collab_updates'), ('shortcuts')) AS core_table (table_name)
+				CROSS JOIN LATERAL (
+					SELECT content FROM core.plugin_snapshot_rows
+					WHERE snapshot_id = ${snapshot}::bigint
+						AND relation = 'core.' || core_table.table_name
+					LIMIT 1) kept
+				JOIN pg_attribute attribute
+					ON attribute.attrelid = format('core.%I', core_table.table_name)::regclass
+				WHERE attribute.attnum > 0 AND NOT attribute.attisdropped
+					AND attribute.attnotnull AND NOT kept.content ? attribute.attname
+				ORDER BY 1`,
+		)
+		.map(({ column }) => column);
+	if (added.length > 0)
+		obstacles.push(
+			`the core columns ${added.map(quote).join(", ")} are NOT NULL and were added after it`,
+		);
+	return obstacles;
 }
 
 async function rebuildSchema(

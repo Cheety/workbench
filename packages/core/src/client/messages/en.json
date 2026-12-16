@@ -322,6 +322,7 @@
 	"pluginSnapshotNotFound": "No Snapshot of this version is kept any more; reload the page.",
 	"pluginDataDeletionPending": "The data of this plugin is deleted at the next start, together with its Snapshots; restart the instance.",
 	"pluginSnapshotNotRestorable": "The Snapshot of this version names migrations its artifact lacks; it cannot be restored.",
+	"pluginSnapshotRestoreBlocked": "Objects outside the schema of this plugin depend on it, or a core table got a required column since the Snapshot; it cannot be restored.",
 	"pluginActivated": "{plugin} is marked active and will be loaded after the restart.",
 	"pluginActivatedNoRestartPending": "{plugin} is marked active again; no restart is pending for it.",
 	"optionalDependencies": "Optional dependencies",
