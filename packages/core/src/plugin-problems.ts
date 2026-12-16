@@ -60,7 +60,7 @@ export const downgradePluginErrors = defineOperationErrors({
 	plugin_snapshot_restore_blocked: {
 		kind: "conflict",
 		description:
-			"objects outside the plugin's schema depend on it, or a core table got a NOT NULL column after the Snapshot",
+			"objects outside the plugin's schema depend on it, or a NOT NULL column of a core table gets no value from the Snapshot",
 	},
 	plugin_incompatible_workbench: {
 		kind: "rejected",

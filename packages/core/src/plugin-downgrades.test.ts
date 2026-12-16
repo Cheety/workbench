@@ -930,6 +930,32 @@ describe("the confirmation of a downgrade", () => {
 		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});
 
+	test("is refused when a column of a core table holding null in a row of the Snapshot became NOT NULL since", async () => {
+		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+		const workspace = await instance.harness.createWorkspace("Trips", []);
+		await instance.harness.sql`
+			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at)
+			VALUES ('00000000-0000-4000-8000-000000000001', 'acme/gallery.compress', '{}'::jsonb,
+				${workspace}, ${INSTALLED_AT}, ${INSTALLED_AT})`;
+		await takeSnapshots(instance);
+		await startGallery(instance, "2.0.0", GALLERY_2);
+		await instance.harness.sql.unsafe(`
+			DELETE FROM core.jobs;
+			ALTER TABLE core.jobs ALTER COLUMN due_at SET NOT NULL;
+		`);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_snapshot_restore_blocked",
+				detail: expect.stringContaining('"core.jobs.due_at"'),
+			},
+		});
+		expect(await restoreAtNextStart(instance)).toEqual([]);
+	});
+
 	test("is not refused when a core table the restore fills by named columns got a NOT NULL column with a default since", async () => {
 		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
 		await takeSnapshotsWithGalleryDocument(instance);

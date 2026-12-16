@@ -848,7 +848,7 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 		const restoring = restore(gallery);
 
 		await expect(restoring).rejects.toThrow(
-			'the Snapshot of plugin "acme/gallery" is not restored, because the core columns "core.objects.archived" are NOT NULL and were added after it',
+			'the Snapshot of plugin "acme/gallery" is not restored, because the core columns "core.objects.archived" are NOT NULL, but the Snapshot holds no value for them',
 		);
 		expect(
 			await rows(

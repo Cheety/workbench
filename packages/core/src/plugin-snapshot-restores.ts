@@ -207,8 +207,8 @@ const RESTORED_CORE_TABLES = JSON.stringify([
  * Names what keeps the Snapshot from being restored now, besides its artifact:
  * objects outside the schema of the plugin that depend on it, and NOT NULL
  * columns of a core table the restore inserts rows of that would get no value:
- * a column it fills from the Snapshot that a kept row lacks, or one it does not
- * fill that has neither a default nor an identity. Empty when nothing does.
+ * a column it fills from the Snapshot that a kept row lacks or holds null in,
+ * or one it does not fill that has neither a default nor an identity. Empty when nothing does.
  * Both can change until the restore runs.
  */
 export async function findRestoreObstacles(
@@ -223,7 +223,7 @@ export async function findRestoreObstacles(
 			`objects outside its schema depend on it: ${dependents.join("; ")}`,
 		);
 	// jsonb_populate_record turns a key the Snapshot lacks into NULL, whatever
-	// the default of the column.
+	// the default of the column, as it does a JSON null.
 	const unfilled = z
 		.array(unfilledColumn)
 		.parse(
@@ -242,7 +242,7 @@ export async function findRestoreObstacles(
 							AND CASE
 								WHEN core_table.from_snapshot IS NULL
 									OR core_table.from_snapshot ? attribute.attname
-								THEN NOT kept.content ? attribute.attname
+								THEN coalesce(kept.content -> attribute.attname, 'null'::jsonb) = 'null'::jsonb
 								ELSE NOT (attribute.atthasdef OR attribute.attidentity <> ''
 									OR attribute.attgenerated <> '')
 							END)
@@ -251,7 +251,7 @@ export async function findRestoreObstacles(
 		.map(({ column }) => column);
 	if (unfilled.length > 0)
 		obstacles.push(
-			`the core columns ${unfilled.map(quote).join(", ")} are NOT NULL and were added after it`,
+			`the core columns ${unfilled.map(quote).join(", ")} are NOT NULL, but the Snapshot holds no value for them`,
 		);
 	return obstacles;
 }

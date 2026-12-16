@@ -5102,7 +5102,7 @@
 						}
 					},
 					"409": {
-						"description": "the operation failed: core.plugin_data_deletion_pending (the data of the plugin is deleted at the next start), core.plugin_downgrade_not_older (the version is not older than the installed one), core.plugin_snapshot_not_restorable (the Snapshot names applied migrations that its artifact lacks), core.plugin_snapshot_restore_blocked (objects outside the plugin's schema depend on it, or a core table got a NOT NULL column after the Snapshot), core.plugin_required (active plugins require the plugin, or its installed version)",
+						"description": "the operation failed: core.plugin_data_deletion_pending (the data of the plugin is deleted at the next start), core.plugin_downgrade_not_older (the version is not older than the installed one), core.plugin_snapshot_not_restorable (the Snapshot names applied migrations that its artifact lacks), core.plugin_snapshot_restore_blocked (objects outside the plugin's schema depend on it, or a NOT NULL column of a core table gets no value from the Snapshot), core.plugin_required (active plugins require the plugin, or its installed version)",
 						"headers": {
 							"X-Correlation-ID": {
 								"$ref": "#/components/headers/CorrelationId"
