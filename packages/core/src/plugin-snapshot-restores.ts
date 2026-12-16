@@ -58,18 +58,54 @@ const schemaRelation = z.object({
 
 type SchemaRelation = z.infer<typeof schemaRelation>;
 
+// The core tables whose kept rows the restore inserts whole, every column
+// from the Snapshot.
+const WHOLE_ROW_CORE_TABLES = [
+	"migrations",
+	"objects",
+	"links",
+	"instance_setting_values",
+	"workspace_setting_values",
+	"user_setting_values",
+	"setting_locks",
+	"jobs",
+	"shortcuts",
+] as const;
+
+type WholeRowCoreTable = (typeof WHOLE_ROW_CORE_TABLES)[number];
+
+// The core tables whose rows the restore inserts with named columns: those it
+// fills from the Snapshot, and those it fills otherwise.
+const NAMED_COLUMN_CORE_TABLES = {
+	collab_documents: {
+		fromSnapshot: [
+			"plugin",
+			"type",
+			"id",
+			"workspace_id",
+			"stored_bytes",
+			"stored_updates",
+			"read_right",
+			"edit_right",
+			"bound_at",
+		],
+		fromRestore: [],
+	},
+	collab_updates: {
+		fromSnapshot: ["sequence", "content", "stored_at"],
+		fromRestore: ["document_id"],
+	},
+} as const satisfies Record<
+	string,
+	{
+		readonly fromSnapshot: readonly string[];
+		readonly fromRestore: readonly string[];
+	}
+>;
+
 type CoreTable =
-	| "migrations"
-	| "objects"
-	| "links"
-	| "instance_setting_values"
-	| "workspace_setting_values"
-	| "user_setting_values"
-	| "setting_locks"
-	| "jobs"
-	| "collab_documents"
-	| "collab_updates"
-	| "shortcuts"
+	| WholeRowCoreTable
+	| keyof typeof NAMED_COLUMN_CORE_TABLES
 	| "event_deliveries";
 
 export async function restorePluginSnapshots(
@@ -125,12 +161,9 @@ async function restoreSnapshot(
 		);
 	if (snapshot === undefined) return undefined;
 	const schema = pluginSchemaName(plugin);
-	const dependents = await findDependentsOutside(sql, schema);
-	if (dependents.length > 0)
-		throw new PluginSnapshotNotRestorableError(
-			plugin,
-			`objects outside its schema depend on it: ${dependents.join("; ")}`,
-		);
+	const obstacles = await findRestoreObstacles(sql, plugin, snapshot.id);
+	if (obstacles.length > 0)
+		throw new PluginSnapshotNotRestorableError(plugin, obstacles.join("; "));
 	await rebuildSchema(sql, plugin, schema, snapshot);
 	await restoreSchemaRows(sql, plugin, schema, snapshot.id);
 	await restoreCoreRows(sql, plugin, schema, snapshot.id);
@@ -151,6 +184,76 @@ async function restoreSnapshot(
 				SELECT digest FROM core.plugin_snapshots WHERE id = ${snapshot.id}::bigint)
 		WHERE publisher = ${publisher} AND name = ${name}`;
 	return snapshot;
+}
+
+const unfilledColumn = z.object({ column: z.string() });
+
+// A table without from_snapshot gets every column from the Snapshot.
+const RESTORED_CORE_TABLES = JSON.stringify([
+	...WHOLE_ROW_CORE_TABLES.map((table) => ({
+		table_name: table,
+		from_restore: [],
+	})),
+	...Object.entries(NAMED_COLUMN_CORE_TABLES).map(
+		([table, { fromSnapshot, fromRestore }]) => ({
+			table_name: table,
+			from_snapshot: fromSnapshot,
+			from_restore: fromRestore,
+		}),
+	),
+]);
+
+/**
+ * Names what keeps the Snapshot from being restored now, besides its artifact:
+ * objects outside the schema of the plugin that depend on it, and NOT NULL
+ * columns of a core table the restore inserts rows of that would get no value:
+ * a column it fills from the Snapshot that a kept row lacks or holds null in,
+ * or one it does not fill that has neither a default nor an identity. Empty when nothing does.
+ * Both can change until the restore runs.
+ */
+export async function findRestoreObstacles(
+	sql: Sql,
+	plugin: PluginId,
+	snapshot: string,
+): Promise<readonly string[]> {
+	const obstacles: string[] = [];
+	const dependents = await findDependentsOutside(sql, pluginSchemaName(plugin));
+	if (dependents.length > 0)
+		obstacles.push(
+			`objects outside its schema depend on it: ${dependents.join("; ")}`,
+		);
+	// jsonb_populate_record turns a key the Snapshot lacks into NULL, whatever
+	// the default of the column, as it does a JSON null.
+	const unfilled = z
+		.array(unfilledColumn)
+		.parse(
+			await sql`
+				SELECT 'core.' || core_table.table_name || '.' || attribute.attname AS column
+				FROM jsonb_to_recordset(${RESTORED_CORE_TABLES}::text::jsonb)
+					AS core_table (table_name text, from_snapshot jsonb, from_restore jsonb)
+				JOIN pg_attribute attribute
+					ON attribute.attrelid = format('core.%I', core_table.table_name)::regclass
+				WHERE attribute.attnum > 0 AND NOT attribute.attisdropped AND attribute.attnotnull
+					AND NOT core_table.from_restore ? attribute.attname
+					AND EXISTS (
+						SELECT FROM core.plugin_snapshot_rows kept
+						WHERE kept.snapshot_id = ${snapshot}::bigint
+							AND kept.relation = 'core.' || core_table.table_name
+							AND CASE
+								WHEN core_table.from_snapshot IS NULL
+									OR core_table.from_snapshot ? attribute.attname
+								THEN coalesce(kept.content -> attribute.attname, 'null'::jsonb) = 'null'::jsonb
+								ELSE NOT (attribute.atthasdef OR attribute.attidentity <> ''
+									OR attribute.attgenerated <> '')
+							END)
+				ORDER BY 1`,
+		)
+		.map(({ column }) => column);
+	if (unfilled.length > 0)
+		obstacles.push(
+			`the core columns ${unfilled.map(quote).join(", ")} are NOT NULL, but the Snapshot holds no value for them`,
+		);
+	return obstacles;
 }
 
 async function rebuildSchema(
@@ -318,6 +421,10 @@ function inInsertOrder(
 	return ordered;
 }
 
+function insertKeptRows(table: WholeRowCoreTable): string {
+	return `INSERT INTO core.${table} ${keptRows(table)}`;
+}
+
 function keptRows(table: CoreTable): string {
 	return `SELECT restored.* FROM core.plugin_snapshot_rows kept
 		CROSS JOIN LATERAL jsonb_populate_record(NULL::core.${table}, kept.content) restored
@@ -349,7 +456,7 @@ async function restoreCoreRows(
 	const prefix = ownedNamePrefix(plugin);
 	const insert = (statement: string) => sql.unsafe(statement, [snapshot]);
 	await sql`DELETE FROM core.migrations WHERE schema_name = ${schema}`;
-	await insert(`INSERT INTO core.migrations ${keptRows("migrations")}`);
+	await insert(insertKeptRows("migrations"));
 	await sql`
 		DELETE FROM core.objects current
 		WHERE current.plugin = ${plugin}
@@ -358,30 +465,26 @@ async function restoreCoreRows(
 				WHERE kept.snapshot_id = ${snapshot}::bigint AND kept.relation = 'core.objects'
 					AND kept.content->>'type' = current.type AND kept.content->>'id' = current.id)`;
 	await insert(
-		`INSERT INTO core.objects ${keptRows("objects")} AND ${IN_EXISTING_WORKSPACE}
+		`${insertKeptRows("objects")} AND ${IN_EXISTING_WORKSPACE}
 		ON CONFLICT (plugin, type, id) DO UPDATE SET title = EXCLUDED.title`,
 	);
 	await sql`DELETE FROM core.links WHERE starts_with(link_type, ${prefix})`;
-	await insert(
-		`INSERT INTO core.links ${keptRows("links")} AND ${BETWEEN_EXISTING_OBJECTS}`,
-	);
+	await insert(`${insertKeptRows("links")} AND ${BETWEEN_EXISTING_OBJECTS}`);
 	await sql`DELETE FROM core.instance_setting_values WHERE starts_with(setting, ${prefix})`;
-	await insert(
-		`INSERT INTO core.instance_setting_values ${keptRows("instance_setting_values")}`,
-	);
+	await insert(insertKeptRows("instance_setting_values"));
 	await sql`DELETE FROM core.workspace_setting_values WHERE starts_with(setting, ${prefix})`;
 	await insert(
-		`INSERT INTO core.workspace_setting_values ${keptRows("workspace_setting_values")} AND ${IN_EXISTING_WORKSPACE}`,
+		`${insertKeptRows("workspace_setting_values")} AND ${IN_EXISTING_WORKSPACE}`,
 	);
 	await sql`DELETE FROM core.user_setting_values WHERE starts_with(setting, ${prefix})`;
 	await insert(
-		`INSERT INTO core.user_setting_values ${keptRows("user_setting_values")} AND ${OF_EXISTING_USER}`,
+		`${insertKeptRows("user_setting_values")} AND ${OF_EXISTING_USER}`,
 	);
 	await sql`DELETE FROM core.setting_locks WHERE starts_with(setting, ${prefix})`;
-	await insert(`INSERT INTO core.setting_locks ${keptRows("setting_locks")}`);
+	await insert(insertKeptRows("setting_locks"));
 	await sql`DELETE FROM core.jobs WHERE starts_with(name, ${prefix})`;
 	await insert(
-		`INSERT INTO core.jobs ${keptRows("jobs")}
+		`${insertKeptRows("jobs")}
 		AND (restored.workspace_id IS NULL OR ${IN_EXISTING_WORKSPACE})`,
 	);
 }
@@ -394,12 +497,10 @@ async function restoreDocuments(
 	snapshot: string,
 ): Promise<void> {
 	await sql`DELETE FROM core.collab_documents WHERE plugin = ${plugin}`;
+	const documents = NAMED_COLUMN_CORE_TABLES.collab_documents.fromSnapshot;
 	await sql.unsafe(
-		`INSERT INTO core.collab_documents (plugin, type, id, workspace_id, stored_bytes, stored_updates,
-			read_right, edit_right, bound_at)
-		SELECT kept_document.plugin, kept_document.type, kept_document.id, kept_document.workspace_id,
-			kept_document.stored_bytes, kept_document.stored_updates, kept_document.read_right,
-			kept_document.edit_right, kept_document.bound_at
+		`INSERT INTO core.collab_documents (${documents.join(", ")})
+		SELECT ${documents.map((column) => `kept_document.${column}`).join(", ")}
 		FROM (${keptRows("collab_documents")}) kept_document
 		WHERE EXISTS (
 			SELECT FROM core.objects object
@@ -407,9 +508,10 @@ async function restoreDocuments(
 				= (kept_document.plugin, kept_document.type, kept_document.id, kept_document.workspace_id))`,
 		[snapshot],
 	);
+	const updates = NAMED_COLUMN_CORE_TABLES.collab_updates.fromSnapshot;
 	await sql.unsafe(
-		`INSERT INTO core.collab_updates (sequence, document_id, content, stored_at) OVERRIDING SYSTEM VALUE
-		SELECT kept_update.sequence, document.document_id, kept_update.content, kept_update.stored_at
+		`INSERT INTO core.collab_updates (document_id, ${updates.join(", ")}) OVERRIDING SYSTEM VALUE
+		SELECT document.document_id, ${updates.map((column) => `kept_update.${column}`).join(", ")}
 		FROM (${keptRows("collab_updates")}) kept_update
 		JOIN (${keptRows("collab_documents")}) kept_document USING (document_id)
 		JOIN core.collab_documents document
@@ -427,7 +529,7 @@ async function restoreShortcuts(
 	await sql`DELETE FROM core.shortcuts WHERE starts_with(command, ${ownedNamePrefix(plugin)})`;
 	// A key that a command of another plugin took since stays with that command.
 	await sql.unsafe(
-		`INSERT INTO core.shortcuts ${keptRows("shortcuts")} AND ${OF_EXISTING_USER}
+		`${insertKeptRows("shortcuts")} AND ${OF_EXISTING_USER}
 		ON CONFLICT DO NOTHING`,
 		[snapshot],
 	);
