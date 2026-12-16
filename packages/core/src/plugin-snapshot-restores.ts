@@ -74,8 +74,8 @@ const WHOLE_ROW_CORE_TABLES = [
 
 type WholeRowCoreTable = (typeof WHOLE_ROW_CORE_TABLES)[number];
 
-// The core tables whose rows the restore inserts with named columns, and the
-// columns it fills from the Snapshot.
+// The core tables whose rows the restore inserts with named columns: those it
+// fills from the Snapshot, and those it fills otherwise.
 const NAMED_COLUMN_CORE_TABLES = {
 	collab_documents: {
 		fromSnapshot: [
@@ -89,13 +89,18 @@ const NAMED_COLUMN_CORE_TABLES = {
 			"edit_right",
 			"bound_at",
 		],
+		fromRestore: [],
 	},
 	collab_updates: {
 		fromSnapshot: ["sequence", "content", "stored_at"],
+		fromRestore: ["document_id"],
 	},
 } as const satisfies Record<
 	string,
-	{ readonly fromSnapshot: readonly string[] }
+	{
+		readonly fromSnapshot: readonly string[];
+		readonly fromRestore: readonly string[];
+	}
 >;
 
 type CoreTable =
@@ -181,18 +186,30 @@ async function restoreSnapshot(
 	return snapshot;
 }
 
-const addedColumn = z.object({ column: z.string() });
+const unfilledColumn = z.object({ column: z.string() });
 
+// A table without from_snapshot gets every column from the Snapshot.
 const RESTORED_CORE_TABLES = JSON.stringify([
-	...WHOLE_ROW_CORE_TABLES,
-	...Object.keys(NAMED_COLUMN_CORE_TABLES),
+	...WHOLE_ROW_CORE_TABLES.map((table) => ({
+		table_name: table,
+		from_restore: [],
+	})),
+	...Object.entries(NAMED_COLUMN_CORE_TABLES).map(
+		([table, { fromSnapshot, fromRestore }]) => ({
+			table_name: table,
+			from_snapshot: fromSnapshot,
+			from_restore: fromRestore,
+		}),
+	),
 ]);
 
 /**
  * Names what keeps the Snapshot from being restored now, besides its artifact:
  * objects outside the schema of the plugin that depend on it, and NOT NULL
- * columns that a core table the restore inserts rows of got after the
- * Snapshot. Empty when nothing does. Both can change until the restore runs.
+ * columns of a core table the restore inserts rows of that would get no value:
+ * a column it fills from the Snapshot that a kept row lacks, or one it does not
+ * fill that has neither a default nor an identity. Empty when nothing does.
+ * Both can change until the restore runs.
  */
 export async function findRestoreObstacles(
 	sql: Sql,
@@ -205,29 +222,36 @@ export async function findRestoreObstacles(
 		obstacles.push(
 			`objects outside its schema depend on it: ${dependents.join("; ")}`,
 		);
-	// The core tables the restore inserts rows of; a key the Snapshot lacks
-	// becomes NULL in jsonb_populate_record, whatever the default of the column.
-	const added = z
-		.array(addedColumn)
+	// jsonb_populate_record turns a key the Snapshot lacks into NULL, whatever
+	// the default of the column.
+	const unfilled = z
+		.array(unfilledColumn)
 		.parse(
 			await sql`
-				SELECT 'core.' || table_name || '.' || attribute.attname AS column
-				FROM jsonb_array_elements_text(${RESTORED_CORE_TABLES}::text::jsonb) AS core_table (table_name)
-				CROSS JOIN LATERAL (
-					SELECT content FROM core.plugin_snapshot_rows
-					WHERE snapshot_id = ${snapshot}::bigint
-						AND relation = 'core.' || core_table.table_name
-					LIMIT 1) kept
+				SELECT 'core.' || core_table.table_name || '.' || attribute.attname AS column
+				FROM jsonb_to_recordset(${RESTORED_CORE_TABLES}::text::jsonb)
+					AS core_table (table_name text, from_snapshot jsonb, from_restore jsonb)
 				JOIN pg_attribute attribute
 					ON attribute.attrelid = format('core.%I', core_table.table_name)::regclass
-				WHERE attribute.attnum > 0 AND NOT attribute.attisdropped
-					AND attribute.attnotnull AND NOT kept.content ? attribute.attname
+				WHERE attribute.attnum > 0 AND NOT attribute.attisdropped AND attribute.attnotnull
+					AND NOT core_table.from_restore ? attribute.attname
+					AND EXISTS (
+						SELECT FROM core.plugin_snapshot_rows kept
+						WHERE kept.snapshot_id = ${snapshot}::bigint
+							AND kept.relation = 'core.' || core_table.table_name
+							AND CASE
+								WHEN core_table.from_snapshot IS NULL
+									OR core_table.from_snapshot ? attribute.attname
+								THEN NOT kept.content ? attribute.attname
+								ELSE NOT (attribute.atthasdef OR attribute.attidentity <> ''
+									OR attribute.attgenerated <> '')
+							END)
 				ORDER BY 1`,
 		)
 		.map(({ column }) => column);
-	if (added.length > 0)
+	if (unfilled.length > 0)
 		obstacles.push(
-			`the core columns ${added.map(quote).join(", ")} are NOT NULL and were added after it`,
+			`the core columns ${unfilled.map(quote).join(", ")} are NOT NULL and were added after it`,
 		);
 	return obstacles;
 }
