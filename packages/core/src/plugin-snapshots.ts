@@ -8,6 +8,7 @@ import {
 	pluginIdParts,
 	pluginSchemaName,
 } from "./plugin-id.ts";
+import type { LoadedPlugin } from "./started-plugins.ts";
 
 const KEPT_SNAPSHOTS_PER_PLUGIN = 3;
 
@@ -32,6 +33,7 @@ const replacedRow = z.object({
 	replaced_version: z.string(),
 	replaced_digest: z.string(),
 	replaced_artifact: z.instanceof(Uint8Array),
+	started_digest: z.string().nullable(),
 });
 
 const takenSnapshot = z.object({ id: z.string() });
@@ -81,13 +83,20 @@ async function takeSnapshot(
 		.max(1)
 		.parse(
 			await sql`
-				SELECT version, replaced_version, replaced_digest, replaced_artifact
+				SELECT version, replaced_version, replaced_digest, replaced_artifact, started_digest
 				FROM core.plugins
 				WHERE publisher = ${publisher} AND name = ${name}
 					AND replaced_version IS NOT NULL
 				FOR UPDATE`,
 		);
 	if (replaced === undefined) return undefined;
+	// A Snapshot under a version that never started would offer a downgrade to a
+	// version that never ran. Below any migrations of that version lie the data
+	// of the version that last started, which the newest Snapshot already keeps.
+	if (replaced.replaced_digest !== replaced.started_digest) {
+		await forgetReplacedVersion(sql, plugin);
+		return undefined;
+	}
 	const [snapshot] = z.tuple([takenSnapshot]).parse([
 		...(await sql`
 				INSERT INTO core.plugin_snapshots (plugin, version, digest, artifact, replaced_by_version, taken_at, format)
@@ -103,11 +112,39 @@ async function takeSnapshot(
 			AND id NOT IN (
 				SELECT id FROM core.plugin_snapshots WHERE plugin = ${plugin}
 				ORDER BY id DESC LIMIT ${KEPT_SNAPSHOTS_PER_PLUGIN})`;
+	await forgetReplacedVersion(sql, plugin);
+	return { version: replaced.replaced_version, replacedBy: replaced.version };
+}
+
+async function forgetReplacedVersion(
+	sql: SQL,
+	plugin: PluginId,
+): Promise<void> {
+	const { publisher, name } = pluginIdParts(plugin);
 	await sql`
 		UPDATE core.plugins
 		SET replaced_version = NULL, replaced_digest = NULL, replaced_artifact = NULL
 		WHERE publisher = ${publisher} AND name = ${name}`;
-	return { version: replaced.replaced_version, replacedBy: replaced.version };
+}
+
+/**
+ * Remembers the artifact each plugin started with, so that a Snapshot is only
+ * taken of data a version that started wrote. An artifact the plugin no
+ * longer has stays unremembered: a later start has replaced it.
+ */
+export async function rememberStartedArtifacts(
+	sql: SQL,
+	started: readonly LoadedPlugin[],
+): Promise<void> {
+	// The start writes outside the migration lock, so a slow process may still
+	// hold an artifact that another process has since replaced and started.
+	await sql`
+		UPDATE core.plugins
+		SET started_digest = started.digest
+		FROM jsonb_to_recordset(${JSON.stringify(started)}::text::jsonb)
+			AS started (plugin text, digest text)
+		WHERE publisher || '/' || name = started.plugin
+			AND started.digest IN (plugins.digest, plugins.replaced_digest)`;
 }
 
 async function keepSchemaRows(

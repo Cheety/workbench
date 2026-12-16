@@ -15,7 +15,10 @@ import { grantMembership } from "./memberships.ts";
 import { type Migration, readMigrations } from "./migration-files.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
-import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import {
+	rememberStartedArtifacts,
+	takePluginSnapshots,
+} from "./plugin-snapshots.ts";
 import {
 	bytesOfBase64,
 	type ClientFrame,
@@ -147,6 +150,9 @@ async function startWithGalleryInVersion1(): Promise<Gallery> {
 		INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
 		VALUES ('acme', 'gallery', '1.0.0', ${sha256Of(GALLERY_1)}, 'added', true, ${GALLERY_1}, ${INSTALLED_AT})`;
 	await migrate(harness.databaseUrl, [CREATE_PICTURES]);
+	await rememberStartedArtifacts(harness.sql, [
+		{ plugin: GALLERY, version: "1.0.0", digest: sha256Of(GALLERY_1) },
+	]);
 	await harness.sql.unsafe(`
 		INSERT INTO plugin_acme__gallery.pictures (title) VALUES ('Sunset'), ('Dawn');
 		INSERT INTO plugin_acme__gallery.albums (cover) VALUES (2);
@@ -181,6 +187,9 @@ async function updateToVersion2({ harness }: Gallery): Promise<void> {
 	const { logger } = recordingLogger(() => TAKEN_AT);
 	await takePluginSnapshots(harness.sql, { now: () => TAKEN_AT, logger });
 	await migrate(harness.databaseUrl, [CREATE_PICTURES, ADD_CAPTIONS]);
+	await rememberStartedArtifacts(harness.sql, [
+		{ plugin: GALLERY, version: "2.0.0", digest: sha256Of(GALLERY_2) },
+	]);
 }
 
 async function changeDataInVersion2({
@@ -754,6 +763,40 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 				"SELECT title FROM plugin_acme__gallery.pictures WHERE title = 'Dusk'",
 			),
 		).toEqual([{ title: "Dusk" }]);
+	});
+
+	test("lets the next Snapshot keep the restored data when the plugin is updated again before the restart", async () => {
+		const gallery = await startDowngradedGallery();
+		await gallery.harness.sql`
+			UPDATE core.plugins
+			SET version = '2.0.0', digest = ${sha256Of(GALLERY_2)}, artifact = ${GALLERY_2},
+				replaced_version = version, replaced_digest = digest, replaced_artifact = artifact
+			WHERE publisher = 'acme' AND name = 'gallery'`;
+		await restore(gallery);
+
+		await takePluginSnapshots(gallery.harness.sql, {
+			now: () => RESTORED_AT,
+			logger: recordingLogger(() => RESTORED_AT).logger,
+		});
+
+		expect([
+			...(await gallery.harness.sql`
+				SELECT version, digest, replaced_by_version, taken_at FROM core.plugin_snapshots
+				WHERE plugin = ${GALLERY} ORDER BY id`),
+		]).toEqual([
+			{
+				version: "1.0.0",
+				digest: sha256Of(GALLERY_1),
+				replaced_by_version: "2.0.0",
+				taken_at: TAKEN_AT,
+			},
+			{
+				version: "1.0.0",
+				digest: sha256Of(GALLERY_1),
+				replaced_by_version: "2.0.0",
+				taken_at: RESTORED_AT,
+			},
+		]);
 	});
 
 	test("fails and changes nothing while an object outside the schema of the plugin depends on it", async () => {

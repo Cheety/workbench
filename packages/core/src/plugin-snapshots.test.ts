@@ -1,15 +1,27 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { SQL } from "bun";
 import { z } from "zod";
+import { Secret } from "./config.ts";
+import { readMigrations } from "./migration-files.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import {
 	deleteDataOfUninstalledPlugins,
 	queuePluginDataDeletion,
 } from "./plugin-data-deletions.ts";
-import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import {
+	rememberStartedArtifacts,
+	takePluginSnapshots,
+} from "./plugin-snapshots.ts";
+import {
+	CORE_MIGRATIONS_DIRECTORY,
+	migrateSchemas,
+} from "./schema-migrations.ts";
+import { CORE_SCHEMA } from "./schema-name.ts";
 import {
 	type OperationHarness,
 	startOperationHarness,
 } from "./testing/operation-harness.ts";
+import { createFreshDatabase } from "./testing/postgres.ts";
 import { recordingLogger } from "./testing/recording-logger.ts";
 
 const GALLERY = "acme/gallery";
@@ -17,6 +29,11 @@ const GALLERY = "acme/gallery";
 const NOTES = "acme/notes";
 
 const TAKEN_AT = new Date("2026-12-02T04:00:00.000Z");
+
+const FIRST_MIGRATION_WITH_STARTED_DIGESTS =
+	"0076_remember_the_started_artifact_of_plugins.sql";
+
+const NOT_STOPPED = new AbortController().signal;
 
 const INSTALLED_AT = new Date("2026-12-01T08:00:00.000Z");
 
@@ -56,10 +73,21 @@ async function install(
 		VALUES (${publisher}, ${name}, ${version}, ${sha256Of(artifactOf(version))}, 'added',
 			${isMarkedActive}, ${artifactOf(version)}, ${INSTALLED_AT},
 			${replacedVersion}, ${replaced === null ? null : sha256Of(replaced)}, ${replaced})`;
+	await start({ sql }, plugin, replacedVersion ?? version);
+}
+
+async function start(
+	{ sql }: Pick<OperationHarness, "sql">,
+	plugin: string,
+	version: string,
+): Promise<void> {
+	await rememberStartedArtifacts(sql, [
+		{ plugin, version, digest: sha256Of(artifactOf(version)) },
+	]);
 }
 
 async function update(
-	{ sql }: OperationHarness,
+	{ sql }: Pick<OperationHarness, "sql">,
 	plugin: string,
 	version: string,
 ): Promise<void> {
@@ -327,6 +355,195 @@ describe("taking a Snapshot of an updated plugin", () => {
 	});
 });
 
+describe("a replaced version that never started", () => {
+	test("gets no Snapshot, so the newest Snapshot keeps the version that last started", async () => {
+		const harness = await startHarness();
+		await install(harness, {
+			plugin: GALLERY,
+			version: "3.0.0",
+			replacedVersion: null,
+			isMarkedActive: true,
+		});
+		await update(harness, GALLERY, "4.0.0");
+		await takeSnapshots(harness);
+		await update(harness, GALLERY, "5.0.0");
+
+		const entries = await takeSnapshots(harness);
+
+		expect({
+			snapshots: await snapshotsOf(harness, GALLERY),
+			entries,
+		}).toMatchObject({
+			snapshots: [
+				{
+					version: "3.0.0",
+					digest: sha256Of(artifactOf("3.0.0")),
+					replaced_by_version: "4.0.0",
+				},
+			],
+			entries: [],
+		});
+	});
+
+	test("is forgotten, so the next update after a start gets a Snapshot of the version that started", async () => {
+		const harness = await startHarness();
+		await install(harness, {
+			plugin: GALLERY,
+			version: "3.0.0",
+			replacedVersion: null,
+			isMarkedActive: true,
+		});
+		await update(harness, GALLERY, "4.0.0");
+		await takeSnapshots(harness);
+		await update(harness, GALLERY, "5.0.0");
+		await takeSnapshots(harness);
+		await start(harness, GALLERY, "5.0.0");
+		await update(harness, GALLERY, "6.0.0");
+
+		await takeSnapshots(harness);
+
+		expect(await snapshotsOf(harness, GALLERY)).toMatchObject([
+			{ version: "3.0.0", replaced_by_version: "4.0.0" },
+			{
+				version: "5.0.0",
+				digest: sha256Of(artifactOf("5.0.0")),
+				replaced_by_version: "6.0.0",
+			},
+		]);
+	});
+
+	test("of a plugin that never started gets no Snapshot, and the next update after its first start gets one of the version that started", async () => {
+		const harness = await startHarness();
+		await harness.sql`
+			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+			VALUES ('acme', 'gallery', '1.0.0', ${sha256Of(artifactOf("1.0.0"))}, 'added', true,
+				${artifactOf("1.0.0")}, ${INSTALLED_AT})`;
+		await update(harness, GALLERY, "2.0.0");
+		await takeSnapshots(harness);
+		await start(harness, GALLERY, "2.0.0");
+		await update(harness, GALLERY, "3.0.0");
+
+		await takeSnapshots(harness);
+
+		expect(await snapshotsOf(harness, GALLERY)).toMatchObject([
+			{
+				version: "2.0.0",
+				digest: sha256Of(artifactOf("2.0.0")),
+				replaced_by_version: "3.0.0",
+			},
+		]);
+	});
+});
+
+describe("a start that remembers its artifact after a later start", () => {
+	test("leaves the version of the later start as started, so its replacement gets a Snapshot of it", async () => {
+		const harness = await startHarness();
+		await install(harness, {
+			plugin: GALLERY,
+			version: "3.0.0",
+			replacedVersion: null,
+			isMarkedActive: true,
+		});
+		await update(harness, GALLERY, "4.0.0");
+		await takeSnapshots(harness);
+		await start(harness, GALLERY, "4.0.0");
+		await start(harness, GALLERY, "3.0.0");
+		await update(harness, GALLERY, "5.0.0");
+
+		await takeSnapshots(harness);
+
+		expect(await snapshotsOf(harness, GALLERY)).toMatchObject([
+			{ version: "3.0.0", replaced_by_version: "4.0.0" },
+			{
+				version: "4.0.0",
+				digest: sha256Of(artifactOf("4.0.0")),
+				replaced_by_version: "5.0.0",
+			},
+		]);
+	});
+});
+
+async function migrateCoreAround(
+	seed: (sql: SQL) => Promise<void>,
+): Promise<SQL> {
+	const database = await createFreshDatabase();
+	stops.push(database.drop);
+	const migrations = await readMigrations(CORE_MIGRATIONS_DIRECTORY);
+	const runner = {
+		databaseUrl: new Secret(database.url),
+		connectionTimeoutMs: 2_000,
+		statementTimeoutMs: 5_000,
+		logger: recordingLogger().logger,
+	};
+	const coreMigrationsBefore = migrations.filter(
+		({ name }) => name < FIRST_MIGRATION_WITH_STARTED_DIGESTS,
+	);
+	const coreMigrationsSince = migrations.filter(
+		({ name }) => name >= FIRST_MIGRATION_WITH_STARTED_DIGESTS,
+	);
+	await migrateSchemas(
+		runner,
+		[{ schema: CORE_SCHEMA, migrations: coreMigrationsBefore }],
+		NOT_STOPPED,
+	);
+	await seed(database.sql);
+	await migrateSchemas(
+		runner,
+		[{ schema: CORE_SCHEMA, migrations: coreMigrationsSince }],
+		NOT_STOPPED,
+	);
+	return database.sql;
+}
+
+async function snapshotVersionsAfterStart(sql: SQL) {
+	await takePluginSnapshots(sql, {
+		now: () => TAKEN_AT,
+		logger: recordingLogger().logger,
+	});
+	return [
+		...(await sql`
+			SELECT version, replaced_by_version FROM core.plugin_snapshots WHERE plugin = ${GALLERY}`),
+	];
+}
+
+describe("a plugin updated before migration 0076", () => {
+	test("gets the Snapshot of the replaced version at the next start", async () => {
+		const sql = await migrateCoreAround(
+			(seeding) => seeding`
+				INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at,
+					replaced_version, replaced_digest, replaced_artifact)
+				VALUES ('acme', 'gallery', '2.0.0', ${sha256Of(artifactOf("2.0.0"))}, 'added', true,
+					${artifactOf("2.0.0")}, ${INSTALLED_AT},
+					'1.0.0', ${sha256Of(artifactOf("1.0.0"))}, ${artifactOf("1.0.0")})`,
+		);
+
+		expect(await snapshotVersionsAfterStart(sql)).toEqual([
+			{ version: "1.0.0", replaced_by_version: "2.0.0" },
+		]);
+	});
+});
+
+describe("a plugin without a pending update before migration 0076", () => {
+	test.each([
+		["marked active", true],
+		["marked inactive", false],
+	])(
+		"%s gets no Snapshot of its version when updated before a start loaded it",
+		async (_, isMarkedActive) => {
+			const sql = await migrateCoreAround(
+				(seeding) => seeding`
+				INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at)
+				VALUES ('acme', 'gallery', '4.0.0', ${sha256Of(artifactOf("4.0.0"))}, 'added', ${isMarkedActive},
+					${artifactOf("4.0.0")}, ${INSTALLED_AT})`,
+			);
+			await update({ sql }, GALLERY, "5.0.0");
+			await sql`UPDATE core.plugins SET active = true`;
+
+			expect(await snapshotVersionsAfterStart(sql)).toEqual([]);
+		},
+	);
+});
+
 describe("the Snapshots of a plugin", () => {
 	test("are the last three; an older one goes with its rows", async () => {
 		const harness = await startHarness();
@@ -340,6 +557,7 @@ describe("the Snapshots of a plugin", () => {
 		for (const version of ["2.0.0", "3.0.0", "4.0.0"]) {
 			await update(harness, GALLERY, version);
 			await takeSnapshots(harness);
+			await start(harness, GALLERY, version);
 		}
 		const [oldest] = await snapshotsOf(harness, GALLERY);
 		await update(harness, GALLERY, "5.0.0");

@@ -33,7 +33,10 @@ import {
 import { deleteDataOfUninstalledPlugins } from "./plugin-data-deletions.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
-import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import {
+	rememberStartedArtifacts,
+	takePluginSnapshots,
+} from "./plugin-snapshots.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -243,7 +246,7 @@ function mainProcessStart(context: ProcessContext): ProcessRoleStart {
 					? await loadActivePlugins(sql, cache)
 					: locked.value;
 				loaded = active.loaded;
-				return startLoadedPlugins(
+				const started = await startLoadedPlugins(
 					context,
 					{
 						loaded: active,
@@ -252,6 +255,20 @@ function mainProcessStart(context: ProcessContext): ProcessRoleStart {
 					},
 					stopSignal,
 				);
+				try {
+					await rememberStartedArtifacts(
+						sql,
+						loaded.filter(({ plugin }) => started.active.includes(plugin)),
+					);
+				} catch (error) {
+					// The plugins are already active; a throw would leave them active
+					// without a shutdown that deactivates them. A stale digest only
+					// costs the Snapshot of their next update.
+					logger.error("started artifacts not remembered", {
+						error: describeThrown(error),
+					});
+				}
+				return started;
 			},
 			providePluginServiceAccounts: (plugins) =>
 				providePluginServiceAccounts(sql, plugins, {

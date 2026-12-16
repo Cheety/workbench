@@ -6,7 +6,10 @@ import type { ArtifactDescription } from "./artifact-format.ts";
 import { sha256Of } from "./plugin-artifacts.ts";
 import { pluginSchemaName } from "./plugin-id.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
-import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import {
+	rememberStartedArtifacts,
+	takePluginSnapshots,
+} from "./plugin-snapshots.ts";
 import { expectingDeclaredErrors } from "./testing/declared-errors.ts";
 import { listenForActivePluginsChange } from "./testing/installed-plugins.ts";
 import {
@@ -173,6 +176,9 @@ async function installAndActivate(
 		}),
 	);
 	await succeeded(call(harness, ADMIN, "core.activatePlugin", { plugin }));
+	await rememberStartedArtifacts(harness.sql, [
+		{ plugin, version, digest: sha256Of(bytes) },
+	]);
 }
 
 async function startWithGalleryUpdatedBeforeItsSnapshot(): Promise<Instance> {
@@ -231,9 +237,20 @@ async function takeSnapshots({ harness }: Instance): Promise<void> {
 	});
 }
 
+async function startGallery(
+	{ harness }: Instance,
+	version: string,
+	bytes: Uint8Array,
+): Promise<void> {
+	await rememberStartedArtifacts(harness.sql, [
+		{ plugin: GALLERY, version, digest: sha256Of(bytes) },
+	]);
+}
+
 async function startWithGalleryUpdated(): Promise<Instance> {
 	const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
 	await takeSnapshots(instance);
+	await startGallery(instance, "2.0.0", GALLERY_2);
 	return instance;
 }
 
@@ -280,6 +297,7 @@ async function updateGallery(
 ): Promise<void> {
 	await queueGalleryUpdate(instance, version, bytes);
 	await takeSnapshots(instance);
+	await startGallery(instance, version, bytes);
 }
 
 async function keepSnapshotArtifact(
@@ -676,6 +694,13 @@ describe("downgrading a plugin", () => {
 		await instance.harness.sql`
 			INSERT INTO core.plugins (publisher, name, version, digest, source, active, artifact, installed_at, replaced_version, replaced_digest, replaced_artifact)
 			VALUES ('workbench', 'reference', '2.0.0', ${sha256Of(reference2)}, 'built_in', true, ${reference2}, ${INSTALLED_AT}, '1.0.0', ${sha256Of(reference1)}, ${reference1})`;
+		await rememberStartedArtifacts(instance.harness.sql, [
+			{
+				plugin: "workbench/reference",
+				version: "1.0.0",
+				digest: sha256Of(reference1),
+			},
+		]);
 		await takeSnapshots(instance);
 
 		const downgraded = await succeeded(
