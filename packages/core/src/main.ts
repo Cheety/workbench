@@ -33,7 +33,10 @@ import {
 import { deleteDataOfUninstalledPlugins } from "./plugin-data-deletions.ts";
 import { providePluginServiceAccounts } from "./plugin-service-accounts.ts";
 import { restorePluginSnapshots } from "./plugin-snapshot-restores.ts";
-import { takePluginSnapshots } from "./plugin-snapshots.ts";
+import {
+	rememberStartedArtifacts,
+	takePluginSnapshots,
+} from "./plugin-snapshots.ts";
 import { createPostgresCheck } from "./postgres.ts";
 import {
 	CORE_MIGRATIONS_DIRECTORY,
@@ -243,7 +246,7 @@ function mainProcessStart(context: ProcessContext): ProcessRoleStart {
 					? await loadActivePlugins(sql, cache)
 					: locked.value;
 				loaded = active.loaded;
-				return startLoadedPlugins(
+				const started = await startLoadedPlugins(
 					context,
 					{
 						loaded: active,
@@ -252,6 +255,11 @@ function mainProcessStart(context: ProcessContext): ProcessRoleStart {
 					},
 					stopSignal,
 				);
+				await rememberStartedArtifacts(
+					sql,
+					loaded.filter(({ plugin }) => started.active.includes(plugin)),
+				);
+				return started;
 			},
 			providePluginServiceAccounts: (plugins) =>
 				providePluginServiceAccounts(sql, plugins, {

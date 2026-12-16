@@ -145,7 +145,10 @@ async function restoreSnapshot(
 			break;
 	}
 	await sql`
-		UPDATE core.plugins SET snapshot_to_restore = NULL
+		UPDATE core.plugins
+		SET snapshot_to_restore = NULL,
+			started_digest = (
+				SELECT digest FROM core.plugin_snapshots WHERE id = ${snapshot.id}::bigint)
 		WHERE publisher = ${publisher} AND name = ${name}`;
 	return snapshot;
 }

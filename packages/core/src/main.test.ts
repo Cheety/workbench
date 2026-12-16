@@ -515,6 +515,72 @@ function offerGalleryUpdate(source: FakeSource, artifact: Uint8Array): void {
 	);
 }
 
+const GALLERY_FIX_VERSION = "3.0.0";
+
+const GALLERY_PLUGIN_FAILING_TO_ACTIVATE = GALLERY_PLUGIN.replace(
+	"export default {",
+	'export default {\n\tactivate: () => { throw new Error("gallery broken"); },',
+);
+
+type GalleryRelease = {
+	readonly version: string;
+	readonly server: string;
+};
+
+function galleryArtifactOf({ version, server }: GalleryRelease): Uint8Array {
+	const description: ArtifactDescription = {
+		format: 1,
+		plugin: GALLERY,
+		version,
+		essential: false,
+		server: "server/plugin.js",
+		migrations: [
+			"migrations/0001_create_pictures.sql",
+			"migrations/0002_add_captions.sql",
+		],
+		client: null,
+	};
+	return tarball([
+		{ path: "artifact.json", content: JSON.stringify(description) },
+		{ path: "server/plugin.js", content: server },
+		{
+			path: "migrations/0001_create_pictures.sql",
+			content: "CREATE TABLE pictures (id text PRIMARY KEY);",
+		},
+		{
+			path: "migrations/0002_add_captions.sql",
+			content: "ALTER TABLE pictures ADD COLUMN caption text;",
+		},
+	]);
+}
+
+function offerGalleryVersion(
+	source: FakeSource,
+	version: string,
+	artifact: Uint8Array,
+): void {
+	const path = `acme-gallery-${version}.tar.gz`;
+	source.serve(path, artifact);
+	source.serve(
+		SOURCE_FILE,
+		JSON.stringify({
+			format: 1,
+			publisher: "acme",
+			plugins: [
+				{
+					id: GALLERY,
+					version,
+					artifact: {
+						url: source.urlOf(path).href,
+						sha256: sha256Of(artifact),
+					},
+				},
+			],
+			signature: null,
+		}),
+	);
+}
+
 async function succeeded(response: Promise<Response>): Promise<unknown> {
 	const settled = await response;
 	const body: unknown = await settled.json();
@@ -1494,6 +1560,126 @@ describe("plugins of an instance", () => {
 			]).toEqual([{ id: "sunset", caption: null }]);
 		},
 		4 * START_TIMEOUT_MS,
+	);
+
+	test(
+		"label a Snapshot with the version that last started, not with an update that failed to load, and offer no downgrade to that update",
+		async () => {
+			const database = await freshDatabase();
+			await markActivePlugins(database, sourcesDirectory, [
+				"workbench/reference",
+			]);
+			const admin = await instanceAdmin(database);
+			const artifact = galleryArtifact();
+			const source = startGallerySource(sha256Of(artifact), artifact);
+			const env = instanceAdminEnvironment(database, admin);
+			const installing = await startInstance(env);
+			const inInstalling = (operation: string, input: unknown) =>
+				callInstanceOperation(installing.url, admin.token, operation, input);
+			await inInstalling("core.addSource", {
+				url: source.urlOf(SOURCE_FILE).href,
+			});
+			await inInstalling("core.installPlugin", {
+				plugin: GALLERY,
+				version: GALLERY_VERSION,
+				digest: sha256Of(artifact),
+				isFullAccessAcknowledged: true,
+			});
+			await inInstalling("core.activatePlugin", { plugin: GALLERY });
+			await restartInstance(installing, admin.token);
+			const installed = await startInstance(env);
+			const failing = galleryArtifactOf({
+				version: GALLERY_UPDATE_VERSION,
+				server: GALLERY_PLUGIN_FAILING_TO_ACTIVATE,
+			});
+			offerGalleryVersion(source, GALLERY_UPDATE_VERSION, failing);
+			await callInstanceOperation(
+				installed.url,
+				admin.token,
+				"core.checkForUpdates",
+				{},
+			);
+			await callInstanceOperation(
+				installed.url,
+				admin.token,
+				"core.updatePlugin",
+				{
+					plugin: GALLERY,
+					version: GALLERY_UPDATE_VERSION,
+					digest: sha256Of(failing),
+					isFullAccessAcknowledged: true,
+				},
+			);
+			await restartInstance(installed, admin.token);
+			const failed = await startInstance(env);
+			const fixed = galleryArtifactOf({
+				version: GALLERY_FIX_VERSION,
+				server: GALLERY_PLUGIN,
+			});
+			offerGalleryVersion(source, GALLERY_FIX_VERSION, fixed);
+			await callInstanceOperation(
+				failed.url,
+				admin.token,
+				"core.checkForUpdates",
+				{},
+			);
+			await callInstanceOperation(
+				failed.url,
+				admin.token,
+				"core.updatePlugin",
+				{
+					plugin: GALLERY,
+					version: GALLERY_FIX_VERSION,
+					digest: sha256Of(fixed),
+					isFullAccessAcknowledged: true,
+				},
+			);
+			await restartInstance(failed, admin.token);
+
+			const restarted = await startInstance(env);
+
+			const listed = z
+				.object({
+					plugins: z.array(
+						z.object({
+							plugin: z.string(),
+							downgrades: z.array(z.object({ version: z.string() })),
+						}),
+					),
+				})
+				.parse(
+					await callInstanceOperation(
+						restarted.url,
+						admin.token,
+						"core.listInstalledPlugins",
+						{},
+					),
+				);
+			expect({
+				failedToLoad: failed.startup.filter(
+					({ message, plugin }) =>
+						message === "plugin not loaded" && plugin === GALLERY,
+				),
+				snapshots: [
+					...(await database.sql`
+						SELECT version, digest, replaced_by_version FROM core.plugin_snapshots
+						WHERE plugin = ${GALLERY} ORDER BY id`),
+				],
+				downgrades: listed.plugins.find(({ plugin }) => plugin === GALLERY)
+					?.downgrades,
+			}).toMatchObject({
+				failedToLoad: [{ reason: "activation_failed" }],
+				snapshots: [
+					{
+						version: GALLERY_VERSION,
+						digest: sha256Of(artifact),
+						replaced_by_version: GALLERY_UPDATE_VERSION,
+					},
+				],
+				downgrades: [{ version: GALLERY_VERSION }],
+			});
+		},
+		6 * START_TIMEOUT_MS,
 	);
 
 	test(
