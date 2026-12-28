@@ -96,7 +96,7 @@ async function deletePluginData(sql: SQL, plugin: string): Promise<void> {
 }
 
 export async function findDependentsOutside(
-	sql: SQL,
+	sql: Sql,
 	schema: string,
 ): Promise<readonly string[]> {
 	return z

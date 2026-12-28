@@ -839,6 +839,34 @@ describe("restoring the Snapshot of a downgraded plugin", () => {
 		).toEqual([{ is_queued: true }]);
 	});
 
+	test("fails naming the column, changes nothing and keeps the Snapshot queued when a core table holding its rows got a NOT NULL column since", async () => {
+		const gallery = await startDowngradedGallery();
+		await gallery.harness.sql.unsafe(`
+			ALTER TABLE core.objects ADD COLUMN archived boolean NOT NULL DEFAULT false
+		`);
+
+		const restoring = restore(gallery);
+
+		await expect(restoring).rejects.toThrow(
+			'the Snapshot of plugin "acme/gallery" is not restored, because the core columns "core.objects.archived" are NOT NULL, but the Snapshot holds no value for them',
+		);
+		expect(
+			await rows(
+				gallery,
+				`SELECT id, title FROM core.objects WHERE plugin = '${GALLERY}' ORDER BY id`,
+			),
+		).toEqual([
+			{ id: "noon", title: "Noon" },
+			{ id: "sunset", title: "Sunrise" },
+		]);
+		expect(
+			await rows(
+				gallery,
+				"SELECT snapshot_to_restore IS NOT NULL AS is_queued FROM core.plugins",
+			),
+		).toEqual([{ is_queued: true }]);
+	});
+
 	test("fails naming the plugin and the reason, changes nothing and keeps the Snapshot queued when its artifact is invalid", async () => {
 		const gallery = await startDowngradedGallery();
 		await gallery.harness.sql`

@@ -15,7 +15,10 @@ import {
 import { pluginsWithDataDeletion } from "./plugin-data-deletions.ts";
 import { isPluginId, type PluginId, pluginIdParts } from "./plugin-id.ts";
 import { downgradePluginErrors } from "./plugin-problems.ts";
-import { migrationsToRestore } from "./plugin-snapshot-restores.ts";
+import {
+	findRestoreObstacles,
+	migrationsToRestore,
+} from "./plugin-snapshot-restores.ts";
 import { failOnBrokenDependents } from "./plugin-updates.ts";
 import { quote } from "./quote.ts";
 import { waitForMigrationLock } from "./schema-migrations.ts";
@@ -95,6 +98,18 @@ function snapshotNotRestorable(
 		"conflict",
 		"plugin_snapshot_not_restorable",
 		`the Snapshot of the plugin ${quote(plugin)} in version ${version} names the applied migrations ${missing.map(quote).join(", ")}, which its artifact lacks; the next start could not restore it`,
+	);
+}
+
+function snapshotRestoreBlocked(
+	plugin: PluginId,
+	version: string,
+	obstacles: readonly string[],
+) {
+	return new OperationError(
+		"conflict",
+		"plugin_snapshot_restore_blocked",
+		`the Snapshot of the plugin ${quote(plugin)} in version ${version} could not be restored at the next start, because ${obstacles.join("; ")}`,
 	);
 }
 
@@ -203,6 +218,9 @@ async function failOnUnrestorableSnapshot(
 	}
 	if (restorable.missing.length > 0)
 		throw snapshotNotRestorable(plugin, version, restorable.missing);
+	const obstacles = await findRestoreObstacles(sql, plugin, snapshot.id);
+	if (obstacles.length > 0)
+		throw snapshotRestoreBlocked(plugin, version, obstacles);
 }
 
 async function queueSnapshotRestore(

@@ -1,0 +1,16 @@
+{
+	"name": "@beta/plugin-digest",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"workbench": {
+		"plugin": {
+			"name": "beta/digest",
+			"entry": "./src/plugin.ts",
+			"migrations": "./migrations"
+		}
+	},
+	"dependencies": {
+		"@workbench/sdk": "workspace:*"
+	}
+}

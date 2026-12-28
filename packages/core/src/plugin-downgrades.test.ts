@@ -356,6 +356,26 @@ async function auditEntries({ harness }: Instance): Promise<unknown> {
 	);
 }
 
+async function takeSnapshotsWithGalleryDocument(
+	instance: Instance,
+): Promise<void> {
+	const { harness } = instance;
+	const workspace = await harness.createWorkspace("Trips", []);
+	await harness.sql`
+		INSERT INTO core.objects (plugin, type, id, workspace_id, title)
+		VALUES (${GALLERY}, 'picture', 'sunset', ${workspace}, 'Sunset')`;
+	await harness.sql`
+		WITH bound AS (
+			INSERT INTO core.collab_documents (plugin, type, id, workspace_id, read_right, edit_right, bound_at)
+			VALUES (${GALLERY}, 'picture', 'sunset', ${workspace}, 'acme/gallery.read',
+				'acme/gallery.edit', ${INSTALLED_AT})
+			RETURNING document_id)
+		INSERT INTO core.collab_updates (document_id, content, stored_at)
+		SELECT document_id, ${Uint8Array.of(1)}, ${INSTALLED_AT} FROM bound`;
+	await takeSnapshots(instance);
+	await startGallery(instance, "2.0.0", GALLERY_2);
+}
+
 describe("downgrading a plugin", () => {
 	test("installs the version of its Snapshot and queues the Snapshot for the next start", async () => {
 		const instance = await startWithGalleryUpdated();
@@ -838,6 +858,142 @@ describe("the confirmation of a downgrade", () => {
 		expect(await storedGallery(instance)).toMatchObject([
 			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
 		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
+	});
+
+	test("is refused while a view of another plugin depends on the schema of the plugin", async () => {
+		const instance = await startWithGalleryUpdated();
+		await instance.harness.sql.unsafe(`
+			CREATE SCHEMA IF NOT EXISTS plugin_acme__gallery;
+			CREATE TABLE plugin_acme__gallery.pictures (id integer PRIMARY KEY);
+			CREATE SCHEMA plugin_acme__notes;
+			CREATE VIEW plugin_acme__notes.illustrations AS
+				SELECT id FROM plugin_acme__gallery.pictures;
+		`);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_snapshot_restore_blocked",
+				detail: expect.stringContaining("plugin_acme__notes.illustrations"),
+			},
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
+		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
+	});
+
+	test("is not refused for a view of another plugin on a schema other than the plugin's", async () => {
+		const instance = await startWithGalleryUpdated();
+		await instance.harness.sql.unsafe(`
+			CREATE SCHEMA plugin_acme__maps;
+			CREATE TABLE plugin_acme__maps.places (id integer PRIMARY KEY);
+			CREATE SCHEMA plugin_acme__notes;
+			CREATE VIEW plugin_acme__notes.illustrations AS
+				SELECT id FROM plugin_acme__maps.places;
+		`);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({ ok: true });
+	});
+
+	test("is refused when a core table holding rows of the Snapshot got a NOT NULL column since", async () => {
+		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+		await instance.harness.sql`
+			INSERT INTO core.instance_setting_values (setting, value, set_at)
+			VALUES ('acme/gallery.theme', '"dark"', ${INSTALLED_AT})`;
+		await takeSnapshots(instance);
+		await startGallery(instance, "2.0.0", GALLERY_2);
+		await instance.harness.sql.unsafe(`
+			ALTER TABLE core.instance_setting_values
+				ADD COLUMN set_by text NOT NULL DEFAULT 'core'
+		`);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_snapshot_restore_blocked",
+				detail: expect.stringContaining(
+					'"core.instance_setting_values.set_by"',
+				),
+			},
+		});
+		expect(await storedGallery(instance)).toMatchObject([
+			{ version: "2.0.0", digest: sha256Of(GALLERY_2) },
+		]);
+		expect(await restoreAtNextStart(instance)).toEqual([]);
+	});
+
+	test("is refused when a column of a core table holding null in a row of the Snapshot became NOT NULL since", async () => {
+		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+		const workspace = await instance.harness.createWorkspace("Trips", []);
+		await instance.harness.sql`
+			INSERT INTO core.jobs (id, name, payload, workspace_id, enqueued_at, next_attempt_at)
+			VALUES ('00000000-0000-4000-8000-000000000001', 'acme/gallery.compress', '{}'::jsonb,
+				${workspace}, ${INSTALLED_AT}, ${INSTALLED_AT})`;
+		await takeSnapshots(instance);
+		await startGallery(instance, "2.0.0", GALLERY_2);
+		await instance.harness.sql.unsafe(`
+			DELETE FROM core.jobs;
+			ALTER TABLE core.jobs ALTER COLUMN due_at SET NOT NULL;
+		`);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_snapshot_restore_blocked",
+				detail: expect.stringContaining('"core.jobs.due_at"'),
+			},
+		});
+		expect(await restoreAtNextStart(instance)).toEqual([]);
+	});
+
+	test("is not refused when a core table the restore fills by named columns got a NOT NULL column with a default since", async () => {
+		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+		await takeSnapshotsWithGalleryDocument(instance);
+		await instance.harness.sql.unsafe(`
+			ALTER TABLE core.collab_documents
+				ADD COLUMN is_archived boolean NOT NULL DEFAULT false
+		`);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({ ok: true });
+		expect(await restoreAtNextStart(instance)).toMatchObject([
+			{ plugin: GALLERY, version: "1.0.0" },
+		]);
+		expect(
+			await instance.harness.sql`
+				SELECT id, is_archived FROM core.collab_documents`,
+		).toEqual([{ id: "sunset", is_archived: false }]);
+	});
+
+	test("is refused when a core table the restore fills by named columns got a NOT NULL column without a default since", async () => {
+		const instance = await startWithGalleryUpdatedBeforeItsSnapshot();
+		await takeSnapshotsWithGalleryDocument(instance);
+		await instance.harness.sql.unsafe(`
+			ALTER TABLE core.collab_documents ADD COLUMN reviewer text;
+			UPDATE core.collab_documents SET reviewer = 'alice';
+			ALTER TABLE core.collab_documents ALTER COLUMN reviewer SET NOT NULL;
+		`);
+
+		const result = await downgrade(instance, confirmedDowngrade("1.0.0"));
+
+		expect(result).toMatchObject({
+			ok: false,
+			failure: {
+				code: "core.plugin_snapshot_restore_blocked",
+				detail: expect.stringContaining('"core.collab_documents.reviewer"'),
+			},
+		});
 		expect(await restoreAtNextStart(instance)).toEqual([]);
 	});
 
